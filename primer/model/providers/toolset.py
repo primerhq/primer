@@ -172,7 +172,7 @@ class HttpConfig(BaseModel):
             "bearer tokens): they are masked on every API read path and only "
             "unwrapped when the request is issued, except that a value that "
             "is exactly one ${secret:NAME} reference is served as that "
-            "reference (spec 5.5)."
+            "reference."
         ),
     )
     oauth: OAuthConfig | None = Field(
@@ -265,7 +265,7 @@ class PythonConfig(BaseModel):
             "Environment variables for the runner process. Secrets: masked on "
             "every API read path, same as the MCP stdio env; a value that is "
             "exactly one ${secret:NAME} reference is served as that "
-            "reference (spec 5.5)."
+            "reference."
         ),
     )
     image: str | None = Field(
@@ -321,7 +321,7 @@ class Toolset(Owned, Identifiable):
     secret_referrer: str | None = Field(
         default=None,
         description=(
-            "The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). "
+            "The user id of the person who last wrote a ${secret:NAME} reference into this row. "
             "Server-set by the write hook when a new or changed reference is written (a request body cannot "
             "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
             "every build; None on rows written before this change: they resolve as nobody."

@@ -1482,7 +1482,7 @@ class _ReplyBindingBody(BaseModel):
         default=None,
         description=(
             "Optional thread in that channel every post of the workspace's sessions goes into. Omit it to keep the stored anchor "
-            "(a re-save of the same binding), or send null to clear it (round 2 of #932, item 8)."
+            "(a re-save of the same binding), or send null to clear it."
         ),
     )
 
@@ -1600,7 +1600,7 @@ async def delete_workspace(
 
     A workspace on an offline machine answers 503 ``machine-offline`` and nothing changes; ``forget`` drops it anyway.
 
-    The caller must own the workspace (P2 Task 2, replacing the old session-rank scan): a stranger answers the missing-row text, a
+    The caller must own the workspace: a stranger answers the missing-row text, a
     non-owner a 403, and nothing is torn down while the gate refuses.
     """
 
@@ -1678,8 +1678,7 @@ async def diagnostic_workspace(
     stdout/stderr/exit_code. Used by the UI for a hello-world reachability
     smoke. The command is parsed into an argv list and run WITHOUT a shell:
     the program must be on the allowlist and no argument may carry shell
-    syntax (400 otherwise). Before 01a117fd (A-06) only the first token was
-    checked and the whole string then ran through a shell.
+    syntax (400 otherwise).
     """
     await _require_workspace(request, workspace_id, AccessLevel.FULL)
     # The policy (which program) lives in the route; the mechanism (no shell,
@@ -1755,7 +1754,7 @@ class MainSessionOut(WorkspaceSession):
 
     Never persisted. The status says the same (201 created, 200 found), but a client that reads only the body (the console's
     ``apiFetch``) needs it in the body: the console opens the main session on a user's first login only, when ``created`` is
-    true (pivot plan P2 task 14, lead ruling), never on a later load.
+    true, never on a later load.
     """
 
     created: bool = Field(
@@ -1787,7 +1786,7 @@ async def ensure_main_session(
     """Get or create the caller's own main operator session on the workspace.
 
     The console asks for it when it opens the default workspace (prime) with no address, and opens the result as a tab only
-    when ``created`` is true, so only on the user's first login (pivot plan P2 task 14). The session runs as the caller:
+    when ``created`` is true, so only on the user's first login. The session runs as the caller:
     ``initiated_by`` carries the caller's role, so an admin's main session clears the admin role floor and a user's does not
     (A-20). 201 when this call created the row, 200 when it returned the caller's existing one; ``created`` says the same.
     """
@@ -1874,7 +1873,7 @@ async def rename_session(
     the label (the console falls back to the id). Returns the updated
     :class:`SessionInfo`.
 
-    Access (P2 Task 3): a rename is a full act in the session's workspace.
+    Access: a rename is a full act in the session's workspace.
     """
     # The gate decides first: a stranger answers the session's missing-row text. The path workspace must be the session's own before
     # it is resolved, so a hidden workspace id reads like an unknown one (final access review F12).
@@ -1967,7 +1966,7 @@ async def compact_session_endpoint(
 
     The summarising call takes seconds and runs OUTSIDE the session's
     lifecycle lock; the marker's seq is reserved under it, from a row
-    re-read afterwards (S2a PR-5b). A steer that ran a turn and parked
+    re-read afterwards. A steer that ran a turn and parked
     while the model was working moves ``last_seq`` and sets the park
     columns, so the reservation's fence (the route's own idle-unparked
     guard plus ``last_seq ==`` the row just re-read) rejects it, nothing
@@ -2197,9 +2196,9 @@ async def switch_session_binding(
     parked on a round of tool jobs queues it too; a round that waits for
     an approval or an answer is also stopped, so the switch applies.
 
-    Gated like a steer (G3-01 / ticket 01a16a35-a788): the switch
+    Gated like a steer: the switch
     re-points what the session's next turn runs, so the caller drives
-    the creator's automation. Access (P2 Task 3): full on the session's
+    the creator's automation. Access: full on the session's
     workspace (it inherits its access), before anything is written; a
     stranger answers the session's missing-row text, an admin is never
     refused. The workspace the URL names is the scope the route reads
@@ -2422,7 +2421,7 @@ async def set_session_response_format(
     holds): a turn, a park or a flag committed after the read is not written
     back over. The mid-turn refusal is decided on the row read, as before.
 
-    Access (P2 Task 3): full on the session's workspace (it inherits its
+    Access: full on the session's workspace (it inherits its
     access), before the mid-turn refusal.
     """
     sessions = storage_provider.get_storage(WorkspaceSession)
@@ -2492,7 +2491,7 @@ async def rewind_session(
     or parked turn would race the writer that turn is still using, and
     the seq the marker names could move underneath it. The marker's seq
     is RESERVED under the session's lifecycle lock, from a row re-read
-    after the log read (S2a PR-5b): a steer that ran a turn and parked
+    after the log read: a steer that ran a turn and parked
     in that window moves ``last_seq`` and sets the park columns, so the
     reservation's fence (the route's own idle-unparked guard plus
     ``last_seq ==`` the row just re-read) rejects it, nothing is written,
@@ -2574,7 +2573,7 @@ class SteerSessionOut(WorkspaceSession):
     storage registry on this install, the file over the media cap, or the
     bytes unreadable), so the send still succeeds and the row is intact -
     the named files just are not in the model's multimodal input, and the
-    composer's chip must say so (audit G12-09).
+    composer's chip must say so.
     """
 
     dropped_attachments: list[dict[str, str]] | None = Field(
@@ -2607,12 +2606,12 @@ async def steer_session(
 ) -> SteerSessionOut:
     """Send a user message to a session and auto-wake it.
 
-    One input, four behaviours (studio-agents-interact §5.1): a message to
+    One input, four behaviours: a message to
     a CREATED session invokes it; to a RUNNING/WAITING session it queues as
     the next turn (steer); to a PAUSED session it resumes; to an ENDED
     session it reopens it as a fresh invocation (divider + run). 409 only
     when an ENDED session is non-restartable (workspace_lost/force_deleted).
-    Access (P2 Task 3): full on the session's workspace (it inherits its
+    Access: full on the session's workspace (it inherits its
     access), before anything is routed, written or announced; a stranger
     answers the session's missing-row text.
     """
@@ -2901,9 +2900,9 @@ async def restart_session_route(
     storage_provider=Depends(get_storage_provider),
     event_bus=Depends(get_event_bus),
 ) -> WorkspaceSession:
-    """Re-open an ENDED session and invoke it (studio-agents-interact §5.3).
+    """Re-open an ENDED session and invoke it.
 
-    A person's Restart: it reopens a session an operator cancelled, which no tool call or other message does. Access (P2 Task 3): full on the
+    A person's Restart: it reopens a session an operator cancelled, which no tool call or other message does. Access: full on the
     session's workspace (it inherits its access), before anything is touched; a stranger answers the session's missing-row text.
     """
     from primer.model.external_tool import ExternalToolCall
@@ -2969,13 +2968,13 @@ async def interrupt_session(
     (milliseconds); the flag is the durable one, which the worker re-reads every couple of
     seconds while the turn runs (``primer.session.dispatch._INTERRUPT_POLL_S``). So a publish
     that fails here is logged and counted but still answers 200: the Stop is delayed, not lost.
-    Non-running: 200 no-op. ENDED: 409 (studio-agents-interact §4.4). PARKED (waiting on an
+    Non-running: 200 no-op. ENDED: 409. PARKED (waiting on an
     approval, an answer or a timer): 409, and nothing is recorded, because no turn is running
     and a flag left on the row would kill the continuation after a later decision. RESUMABLE
     (the event fired and a worker is resuming the parked turn): 409 as well, with its own
     text, because a graph or subagent resume runs model calls inline. A session parked on a
     round of tool jobs takes the Stop, and its jobs are ended (a graph's round that is
-    resumable is refused as resuming). Access (P2 Task 3):
+    resumable is refused as resuming). Access:
     full on the session's workspace (it inherits its access), before anything is recorded
     or published; a stranger answers the session's missing-row text.
     """
@@ -3022,8 +3021,7 @@ async def attach_session(
 ) -> dict:
     """Register (or refresh) a live client attachment for this session.
 
-    Turns STARTED while an attachment is live carry the client toolset
-    (S3 spec section 4). ``attached_seq`` is the replay fence the caller
+    Turns STARTED while an attachment is live carry the client toolset. ``attached_seq`` is the replay fence the caller
     must apply to delivery records: execute above it, render at or below.
     """
     await _require_workspace(request, workspace_id, AccessLevel.FULL)
@@ -3102,10 +3100,8 @@ async def dismiss_pending_message(
 ) -> None:
     """Drop a queued steer before a turn realizes it.
 
-    The console has offered this dismiss since the flag day (a failed
-    turn otherwise leaves the queued follow-up parked forever), but the
-    route never existed: the X on a queued chip threw client-side and
-    the row was undismissable (BDD round 2, 2026-08-24).
+    After a failed turn a queued follow-up would otherwise stay parked
+    for good.
     """
     from primer.model.workspace_session import PendingSessionMessage
 
@@ -4449,7 +4445,7 @@ async def list_pending_attention(
     ordered newest-first by the same timestamp exposed as ``created_at`` and
     capped at ``limit`` (default 100); ``total`` reports the full matching
     count regardless of the cap. A non-admin sees only the sessions of
-    workspaces they read (access-control P2 Task 5): the filter is part of
+    workspaces they read: the filter is part of
     the query, so ``total`` counts what they may read.
     """
     from primer.model.storage import OffsetPage

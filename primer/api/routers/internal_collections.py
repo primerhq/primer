@@ -296,8 +296,7 @@ async def bootstrap(
 ) -> dict:
     """Enable semantic search on the system collection and index it.
 
-    S2: the old asynchronous bootstrap pipeline is gone. Enabling writes
-    ``indexing`` and starts the embedding pass in the app-owned registry,
+    Enabling writes ``indexing`` and starts the embedding pass in the app-owned registry,
     so this answers at once and bootstrap_status carries the outcome as
     the run lands. A second call while the run goes starts nothing (the
     same config) or answers 409 (a different config). The system

@@ -83,7 +83,7 @@ ApprovalConfig = Annotated[
 
 
 class ApproverSpec(BaseModel):
-    """Who may decide a gated call (2026-08-23 three-view wiring, P6).
+    """Who may decide a gated call.
 
     ``anyone`` is the default and the historical behaviour. ``roles``
     admits any caller whose role is listed; ``users`` admits the named
@@ -208,32 +208,12 @@ ApprovalDecision = Literal["approved", "rejected", "timeout", "cancelled"]
 class ToolApprovalRecord(Identifiable):
     """One durable, resolved tool-approval decision.
 
-    Written at RESPOND-TIME (the moment the operator's decision
-    actually arrives - ``tool_approval.py``'s ``_publish_decision``, the
-    single-park agent-session respond path) for approved/rejected
-    verdicts, with a resume-time write as a FALLBACK for verdicts that
-    never go through respond at all (a synthesised timeout/cancel) and as
-    crash recovery (a process that dies between the respond-time write
-    attempt and its confirmation still gets the record written when the
-    session is eventually resumed). ``gate_event_key`` carries a UNIQUE
-    index (see ``primer.storage.postgres._HOT_FIELD_INDEXES`` /
-    ``primer.storage.sqlite._SQLITE_HOT_FIELD_INDEXES``, NULL-tolerant so
-    pre-migration rows are unaffected) so the two write sites cannot both
-    land a row for the SAME gate: whichever writes second hits the unique
-    constraint and is treated as an expected no-op, not a failure. Before
-    this fix the ONLY write happened at resume-time, best-effort, so a
-    crash between respond and resume lost the audit record entirely - see
-    the git history on this docstring for the prior, less accurate,
-    claim ("written exactly once... by every resume path").
-
-    This durability upgrade covers the single-park agent-session respond
-    path specifically (``/sessions/{id}/tool_approval/respond``). The
-    graph engine's multi-concurrent-node approval resolution
-    (``primer.worker.graph_resume_coordinator.write_approval_record_for_
-    graph``, matched by ``tool_call_id`` rather than a single
-    session-level ``event_key``) is a distinct mechanism this change does
-    NOT extend to a respond-time write - it keeps its existing
-    resume-time-only, best-effort behaviour and its own analogous gap.
+    An operator's approve or reject is written when the answer arrives. A
+    timeout or a cancel, which no one answers, is written when the session
+    resumes, and so is a decision whose first write was lost in a crash.
+    ``gate_event_key`` has a UNIQUE index, so the two writes cannot both
+    store a row for one gate: the second is a no-op. A graph node's
+    decision is written on resume only, best effort.
 
     Fields are captured from the parked ``resume_metadata`` blob being
     resolved: ``original_call`` carries the gated ``(id, name, arguments)``
@@ -286,8 +266,8 @@ class ToolApprovalRecord(Identifiable):
     workspace_id: str | None = Field(
         default=None,
         description=(
-            "Workspace of the session the gate parked on (stamped at creation): the field the cross-workspace record list filters on "
-            "(access-control P2 T5). None for chat-surface gates and for rows from before it was recorded."
+            "Workspace of the session the gate parked on (stamped at creation): the field the cross-workspace record list filters on. "
+            "None for chat-surface gates and for rows from before it was recorded."
         ),
     )
     chat_id: str | None = Field(
@@ -330,7 +310,7 @@ class ToolApprovalRecord(Identifiable):
         default=None,
         description=(
             "Username that made the decision. None for synthesized "
-            "verdicts (timeout/cancel) and pre-P6 records."
+            "verdicts (timeout/cancel) and for older records."
         ),
     )
 

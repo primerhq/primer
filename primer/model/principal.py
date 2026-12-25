@@ -50,7 +50,7 @@ class Principal(BaseModel):
 
 
 class PrincipalRef(BaseModel):
-    """Persisted PROJECTION of a :class:`Principal` (Layer 3, §8.2).
+    """Persisted PROJECTION of a :class:`Principal`.
 
     :class:`Principal` is a per-request value object that is NEVER
     persisted. When a run must record *who initiated it* on a durable

@@ -425,9 +425,9 @@ class LocalTemplateConfig(BaseModel):
     privileged: bool = Field(
         default=False,
         description=(
-            "Admin-only (spec 2026-12-09-sandboxed-workspace-exec, 5.3): when true the workspace's exec, init and "
-            "terminal commands run unwrapped, exactly as before the sandbox; when false (default) they run under the "
-            "platform sandbox (spec section 5.2). A non-admin cannot set it, and a template that holds it is "
+            "Admin-only: when true the workspace's exec, init and "
+            "terminal commands run outside the platform sandbox; when false (default) they run under the "
+            "platform sandbox. A non-admin cannot set it, and a template that holds it is "
             "admin-only to update and delete (primer.workspace.template_privilege)."
         ),
     )
@@ -466,7 +466,7 @@ class ContainerTemplateConfig(BaseModel):
     """Container template variant: owns image, cpu/mem and mounts.
 
     Image is expected to derive from a primer-runtime base; the platform
-    reaches the runtime via WSSandbox + RuntimeClient (Phase 5/6 work).
+    reaches the runtime via WSSandbox + RuntimeClient.
     When a template names no image it is :data:`DOCKER_RUNTIME_IMAGE`.
     """
 
@@ -575,7 +575,7 @@ def validate_kubernetes_workspace_volume_identity(
 
 
 class K8sToleration(BaseModel):
-    """One pod toleration (platform revamp 2026-10), written to ``spec.tolerations`` by the manifest builder.
+    """One pod toleration, written to ``spec.tolerations`` by the manifest builder.
 
     The two rules Kubernetes itself enforces: ``Exists`` takes no value, and a toleration with no key must use
     ``Exists`` (it then matches every taint). ``key`` and ``value`` are label-shaped.
@@ -630,7 +630,7 @@ class K8sToleration(BaseModel):
 
 
 class K8sGpu(BaseModel):
-    """GPUs for the workspace container (platform revamp 2026-10).
+    """GPUs for the workspace container.
 
     The manifest builder adds ``{resource_name: str(count)}`` to the container's resource requests and limits (an
     extended resource has to be requested and limited at the same value).
@@ -950,7 +950,7 @@ class WorkspaceTemplate(Owned, Describeable):
     secret_referrer: str | None = Field(
         default=None,
         description=(
-            "The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). "
+            "The user id of the person who last wrote a ${secret:NAME} reference into this row. "
             "Server-set by the write hook when a new or changed reference is written (a request body cannot "
             "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
             "every build; None on rows written before this change: they resolve as nobody."
@@ -1003,10 +1003,10 @@ class WorkspaceTemplate(Owned, Describeable):
 
 
 class WorkspaceResourceOverrides(BaseModel):
-    """A per-workspace size, chosen at create (platform revamp 2026-10, design 14.3).
+    """A per-workspace size, chosen at create.
 
     Every field is a positive number or ``None`` ("the template's value"), and at most a sane maximum
-    (:data:`MAX_WORKSPACE_CPU_CORES`, :data:`MAX_WORKSPACE_MEMORY_BYTES`, :data:`MAX_WORKSPACE_DISK_BYTES`; lead ruling 17).
+    (:data:`MAX_WORKSPACE_CPU_CORES`, :data:`MAX_WORKSPACE_MEMORY_BYTES`, :data:`MAX_WORKSPACE_DISK_BYTES`).
     There is no provider cap below that: a size a cluster cannot schedule fails at the pod wait as a template's would. The
     names are the ones the backends read: Kubernetes ``resources.cpu_cores`` / ``resources.memory_bytes`` (requests = limits)
     and the PVC request, Docker ``backend.cpu_cores`` / ``backend.memory_bytes``.
@@ -1528,7 +1528,7 @@ class KubernetesWorkspaceConfig(BaseModel):
 
 
 class RemoteWorkspaceConfig(BaseModel):
-    """Remote provider -- a machine running ``primer-runner`` (spec 2026-12-22-remote-workspace-provider-design, 5.1).
+    """Remote provider -- a machine running ``primer-runner``.
 
     Nothing secret and nothing about the connection: the join token, the runner's public key and the live
     connection state live on the separate :class:`~primer.model.runner.RunnerMachine` row instead, so saving this
@@ -1549,7 +1549,7 @@ class RemoteWorkspaceConfig(BaseModel):
 
 
 class MachineKind(BaseModel):
-    """One backend kind as a remote machine's own runner reports it (spec 5.1, part of ``RunnerReport.kinds``).
+    """One backend kind as a remote machine's own runner reports it (part of ``RunnerReport.kinds``).
 
     Untrusted input: the runner is a separate process on someone else's machine, so every field is validated and
     ``reason`` is capped rather than shown verbatim without a bound.
@@ -1598,7 +1598,7 @@ class WorkspaceProvider(Grantable, Identifiable):
     secret_referrer: str | None = Field(
         default=None,
         description=(
-            "The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). "
+            "The user id of the person who last wrote a ${secret:NAME} reference into this row. "
             "Server-set by the write hook when a new or changed reference is written (a request body cannot "
             "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
             "every build; None on rows written before this change: they resolve as nobody."
@@ -1848,7 +1848,7 @@ class Workspace(Owned, Identifiable):
     secret_referrer: str | None = Field(
         default=None,
         description=(
-            "The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). "
+            "The user id of the person who last wrote a ${secret:NAME} reference into this row. "
             "Server-set by the write hook when a new or changed reference is written (a request body cannot "
             "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
             "every build; None on rows written before this change: they resolve as nobody."

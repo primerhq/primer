@@ -747,7 +747,7 @@ class CancelYieldedToolBody(BaseModel):
         default=None,
         pattern=GATE_ID_PATTERN,
         description=(
-            "The ``gate_id`` the pending response served for the approval or ask_user prompt this cancels (C-033). Optional while clients "
+            "The ``gate_id`` the pending response served for the approval or ask_user prompt this cancels. Optional while clients "
             "catch up; a cancel naming a gate that is no longer the pending one is a 409 ``approval_stale`` and publishes nothing. A yield "
             "that is not a human gate (sleep, watch_files) has no gate id, so a cancel that names one is a mismatch and is refused the same "
             "way (409 ``approval_stale``)."
@@ -805,12 +805,12 @@ async def post_cancel_yielded_tool(
     entry whose own kind is ``_approval`` is judged (an agent's ``ask_user`` yield or an external wait is cancelled by its owner as
     before). A park that claims to be an approval but resolves to no entry is admin-only.
 
-    Every cancel, of any yield, first passes the access gate (P2 Task 3): full on the
+    Every cancel, of any yield, first passes the access gate: full on the
     workspace the session lives in (it inherits its access), whatever an approval's spec
     admits. A cancel is the person's input into the run: the
     tool's result carries their ``reason`` and the turn goes on, so a Skip of an ``ask_user`` answers it and a Skip of an approval rejects it.
 
-    Distinct from cancel-session (§9.2 of the spec): the tool's
+    Distinct from cancel-session: the tool's
     resume hook IS called with a :class:`YieldCancelled` payload and
     the agent's turn continues. If the session is already terminating
     via cancel-session (``cancel_requested=True``), this endpoint

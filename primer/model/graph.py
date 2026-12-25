@@ -437,7 +437,7 @@ class _EndNode(BaseModel):
 class FanOutSpec(BaseModel):
     """One downstream-target configuration on a `_FanOutNode`.
 
-    Spec B §1.1. Three kinds:
+    Three kinds:
     - ``broadcast`` produces N synthesized instances of one target.
     - ``tee`` runs each named target once with the FanOut's input.
     - ``map`` parses a source list and runs one instance per item.
@@ -492,7 +492,7 @@ class FanOutSpec(BaseModel):
 class _FanOutNode(BaseModel):
     """Pure dispatching node — spawns parallel downstream executions.
 
-    Spec B §1.1. Carries a ``specs`` list; each spec produces zero or
+    Carries a ``specs`` list; each spec produces zero or
     more synthesized instance ids in ``GraphContext.nodes`` of the form
     ``f"{target}[{i}]"``. The aggregator entry ``nodes[target]`` is a
     ``list[NodeOutput]`` accumulated in index order.
@@ -518,7 +518,7 @@ class _FanOutNode(BaseModel):
 class _FanInNode(BaseModel):
     """Pure data-shaping aggregator that waits for all incoming branches.
 
-    Spec B §1.1, §2.2. Unlike every other node kind, FanIn's ready-set
+    Unlike every other node kind, FanIn's ready-set
     logic is wait-for-all: it fires only when every incoming edge's
     source has produced a NodeOutput. For incoming edges whose source is
     a fan-out target, "all sources produced output" expands to "all
@@ -555,10 +555,10 @@ class _FanInNode(BaseModel):
 class _ToolCallNode(BaseModel):
     """Direct tool invocation as a graph node.
 
-    Spec B §1.1, §2.3. Resolves ``tool_id`` via the workspace session's
+    Resolves ``tool_id`` via the workspace session's
     ``ToolExecutionManager`` surface at runtime. Honors approval-yielding
     tools by checkpointing the graph executor and yielding the session
-    to WAITING (Spec B §4.8).
+    to WAITING.
     """
 
     kind: Literal["tool_call"] = "tool_call"

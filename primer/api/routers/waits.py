@@ -60,7 +60,7 @@ async def get_session_waits(
     The default is the waiting waits - what the console's panel lists - and
     ``?state=`` one of the other states (``fired``, ``timed_out``,
     ``cancelled``) for the record of waits that are over. Both are full on
-    the workspace the session lives in (the yields cancel rule, P2 Task 3):
+    the workspace the session lives in (the yields cancel rule):
     a stranger answers the session's missing-row text.
     """
     sp = get_storage_provider(request)
@@ -88,7 +88,7 @@ async def post_cancel_wait(
     record keeps the reason as the end note. A wait that is not waiting any
     more (it fired, timed out or was cancelled first) answers 409; a wait
     that is not the session's - and an unknown id - answers 404. Full on the
-    workspace the session lives in (the yields cancel rule, P2 Task 3).
+    workspace the session lives in (the yields cancel rule).
     """
     sp = get_storage_provider(request)
     await require_session(sp, person_from_request(request), session_id, AccessLevel.FULL)

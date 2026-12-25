@@ -260,7 +260,7 @@ class OffsetPage(BaseModel):
         ...,
         ge=1,
         le=200,
-        description="Maximum number of items to return (1..200, spec §4).",
+        description="Maximum number of items to return (1..200).",
     )
 
 
@@ -285,7 +285,7 @@ class CursorPage(BaseModel):
         ...,
         ge=1,
         le=200,
-        description="Maximum number of items to return (1..200, spec §4).",
+        description="Maximum number of items to return (1..200).",
     )
 
 

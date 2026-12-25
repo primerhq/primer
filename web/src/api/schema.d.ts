@@ -621,8 +621,8 @@ export interface paths {
          * Sso Link
          * @description Authenticated equivalent of ``/login`` -- links a provider identity.
          *
-         *     A POST that answers ``{"url": <IdP authorize URL>}`` with the state cookie set; the console follows the URL. A GET used to
-         *     start the link, so a page the user merely visited could make their browser begin one (GS-39).
+         *     A POST that answers ``{"url": <IdP authorize URL>}`` with the state cookie set; the console follows the URL. It is never a
+         *     GET: a page the user merely visits could then make their browser begin a link.
          *
          *     ``require_user`` runs at include-router time (see ``_app_routes.py``),
          *     so by the time this handler executes ``request.state.user`` is always
@@ -1052,8 +1052,7 @@ export interface paths {
          *     codex or antigravity; 404 otherwise). The answer is ``runtime_status``' five fields (host,
          *     installed, version, logged_in, meets_minimum): the CLI's auth output
          *     carries account details (email, org) and none of them are read, so none
-         *     can come back here. The child env is Task 5's scrubbed child_env
-         *     (controller ruling).
+         *     can come back here. The CLI runs with a scrubbed environment.
          */
         get: operations["get_llm_provider_runtime_status_v1_llm_providers__provider_id__runtime_status_get"];
         put?: never;
@@ -1090,8 +1089,7 @@ export interface paths {
          *     other provider type returns 400; the console then offers to register
          *     the provider without models.
          *
-         *     A credential typed into the draft may hold ``${secret:NAME}`` (spec
-         *     2.4): it is resolved as the caller before the probe reaches upstream,
+         *     A credential typed into the draft may hold ``${secret:NAME}``: it is resolved as the caller before the probe reaches upstream,
          *     so the upstream gets the key; a name the caller may not use is the
          *     resolution's ``ConfigError`` (naming the secret), and nothing is sent.
          */
@@ -1127,16 +1125,15 @@ export interface paths {
          *     into :class:`ModelProfile` rows -- discovery lists what the upstream
          *     offers; a profile is what this deployment chooses to register.
          *
-         *     Platform wave P2 (#4/#5): this is the one place a REAL, stored
+         *     This is the one place a REAL, stored
          *     provider is actually probed (the draft-config sibling above has no
          *     persisted row to stamp), so success/failure here is stamped onto
          *     ``last_probe_at``/``last_probe_ok``/``last_error`` before the
          *     original outcome (result or re-raise) proceeds. The stamp writes those
          *     three fields and nothing else (:func:`_stamp_saved_probe`).
          *
-         *     The stored credential may hold ``${secret:NAME}`` (spec 2.4): the row
-         *     is resolved by the registry as its recorded referrer (spec 5.3, the
-         *     shape of ``get_llm``) BEFORE the probe -- unwrapping without resolving
+         *     The stored credential may hold ``${secret:NAME}``: the row
+         *     is resolved by the registry as its recorded referrer BEFORE the probe -- unwrapping without resolving
          *     would send the placeholder upstream and answer 401. A referrer who may
          *     not use a name is the probe's own ``ConfigError`` (naming the secret),
          *     stamped like any probe failure, and nothing reaches the upstream.
@@ -1212,7 +1209,7 @@ export interface paths {
          * Rewrite prime's agents.md with the shipped version
          * @description Overwrite ``agents.md`` in the default workspace (prime) with the instructions the platform ships.
          *
-         *     The explicit reset of pivot P2 (design 5.1): a boot only ever writes the file when it is absent, so this is the one way back to
+         *     A boot only ever writes the file when it is absent, so this is the one way back to
          *     the shipped text after an edit. Only ``agents.md`` is written; an ``AGENTS.md`` beside it is left in place, and is not read while
          *     ``agents.md`` exists (``shadows`` names it). Admin only, like every setup route. The tool twin is ``system__reset_prime_instructions``.
          */
@@ -1353,8 +1350,7 @@ export interface paths {
          *     list, because the operator names its models, so it answers 400 here
          *     and the frontend falls back to curated suggestions.
          *
-         *     A credential typed into the draft may hold ``${secret:NAME}`` (spec
-         *     2.4): it is resolved as the caller before the probe reaches upstream,
+         *     A credential typed into the draft may hold ``${secret:NAME}``: it is resolved as the caller before the probe reaches upstream,
          *     the way ``discover_llm_models`` does; a refused name is the
          *     resolution's ``ConfigError`` (naming the secret), and nothing is sent.
          */
@@ -1631,8 +1627,8 @@ export interface paths {
          * Start Toolset Sign In
          * @description Start the caller's own browser sign-in (any full user who may use the toolset), or connect the shared client-credentials one (FULL on
          *     the toolset), which connects at once. A browser sign-in answers the authorize URL and sets the ``primer_mcp_oauth`` cookie, which binds the
-         *     sign-in to this browser: the callback refuses one that does not carry it. Only FULL on the toolset may replace its client registration
-         *     (review finding 1): below it, a start from another address than the registered one is a 409 that names it.
+         *     sign-in to this browser: the callback refuses one that does not carry it. Only FULL on the toolset may replace its client registration:
+         *     below it, a start from another address than the registered one is a 409 that names it.
          */
         post: operations["start_toolset_sign_in_v1_toolsets__toolset_id__oauth_start_post"];
         delete?: never;
@@ -2054,8 +2050,8 @@ export interface paths {
          *     belongs -- this route never receives it over the wire at all, in
          *     either direction.
          *
-         *     The stored password may hold ``${secret:NAME}`` (spec 2.4): the row is
-         *     resolved as its recorded referrer (spec 5.3, the registry's shape)
+         *     The stored password may hold ``${secret:NAME}``: the row is
+         *     resolved as its recorded referrer
          *     BEFORE the probe opens a connection -- a referrer who may not use a
          *     name is the probe's own ``ConfigError`` (naming the secret), and no
          *     connection is opened.
@@ -2774,7 +2770,7 @@ export interface paths {
          * @description Returns ``{"ok": bool, "issues": [...], "warnings": [...]}``.
          *
          *     ``issues`` describe unresolved references on the agent (they make ``ok``
-         *     false). ``warnings`` are things that may work but probably do not (01a10c6b):
+         *     false). ``warnings`` are things that may work but probably do not:
          *     an output cap that fills the model's context window. Does NOT call the live
          *     LLM or toolset providers -- that would belong on a future ``/ready``
          *     endpoint with stronger semantics.
@@ -2942,7 +2938,7 @@ export interface paths {
         /**
          * Read one graph node's model-facing thread within a graph run
          * @description Read one agent node's model-facing thread and its soft-compaction
-         *     edits. Workspace runs only (spec decision 10). The thread lives in the
+         *     edits. Workspace runs only. The thread lives in the
          *     run workspace's state at
          *     ``<state_path>/graphs/<run_id>/nodes/<node_id>/messages.jsonl`` with the
          *     edits beside it in ``context_edits.json``, and a storage-backed
@@ -2979,10 +2975,7 @@ export interface paths {
          *     ``"{base}[{i}]"`` in the state map (``_FanoutInstance.synthesized_id``),
          *     not under its bare graph-definition id -- each live instance is
          *     surfaced as its own row (``node_id="worker[0]"`` etc.), grouped
-         *     under the base node's declared ``kind``, rather than one row per
-         *     graph-definition node that a bare-id lookup would never match (the
-         *     lookup always missed, so every fan-out node showed "pending"
-         *     forever regardless of its real status -- 01a05935 item 1).
+         *     under the base node's declared ``kind``.
          *
          *     Resolution mirrors the graph turn-log routes:
          *     1. ``run_id`` is a WorkspaceSession bound to a graph -> read
@@ -3160,7 +3153,7 @@ export interface paths {
          * Create or replace a document at a path
          * @description Upsert the document at ``(collection_id, path)``.
          *
-         *     Writes the entity + body atomically, then (search on in P1) re-indexes
+         *     Writes the entity + body atomically, then, when search is on, re-indexes
          *     the body via the service's indexer after the write commits. Returns the
          *     stored document metadata.
          */
@@ -3293,7 +3286,7 @@ export interface paths {
         put?: never;
         /**
          * Sync a git-backed collection from its source now (Fetch now)
-         * @description Run one sync inline (spec 3.2) and return the sync report plus the updated collection (its
+         * @description Run one sync inline and return the sync report plus the updated collection (its
          *     ``source.state``). Manual and scheduled syncs of one collection share one in-process lock; a second
          *     sync while one runs answers 409.
          */
@@ -3315,7 +3308,7 @@ export interface paths {
         put?: never;
         /**
          * Push a writable git collection's pending documents back to its source
-         * @description Commit the pending documents of a writable collection and push them (spec 3.4). A read-only
+         * @description Commit the pending documents of a writable collection and push them. A read-only
          *     collection is refused 403 (the git read-only answer); a non-fast-forward push is a 409 conflict that
          *     asks for a sync first; both are RFC 7807 problems.
          */
@@ -3452,8 +3445,7 @@ export interface paths {
          * Start (or restart) the bootstrap pipeline
          * @description Enable semantic search on the system collection and index it.
          *
-         *     S2: the old asynchronous bootstrap pipeline is gone. Enabling writes
-         *     ``indexing`` and starts the embedding pass in the app-owned registry,
+         *     Enabling writes ``indexing`` and starts the embedding pass in the app-owned registry,
          *     so this answers at once and bootstrap_status carries the outcome as
          *     the run lands. A second call while the run goes starts nothing (the
          *     same config) or answers 409 (a different config). The system
@@ -3796,7 +3788,7 @@ export interface paths {
          *
          *     A workspace on an offline machine answers 503 ``machine-offline`` and nothing changes; ``forget`` drops it anyway.
          *
-         *     The caller must own the workspace (P2 Task 2, replacing the old session-rank scan): a stranger answers the missing-row text, a
+         *     The caller must own the workspace: a stranger answers the missing-row text, a
          *     non-owner a 403, and nothing is torn down while the gate refuses.
          */
         delete: operations["delete_workspace_v1_workspaces__workspace_id__delete"];
@@ -3914,8 +3906,7 @@ export interface paths {
          *     stdout/stderr/exit_code. Used by the UI for a hello-world reachability
          *     smoke. The command is parsed into an argv list and run WITHOUT a shell:
          *     the program must be on the allowlist and no argument may carry shell
-         *     syntax (400 otherwise). Before 01a117fd (A-06) only the first token was
-         *     checked and the whole string then ran through a shell.
+         *     syntax (400 otherwise).
          */
         post: operations["diagnostic_workspace_v1_workspaces__workspace_id__diagnostic_post"];
         delete?: never;
@@ -3973,7 +3964,7 @@ export interface paths {
          * @description Get or create the caller's own main operator session on the workspace.
          *
          *     The console asks for it when it opens the default workspace (prime) with no address, and opens the result as a tab only
-         *     when ``created`` is true, so only on the user's first login (pivot plan P2 task 14). The session runs as the caller:
+         *     when ``created`` is true, so only on the user's first login. The session runs as the caller:
          *     ``initiated_by`` carries the caller's role, so an admin's main session clears the admin role floor and a user's does not
          *     (A-20). 201 when this call created the row, 200 when it returned the caller's existing one; ``created`` says the same.
          */
@@ -4023,7 +4014,7 @@ export interface paths {
          *
          *     404 as the session's missing-row text when the caller is a stranger to
          *     the session's workspace, and 403 when the caller holds a level below
-         *     full (P2 Task 3: the session inherits its workspace's access): a delete
+         *     full (the session inherits its workspace's access): a delete
          *     ends a live session and, forced, cancels a running one, so it follows
          *     the Cancel route's gate, decided first as Cancel decides it (whatever
          *     the status), before anything is resolved, written or published.
@@ -4043,7 +4034,7 @@ export interface paths {
          *     the label (the console falls back to the id). Returns the updated
          *     :class:`SessionInfo`.
          *
-         *     Access (P2 Task 3): a rename is a full act in the session's workspace.
+         *     Access: a rename is a full act in the session's workspace.
          */
         patch: operations["rename_session_v1_workspaces__workspace_id__sessions__session_id__patch"];
         trace?: never;
@@ -4063,7 +4054,7 @@ export interface paths {
          *
          *     The summarising call takes seconds and runs OUTSIDE the session's
          *     lifecycle lock; the marker's seq is reserved under it, from a row
-         *     re-read afterwards (S2a PR-5b). A steer that ran a turn and parked
+         *     re-read afterwards. A steer that ran a turn and parked
          *     while the model was working moves ``last_seq`` and sets the park
          *     columns, so the reservation's fence (the route's own idle-unparked
          *     guard plus ``last_seq ==`` the row just re-read) rejects it, nothing
@@ -4093,11 +4084,13 @@ export interface paths {
          *
          *     An idle session switches immediately. A busy one queues the request
          *     and the drain checkpoint applies it before the next turn, so the
-         *     running turn finishes under the binding it started with.
+         *     running turn finishes under the binding it started with. A session
+         *     parked on a round of tool jobs queues it too; a round that waits for
+         *     an approval or an answer is also stopped, so the switch applies.
          *
-         *     Gated like a steer (G3-01 / ticket 01a16a35-a788): the switch
+         *     Gated like a steer: the switch
          *     re-points what the session's next turn runs, so the caller drives
-         *     the creator's automation. Access (P2 Task 3): full on the session's
+         *     the creator's automation. Access: full on the session's
          *     workspace (it inherits its access), before anything is written; a
          *     stranger answers the session's missing-row text, an admin is never
          *     refused. The workspace the URL names is the scope the route reads
@@ -4131,7 +4124,7 @@ export interface paths {
          *     holds): a turn, a park or a flag committed after the read is not written
          *     back over. The mid-turn refusal is decided on the row read, as before.
          *
-         *     Access (P2 Task 3): full on the session's workspace (it inherits its
+         *     Access: full on the session's workspace (it inherits its
          *     access), before the mid-turn refusal.
          */
         put: operations["set_session_response_format_v1_workspaces__workspace_id__sessions__session_id__response_format_put"];
@@ -4163,7 +4156,7 @@ export interface paths {
          *     or parked turn would race the writer that turn is still using, and
          *     the seq the marker names could move underneath it. The marker's seq
          *     is RESERVED under the session's lifecycle lock, from a row re-read
-         *     after the log read (S2a PR-5b): a steer that ran a turn and parked
+         *     after the log read: a steer that ran a turn and parked
          *     in that window moves ``last_seq`` and sets the park columns, so the
          *     reservation's fence (the route's own idle-unparked guard plus
          *     ``last_seq ==`` the row just re-read) rejects it, nothing is written,
@@ -4191,12 +4184,12 @@ export interface paths {
          * Send a message - invoke / steer / resume (auto-wake)
          * @description Send a user message to a session and auto-wake it.
          *
-         *     One input, four behaviours (studio-agents-interact §5.1): a message to
+         *     One input, four behaviours: a message to
          *     a CREATED session invokes it; to a RUNNING/WAITING session it queues as
          *     the next turn (steer); to a PAUSED session it resumes; to an ENDED
          *     session it reopens it as a fresh invocation (divider + run). 409 only
          *     when an ENDED session is non-restartable (workspace_lost/force_deleted).
-         *     Access (P2 Task 3): full on the session's workspace (it inherits its
+         *     Access: full on the session's workspace (it inherits its
          *     access), before anything is routed, written or announced; a stranger
          *     answers the session's missing-row text.
          */
@@ -4218,9 +4211,9 @@ export interface paths {
         put?: never;
         /**
          * Reset an ended session and re-invoke (reset-same-session + wake)
-         * @description Re-open an ENDED session and invoke it (studio-agents-interact §5.3).
+         * @description Re-open an ENDED session and invoke it.
          *
-         *     A person's Restart: it reopens a session an operator cancelled, which no tool call or other message does. Access (P2 Task 3): full on the
+         *     A person's Restart: it reopens a session an operator cancelled, which no tool call or other message does. Access: full on the
          *     session's workspace (it inherits its access), before anything is touched; a stranger answers the session's missing-row text.
          */
         post: operations["restart_session_route_v1_workspaces__workspace_id__sessions__session_id__restart_post"];
@@ -4249,11 +4242,13 @@ export interface paths {
          *     (milliseconds); the flag is the durable one, which the worker re-reads every couple of
          *     seconds while the turn runs (``primer.session.dispatch._INTERRUPT_POLL_S``). So a publish
          *     that fails here is logged and counted but still answers 200: the Stop is delayed, not lost.
-         *     Non-running: 200 no-op. ENDED: 409 (studio-agents-interact §4.4). PARKED (waiting on an
+         *     Non-running: 200 no-op. ENDED: 409. PARKED (waiting on an
          *     approval, an answer or a timer): 409, and nothing is recorded, because no turn is running
          *     and a flag left on the row would kill the continuation after a later decision. RESUMABLE
          *     (the event fired and a worker is resuming the parked turn): 409 as well, with its own
-         *     text, because a graph or subagent resume runs model calls inline. Access (P2 Task 3):
+         *     text, because a graph or subagent resume runs model calls inline. A session parked on a
+         *     round of tool jobs takes the Stop, and its jobs are ended (a graph's round that is
+         *     resumable is refused as resuming). Access:
          *     full on the session's workspace (it inherits its access), before anything is recorded
          *     or published; a stranger answers the session's missing-row text.
          */
@@ -4277,8 +4272,7 @@ export interface paths {
          * Attach a client to a session (also the heartbeat)
          * @description Register (or refresh) a live client attachment for this session.
          *
-         *     Turns STARTED while an attachment is live carry the client toolset
-         *     (S3 spec section 4). ``attached_seq`` is the replay fence the caller
+         *     Turns STARTED while an attachment is live carry the client toolset. ``attached_seq`` is the replay fence the caller
          *     must apply to delivery records: execute above it, render at or below.
          */
         post: operations["attach_session_v1_workspaces__workspace_id__sessions__session_id__attach_post"];
@@ -4306,10 +4300,8 @@ export interface paths {
          * Dismiss one queued follow-up steer
          * @description Drop a queued steer before a turn realizes it.
          *
-         *     The console has offered this dismiss since the flag day (a failed
-         *     turn otherwise leaves the queued follow-up parked forever), but the
-         *     route never existed: the X on a queued chip threw client-side and
-         *     the row was undismissable (BDD round 2, 2026-08-24).
+         *     After a failed turn a queued follow-up would otherwise stay parked
+         *     for good.
          */
         delete: operations["dismiss_pending_message_v1_workspaces__workspace_id__sessions__session_id__pending_messages__pending_id__delete"];
         options?: never;
@@ -4560,11 +4552,12 @@ export interface paths {
          *     ``"ask"`` (``ask_user``), and ``"parked"`` (everything else parked
          *     pending a human -- ``watch_files``, ``sleep``, etc).
          *
-         *     Only sessions with ``parked_status == "parked"`` are included. Items are
+         *     One item per open request: a session parked on several has several, and
+         *     one that only waits for running jobs has none. Items are
          *     ordered newest-first by the same timestamp exposed as ``created_at`` and
          *     capped at ``limit`` (default 100); ``total`` reports the full matching
          *     count regardless of the cap. A non-admin sees only the sessions of
-         *     workspaces they read (access-control P2 Task 5): the filter is part of
+         *     workspaces they read: the filter is part of
          *     the query, so ``total`` counts what they may read.
          */
         get: operations["list_pending_attention_v1_yields_pending_get"];
@@ -4613,15 +4606,14 @@ export interface paths {
          *     * 409 when the session is ENDED.
          *     * 404 when the session's workspace is the caller's missing-row text (a
          *       stranger to it), and 403 when the caller holds a level below full
-         *       (P2 Task 3: the session inherits its workspace's access), before
+         *       (the session inherits its workspace's access), before
          *       anything is written.
          *
          *     Delegates to :func:`primer.workspace.session_factory.resume_session`, the
-         *     one path the ``resume_workspace_session`` tool takes too (ticket
-         *     01a16d3c-9984); its docstring holds the write's fencing.
+         *     one path the ``resume_workspace_session`` tool takes too; its docstring holds the write's fencing.
          *
-         *     Access (P2 Task 3): a resume is a full act in the session's workspace,
-         *     which the session inherits; the rank floor under it is gone.
+         *     Access: a resume is a full act in the session's workspace,
+         *     which the session inherits.
          */
         post: operations["resume_session_v1_workspaces__workspace_id__sessions__session_id__resume_post"];
         delete?: never;
@@ -4669,20 +4661,19 @@ export interface paths {
          *       return - the worker observes the flag at the next turn boundary: a
          *       turn not yet started goes PAUSED without running, and a turn in
          *       flight finishes and leaves the row PAUSED with the flag still set
-         *       (ticket 01a16d9f; an autonomous session whose turn ends it still
+         *       (an autonomous session whose turn ends it still
          *       ends).
          *     * 409 when the session is already ENDED.
          *     * 404 as the session's missing-row text when the caller is a stranger
          *       to its workspace, and 403 when the caller holds a level below full
-         *       (P2 Task 3: the session inherits its workspace's access), before
+         *       (the session inherits its workspace's access), before
          *       anything is written: a pause stops a run the caller may not drive.
          *
          *     Delegates to :func:`primer.workspace.session_factory.pause_session`, the
-         *     one path the ``pause_workspace_session`` tool takes too (ticket
-         *     01a16d3c-9984).
+         *     one path the ``pause_workspace_session`` tool takes too.
          *
-         *     Access (P2 Task 3): a pause is a full act in the session's workspace,
-         *     which the session inherits; the rank floor under it is gone.
+         *     Access: a pause is a full act in the session's workspace,
+         *     which the session inherits.
          */
         post: operations["pause_session_v1_workspaces__workspace_id__sessions__session_id__pause_post"];
         delete?: never;
@@ -4715,15 +4706,15 @@ export interface paths {
          *     * 409 when the session is already ENDED.
          *     * 404 as the session's missing-row text when the caller is a stranger
          *       to its workspace, and 403 when the caller holds a level below full
-         *       (P2 Task 3: the session inherits its workspace's access), before
+         *       (the session inherits its workspace's access), before
          *       anything is written.
          *
          *     Delegates to :func:`primer.workspace.session_factory.cancel_session`
          *     so the REST route and the ``cancel_workspace_session`` MCP tool share
          *     one canonical path.
          *
-         *     Access (P2 Task 3): a cancel is a full act in the session's workspace,
-         *     which the session inherits; the rank floor under it is gone.
+         *     Access: a cancel is a full act in the session's workspace,
+         *     which the session inherits.
          */
         post: operations["cancel_session_v1_workspaces__workspace_id__sessions__session_id__cancel_post"];
         delete?: never;
@@ -4743,7 +4734,7 @@ export interface paths {
          * List sessions across workspaces (optionally filtered)
          * @description List sessions across workspaces, optionally filtered.
          *
-         *     Per spec §11.2. When no filter query params are supplied, falls
+         *     When no filter query params are supplied, falls
          *     back to a plain paginated list. When any filter is supplied, builds
          *     an AND-joined predicate and dispatches to :meth:`Storage.find`.
          */
@@ -4788,9 +4779,9 @@ export interface paths {
          *     deliberately including sessions whose workspace was later destroyed
          *     (``ended_reason="workspace_lost"``/``"failed"``), a tombstone an
          *     audit caller may want. This route exists because the palette/rail
-         *     "recent sessions" feed is NOT that caller: surfacing tombstoned
-         *     sessions with no workspace/agent context made rows indistinguishable
-         *     ("triplicate 'main' rows", uiv2 Phase-2 finding). Excludes any
+         *     "recent sessions" feed is NOT that caller: tombstoned
+         *     sessions carry no workspace/agent context, so their rows could not
+         *     be told apart. Excludes any
          *     session whose workspace_id no longer names a live workspace, resolves
          *     workspace_name via a read-time join (no denormalization), and orders
          *     by last_activity_at desc.
@@ -4843,7 +4834,7 @@ export interface paths {
          *     workspace runtime's :meth:`read_file`. Pagination is offset-based;
          *     ``since_seq`` skips events with ``seq <= since_seq`` so polling
          *     clients can ask for "everything new since the last frame".
-         *     Access (P2 Task 3): the session inherits its workspace's access; a
+         *     Access: the session inherits its workspace's access; a
          *     stranger answers the session's missing-row text.
          */
         get: operations["get_session_turn_log_v1_sessions__session_id__turn_log_get"];
@@ -4870,7 +4861,7 @@ export interface paths {
          *     can render the output of a finished run. Reuses the generic JSONL reader; a missing
          *     file or absent workspace yields an empty log rather than a 5xx.
          *
-         *     Access (P2 Task 3): the session inherits its workspace's access; a
+         *     Access: the session inherits its workspace's access; a
          *     stranger answers the session's missing-row text.
          */
         get: operations["get_session_messages_v1_sessions__session_id__messages_get"];
@@ -4905,7 +4896,7 @@ export interface paths {
          *     a turn_no already in circulation; the response echoes the window's
          *     ``terminal_seq`` for callers that want to re-resolve it. Works on any
          *     historical session.
-         *     Access (P2 Task 3): the session inherits its workspace's access; a
+         *     Access: the session inherits its workspace's access; a
          *     stranger answers the session's missing-row text.
          */
         get: operations["get_session_turn_timeline_v1_sessions__session_id__turns__turn_no__timeline_get"];
@@ -4929,7 +4920,7 @@ export interface paths {
          * @description The canvas of a session; a session without one has the empty canvas (reading never creates it, nor marks an event read).
          *
          *     The JSON view carries the values and the newest events WITH what the users entered: the canvas is part of the shared session read
-         *     (see the module docstring). Access (P2 Task 3): reading it needs read on the session's workspace; a stranger answers the
+         *     (see the module docstring). Access: reading it needs read on the session's workspace; a stranger answers the
          *     session's missing-row text.
          */
         get: operations["get_canvas_v1_workspaces__workspace_id__sessions__session_id__canvas_get"];
@@ -4937,7 +4928,7 @@ export interface paths {
         post?: never;
         /**
          * Clear a session's canvas
-         * @description Empty the canvas (an operator's ``clear`` batch). Full on the session's workspace (P2 Task 3) before anything is written.
+         * @description Empty the canvas (an operator's ``clear`` batch). Full on the session's workspace before anything is written.
          */
         delete: operations["clear_canvas_v1_workspaces__workspace_id__sessions__session_id__canvas_delete"];
         options?: never;
@@ -4958,7 +4949,7 @@ export interface paths {
          * Apply an operator's batch to a session's canvas
          * @description Apply ``source`` or ``ops`` as one atomic batch (source ``operator``, by the caller). 422 ``canvas_invalid`` names every bad line
          *     or op and applies nothing; 409 ``canvas_rev_conflict`` when ``base_rev`` is stale, with the users' changes since; full on the
-         *     session's workspace (P2 Task 3) before anything is read or written.
+         *     session's workspace before anything is read or written.
          */
         post: operations["apply_canvas_ops_v1_workspaces__workspace_id__sessions__session_id__canvas_ops_post"];
         delete?: never;
@@ -4980,7 +4971,7 @@ export interface paths {
          * Record a person's click or choice on a session's canvas
          * @description Record what a person did and deliver it to the agent by the session's state (``wait``, ``woken``, ``queued`` or ``recorded``).
          *
-         *     A click drives the session like a steer, so the access gate comes first (full on the session's workspace, P2 Task 3), then an ENDED session is refused
+         *     A click drives the session like a steer, so the access gate comes first (full on the session's workspace), then an ENDED session is refused
          *     (409 ``session_ended``) before anything is recorded. A refused event is 422 with its ``code`` (``unknown_element``,
          *     ``kind_not_allowed``, ``invalid_value``, ``element_disabled``) or 429 (``rate_limited``: the waking events of a minute;
          *     ``silent_rate_limited``: the others), and nothing is recorded. The body is bounded before it is read (413).
@@ -5100,12 +5091,12 @@ export interface paths {
          *     entry whose own kind is ``_approval`` is judged (an agent's ``ask_user`` yield or an external wait is cancelled by its owner as
          *     before). A park that claims to be an approval but resolves to no entry is admin-only.
          *
-         *     Every cancel, of any yield, first passes the access gate (P2 Task 3): full on the
+         *     Every cancel, of any yield, first passes the access gate: full on the
          *     workspace the session lives in (it inherits its access), whatever an approval's spec
          *     admits. A cancel is the person's input into the run: the
          *     tool's result carries their ``reason`` and the turn goes on, so a Skip of an ``ask_user`` answers it and a Skip of an approval rejects it.
          *
-         *     Distinct from cancel-session (§9.2 of the spec): the tool's
+         *     Distinct from cancel-session: the tool's
          *     resume hook IS called with a :class:`YieldCancelled` payload and
          *     the agent's turn continues. If the session is already terminating
          *     via cancel-session (``cancel_requested=True``), this endpoint
@@ -5133,7 +5124,7 @@ export interface paths {
          *     The default is the waiting waits - what the console's panel lists - and
          *     ``?state=`` one of the other states (``fired``, ``timed_out``,
          *     ``cancelled``) for the record of waits that are over. Both are full on
-         *     the workspace the session lives in (the yields cancel rule, P2 Task 3):
+         *     the workspace the session lives in (the yields cancel rule):
          *     a stranger answers the session's missing-row text.
          */
         get: operations["get_session_waits_v1_sessions__session_id__waits_get"];
@@ -5162,7 +5153,7 @@ export interface paths {
          *     record keeps the reason as the end note. A wait that is not waiting any
          *     more (it fired, timed out or was cancelled first) answers 409; a wait
          *     that is not the session's - and an unknown id - answers 404. Full on the
-         *     workspace the session lives in (the yields cancel rule, P2 Task 3).
+         *     workspace the session lives in (the yields cancel rule).
          */
         post: operations["post_cancel_wait_v1_sessions__session_id__waits__wait_id__cancel_post"];
         delete?: never;
@@ -5713,8 +5704,7 @@ export interface paths {
          * Poll one webhook delivery for its result
          * @description Return a delivery's status and, once complete, its run results.
          *
-         *     Same capability token and same per-token rate-limit bucket as the POST
-         *     (S6 section 4), so a caller that received a 202 can finish the exchange
+         *     Same capability token and same per-token rate-limit bucket as the POST, so a caller that received a 202 can finish the exchange
          *     with the credentials it already has.
          */
         get: operations["get_webhook_delivery_v1_webhooks__token__deliveries__delivery_id__get"];
@@ -5812,7 +5802,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a user account
-         * @description Delete an account, handing over what it owned (access-control Phase 6 Task 1).
+         * @description Delete an account, handing over what it owned.
          *
          *     The sequence is idempotent: the last-admin guard, then the account is disabled (new requests refused, sessions ended), then its sharing is
          *     handed over (:func:`primer.access.lifecycle.hand_over`: sole-owned rows to the deleting admin, its grants dropped everywhere, the triggers that run as
@@ -6007,15 +5997,15 @@ export interface components {
     schemas: {
         /**
          * Access
-         * @description Ownership and sharing for one entity row (spec 6.1).
+         * @description Ownership and sharing for one entity row.
          *
          *     ``owners``: user ids, several allowed; the creator starts as the sole
          *     owner. ``grants``: user id to level for shared access (``read`` or
          *     ``full``; an entity is never granted ``owner``). ``public`` opens
-         *     read access to every full user (spec 6.2: public always means read);
+         *     read access to every full user (public always means read);
          *     ``public_tools`` marks individual tools of a toolset as publicly
-         *     usable (Phase 4's tool_is_public) without exposing the row itself.
-         *     ``members`` is derived and indexed (Task 4's GIN index): it carries a
+         *     usable without exposing the row itself.
+         *     ``members`` is derived and indexed: it carries a
          *     ``u:<id>`` token for every owner and grantee and ``public`` when the
          *     row is publicly visible, which is what the list predicate matches.
          *     ``rev`` counts sharing changes; it is the compare-and-set guard of
@@ -6057,7 +6047,7 @@ export interface components {
         };
         /**
          * AccessLevel
-         * @description The three access levels, ordered by privilege (spec 6.2).
+         * @description The three access levels, ordered by privilege.
          * @enum {string}
          */
         AccessLevel: "read" | "full" | "owner";
@@ -6618,7 +6608,7 @@ export interface components {
         };
         /**
          * ApproverSpec
-         * @description Who may decide a gated call (2026-08-23 three-view wiring, P6).
+         * @description Who may decide a gated call.
          *
          *     ``anyone`` is the default and the historical behaviour. ``roles``
          *     admits any caller whose role is listed; ``users`` admits the named
@@ -6669,7 +6659,7 @@ export interface components {
             config?: components["schemas"]["DbArtifactConfig"] | components["schemas"]["FilesystemArtifactConfig"] | components["schemas"]["S3ArtifactConfig"];
             /**
              * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
              */
             secret_referrer?: string | null;
         };
@@ -6796,12 +6786,12 @@ export interface components {
             must_change_password: boolean;
             /**
              * Default Workspace Id
-             * @description The caller's own default workspace (access-control spec 6.7): the private workspace a full user gets at their first sign-in. For an auth-disabled install, the install-wide default. Unset when signed out, for a restricted user, and for an API token's owner who has not signed in yet.
+             * @description The caller's own default workspace: the private workspace a full user gets at their first sign-in. For an auth-disabled install, the install-wide default. Unset when signed out, for a restricted user, and for an API token's owner who has not signed in yet.
              */
             default_workspace_id?: string | null;
             /**
              * Setup Complete
-             * @description True when this install is configured: an LLM provider, a model profile, and the S5 seeded objects all exist. Derived live; there is no stamp.
+             * @description True when this install is configured: an LLM provider, a model profile, and the seeded objects all exist. Derived live; there is no stamp.
              * @default false
              */
             setup_complete: boolean;
@@ -6929,7 +6919,7 @@ export interface components {
         CancelYieldedToolBody: {
             /**
              * Gate Id
-             * @description The ``gate_id`` the pending response served for the approval or ask_user prompt this cancels (C-033). Optional while clients catch up; a cancel naming a gate that is no longer the pending one is a 409 ``approval_stale`` and publishes nothing. A yield that is not a human gate (sleep, watch_files) has no gate id, so a cancel that names one is a mismatch and is refused the same way (409 ``approval_stale``).
+             * @description The ``gate_id`` the pending response served for the approval or ask_user prompt this cancels. Optional while clients catch up; a cancel naming a gate that is no longer the pending one is a 409 ``approval_stale`` and publishes nothing. A yield that is not a human gate (sleep, watch_files) has no gate id, so a cancel that names one is a mismatch and is refused the same way (409 ``approval_stale``).
              */
             gate_id?: string | null;
             /**
@@ -7307,7 +7297,7 @@ export interface components {
             config?: components["schemas"]["SlackChannelConfig"] | components["schemas"]["DiscordChannelConfig"] | components["schemas"]["TelegramChannelConfig"];
             /**
              * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
              */
             secret_referrer?: string | null;
         };
@@ -7331,7 +7321,7 @@ export interface components {
             config: components["schemas"]["SlackChannelProviderConfig"] | components["schemas"]["TelegramChannelProviderConfig"] | components["schemas"]["DiscordChannelProviderConfig"];
             /**
              * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
              */
             secret_referrer?: string | null;
         };
@@ -7446,7 +7436,7 @@ export interface components {
          * Collection
          * @description A wiki of pure-text documents; optionally vectorised via `search`.
          *
-         *     Owned (access-control spec 6.2): read = read and search its documents, full = write them, owner = delete, share,
+         *     Owned: read = read and search its documents, full = write them, owner = delete, share,
          *     enable or disable search. Its documents carry no access of their own; they inherit the collection's.
          */
         Collection: {
@@ -7470,11 +7460,11 @@ export interface components {
              * @default false
              */
             system: boolean;
-            /** @description When set, the documents mirror this git repository: a sync maps the repo tree onto the document tree (spec 3.1). Set at creation; the kind cannot change later. A collection without a source behaves exactly as before. */
+            /** @description When set, the documents mirror this git repository: a sync maps the repo tree onto the document tree. Set at creation; the kind cannot change later. A collection without a source holds only what is written into it. */
             source?: components["schemas"]["CollectionSource"] | null;
             /**
              * Next Fire At
-             * @description Next scheduled sync of the git source (spec 3.2). Platform-managed by the COLLECTION_SYNC claim lease the trigger pattern arms on creation and re-arms on each release; None = nothing scheduled. Never client-set.
+             * @description Next scheduled sync of the git source. Platform-managed by the COLLECTION_SYNC claim lease the trigger pattern arms on creation and re-arms on each release; None = nothing scheduled. Never client-set.
              */
             next_fire_at?: string | null;
         };
@@ -7564,7 +7554,7 @@ export interface components {
         };
         /**
          * CollectionSource
-         * @description Where a collection's documents come from: a git repository (spec 3.1).
+         * @description Where a collection's documents come from: a git repository.
          *
          *     Set at creation; the kind cannot change later. ``state`` is
          *     platform-managed (the sync engine writes it).
@@ -7626,7 +7616,7 @@ export interface components {
             push_mode?: ("direct" | "pull_request") | null;
             /**
              * Reserved Prefixes
-             * @description Document path prefixes the sync never deletes or rewrites and the push never sends (spec 4.2): documents the platform itself generates inside the collection, outside the repository's tree. A prefix reserves its own path and every path below it.
+             * @description Document path prefixes the sync never deletes or rewrites and the push never sends: documents the platform itself generates inside the collection, outside the repository's tree. A prefix reserves its own path and every path below it.
              */
             reserved_prefixes?: string[];
             /** @description Read-only sync state, written by the sync engine. */
@@ -7810,7 +7800,7 @@ export interface components {
          * @description Container template variant: owns image, cpu/mem and mounts.
          *
          *     Image is expected to derive from a primer-runtime base; the platform
-         *     reaches the runtime via WSSandbox + RuntimeClient (Phase 5/6 work).
+         *     reaches the runtime via WSSandbox + RuntimeClient.
          *     When a template names no image it is :data:`DOCKER_RUNTIME_IMAGE`.
          */
         ContainerTemplateConfig: {
@@ -7956,7 +7946,7 @@ export interface components {
             limits: components["schemas"]["Limits"];
             /**
              * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
              */
             secret_referrer?: string | null;
         };
@@ -7991,7 +7981,7 @@ export interface components {
             cursor?: string | null;
             /**
              * Length
-             * @description Maximum number of items to return (1..200, spec §4).
+             * @description Maximum number of items to return (1..200).
              */
             length: number;
         };
@@ -8257,7 +8247,7 @@ export interface components {
             limits: components["schemas"]["Limits"];
             /**
              * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
              */
             secret_referrer?: string | null;
         };
@@ -8539,7 +8529,7 @@ export interface components {
          * FanOutSpec
          * @description One downstream-target configuration on a `_FanOutNode`.
          *
-         *     Spec B §1.1. Three kinds:
+         *     Three kinds:
          *     - ``broadcast`` produces N synthesized instances of one target.
          *     - ``tee`` runs each named target once with the FanOut's input.
          *     - ``map`` parses a source list and runs one instance per item.
@@ -8946,7 +8936,7 @@ export interface components {
             scheduler: components["schemas"]["SchedulerHealth"];
             /** @description In-flight + capacity + metrics of the worker pool. */
             worker_pool: components["schemas"]["WorkerPoolHealth"];
-            /** @description The local-provider workspace rule (ticket 01a1072f). Null when this process has no workspace registry to ask. */
+            /** @description The local-provider workspace rule. Null when this process has no workspace registry to ask. */
             workspaces?: components["schemas"]["WorkspacesHealth"] | null;
         };
         /**
@@ -8992,7 +8982,7 @@ export interface components {
             url: string;
             /**
              * Headers
-             * @description HTTP headers to include on every request to the MCP server (e.g. Authorization). Values are secrets (they routinely carry bearer tokens): they are masked on every API read path and only unwrapped when the request is issued, except that a value that is exactly one ${secret:NAME} reference is served as that reference (spec 5.5).
+             * @description HTTP headers to include on every request to the MCP server (e.g. Authorization). Values are secrets (they routinely carry bearer tokens): they are masked on every API read path and only unwrapped when the request is issued, except that a value that is exactly one ${secret:NAME} reference is served as that reference.
              */
             headers?: {
                 [key: string]: string;
@@ -9277,7 +9267,7 @@ export interface components {
         };
         /**
          * K8sGpu
-         * @description GPUs for the workspace container (platform revamp 2026-10).
+         * @description GPUs for the workspace container.
          *
          *     The manifest builder adds ``{resource_name: str(count)}`` to the container's resource requests and limits (an
          *     extended resource has to be requested and limited at the same value).
@@ -9386,7 +9376,7 @@ export interface components {
         };
         /**
          * K8sToleration
-         * @description One pod toleration (platform revamp 2026-10), written to ``spec.tolerations`` by the manifest builder.
+         * @description One pod toleration, written to ``spec.tolerations`` by the manifest builder.
          *
          *     The two rules Kubernetes itself enforces: ``Exists`` takes no value, and a toleration with no key must use
          *     ``Exists`` (it then matches every taint). ``key`` and ``value`` are label-shaped.
@@ -9653,7 +9643,7 @@ export interface components {
             limits: components["schemas"]["Limits"];
             /**
              * Last Probe At
-             * @description UTC instant of the most recent real connectivity probe (discover_saved_llm_models success or failure). None means never probed - the console shows no probe badge at all rather than a stale/misleading one, and this is also what a row persisted before this field existed reads back as (platform wave P2, #4/#5).
+             * @description UTC instant of the most recent real connectivity probe (discover_saved_llm_models success or failure). None means never probed - the console shows no probe badge at all rather than a stale/misleading one, and this is also what a row persisted before this field existed reads back as.
              */
             last_probe_at?: string | null;
             /**
@@ -9669,7 +9659,7 @@ export interface components {
             last_error?: string | null;
             /**
              * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
              */
             secret_referrer?: string | null;
         };
@@ -9690,7 +9680,7 @@ export interface components {
          *     ``path``. The directory is created with mode 0o700 on first use.
          *     Multiple LanceDB SSPs can coexist as long as they use different
          *     paths. Single-process write-safe; multi-process primer-api +
-         *     primer-worker against the same path is out of scope (spec §9).
+         *     primer-worker against the same path is out of scope.
          */
         LanceConfig: {
             /**
@@ -9842,7 +9832,7 @@ export interface components {
             kind: "local";
             /**
              * Privileged
-             * @description Admin-only (spec 2026-12-09-sandboxed-workspace-exec, 5.3): when true the workspace's exec, init and terminal commands run unwrapped, exactly as before the sandbox; when false (default) they run under the platform sandbox (spec section 5.2). A non-admin cannot set it, and a template that holds it is admin-only to update and delete (primer.workspace.template_privilege).
+             * @description Admin-only: when true the workspace's exec, init and terminal commands run outside the platform sandbox; when false (default) they run under the platform sandbox. A non-admin cannot set it, and a template that holds it is admin-only to update and delete (primer.workspace.template_privilege).
              * @default false
              */
             privileged: boolean;
@@ -9932,7 +9922,7 @@ export interface components {
         };
         /**
          * MachineKind
-         * @description One backend kind as a remote machine's own runner reports it (spec 5.1, part of ``RunnerReport.kinds``).
+         * @description One backend kind as a remote machine's own runner reports it (part of ``RunnerReport.kinds``).
          *
          *     Untrusted input: the runner is a separate process on someone else's machine, so every field is validated and
          *     ``reason`` is capped rather than shown verbatim without a bound.
@@ -9987,7 +9977,7 @@ export interface components {
          *
          *     Never persisted. The status says the same (201 created, 200 found), but a client that reads only the body (the console's
          *     ``apiFetch``) needs it in the body: the console opens the main session on a user's first login only, when ``created`` is
-         *     true (pivot plan P2 task 14, lead ruling), never on a later load.
+         *     true, never on a later load.
          */
         MainSessionOut: {
             /**
@@ -10033,12 +10023,12 @@ export interface components {
             };
             /**
              * Autonomous
-             * @description Interactive-vs-autonomous control signal (studio-agents-interact §8.1). None => derive from binding kind (graph ⇒ autonomous, agent ⇒ interactive). True marks an agent self-driving loop as autonomous; False forces interactive. Read via primer.session.autonomy.session_is_autonomous.
+             * @description Interactive-vs-autonomous control signal. None => derive from binding kind (graph ⇒ autonomous, agent ⇒ interactive). True marks an agent self-driving loop as autonomous; False forces interactive. Read via primer.session.autonomy.session_is_autonomous.
              */
             autonomous?: boolean | null;
-            /** @description Persisted projection of the Principal that created this session (§8.2). Read back on worker/scheduler resume to populate ctx.identity so the originating identity survives the async boundary. None on historical rows -> readers fall back to the system principal (PrincipalRef.system()). */
+            /** @description Persisted projection of the Principal that created this session. Read back on worker/scheduler resume to populate ctx.identity so the originating identity survives the async boundary. None on historical rows -> readers fall back to the system principal (PrincipalRef.system()). */
             initiated_by?: components["schemas"]["PrincipalRef"] | null;
-            /** @description The person whose input started the turn this session runs as (access-control spec §13 Q1): written by the wake that arms the turn, and by a resume of a session that never ran a turn. A turn runs as this person (re-ranked by resolve_run_principal); a resume of a parked turn keeps it. None on historical rows and on a session that never ran a turn -> readers fall back to initiated_by. */
+            /** @description The person whose input started the turn this session runs as: written by the wake that arms the turn, and by a resume of a session that never ran a turn. A turn runs as this person (re-ranked by resolve_run_principal); a resume of a parked turn keeps it. None on historical rows and on a session that never ran a turn -> readers fall back to initiated_by. */
             turn_person?: components["schemas"]["PrincipalRef"] | null;
             /**
              * Created At
@@ -10073,7 +10063,7 @@ export interface components {
             completed_turn_no?: number | null;
             /**
              * Resumed Park At
-             * @description The ``parked_at`` of the park whose resume handler last CONTINUED the turn: its effects (the reply injected, the TOOL_RESULT record appended, an approved tool run) are all committed. Written by ``inject_resume_and_continue`` after those effects and BEFORE the release whose transaction clears the park, as one field-scoped write fenced on the park it names (``parked_at`` unchanged and ``parked_status`` still ``resumable``). Cleared by nothing: a later park stamps a new ``parked_at``, so a marker that differs from the row's ``parked_at`` names an older park and means nothing. A claim that finds the two equal knows the resume was applied and its release never committed (abandoned or rolled back): the pool's resume branch does not run the handler again, and its own release clears the park and applies the lost ``turn_no`` bump. Only the continue path writes it: a handler that re-parks (ticket 01a1206e-0acc), ends the session or fails leaves it alone. A whole-document writer that read the row before the marker was written drops it. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
+             * @description The ``parked_at`` of the park whose resume handler last CONTINUED the turn: its effects (the reply injected, the TOOL_RESULT record appended, an approved tool run) are all committed. Written by ``inject_resume_and_continue`` after those effects and BEFORE the release whose transaction clears the park, as one field-scoped write fenced on the park it names (``parked_at`` unchanged and ``parked_status`` still ``resumable``). Cleared by nothing: a later park stamps a new ``parked_at``, so a marker that differs from the row's ``parked_at`` names an older park and means nothing. A claim that finds the two equal knows the resume was applied and its release never committed (abandoned or rolled back): the pool's resume branch does not run the handler again, and its own release clears the park and applies the lost ``turn_no`` bump. Only the continue path writes it: a handler that re-parks, ends the session or fails leaves it alone. A whole-document writer that read the row before the marker was written drops it. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
              */
             resumed_park_at?: string | null;
             /**
@@ -10103,13 +10093,13 @@ export interface components {
             cancel_requested: boolean;
             /**
              * Interrupt Requested
-             * @description Set by POST .../interrupt (Stop). The worker running the turn stops it at its next wait for the model (the first token, or between chunks; a tool call that is already running finishes first) and transitions the session to WAITING (alive/idle) instead of ENDED, so the user can keep chatting (studio-agents-interact §4.4). The worker learns of it from a bus message and, as a durable fallback, by re-reading this flag every couple of seconds while the turn runs. Never set on a parked session (the route refuses it), and cleared by the worker, by resuming a park, and by a human's later message.
+             * @description Set by POST .../interrupt (Stop). The worker running the turn stops it at its next wait for the model (the first token, or between chunks; a tool call that is already running finishes first) and transitions the session to WAITING (alive/idle) instead of ENDED, so the user can keep chatting. The worker learns of it from a bus message and, as a durable fallback, by re-reading this flag every couple of seconds while the turn runs. Never set on a parked session (the route refuses it), and cleared by the worker, by resuming a park, and by a human's later message.
              * @default false
              */
             interrupt_requested: boolean;
             /**
              * Workspace Refusal
-             * @description Why this session's turn could not run: the deployment REFUSES its workspace (a workspace on a local provider where the topology forbids one, ticket 01a1072f). Written when a turn meets the refusal, which pauses the session instead of ending it, and cleared when a turn starts or the session is resumed. The text lives on the row because messages.jsonl lives INSIDE the refused workspace and cannot be written. A refused session is intact and resumable once its workspace moves to a docker or kubernetes provider; it is never workspace_lost. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
+             * @description Why this session's turn could not run: the deployment REFUSES its workspace (a workspace on a local provider where the topology forbids one). Written when a turn meets the refusal, which pauses the session instead of ending it, and cleared when a turn starts or the session is resumed. The text lives on the row because messages.jsonl lives INSIDE the refused workspace and cannot be written. A refused session is intact and resumable once its workspace moves to a docker or kubernetes provider; it is never workspace_lost. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
              */
             workspace_refusal?: string | null;
             /** @description Set when the session's last turn FAILED, with the failure's code and time; cleared when the next turn starts and when a session is reopened. It is how a row that is not ended still says that the turn it rests after failed: a failed turn does not bump ``turn_no`` and its release drops the lease, so without it a resting session whose first turn failed looks like one that never started (the stuck-session sweeper reads it for that, for a WAITING row only), and the console reads it for its failed-turn indicator. Written ONLY by the exception exit of a turn (``_end_turn_failed``) with one field-scoped patch: a failure that never reaches it does not set it (``build_executor`` failing, a clean completion that maps to ``failed`` such as ``Done(stop_reason='error')`` or ``graph_failed``, a resume hook that failed), so an absent value does not mean the last turn succeeded. Additive/optional, no migration: a row without it reads None, and an older build ignores the key. */
@@ -10141,7 +10131,7 @@ export interface components {
             parked_at?: string | null;
             /**
              * Parked State
-             * @description Opaque blob carrying the in-progress turn state (LLM message history, pending tool_call_id, tool name, yield resume_metadata, and on resume the merged resume_event_payload). Shape documented in spec §5.2.
+             * @description Opaque blob carrying the in-progress turn state (LLM message history, pending tool_call_id, tool name, yield resume_metadata, and on resume the merged resume_event_payload).
              */
             parked_state?: {
                 [key: string]: unknown;
@@ -10191,14 +10181,14 @@ export interface components {
             next_unprocessed_seq: number;
             /**
              * Turn Status
-             * @description Lifecycle state of the FIFO queue + worker claim. ``idle`` means no pending work.  ``arming`` means a wake has decided the next turn (one conditional write, audit G7-03) and is writing its message: the session is busy to every other wake, and nothing claims or re-arms it until the wake promotes it.  ``claimable`` means a user instruction has landed (or a parked session just became resumable) and a worker should pick the session up. ``running`` means a worker holds the claim and is actively processing.  Orthogonal to :attr:`parked_status` - a claimed session that parks on a yielding tool keeps ``turn_status`` where it is while ``parked_status`` flips.
+             * @description Lifecycle state of the FIFO queue + worker claim. ``idle`` means no pending work.  ``arming`` means a wake has decided the next turn (one conditional write) and is writing its message: the session is busy to every other wake, and nothing claims or re-arms it until the wake promotes it.  ``claimable`` means a user instruction has landed (or a parked session just became resumable) and a worker should pick the session up. ``running`` means a worker holds the claim and is actively processing.  Orthogonal to :attr:`parked_status` - a claimed session that parks on a yielding tool keeps ``turn_status`` where it is while ``parked_status`` flips.
              * @default idle
              * @enum {string}
              */
             turn_status: "idle" | "arming" | "claimable" | "running";
             /**
              * Armed At
-             * @description When a wake took the turn as ``arming`` (audit G7-03): the wake's own stamp, which fences its promotion to ``claimable`` and its give-back, and which the session-messaging sweep ages to tell a wake that died from one still writing its message. None whenever ``turn_status`` is not ``arming``. Additive, no migration.
+             * @description When a wake took the turn as ``arming``: the wake's own stamp, which fences its promotion to ``claimable`` and its give-back, and which the session-messaging sweep ages to tell a wake that died from one still writing its message. None whenever ``turn_status`` is not ``arming``. Additive, no migration.
              */
             armed_at?: string | null;
             /**
@@ -10238,66 +10228,17 @@ export interface components {
             created: boolean;
             /**
              * Session State
-             * @description One served truth, derived from the three stored axes.
+             * @description One served state, derived from ``status``, ``parked_status`` and ``turn_status`` on every read.
              *
-             *     The stored axes (``status``, ``parked_status``, ``turn_status``)
-             *     stay exactly as they are - three separate columns, unchanged
-             *     write paths - this is purely a read-time projection, computed
-             *     fresh on every serialisation, never stored, never accepted as
-             *     input (a bare ``@property`` under ``@computed_field`` has no
-             *     setter, so passing ``session_state=`` into the constructor raises
-             *     same as any other unknown kwarg). Because it lives on
-             *     WorkspaceSession itself rather than a response subclass, every
-             *     route that serialises a WorkspaceSession (or a subclass like
-             *     SessionDetail) gets it automatically - no per-route wiring, no
-             *     route that could forget to add it.
+             *     Never stored and never accepted as input. The first rule that matches wins:
              *
-             *     Precedence (checked in this order - see each branch for why):
-             *     1. ``status == ENDED`` -> "ended". Terminal; nothing else matters
-             *        once true.
-             *     2. ``parked_status in ("parked", "resumable")`` -> "parked".
-             *        Checked before turn_status because the park write and the
-             *        turn_status="idle" cleanup write are NOT atomic with each
-             *        other (dispatch.run_one_session_turn's YieldToWorker branch
-             *        writes the park columns; the streaming-phase `finally` clears
-             *        turn_status moments later) - a reader could observe
-             *        turn_status still "running" for a session that has already
-             *        parked. Parked is the more specific/accurate transient truth.
-             *     3. ``turn_status == "running"`` -> "running". The real signal
-             *        introduced - see that field's own docstring for
-             *        why this used to always read "idle" here instead.
-             *     4. ``status in (WAITING, PAUSED) and turn_no > 0`` -> "parked"
-             *        A completed-turn-rests-parked flip
-             *        (``_CLEAN_TURN_RESTS_PARKED`` in primer.session.dispatch)
-             *        means a clean stop now leaves the row at WAITING, not ENDED -
-             *        but WAITING is ALSO the value for two OTHER, older cases
-             *        (the executor's assistant-asked-a-question heuristic;
-             *        max_tokens/content_filter) that write the identical
-             *        (status=WAITING, ended_reason=None) shape, so there is no
-             *        stored field that distinguishes "just rested" from "blocked
-             *        on a specific answer" from "always been idle". Rather than
-             *        add a new column to encode a distinction the served
-             *        vocabulary was never that fine-grained about, ``turn_no > 0``
-             *        answers the question this vocabulary actually needs: "has
-             *        this session ever completed a turn?" - CREATED sessions
-             *        (never claimed, turn_no == 0) are genuinely fresh and stay
-             *        "waiting"; anything resting after at least one turn (WAITING
-             *        for any of the three reasons above, or an operator PAUSED
-             *        mid-flight) reads "parked" - resuming both looks the same to
-             *        a caller (send a new message; wake_session's existing
-             *        ``_RESUMABLE`` set already includes WAITING and PAUSED, see
-             *        that module) and the richer per-reason distinction (a real
-             *        question needing an answer vs. a turn just finished) is
-             *        exactly what the UI's own ``describeSessionState()``
-             *        (ui/components/session-state.jsx) already computes from
-             *        ``parked_event_keys``/``ended_reason`` for display - this
-             *        field was never meant to replace that, only to give it (and
-             *        every other consumer) one clean signal for "is a turn
-             *        genuinely in flight right now".
-             *     5. Otherwise -> "waiting". CREATED (turn_no == 0, never started)
-             *        and turn_status idle/claimable with turn_no == 0 - a session
-             *        alive but genuinely never having produced a turn to rest
-             *        after.
+             *     1. ``status`` is ended: "ended".
+             *     2. ``parked_status`` is set: "parked". It comes before ``turn_status``, because the two are not written
+             *        together and a session that has just parked can still say "running" there.
+             *     3. ``turn_status`` is running: "running".
+             *     4. ``status`` is waiting or paused and at least one turn has run (``turn_no > 0``): "parked". A new message
+             *        goes on from here; ``parked_event_keys`` and ``ended_reason`` say why the session rests.
+             *     5. Otherwise "waiting": no turn has run yet.
              * @enum {string}
              */
             readonly session_state: "waiting" | "running" | "parked" | "ended";
@@ -10556,7 +10497,7 @@ export interface components {
             want_total: boolean;
             /**
              * Length
-             * @description Maximum number of items to return (1..200, spec §4).
+             * @description Maximum number of items to return (1..200).
              */
             length: number;
         };
@@ -10677,7 +10618,7 @@ export interface components {
             enabled: boolean;
             /**
              * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
              */
             secret_referrer?: string | null;
         };
@@ -11272,7 +11213,7 @@ export interface components {
             min_size: number;
             /**
              * Max Size
-             * @description Maximum number of connections the pool will open. asyncpg opens connections lazily up to this ceiling and closes idle ones, so a high ceiling costs nothing for a quiet process. The default accounts for a worker/coordinator process, which pins several long-lived LISTEN connections from this same pool (scheduler session_ready + session_cancel, claim engine claim_ready, and one per event-bus subscriber: yield listener, session/chat tick forwarders, mcp-task bridge, watchers) on top of per-turn storage and rate-limiter acquires at worker concurrency. With the old default of 10 those persistent listeners starved per-turn acquires and a turn could block on pool.acquire. Large deployments should raise this further to match expected concurrency.
+             * @description Maximum number of connections the pool will open. asyncpg opens connections lazily up to this ceiling and closes idle ones, so a high ceiling costs nothing for a quiet process. The default accounts for a worker/coordinator process, which pins several long-lived LISTEN connections from this same pool (scheduler session_ready + session_cancel, claim engine claim_ready, and one per event-bus subscriber: yield listener, session/chat tick forwarders, mcp-task bridge, watchers) on top of per-turn storage and rate-limiter acquires at worker concurrency. When too low, those listeners starve the per-turn acquires and a turn blocks on pool.acquire. Large deployments should raise this to match expected concurrency.
              * @default 25
              */
             max_size: number;
@@ -11385,7 +11326,7 @@ export interface components {
         };
         /**
          * PrincipalRef
-         * @description Persisted PROJECTION of a :class:`Principal` (Layer 3, §8.2).
+         * @description Persisted PROJECTION of a :class:`Principal`.
          *
          *     :class:`Principal` is a per-request value object that is NEVER
          *     persisted. When a run must record *who initiated it* on a durable
@@ -11496,7 +11437,7 @@ export interface components {
             default_timeout_seconds: number;
             /**
              * Env
-             * @description Environment variables for the runner process. Secrets: masked on every API read path, same as the MCP stdio env; a value that is exactly one ${secret:NAME} reference is served as that reference (spec 5.5).
+             * @description Environment variables for the runner process. Secrets: masked on every API read path, same as the MCP stdio env; a value that is exactly one ${secret:NAME} reference is served as that reference.
              */
             env?: {
                 [key: string]: string;
@@ -11553,7 +11494,7 @@ export interface components {
          * @description One row of the cross-workspace "recent sessions" feed (the
          *     palette and rail). A purpose-built, flat, read-only projection --
          *     NOT a WorkspaceSession subclass -- field names are a pinned wire
-         *     contract the console already codes against (01a06431 c-1); do not
+         *     contract the console already codes against; do not
          *     rename without updating the consumer first.
          */
         RecentSessionRow: {
@@ -11606,13 +11547,13 @@ export interface components {
         };
         /**
          * RemoteAction
-         * @description What the self-repair loop does once a fix is ready for upstream (spec 5.5).
+         * @description What the self-repair loop does once a fix is ready for upstream.
          * @enum {string}
          */
         RemoteAction: "ask" | "fork_pull_request" | "issue" | "none";
         /**
          * RemoteWorkspaceConfig
-         * @description Remote provider -- a machine running ``primer-runner`` (spec 2026-12-22-remote-workspace-provider-design, 5.1).
+         * @description Remote provider -- a machine running ``primer-runner``.
          *
          *     Nothing secret and nothing about the connection: the join token, the runner's public key and the live
          *     connection state live on the separate :class:`~primer.model.runner.RunnerMachine` row instead, so saving this
@@ -11718,7 +11659,7 @@ export interface components {
         RoutingStrategy: "sequential" | "round_robin";
         /**
          * RunnerReport
-         * @description What a runner says about itself, sent on connect and whenever it changes (spec 5.3).
+         * @description What a runner says about itself, sent on connect and whenever it changes.
          *
          *     Untrusted: the runner is a separate process on someone else's machine. An unknown field, an over-long string
          *     or an over-long list is refused rather than silently truncated or dropped.
@@ -11736,12 +11677,12 @@ export interface components {
             kinds?: components["schemas"]["MachineKind"][];
             /**
              * Workspace Ids
-             * @description Ids of the workspaces this runner made, for the leftover sweep (spec 5.6).
+             * @description Ids of the workspaces this runner made, for the leftover sweep.
              */
             workspace_ids?: string[];
             /**
              * Recent Workspace Ids
-             * @description The subset of ``workspace_ids`` the runner made within the last 10 minutes, by its own clock (spec 5.12). A create still running has no workspace row on primer yet, so the machine's own age is the only signal that a leftover is fresh; primer subtracts these ids from the leftovers instead of guessing.
+             * @description The subset of ``workspace_ids`` the runner made within the last 10 minutes, by its own clock. A create still running has no workspace row on primer yet, so the machine's own age is the only signal that a leftover is fresh; primer subtracts these ids from the leftovers instead of guessing.
              */
             recent_workspace_ids?: string[];
         };
@@ -11750,7 +11691,7 @@ export interface components {
          * @description Config for an S3 / S3-compatible artifact store.
          *
          *     The four optional connection fields (``endpoint_url``, ``region``, ``access_key``, ``secret_key``) read a blank string as unset. The console
-         *     sends ``""`` for an empty box (board ticket T3), and a ``""`` endpoint would otherwise reach botocore as an empty URL and, being another
+         *     sends ``""`` for an empty box, and a ``""`` endpoint would otherwise reach botocore as an empty URL and, being another
          *     "origin" than the stored ``None``, make an edit refuse the served key masks. With no keys the store uses the ambient AWS credentials.
          */
         S3ArtifactConfig: {
@@ -11839,7 +11780,7 @@ export interface components {
             detail?: string | null;
             /**
              * Metrics
-             * @description Snapshot of in-process scheduler metrics (spec §14). Empty when the scheduler is absent.
+             * @description Snapshot of in-process scheduler metrics. Empty when the scheduler is absent.
              */
             metrics?: {
                 [key: string]: unknown;
@@ -11936,7 +11877,7 @@ export interface components {
          *     The rendered payload becomes a user message on ``session_id``. When the
          *     target already has a non-terminal turn the steer is queued as a
          *     ``PendingSessionMessage`` (parallelism="queue") or dropped
-         *     (parallelism="skip"); see S6 section 3 and S1 section 4's routing rule.
+         *     (parallelism="skip").
          */
         SessionAppendSubConfig: {
             /**
@@ -11962,7 +11903,7 @@ export interface components {
          * SessionCreateBody
          * @description Body of ``POST /v1/workspaces/{workspace_id}/sessions``.
          *
-         *     Mirrors spec §11.4: a discriminated-union ``binding`` selecting the
+         *     A discriminated-union ``binding`` selecting the
          *     Agent or Graph this session executes, plus optional initial-prompt /
          *     parent-session pointers and an ``auto_start`` flag that transitions
          *     the row to ``RUNNING`` and enqueues with the scheduler in one call.
@@ -12080,12 +12021,12 @@ export interface components {
             };
             /**
              * Autonomous
-             * @description Interactive-vs-autonomous control signal (studio-agents-interact §8.1). None => derive from binding kind (graph ⇒ autonomous, agent ⇒ interactive). True marks an agent self-driving loop as autonomous; False forces interactive. Read via primer.session.autonomy.session_is_autonomous.
+             * @description Interactive-vs-autonomous control signal. None => derive from binding kind (graph ⇒ autonomous, agent ⇒ interactive). True marks an agent self-driving loop as autonomous; False forces interactive. Read via primer.session.autonomy.session_is_autonomous.
              */
             autonomous?: boolean | null;
-            /** @description Persisted projection of the Principal that created this session (§8.2). Read back on worker/scheduler resume to populate ctx.identity so the originating identity survives the async boundary. None on historical rows -> readers fall back to the system principal (PrincipalRef.system()). */
+            /** @description Persisted projection of the Principal that created this session. Read back on worker/scheduler resume to populate ctx.identity so the originating identity survives the async boundary. None on historical rows -> readers fall back to the system principal (PrincipalRef.system()). */
             initiated_by?: components["schemas"]["PrincipalRef"] | null;
-            /** @description The person whose input started the turn this session runs as (access-control spec §13 Q1): written by the wake that arms the turn, and by a resume of a session that never ran a turn. A turn runs as this person (re-ranked by resolve_run_principal); a resume of a parked turn keeps it. None on historical rows and on a session that never ran a turn -> readers fall back to initiated_by. */
+            /** @description The person whose input started the turn this session runs as: written by the wake that arms the turn, and by a resume of a session that never ran a turn. A turn runs as this person (re-ranked by resolve_run_principal); a resume of a parked turn keeps it. None on historical rows and on a session that never ran a turn -> readers fall back to initiated_by. */
             turn_person?: components["schemas"]["PrincipalRef"] | null;
             /**
              * Created At
@@ -12120,7 +12061,7 @@ export interface components {
             completed_turn_no?: number | null;
             /**
              * Resumed Park At
-             * @description The ``parked_at`` of the park whose resume handler last CONTINUED the turn: its effects (the reply injected, the TOOL_RESULT record appended, an approved tool run) are all committed. Written by ``inject_resume_and_continue`` after those effects and BEFORE the release whose transaction clears the park, as one field-scoped write fenced on the park it names (``parked_at`` unchanged and ``parked_status`` still ``resumable``). Cleared by nothing: a later park stamps a new ``parked_at``, so a marker that differs from the row's ``parked_at`` names an older park and means nothing. A claim that finds the two equal knows the resume was applied and its release never committed (abandoned or rolled back): the pool's resume branch does not run the handler again, and its own release clears the park and applies the lost ``turn_no`` bump. Only the continue path writes it: a handler that re-parks (ticket 01a1206e-0acc), ends the session or fails leaves it alone. A whole-document writer that read the row before the marker was written drops it. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
+             * @description The ``parked_at`` of the park whose resume handler last CONTINUED the turn: its effects (the reply injected, the TOOL_RESULT record appended, an approved tool run) are all committed. Written by ``inject_resume_and_continue`` after those effects and BEFORE the release whose transaction clears the park, as one field-scoped write fenced on the park it names (``parked_at`` unchanged and ``parked_status`` still ``resumable``). Cleared by nothing: a later park stamps a new ``parked_at``, so a marker that differs from the row's ``parked_at`` names an older park and means nothing. A claim that finds the two equal knows the resume was applied and its release never committed (abandoned or rolled back): the pool's resume branch does not run the handler again, and its own release clears the park and applies the lost ``turn_no`` bump. Only the continue path writes it: a handler that re-parks, ends the session or fails leaves it alone. A whole-document writer that read the row before the marker was written drops it. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
              */
             resumed_park_at?: string | null;
             /**
@@ -12150,13 +12091,13 @@ export interface components {
             cancel_requested: boolean;
             /**
              * Interrupt Requested
-             * @description Set by POST .../interrupt (Stop). The worker running the turn stops it at its next wait for the model (the first token, or between chunks; a tool call that is already running finishes first) and transitions the session to WAITING (alive/idle) instead of ENDED, so the user can keep chatting (studio-agents-interact §4.4). The worker learns of it from a bus message and, as a durable fallback, by re-reading this flag every couple of seconds while the turn runs. Never set on a parked session (the route refuses it), and cleared by the worker, by resuming a park, and by a human's later message.
+             * @description Set by POST .../interrupt (Stop). The worker running the turn stops it at its next wait for the model (the first token, or between chunks; a tool call that is already running finishes first) and transitions the session to WAITING (alive/idle) instead of ENDED, so the user can keep chatting. The worker learns of it from a bus message and, as a durable fallback, by re-reading this flag every couple of seconds while the turn runs. Never set on a parked session (the route refuses it), and cleared by the worker, by resuming a park, and by a human's later message.
              * @default false
              */
             interrupt_requested: boolean;
             /**
              * Workspace Refusal
-             * @description Why this session's turn could not run: the deployment REFUSES its workspace (a workspace on a local provider where the topology forbids one, ticket 01a1072f). Written when a turn meets the refusal, which pauses the session instead of ending it, and cleared when a turn starts or the session is resumed. The text lives on the row because messages.jsonl lives INSIDE the refused workspace and cannot be written. A refused session is intact and resumable once its workspace moves to a docker or kubernetes provider; it is never workspace_lost. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
+             * @description Why this session's turn could not run: the deployment REFUSES its workspace (a workspace on a local provider where the topology forbids one). Written when a turn meets the refusal, which pauses the session instead of ending it, and cleared when a turn starts or the session is resumed. The text lives on the row because messages.jsonl lives INSIDE the refused workspace and cannot be written. A refused session is intact and resumable once its workspace moves to a docker or kubernetes provider; it is never workspace_lost. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
              */
             workspace_refusal?: string | null;
             /** @description Set when the session's last turn FAILED, with the failure's code and time; cleared when the next turn starts and when a session is reopened. It is how a row that is not ended still says that the turn it rests after failed: a failed turn does not bump ``turn_no`` and its release drops the lease, so without it a resting session whose first turn failed looks like one that never started (the stuck-session sweeper reads it for that, for a WAITING row only), and the console reads it for its failed-turn indicator. Written ONLY by the exception exit of a turn (``_end_turn_failed``) with one field-scoped patch: a failure that never reaches it does not set it (``build_executor`` failing, a clean completion that maps to ``failed`` such as ``Done(stop_reason='error')`` or ``graph_failed``, a resume hook that failed), so an absent value does not mean the last turn succeeded. Additive/optional, no migration: a row without it reads None, and an older build ignores the key. */
@@ -12188,7 +12129,7 @@ export interface components {
             parked_at?: string | null;
             /**
              * Parked State
-             * @description Opaque blob carrying the in-progress turn state (LLM message history, pending tool_call_id, tool name, yield resume_metadata, and on resume the merged resume_event_payload). Shape documented in spec §5.2.
+             * @description Opaque blob carrying the in-progress turn state (LLM message history, pending tool_call_id, tool name, yield resume_metadata, and on resume the merged resume_event_payload).
              */
             parked_state?: {
                 [key: string]: unknown;
@@ -12238,14 +12179,14 @@ export interface components {
             next_unprocessed_seq: number;
             /**
              * Turn Status
-             * @description Lifecycle state of the FIFO queue + worker claim. ``idle`` means no pending work.  ``arming`` means a wake has decided the next turn (one conditional write, audit G7-03) and is writing its message: the session is busy to every other wake, and nothing claims or re-arms it until the wake promotes it.  ``claimable`` means a user instruction has landed (or a parked session just became resumable) and a worker should pick the session up. ``running`` means a worker holds the claim and is actively processing.  Orthogonal to :attr:`parked_status` - a claimed session that parks on a yielding tool keeps ``turn_status`` where it is while ``parked_status`` flips.
+             * @description Lifecycle state of the FIFO queue + worker claim. ``idle`` means no pending work.  ``arming`` means a wake has decided the next turn (one conditional write) and is writing its message: the session is busy to every other wake, and nothing claims or re-arms it until the wake promotes it.  ``claimable`` means a user instruction has landed (or a parked session just became resumable) and a worker should pick the session up. ``running`` means a worker holds the claim and is actively processing.  Orthogonal to :attr:`parked_status` - a claimed session that parks on a yielding tool keeps ``turn_status`` where it is while ``parked_status`` flips.
              * @default idle
              * @enum {string}
              */
             turn_status: "idle" | "arming" | "claimable" | "running";
             /**
              * Armed At
-             * @description When a wake took the turn as ``arming`` (audit G7-03): the wake's own stamp, which fences its promotion to ``claimable`` and its give-back, and which the session-messaging sweep ages to tell a wake that died from one still writing its message. None whenever ``turn_status`` is not ``arming``. Additive, no migration.
+             * @description When a wake took the turn as ``arming``: the wake's own stamp, which fences its promotion to ``claimable`` and its give-back, and which the session-messaging sweep ages to tell a wake that died from one still writing its message. None whenever ``turn_status`` is not ``arming``. Additive, no migration.
              */
             armed_at?: string | null;
             /**
@@ -12296,7 +12237,7 @@ export interface components {
             pending_messages?: components["schemas"]["PendingSessionMessage"][];
             /**
              * Usage
-             * @description Usage folded from the VISIBLE records (see primer.session.usage.session_usage). `turns`: the turns in view, by the same rule as the trace's turn ordinals (a compaction folds earlier turns away and a rewind drops rewound ones, so it is not the lifetime count: that is `turn_no`). `model_calls`: every visible model call (tool rounds and subagent runs included; before 01a1138d this number was reported as `turns`). `total_input_tokens`, `total_output_tokens`, etc. are summed over those model calls. Null when the log could not be read.
+             * @description Usage folded from the VISIBLE records (see primer.session.usage.session_usage). `turns`: the turns in view, by the same rule as the trace's turn ordinals (a compaction folds earlier turns away and a rewind drops rewound ones, so it is not the lifetime count: that is `turn_no`). `model_calls`: every visible model call (tool rounds and subagent runs included). `total_input_tokens`, `total_output_tokens`, etc. are summed over those model calls. Null when the log could not be read.
              */
             usage?: {
                 [key: string]: number;
@@ -12308,66 +12249,17 @@ export interface components {
             context_length?: number | null;
             /**
              * Session State
-             * @description One served truth, derived from the three stored axes.
+             * @description One served state, derived from ``status``, ``parked_status`` and ``turn_status`` on every read.
              *
-             *     The stored axes (``status``, ``parked_status``, ``turn_status``)
-             *     stay exactly as they are - three separate columns, unchanged
-             *     write paths - this is purely a read-time projection, computed
-             *     fresh on every serialisation, never stored, never accepted as
-             *     input (a bare ``@property`` under ``@computed_field`` has no
-             *     setter, so passing ``session_state=`` into the constructor raises
-             *     same as any other unknown kwarg). Because it lives on
-             *     WorkspaceSession itself rather than a response subclass, every
-             *     route that serialises a WorkspaceSession (or a subclass like
-             *     SessionDetail) gets it automatically - no per-route wiring, no
-             *     route that could forget to add it.
+             *     Never stored and never accepted as input. The first rule that matches wins:
              *
-             *     Precedence (checked in this order - see each branch for why):
-             *     1. ``status == ENDED`` -> "ended". Terminal; nothing else matters
-             *        once true.
-             *     2. ``parked_status in ("parked", "resumable")`` -> "parked".
-             *        Checked before turn_status because the park write and the
-             *        turn_status="idle" cleanup write are NOT atomic with each
-             *        other (dispatch.run_one_session_turn's YieldToWorker branch
-             *        writes the park columns; the streaming-phase `finally` clears
-             *        turn_status moments later) - a reader could observe
-             *        turn_status still "running" for a session that has already
-             *        parked. Parked is the more specific/accurate transient truth.
-             *     3. ``turn_status == "running"`` -> "running". The real signal
-             *        introduced - see that field's own docstring for
-             *        why this used to always read "idle" here instead.
-             *     4. ``status in (WAITING, PAUSED) and turn_no > 0`` -> "parked"
-             *        A completed-turn-rests-parked flip
-             *        (``_CLEAN_TURN_RESTS_PARKED`` in primer.session.dispatch)
-             *        means a clean stop now leaves the row at WAITING, not ENDED -
-             *        but WAITING is ALSO the value for two OTHER, older cases
-             *        (the executor's assistant-asked-a-question heuristic;
-             *        max_tokens/content_filter) that write the identical
-             *        (status=WAITING, ended_reason=None) shape, so there is no
-             *        stored field that distinguishes "just rested" from "blocked
-             *        on a specific answer" from "always been idle". Rather than
-             *        add a new column to encode a distinction the served
-             *        vocabulary was never that fine-grained about, ``turn_no > 0``
-             *        answers the question this vocabulary actually needs: "has
-             *        this session ever completed a turn?" - CREATED sessions
-             *        (never claimed, turn_no == 0) are genuinely fresh and stay
-             *        "waiting"; anything resting after at least one turn (WAITING
-             *        for any of the three reasons above, or an operator PAUSED
-             *        mid-flight) reads "parked" - resuming both looks the same to
-             *        a caller (send a new message; wake_session's existing
-             *        ``_RESUMABLE`` set already includes WAITING and PAUSED, see
-             *        that module) and the richer per-reason distinction (a real
-             *        question needing an answer vs. a turn just finished) is
-             *        exactly what the UI's own ``describeSessionState()``
-             *        (ui/components/session-state.jsx) already computes from
-             *        ``parked_event_keys``/``ended_reason`` for display - this
-             *        field was never meant to replace that, only to give it (and
-             *        every other consumer) one clean signal for "is a turn
-             *        genuinely in flight right now".
-             *     5. Otherwise -> "waiting". CREATED (turn_no == 0, never started)
-             *        and turn_status idle/claimable with turn_no == 0 - a session
-             *        alive but genuinely never having produced a turn to rest
-             *        after.
+             *     1. ``status`` is ended: "ended".
+             *     2. ``parked_status`` is set: "parked". It comes before ``turn_status``, because the two are not written
+             *        together and a session that has just parked can still say "running" there.
+             *     3. ``turn_status`` is running: "running".
+             *     4. ``status`` is waiting or paused and at least one turn has run (``turn_no > 0``): "parked". A new message
+             *        goes on from here; ``parked_event_keys`` and ``ended_reason`` say why the session rests.
+             *     5. Otherwise "waiting": no turn has run yet.
              * @enum {string}
              */
             readonly session_state: "waiting" | "running" | "parked" | "ended";
@@ -12835,7 +12727,7 @@ export interface components {
          *     storage registry on this install, the file over the media cap, or the
          *     bytes unreadable), so the send still succeeds and the row is intact -
          *     the named files just are not in the model's multimodal input, and the
-         *     composer's chip must say so (audit G12-09).
+         *     composer's chip must say so.
          */
         SteerSessionOut: {
             /**
@@ -12881,12 +12773,12 @@ export interface components {
             };
             /**
              * Autonomous
-             * @description Interactive-vs-autonomous control signal (studio-agents-interact §8.1). None => derive from binding kind (graph ⇒ autonomous, agent ⇒ interactive). True marks an agent self-driving loop as autonomous; False forces interactive. Read via primer.session.autonomy.session_is_autonomous.
+             * @description Interactive-vs-autonomous control signal. None => derive from binding kind (graph ⇒ autonomous, agent ⇒ interactive). True marks an agent self-driving loop as autonomous; False forces interactive. Read via primer.session.autonomy.session_is_autonomous.
              */
             autonomous?: boolean | null;
-            /** @description Persisted projection of the Principal that created this session (§8.2). Read back on worker/scheduler resume to populate ctx.identity so the originating identity survives the async boundary. None on historical rows -> readers fall back to the system principal (PrincipalRef.system()). */
+            /** @description Persisted projection of the Principal that created this session. Read back on worker/scheduler resume to populate ctx.identity so the originating identity survives the async boundary. None on historical rows -> readers fall back to the system principal (PrincipalRef.system()). */
             initiated_by?: components["schemas"]["PrincipalRef"] | null;
-            /** @description The person whose input started the turn this session runs as (access-control spec §13 Q1): written by the wake that arms the turn, and by a resume of a session that never ran a turn. A turn runs as this person (re-ranked by resolve_run_principal); a resume of a parked turn keeps it. None on historical rows and on a session that never ran a turn -> readers fall back to initiated_by. */
+            /** @description The person whose input started the turn this session runs as: written by the wake that arms the turn, and by a resume of a session that never ran a turn. A turn runs as this person (re-ranked by resolve_run_principal); a resume of a parked turn keeps it. None on historical rows and on a session that never ran a turn -> readers fall back to initiated_by. */
             turn_person?: components["schemas"]["PrincipalRef"] | null;
             /**
              * Created At
@@ -12921,7 +12813,7 @@ export interface components {
             completed_turn_no?: number | null;
             /**
              * Resumed Park At
-             * @description The ``parked_at`` of the park whose resume handler last CONTINUED the turn: its effects (the reply injected, the TOOL_RESULT record appended, an approved tool run) are all committed. Written by ``inject_resume_and_continue`` after those effects and BEFORE the release whose transaction clears the park, as one field-scoped write fenced on the park it names (``parked_at`` unchanged and ``parked_status`` still ``resumable``). Cleared by nothing: a later park stamps a new ``parked_at``, so a marker that differs from the row's ``parked_at`` names an older park and means nothing. A claim that finds the two equal knows the resume was applied and its release never committed (abandoned or rolled back): the pool's resume branch does not run the handler again, and its own release clears the park and applies the lost ``turn_no`` bump. Only the continue path writes it: a handler that re-parks (ticket 01a1206e-0acc), ends the session or fails leaves it alone. A whole-document writer that read the row before the marker was written drops it. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
+             * @description The ``parked_at`` of the park whose resume handler last CONTINUED the turn: its effects (the reply injected, the TOOL_RESULT record appended, an approved tool run) are all committed. Written by ``inject_resume_and_continue`` after those effects and BEFORE the release whose transaction clears the park, as one field-scoped write fenced on the park it names (``parked_at`` unchanged and ``parked_status`` still ``resumable``). Cleared by nothing: a later park stamps a new ``parked_at``, so a marker that differs from the row's ``parked_at`` names an older park and means nothing. A claim that finds the two equal knows the resume was applied and its release never committed (abandoned or rolled back): the pool's resume branch does not run the handler again, and its own release clears the park and applies the lost ``turn_no`` bump. Only the continue path writes it: a handler that re-parks, ends the session or fails leaves it alone. A whole-document writer that read the row before the marker was written drops it. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
              */
             resumed_park_at?: string | null;
             /**
@@ -12951,13 +12843,13 @@ export interface components {
             cancel_requested: boolean;
             /**
              * Interrupt Requested
-             * @description Set by POST .../interrupt (Stop). The worker running the turn stops it at its next wait for the model (the first token, or between chunks; a tool call that is already running finishes first) and transitions the session to WAITING (alive/idle) instead of ENDED, so the user can keep chatting (studio-agents-interact §4.4). The worker learns of it from a bus message and, as a durable fallback, by re-reading this flag every couple of seconds while the turn runs. Never set on a parked session (the route refuses it), and cleared by the worker, by resuming a park, and by a human's later message.
+             * @description Set by POST .../interrupt (Stop). The worker running the turn stops it at its next wait for the model (the first token, or between chunks; a tool call that is already running finishes first) and transitions the session to WAITING (alive/idle) instead of ENDED, so the user can keep chatting. The worker learns of it from a bus message and, as a durable fallback, by re-reading this flag every couple of seconds while the turn runs. Never set on a parked session (the route refuses it), and cleared by the worker, by resuming a park, and by a human's later message.
              * @default false
              */
             interrupt_requested: boolean;
             /**
              * Workspace Refusal
-             * @description Why this session's turn could not run: the deployment REFUSES its workspace (a workspace on a local provider where the topology forbids one, ticket 01a1072f). Written when a turn meets the refusal, which pauses the session instead of ending it, and cleared when a turn starts or the session is resumed. The text lives on the row because messages.jsonl lives INSIDE the refused workspace and cannot be written. A refused session is intact and resumable once its workspace moves to a docker or kubernetes provider; it is never workspace_lost. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
+             * @description Why this session's turn could not run: the deployment REFUSES its workspace (a workspace on a local provider where the topology forbids one). Written when a turn meets the refusal, which pauses the session instead of ending it, and cleared when a turn starts or the session is resumed. The text lives on the row because messages.jsonl lives INSIDE the refused workspace and cannot be written. A refused session is intact and resumable once its workspace moves to a docker or kubernetes provider; it is never workspace_lost. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
              */
             workspace_refusal?: string | null;
             /** @description Set when the session's last turn FAILED, with the failure's code and time; cleared when the next turn starts and when a session is reopened. It is how a row that is not ended still says that the turn it rests after failed: a failed turn does not bump ``turn_no`` and its release drops the lease, so without it a resting session whose first turn failed looks like one that never started (the stuck-session sweeper reads it for that, for a WAITING row only), and the console reads it for its failed-turn indicator. Written ONLY by the exception exit of a turn (``_end_turn_failed``) with one field-scoped patch: a failure that never reaches it does not set it (``build_executor`` failing, a clean completion that maps to ``failed`` such as ``Done(stop_reason='error')`` or ``graph_failed``, a resume hook that failed), so an absent value does not mean the last turn succeeded. Additive/optional, no migration: a row without it reads None, and an older build ignores the key. */
@@ -12989,7 +12881,7 @@ export interface components {
             parked_at?: string | null;
             /**
              * Parked State
-             * @description Opaque blob carrying the in-progress turn state (LLM message history, pending tool_call_id, tool name, yield resume_metadata, and on resume the merged resume_event_payload). Shape documented in spec §5.2.
+             * @description Opaque blob carrying the in-progress turn state (LLM message history, pending tool_call_id, tool name, yield resume_metadata, and on resume the merged resume_event_payload).
              */
             parked_state?: {
                 [key: string]: unknown;
@@ -13039,14 +12931,14 @@ export interface components {
             next_unprocessed_seq: number;
             /**
              * Turn Status
-             * @description Lifecycle state of the FIFO queue + worker claim. ``idle`` means no pending work.  ``arming`` means a wake has decided the next turn (one conditional write, audit G7-03) and is writing its message: the session is busy to every other wake, and nothing claims or re-arms it until the wake promotes it.  ``claimable`` means a user instruction has landed (or a parked session just became resumable) and a worker should pick the session up. ``running`` means a worker holds the claim and is actively processing.  Orthogonal to :attr:`parked_status` - a claimed session that parks on a yielding tool keeps ``turn_status`` where it is while ``parked_status`` flips.
+             * @description Lifecycle state of the FIFO queue + worker claim. ``idle`` means no pending work.  ``arming`` means a wake has decided the next turn (one conditional write) and is writing its message: the session is busy to every other wake, and nothing claims or re-arms it until the wake promotes it.  ``claimable`` means a user instruction has landed (or a parked session just became resumable) and a worker should pick the session up. ``running`` means a worker holds the claim and is actively processing.  Orthogonal to :attr:`parked_status` - a claimed session that parks on a yielding tool keeps ``turn_status`` where it is while ``parked_status`` flips.
              * @default idle
              * @enum {string}
              */
             turn_status: "idle" | "arming" | "claimable" | "running";
             /**
              * Armed At
-             * @description When a wake took the turn as ``arming`` (audit G7-03): the wake's own stamp, which fences its promotion to ``claimable`` and its give-back, and which the session-messaging sweep ages to tell a wake that died from one still writing its message. None whenever ``turn_status`` is not ``arming``. Additive, no migration.
+             * @description When a wake took the turn as ``arming``: the wake's own stamp, which fences its promotion to ``claimable`` and its give-back, and which the session-messaging sweep ages to tell a wake that died from one still writing its message. None whenever ``turn_status`` is not ``arming``. Additive, no migration.
              */
             armed_at?: string | null;
             /**
@@ -13088,66 +12980,17 @@ export interface components {
             }[] | null;
             /**
              * Session State
-             * @description One served truth, derived from the three stored axes.
+             * @description One served state, derived from ``status``, ``parked_status`` and ``turn_status`` on every read.
              *
-             *     The stored axes (``status``, ``parked_status``, ``turn_status``)
-             *     stay exactly as they are - three separate columns, unchanged
-             *     write paths - this is purely a read-time projection, computed
-             *     fresh on every serialisation, never stored, never accepted as
-             *     input (a bare ``@property`` under ``@computed_field`` has no
-             *     setter, so passing ``session_state=`` into the constructor raises
-             *     same as any other unknown kwarg). Because it lives on
-             *     WorkspaceSession itself rather than a response subclass, every
-             *     route that serialises a WorkspaceSession (or a subclass like
-             *     SessionDetail) gets it automatically - no per-route wiring, no
-             *     route that could forget to add it.
+             *     Never stored and never accepted as input. The first rule that matches wins:
              *
-             *     Precedence (checked in this order - see each branch for why):
-             *     1. ``status == ENDED`` -> "ended". Terminal; nothing else matters
-             *        once true.
-             *     2. ``parked_status in ("parked", "resumable")`` -> "parked".
-             *        Checked before turn_status because the park write and the
-             *        turn_status="idle" cleanup write are NOT atomic with each
-             *        other (dispatch.run_one_session_turn's YieldToWorker branch
-             *        writes the park columns; the streaming-phase `finally` clears
-             *        turn_status moments later) - a reader could observe
-             *        turn_status still "running" for a session that has already
-             *        parked. Parked is the more specific/accurate transient truth.
-             *     3. ``turn_status == "running"`` -> "running". The real signal
-             *        introduced - see that field's own docstring for
-             *        why this used to always read "idle" here instead.
-             *     4. ``status in (WAITING, PAUSED) and turn_no > 0`` -> "parked"
-             *        A completed-turn-rests-parked flip
-             *        (``_CLEAN_TURN_RESTS_PARKED`` in primer.session.dispatch)
-             *        means a clean stop now leaves the row at WAITING, not ENDED -
-             *        but WAITING is ALSO the value for two OTHER, older cases
-             *        (the executor's assistant-asked-a-question heuristic;
-             *        max_tokens/content_filter) that write the identical
-             *        (status=WAITING, ended_reason=None) shape, so there is no
-             *        stored field that distinguishes "just rested" from "blocked
-             *        on a specific answer" from "always been idle". Rather than
-             *        add a new column to encode a distinction the served
-             *        vocabulary was never that fine-grained about, ``turn_no > 0``
-             *        answers the question this vocabulary actually needs: "has
-             *        this session ever completed a turn?" - CREATED sessions
-             *        (never claimed, turn_no == 0) are genuinely fresh and stay
-             *        "waiting"; anything resting after at least one turn (WAITING
-             *        for any of the three reasons above, or an operator PAUSED
-             *        mid-flight) reads "parked" - resuming both looks the same to
-             *        a caller (send a new message; wake_session's existing
-             *        ``_RESUMABLE`` set already includes WAITING and PAUSED, see
-             *        that module) and the richer per-reason distinction (a real
-             *        question needing an answer vs. a turn just finished) is
-             *        exactly what the UI's own ``describeSessionState()``
-             *        (ui/components/session-state.jsx) already computes from
-             *        ``parked_event_keys``/``ended_reason`` for display - this
-             *        field was never meant to replace that, only to give it (and
-             *        every other consumer) one clean signal for "is a turn
-             *        genuinely in flight right now".
-             *     5. Otherwise -> "waiting". CREATED (turn_no == 0, never started)
-             *        and turn_status idle/claimable with turn_no == 0 - a session
-             *        alive but genuinely never having produced a turn to rest
-             *        after.
+             *     1. ``status`` is ended: "ended".
+             *     2. ``parked_status`` is set: "parked". It comes before ``turn_status``, because the two are not written
+             *        together and a session that has just parked can still say "running" there.
+             *     3. ``turn_status`` is running: "running".
+             *     4. ``status`` is waiting or paused and at least one turn has run (``turn_no > 0``): "parked". A new message
+             *        goes on from here; ``parked_event_keys`` and ``ended_reason`` say why the session rests.
+             *     5. Otherwise "waiting": no turn has run yet.
              * @enum {string}
              */
             readonly session_state: "waiting" | "running" | "parked" | "ended";
@@ -13315,7 +13158,7 @@ export interface components {
             gate_reason?: string | null;
             /**
              * Approvers
-             * @description Who may decide (P6 approver routing): the resolved ApproverSpec stamped at park time. None means anyone.
+             * @description Who may decide: the resolved ApproverSpec stamped at park time. None means anyone.
              */
             approvers?: {
                 [key: string]: unknown;
@@ -13384,32 +13227,12 @@ export interface components {
          * ToolApprovalRecord
          * @description One durable, resolved tool-approval decision.
          *
-         *     Written at RESPOND-TIME (the moment the operator's decision
-         *     actually arrives - ``tool_approval.py``'s ``_publish_decision``, the
-         *     single-park agent-session respond path) for approved/rejected
-         *     verdicts, with a resume-time write as a FALLBACK for verdicts that
-         *     never go through respond at all (a synthesised timeout/cancel) and as
-         *     crash recovery (a process that dies between the respond-time write
-         *     attempt and its confirmation still gets the record written when the
-         *     session is eventually resumed). ``gate_event_key`` carries a UNIQUE
-         *     index (see ``primer.storage.postgres._HOT_FIELD_INDEXES`` /
-         *     ``primer.storage.sqlite._SQLITE_HOT_FIELD_INDEXES``, NULL-tolerant so
-         *     pre-migration rows are unaffected) so the two write sites cannot both
-         *     land a row for the SAME gate: whichever writes second hits the unique
-         *     constraint and is treated as an expected no-op, not a failure. Before
-         *     this fix the ONLY write happened at resume-time, best-effort, so a
-         *     crash between respond and resume lost the audit record entirely - see
-         *     the git history on this docstring for the prior, less accurate,
-         *     claim ("written exactly once... by every resume path").
-         *
-         *     This durability upgrade covers the single-park agent-session respond
-         *     path specifically (``/sessions/{id}/tool_approval/respond``). The
-         *     graph engine's multi-concurrent-node approval resolution
-         *     (``primer.worker.graph_resume_coordinator.write_approval_record_for_
-         *     graph``, matched by ``tool_call_id`` rather than a single
-         *     session-level ``event_key``) is a distinct mechanism this change does
-         *     NOT extend to a respond-time write - it keeps its existing
-         *     resume-time-only, best-effort behaviour and its own analogous gap.
+         *     An operator's approve or reject is written when the answer arrives. A
+         *     timeout or a cancel, which no one answers, is written when the session
+         *     resumes, and so is a decision whose first write was lost in a crash.
+         *     ``gate_event_key`` has a UNIQUE index, so the two writes cannot both
+         *     store a row for one gate: the second is a no-op. A graph node's
+         *     decision is written on resume only, best effort.
          *
          *     Fields are captured from the parked ``resume_metadata`` blob being
          *     resolved: ``original_call`` carries the gated ``(id, name, arguments)``
@@ -13461,7 +13284,7 @@ export interface components {
             session_id?: string | null;
             /**
              * Workspace Id
-             * @description Workspace of the session the gate parked on (stamped at creation): the field the cross-workspace record list filters on (access-control P2 T5). None for chat-surface gates and for rows from before it was recorded.
+             * @description Workspace of the session the gate parked on (stamped at creation): the field the cross-workspace record list filters on. None for chat-surface gates and for rows from before it was recorded.
              */
             workspace_id?: string | null;
             /**
@@ -13513,7 +13336,7 @@ export interface components {
             principal?: string | null;
             /**
              * Decided By
-             * @description Username that made the decision. None for synthesized verdicts (timeout/cancel) and pre-P6 records.
+             * @description Username that made the decision. None for synthesized verdicts (timeout/cancel) and for older records.
              */
             decided_by?: string | null;
         };
@@ -13572,7 +13395,7 @@ export interface components {
             config?: components["schemas"]["McpConfig"] | components["schemas"]["PythonConfig"] | null;
             /**
              * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
              */
             secret_referrer?: string | null;
         };
@@ -13768,7 +13591,7 @@ export interface components {
             config: components["schemas"]["LocalFetchConfig"] | components["schemas"]["JinaFetchConfig"] | components["schemas"]["FirecrawlFetchConfig"] | components["schemas"]["ExaFetchConfig"];
             /**
              * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
              */
             secret_referrer?: string | null;
         };
@@ -13800,7 +13623,7 @@ export interface components {
             config: components["schemas"]["DuckDuckGoConfig"] | components["schemas"]["TavilyConfig"] | components["schemas"]["FirecrawlConfig"] | components["schemas"]["ExaConfig"];
             /**
              * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
              */
             secret_referrer?: string | null;
         };
@@ -13893,7 +13716,7 @@ export interface components {
             capacity?: number | null;
             /**
              * Metrics
-             * @description Snapshot of in-process worker-pool metrics (spec §14). Empty when no pool is attached.
+             * @description Snapshot of in-process worker-pool metrics. Empty when no pool is attached.
              */
             metrics?: {
                 [key: string]: unknown;
@@ -13985,7 +13808,7 @@ export interface components {
             terminal_user_access: boolean;
             /**
              * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
              */
             secret_referrer?: string | null;
             /**
@@ -14151,7 +13974,7 @@ export interface components {
             config: components["schemas"]["LocalWorkspaceConfig"] | components["schemas"]["ContainerWorkspaceConfig"] | components["schemas"]["KubernetesWorkspaceConfig"] | components["schemas"]["RemoteWorkspaceConfig"];
             /**
              * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
              */
             secret_referrer?: string | null;
         };
@@ -14219,10 +14042,10 @@ export interface components {
         WorkspaceProviderType: "local" | "container" | "kubernetes" | "remote";
         /**
          * WorkspaceResourceOverrides
-         * @description A per-workspace size, chosen at create (platform revamp 2026-10, design 14.3).
+         * @description A per-workspace size, chosen at create.
          *
          *     Every field is a positive number or ``None`` ("the template's value"), and at most a sane maximum
-         *     (:data:`MAX_WORKSPACE_CPU_CORES`, :data:`MAX_WORKSPACE_MEMORY_BYTES`, :data:`MAX_WORKSPACE_DISK_BYTES`; lead ruling 17).
+         *     (:data:`MAX_WORKSPACE_CPU_CORES`, :data:`MAX_WORKSPACE_MEMORY_BYTES`, :data:`MAX_WORKSPACE_DISK_BYTES`).
          *     There is no provider cap below that: a size a cluster cannot schedule fails at the pod wait as a template's would. The
          *     names are the ones the backends read: Kubernetes ``resources.cpu_cores`` / ``resources.memory_bytes`` (requests = limits)
          *     and the PVC request, Docker ``backend.cpu_cores`` / ``backend.memory_bytes``.
@@ -14323,7 +14146,7 @@ export interface components {
             terminal_user_access: boolean;
             /**
              * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
              */
             secret_referrer?: string | null;
             /**
@@ -14397,8 +14220,7 @@ export interface components {
          *     Distinct from :class:`SessionInfo`, which is the on-disk projection
          *     inside the workspace's ``.state/`` repo. The two are synchronised
          *     at turn boundaries; divergence is permitted for at most one turn
-         *     (at-least-once trade-off documented in the spec at
-         *     docs/superpowers/specs/2026-05-10-background-execution-scheduler-design.md).
+         *     (the at-least-once trade-off).
          */
         WorkspaceSession: {
             /**
@@ -14444,12 +14266,12 @@ export interface components {
             };
             /**
              * Autonomous
-             * @description Interactive-vs-autonomous control signal (studio-agents-interact §8.1). None => derive from binding kind (graph ⇒ autonomous, agent ⇒ interactive). True marks an agent self-driving loop as autonomous; False forces interactive. Read via primer.session.autonomy.session_is_autonomous.
+             * @description Interactive-vs-autonomous control signal. None => derive from binding kind (graph ⇒ autonomous, agent ⇒ interactive). True marks an agent self-driving loop as autonomous; False forces interactive. Read via primer.session.autonomy.session_is_autonomous.
              */
             autonomous?: boolean | null;
-            /** @description Persisted projection of the Principal that created this session (§8.2). Read back on worker/scheduler resume to populate ctx.identity so the originating identity survives the async boundary. None on historical rows -> readers fall back to the system principal (PrincipalRef.system()). */
+            /** @description Persisted projection of the Principal that created this session. Read back on worker/scheduler resume to populate ctx.identity so the originating identity survives the async boundary. None on historical rows -> readers fall back to the system principal (PrincipalRef.system()). */
             initiated_by?: components["schemas"]["PrincipalRef"] | null;
-            /** @description The person whose input started the turn this session runs as (access-control spec §13 Q1): written by the wake that arms the turn, and by a resume of a session that never ran a turn. A turn runs as this person (re-ranked by resolve_run_principal); a resume of a parked turn keeps it. None on historical rows and on a session that never ran a turn -> readers fall back to initiated_by. */
+            /** @description The person whose input started the turn this session runs as: written by the wake that arms the turn, and by a resume of a session that never ran a turn. A turn runs as this person (re-ranked by resolve_run_principal); a resume of a parked turn keeps it. None on historical rows and on a session that never ran a turn -> readers fall back to initiated_by. */
             turn_person?: components["schemas"]["PrincipalRef"] | null;
             /**
              * Created At
@@ -14484,7 +14306,7 @@ export interface components {
             completed_turn_no?: number | null;
             /**
              * Resumed Park At
-             * @description The ``parked_at`` of the park whose resume handler last CONTINUED the turn: its effects (the reply injected, the TOOL_RESULT record appended, an approved tool run) are all committed. Written by ``inject_resume_and_continue`` after those effects and BEFORE the release whose transaction clears the park, as one field-scoped write fenced on the park it names (``parked_at`` unchanged and ``parked_status`` still ``resumable``). Cleared by nothing: a later park stamps a new ``parked_at``, so a marker that differs from the row's ``parked_at`` names an older park and means nothing. A claim that finds the two equal knows the resume was applied and its release never committed (abandoned or rolled back): the pool's resume branch does not run the handler again, and its own release clears the park and applies the lost ``turn_no`` bump. Only the continue path writes it: a handler that re-parks (ticket 01a1206e-0acc), ends the session or fails leaves it alone. A whole-document writer that read the row before the marker was written drops it. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
+             * @description The ``parked_at`` of the park whose resume handler last CONTINUED the turn: its effects (the reply injected, the TOOL_RESULT record appended, an approved tool run) are all committed. Written by ``inject_resume_and_continue`` after those effects and BEFORE the release whose transaction clears the park, as one field-scoped write fenced on the park it names (``parked_at`` unchanged and ``parked_status`` still ``resumable``). Cleared by nothing: a later park stamps a new ``parked_at``, so a marker that differs from the row's ``parked_at`` names an older park and means nothing. A claim that finds the two equal knows the resume was applied and its release never committed (abandoned or rolled back): the pool's resume branch does not run the handler again, and its own release clears the park and applies the lost ``turn_no`` bump. Only the continue path writes it: a handler that re-parks, ends the session or fails leaves it alone. A whole-document writer that read the row before the marker was written drops it. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
              */
             resumed_park_at?: string | null;
             /**
@@ -14514,13 +14336,13 @@ export interface components {
             cancel_requested: boolean;
             /**
              * Interrupt Requested
-             * @description Set by POST .../interrupt (Stop). The worker running the turn stops it at its next wait for the model (the first token, or between chunks; a tool call that is already running finishes first) and transitions the session to WAITING (alive/idle) instead of ENDED, so the user can keep chatting (studio-agents-interact §4.4). The worker learns of it from a bus message and, as a durable fallback, by re-reading this flag every couple of seconds while the turn runs. Never set on a parked session (the route refuses it), and cleared by the worker, by resuming a park, and by a human's later message.
+             * @description Set by POST .../interrupt (Stop). The worker running the turn stops it at its next wait for the model (the first token, or between chunks; a tool call that is already running finishes first) and transitions the session to WAITING (alive/idle) instead of ENDED, so the user can keep chatting. The worker learns of it from a bus message and, as a durable fallback, by re-reading this flag every couple of seconds while the turn runs. Never set on a parked session (the route refuses it), and cleared by the worker, by resuming a park, and by a human's later message.
              * @default false
              */
             interrupt_requested: boolean;
             /**
              * Workspace Refusal
-             * @description Why this session's turn could not run: the deployment REFUSES its workspace (a workspace on a local provider where the topology forbids one, ticket 01a1072f). Written when a turn meets the refusal, which pauses the session instead of ending it, and cleared when a turn starts or the session is resumed. The text lives on the row because messages.jsonl lives INSIDE the refused workspace and cannot be written. A refused session is intact and resumable once its workspace moves to a docker or kubernetes provider; it is never workspace_lost. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
+             * @description Why this session's turn could not run: the deployment REFUSES its workspace (a workspace on a local provider where the topology forbids one). Written when a turn meets the refusal, which pauses the session instead of ending it, and cleared when a turn starts or the session is resumed. The text lives on the row because messages.jsonl lives INSIDE the refused workspace and cannot be written. A refused session is intact and resumable once its workspace moves to a docker or kubernetes provider; it is never workspace_lost. Additive/optional, no migration: a row without it reads None, and an older build ignores the key.
              */
             workspace_refusal?: string | null;
             /** @description Set when the session's last turn FAILED, with the failure's code and time; cleared when the next turn starts and when a session is reopened. It is how a row that is not ended still says that the turn it rests after failed: a failed turn does not bump ``turn_no`` and its release drops the lease, so without it a resting session whose first turn failed looks like one that never started (the stuck-session sweeper reads it for that, for a WAITING row only), and the console reads it for its failed-turn indicator. Written ONLY by the exception exit of a turn (``_end_turn_failed``) with one field-scoped patch: a failure that never reaches it does not set it (``build_executor`` failing, a clean completion that maps to ``failed`` such as ``Done(stop_reason='error')`` or ``graph_failed``, a resume hook that failed), so an absent value does not mean the last turn succeeded. Additive/optional, no migration: a row without it reads None, and an older build ignores the key. */
@@ -14552,7 +14374,7 @@ export interface components {
             parked_at?: string | null;
             /**
              * Parked State
-             * @description Opaque blob carrying the in-progress turn state (LLM message history, pending tool_call_id, tool name, yield resume_metadata, and on resume the merged resume_event_payload). Shape documented in spec §5.2.
+             * @description Opaque blob carrying the in-progress turn state (LLM message history, pending tool_call_id, tool name, yield resume_metadata, and on resume the merged resume_event_payload).
              */
             parked_state?: {
                 [key: string]: unknown;
@@ -14602,14 +14424,14 @@ export interface components {
             next_unprocessed_seq: number;
             /**
              * Turn Status
-             * @description Lifecycle state of the FIFO queue + worker claim. ``idle`` means no pending work.  ``arming`` means a wake has decided the next turn (one conditional write, audit G7-03) and is writing its message: the session is busy to every other wake, and nothing claims or re-arms it until the wake promotes it.  ``claimable`` means a user instruction has landed (or a parked session just became resumable) and a worker should pick the session up. ``running`` means a worker holds the claim and is actively processing.  Orthogonal to :attr:`parked_status` - a claimed session that parks on a yielding tool keeps ``turn_status`` where it is while ``parked_status`` flips.
+             * @description Lifecycle state of the FIFO queue + worker claim. ``idle`` means no pending work.  ``arming`` means a wake has decided the next turn (one conditional write) and is writing its message: the session is busy to every other wake, and nothing claims or re-arms it until the wake promotes it.  ``claimable`` means a user instruction has landed (or a parked session just became resumable) and a worker should pick the session up. ``running`` means a worker holds the claim and is actively processing.  Orthogonal to :attr:`parked_status` - a claimed session that parks on a yielding tool keeps ``turn_status`` where it is while ``parked_status`` flips.
              * @default idle
              * @enum {string}
              */
             turn_status: "idle" | "arming" | "claimable" | "running";
             /**
              * Armed At
-             * @description When a wake took the turn as ``arming`` (audit G7-03): the wake's own stamp, which fences its promotion to ``claimable`` and its give-back, and which the session-messaging sweep ages to tell a wake that died from one still writing its message. None whenever ``turn_status`` is not ``arming``. Additive, no migration.
+             * @description When a wake took the turn as ``arming``: the wake's own stamp, which fences its promotion to ``claimable`` and its give-back, and which the session-messaging sweep ages to tell a wake that died from one still writing its message. None whenever ``turn_status`` is not ``arming``. Additive, no migration.
              */
             armed_at?: string | null;
             /**
@@ -14644,66 +14466,17 @@ export interface components {
             pause_requested_at?: string | null;
             /**
              * Session State
-             * @description One served truth, derived from the three stored axes.
+             * @description One served state, derived from ``status``, ``parked_status`` and ``turn_status`` on every read.
              *
-             *     The stored axes (``status``, ``parked_status``, ``turn_status``)
-             *     stay exactly as they are - three separate columns, unchanged
-             *     write paths - this is purely a read-time projection, computed
-             *     fresh on every serialisation, never stored, never accepted as
-             *     input (a bare ``@property`` under ``@computed_field`` has no
-             *     setter, so passing ``session_state=`` into the constructor raises
-             *     same as any other unknown kwarg). Because it lives on
-             *     WorkspaceSession itself rather than a response subclass, every
-             *     route that serialises a WorkspaceSession (or a subclass like
-             *     SessionDetail) gets it automatically - no per-route wiring, no
-             *     route that could forget to add it.
+             *     Never stored and never accepted as input. The first rule that matches wins:
              *
-             *     Precedence (checked in this order - see each branch for why):
-             *     1. ``status == ENDED`` -> "ended". Terminal; nothing else matters
-             *        once true.
-             *     2. ``parked_status in ("parked", "resumable")`` -> "parked".
-             *        Checked before turn_status because the park write and the
-             *        turn_status="idle" cleanup write are NOT atomic with each
-             *        other (dispatch.run_one_session_turn's YieldToWorker branch
-             *        writes the park columns; the streaming-phase `finally` clears
-             *        turn_status moments later) - a reader could observe
-             *        turn_status still "running" for a session that has already
-             *        parked. Parked is the more specific/accurate transient truth.
-             *     3. ``turn_status == "running"`` -> "running". The real signal
-             *        introduced - see that field's own docstring for
-             *        why this used to always read "idle" here instead.
-             *     4. ``status in (WAITING, PAUSED) and turn_no > 0`` -> "parked"
-             *        A completed-turn-rests-parked flip
-             *        (``_CLEAN_TURN_RESTS_PARKED`` in primer.session.dispatch)
-             *        means a clean stop now leaves the row at WAITING, not ENDED -
-             *        but WAITING is ALSO the value for two OTHER, older cases
-             *        (the executor's assistant-asked-a-question heuristic;
-             *        max_tokens/content_filter) that write the identical
-             *        (status=WAITING, ended_reason=None) shape, so there is no
-             *        stored field that distinguishes "just rested" from "blocked
-             *        on a specific answer" from "always been idle". Rather than
-             *        add a new column to encode a distinction the served
-             *        vocabulary was never that fine-grained about, ``turn_no > 0``
-             *        answers the question this vocabulary actually needs: "has
-             *        this session ever completed a turn?" - CREATED sessions
-             *        (never claimed, turn_no == 0) are genuinely fresh and stay
-             *        "waiting"; anything resting after at least one turn (WAITING
-             *        for any of the three reasons above, or an operator PAUSED
-             *        mid-flight) reads "parked" - resuming both looks the same to
-             *        a caller (send a new message; wake_session's existing
-             *        ``_RESUMABLE`` set already includes WAITING and PAUSED, see
-             *        that module) and the richer per-reason distinction (a real
-             *        question needing an answer vs. a turn just finished) is
-             *        exactly what the UI's own ``describeSessionState()``
-             *        (ui/components/session-state.jsx) already computes from
-             *        ``parked_event_keys``/``ended_reason`` for display - this
-             *        field was never meant to replace that, only to give it (and
-             *        every other consumer) one clean signal for "is a turn
-             *        genuinely in flight right now".
-             *     5. Otherwise -> "waiting". CREATED (turn_no == 0, never started)
-             *        and turn_status idle/claimable with turn_no == 0 - a session
-             *        alive but genuinely never having produced a turn to rest
-             *        after.
+             *     1. ``status`` is ended: "ended".
+             *     2. ``parked_status`` is set: "parked". It comes before ``turn_status``, because the two are not written
+             *        together and a session that has just parked can still say "running" there.
+             *     3. ``turn_status`` is running: "running".
+             *     4. ``status`` is waiting or paused and at least one turn has run (``turn_no > 0``): "parked". A new message
+             *        goes on from here; ``parked_event_keys`` and ``ended_reason`` say why the session rests.
+             *     5. Otherwise "waiting": no turn has run yet.
              * @enum {string}
              */
             readonly session_state: "waiting" | "running" | "parked" | "ended";
@@ -14785,7 +14558,7 @@ export interface components {
             resources?: components["schemas"]["ResourceLimits"];
             /**
              * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
              */
             secret_referrer?: string | null;
         };
@@ -15191,7 +14964,7 @@ export interface components {
          * _FanInNode
          * @description Pure data-shaping aggregator that waits for all incoming branches.
          *
-         *     Spec B §1.1, §2.2. Unlike every other node kind, FanIn's ready-set
+         *     Unlike every other node kind, FanIn's ready-set
          *     logic is wait-for-all: it fires only when every incoming edge's
          *     source has produced a NodeOutput. For incoming edges whose source is
          *     a fan-out target, "all sources produced output" expands to "all
@@ -15225,7 +14998,7 @@ export interface components {
          * _FanOutNode
          * @description Pure dispatching node -- spawns parallel downstream executions.
          *
-         *     Spec B §1.1. Carries a ``specs`` list; each spec produces zero or
+         *     Carries a ``specs`` list; each spec produces zero or
          *     more synthesized instance ids in ``GraphContext.nodes`` of the form
          *     ``f"{target}[{i}]"``. The aggregator entry ``nodes[target]`` is a
          *     ``list[NodeOutput]`` accumulated in index order.
@@ -15404,7 +15177,7 @@ export interface components {
             channel_id: string;
             /**
              * Anchor
-             * @description Optional thread in that channel every post of the workspace's sessions goes into. Omit it to keep the stored anchor (a re-save of the same binding), or send null to clear it (round 2 of #932, item 8).
+             * @description Optional thread in that channel every post of the workspace's sessions goes into. Omit it to keep the stored anchor (a re-save of the same binding), or send null to clear it.
              */
             anchor?: string | null;
         };
@@ -15524,10 +15297,10 @@ export interface components {
          * _ToolCallNode
          * @description Direct tool invocation as a graph node.
          *
-         *     Spec B §1.1, §2.3. Resolves ``tool_id`` via the workspace session's
+         *     Resolves ``tool_id`` via the workspace session's
          *     ``ToolExecutionManager`` surface at runtime. Honors approval-yielding
          *     tools by checkpointing the graph executor and yielding the session
-         *     to WAITING (Spec B §4.8).
+         *     to WAITING.
          */
         _ToolCallNode: {
             /**
@@ -34612,7 +34385,7 @@ export interface operations {
                 status?: "all" | "approved" | "rejected" | "timeout" | "cancelled";
                 /** @description Scope to one session's resolved decisions - the session detail transcript's resolved-card renderer needs exactly this session's history, not a page of the whole instance's records to filter client-side. */
                 session_id?: string | null;
-                /** @description Look up the record for one specific gate, by the key it is STORED under: ``<event_key>@<gate_id>`` (the gate's own event key, the one its pending entry waits on, plus the gate's id) for a park that had a gate id, the bare event key for a park from before gates had ids. The stored value is matched exactly, so a bare event key does not find a gated record; the gate id is the ``gate_id`` the pending response served. 01a068da: the field carries a unique index, so this narrows to at most one record - useful for a caller that has the key in hand (e.g. confirming a just-submitted decision landed) and does not want to page through session_id history to find it. */
+                /** @description Look up the record for one specific gate, by the key it is STORED under: ``<event_key>@<gate_id>`` (the gate's own event key, the one its pending entry waits on, plus the gate's id) for a park that had a gate id, the bare event key for a park from before gates had ids. The stored value is matched exactly, so a bare event key does not find a gated record; the gate id is the ``gate_id`` the pending response served. The field carries a unique index, so this narrows to at most one record - useful for a caller that has the key in hand (e.g. confirming a just-submitted decision landed) and does not want to page through session_id history to find it. */
                 gate_event_key?: string | null;
                 offset?: number;
                 length?: number;

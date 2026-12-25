@@ -113,7 +113,7 @@ class AuthStatus(BaseModel):
     default_workspace_id: str | None = Field(
         default=None,
         description=(
-            "The caller's own default workspace (access-control spec 6.7): the private workspace a full user gets at their first "
+            "The caller's own default workspace: the private workspace a full user gets at their first "
             "sign-in. For an auth-disabled install, the install-wide default. Unset when signed out, for a restricted user, "
             "and for an API token's owner who has not signed in yet."
         ),
@@ -122,7 +122,7 @@ class AuthStatus(BaseModel):
         default=False,
         description=(
             "True when this install is configured: an LLM provider, a model "
-            "profile, and the S5 seeded objects all exist. Derived live; "
+            "profile, and the seeded objects all exist. Derived live; "
             "there is no stamp."
         ),
     )

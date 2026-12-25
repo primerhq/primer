@@ -643,7 +643,7 @@ async def put_collection_document(
 ) -> dict:
     """Upsert the document at ``(collection_id, path)``.
 
-    Writes the entity + body atomically, then (search on in P1) re-indexes
+    Writes the entity + body atomically, then, when search is on, re-indexes
     the body via the service's indexer after the write commits. Returns the
     stored document metadata.
     """
@@ -881,7 +881,7 @@ async def sync_collection_git(
     collection_id: str = Path(..., description="Collection id"),
     collections=Depends(get_collection_storage),
 ) -> dict:
-    """Run one sync inline (spec 3.2) and return the sync report plus the updated collection (its
+    """Run one sync inline and return the sync report plus the updated collection (its
     ``source.state``). Manual and scheduled syncs of one collection share one in-process lock; a second
     sync while one runs answers 409.
     """
@@ -926,7 +926,7 @@ async def push_collection_git(
     body: _PushBody | None = Body(default=None),
     collections=Depends(get_collection_storage),
 ) -> dict:
-    """Commit the pending documents of a writable collection and push them (spec 3.4). A read-only
+    """Commit the pending documents of a writable collection and push them. A read-only
     collection is refused 403 (the git read-only answer); a non-fast-forward push is a 409 conflict that
     asks for a sync first; both are RFC 7807 problems.
     """

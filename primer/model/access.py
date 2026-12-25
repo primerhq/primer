@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class AccessLevel(StrEnum):
-    """The three access levels, ordered by privilege (spec 6.2)."""
+    """The three access levels, ordered by privilege."""
 
     READ = "read"
     FULL = "full"
@@ -30,15 +30,15 @@ TOOLS_PUBLIC_TOKEN = "tools:public"
 
 
 class Access(BaseModel):
-    """Ownership and sharing for one entity row (spec 6.1).
+    """Ownership and sharing for one entity row.
 
     ``owners``: user ids, several allowed; the creator starts as the sole
     owner. ``grants``: user id to level for shared access (``read`` or
     ``full``; an entity is never granted ``owner``). ``public`` opens
-    read access to every full user (spec 6.2: public always means read);
+    read access to every full user (public always means read);
     ``public_tools`` marks individual tools of a toolset as publicly
-    usable (Phase 4's tool_is_public) without exposing the row itself.
-    ``members`` is derived and indexed (Task 4's GIN index): it carries a
+    usable without exposing the row itself.
+    ``members`` is derived and indexed: it carries a
     ``u:<id>`` token for every owner and grantee and ``public`` when the
     row is publicly visible, which is what the list predicate matches.
     ``rev`` counts sharing changes; it is the compare-and-set guard of

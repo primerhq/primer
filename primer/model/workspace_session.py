@@ -550,8 +550,7 @@ class WorkspaceSession(Identifiable):
     Distinct from :class:`SessionInfo`, which is the on-disk projection
     inside the workspace's ``.state/`` repo. The two are synchronised
     at turn boundaries; divergence is permitted for at most one turn
-    (at-least-once trade-off documented in the spec at
-    docs/superpowers/specs/2026-05-10-background-execution-scheduler-design.md).
+    (the at-least-once trade-off).
     """
 
     workspace_id: str = Field(..., min_length=1)
@@ -615,8 +614,7 @@ class WorkspaceSession(Identifiable):
     autonomous: bool | None = Field(
         default=None,
         description=(
-            "Interactive-vs-autonomous control signal (studio-agents-interact "
-            "§8.1). None => derive from binding kind (graph ⇒ autonomous, "
+            "Interactive-vs-autonomous control signal. None => derive from binding kind (graph ⇒ autonomous, "
             "agent ⇒ interactive). True marks an agent self-driving loop as "
             "autonomous; False forces interactive. Read via "
             "primer.session.autonomy.session_is_autonomous."
@@ -625,8 +623,8 @@ class WorkspaceSession(Identifiable):
     initiated_by: PrincipalRef | None = Field(
         default=None,
         description=(
-            "Persisted projection of the Principal that created this session "
-            "(§8.2). Read back on worker/scheduler resume to populate "
+            "Persisted projection of the Principal that created this session. "
+            "Read back on worker/scheduler resume to populate "
             "ctx.identity so the originating identity survives the async "
             "boundary. None on historical rows -> readers fall back to the "
             "system principal (PrincipalRef.system())."
@@ -635,8 +633,8 @@ class WorkspaceSession(Identifiable):
     turn_person: PrincipalRef | None = Field(
         default=None,
         description=(
-            "The person whose input started the turn this session runs as "
-            "(access-control spec §13 Q1): written by the wake that arms the "
+            "The person whose input started the turn this session runs as: "
+            "written by the wake that arms the "
             "turn, and by a resume of a session that never ran a turn. A "
             "turn runs as this person (re-ranked by resolve_run_principal); "
             "a resume of a parked turn keeps it. None on historical rows and "
@@ -741,7 +739,7 @@ class WorkspaceSession(Identifiable):
             "nothing. A claim that finds the two equal knows the resume was applied and its release never committed "
             "(abandoned or rolled back): the pool's resume branch does not run the handler again, and its own "
             "release clears the park and applies the lost ``turn_no`` bump. Only the continue path writes it: a "
-            "handler that re-parks (ticket 01a1206e-0acc), ends the session or fails leaves it alone. A whole-document "
+            "handler that re-parks, ends the session or fails leaves it alone. A whole-document "
             "writer that read the row before the marker was written drops it. Additive/optional, no migration: a "
             "row without it reads None, and an older build ignores the key."
         ),
@@ -785,8 +783,7 @@ class WorkspaceSession(Identifiable):
             "stops it at its next wait for the model (the first token, or "
             "between chunks; a tool call that is already running finishes "
             "first) and transitions the session to WAITING (alive/idle) "
-            "instead of ENDED, so the user can keep chatting "
-            "(studio-agents-interact §4.4). The worker learns of it from a "
+            "instead of ENDED, so the user can keep chatting. The worker learns of it from a "
             "bus message and, as a durable fallback, by re-reading this "
             "flag every couple of seconds while the turn runs. Never set "
             "on a parked session (the route refuses it), and cleared by "
@@ -798,7 +795,7 @@ class WorkspaceSession(Identifiable):
         default=None,
         description=(
             "Why this session's turn could not run: the deployment REFUSES its workspace (a workspace on a "
-            "local provider where the topology forbids one, ticket 01a1072f). Written when a turn meets the "
+            "local provider where the topology forbids one). Written when a turn meets the "
             "refusal, which pauses the session instead of ending it, and cleared when a turn starts or the "
             "session is resumed. The text lives on the row because messages.jsonl lives INSIDE the refused "
             "workspace and cannot be written. A refused session is intact and resumable once its workspace "
@@ -870,7 +867,7 @@ class WorkspaceSession(Identifiable):
             "Opaque blob carrying the in-progress turn state "
             "(LLM message history, pending tool_call_id, tool name, "
             "yield resume_metadata, and on resume the merged "
-            "resume_event_payload). Shape documented in spec §5.2."
+            "resume_event_payload)."
         ),
     )
     # ``Literal[True] | None``, never a bool: a cleared row stores NULL, so selectors and indexes see only marked rows.
@@ -955,7 +952,7 @@ class WorkspaceSession(Identifiable):
         description=(
             "Lifecycle state of the FIFO queue + worker claim. "
             "``idle`` means no pending work.  ``arming`` means a wake has "
-            "decided the next turn (one conditional write, audit G7-03) and "
+            "decided the next turn (one conditional write) and "
             "is writing its message: the session is busy to every other "
             "wake, and nothing claims or re-arms it until the wake promotes "
             "it.  ``claimable`` means a "
@@ -970,7 +967,7 @@ class WorkspaceSession(Identifiable):
     armed_at: datetime | None = Field(
         default=None,
         description=(
-            "When a wake took the turn as ``arming`` (audit G7-03): the wake's own stamp, which fences its promotion to "
+            "When a wake took the turn as ``arming``: the wake's own stamp, which fences its promotion to "
             "``claimable`` and its give-back, and which the session-messaging sweep ages to tell a wake that died "
             "from one still writing its message. None whenever ``turn_status`` is not ``arming``. Additive, no migration."
         ),
@@ -1183,66 +1180,17 @@ class WorkspaceSession(Identifiable):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def session_state(self) -> SessionState:
-        """One served truth, derived from the three stored axes.
+        """One served state, derived from ``status``, ``parked_status`` and ``turn_status`` on every read.
 
-        The stored axes (``status``, ``parked_status``, ``turn_status``)
-        stay exactly as they are - three separate columns, unchanged
-        write paths - this is purely a read-time projection, computed
-        fresh on every serialisation, never stored, never accepted as
-        input (a bare ``@property`` under ``@computed_field`` has no
-        setter, so passing ``session_state=`` into the constructor raises
-        same as any other unknown kwarg). Because it lives on
-        WorkspaceSession itself rather than a response subclass, every
-        route that serialises a WorkspaceSession (or a subclass like
-        SessionDetail) gets it automatically - no per-route wiring, no
-        route that could forget to add it.
+        Never stored and never accepted as input. The first rule that matches wins:
 
-        Precedence (checked in this order - see each branch for why):
-        1. ``status == ENDED`` -> "ended". Terminal; nothing else matters
-           once true.
-        2. ``parked_status in ("parked", "resumable")`` -> "parked".
-           Checked before turn_status because the park write and the
-           turn_status="idle" cleanup write are NOT atomic with each
-           other (dispatch.run_one_session_turn's YieldToWorker branch
-           writes the park columns; the streaming-phase `finally` clears
-           turn_status moments later) - a reader could observe
-           turn_status still "running" for a session that has already
-           parked. Parked is the more specific/accurate transient truth.
-        3. ``turn_status == "running"`` -> "running". The real signal
-           introduced - see that field's own docstring for
-           why this used to always read "idle" here instead.
-        4. ``status in (WAITING, PAUSED) and turn_no > 0`` -> "parked"
-           A completed-turn-rests-parked flip
-           (``_CLEAN_TURN_RESTS_PARKED`` in primer.session.dispatch)
-           means a clean stop now leaves the row at WAITING, not ENDED -
-           but WAITING is ALSO the value for two OTHER, older cases
-           (the executor's assistant-asked-a-question heuristic;
-           max_tokens/content_filter) that write the identical
-           (status=WAITING, ended_reason=None) shape, so there is no
-           stored field that distinguishes "just rested" from "blocked
-           on a specific answer" from "always been idle". Rather than
-           add a new column to encode a distinction the served
-           vocabulary was never that fine-grained about, ``turn_no > 0``
-           answers the question this vocabulary actually needs: "has
-           this session ever completed a turn?" - CREATED sessions
-           (never claimed, turn_no == 0) are genuinely fresh and stay
-           "waiting"; anything resting after at least one turn (WAITING
-           for any of the three reasons above, or an operator PAUSED
-           mid-flight) reads "parked" - resuming both looks the same to
-           a caller (send a new message; wake_session's existing
-           ``_RESUMABLE`` set already includes WAITING and PAUSED, see
-           that module) and the richer per-reason distinction (a real
-           question needing an answer vs. a turn just finished) is
-           exactly what the UI's own ``describeSessionState()``
-           (ui/components/session-state.jsx) already computes from
-           ``parked_event_keys``/``ended_reason`` for display - this
-           field was never meant to replace that, only to give it (and
-           every other consumer) one clean signal for "is a turn
-           genuinely in flight right now".
-        5. Otherwise -> "waiting". CREATED (turn_no == 0, never started)
-           and turn_status idle/claimable with turn_no == 0 - a session
-           alive but genuinely never having produced a turn to rest
-           after.
+        1. ``status`` is ended: "ended".
+        2. ``parked_status`` is set: "parked". It comes before ``turn_status``, because the two are not written
+           together and a session that has just parked can still say "running" there.
+        3. ``turn_status`` is running: "running".
+        4. ``status`` is waiting or paused and at least one turn has run (``turn_no > 0``): "parked". A new message
+           goes on from here; ``parked_event_keys`` and ``ended_reason`` say why the session rests.
+        5. Otherwise "waiting": no turn has run yet.
         """
         if self.status == SessionStatus.ENDED:
             return "ended"

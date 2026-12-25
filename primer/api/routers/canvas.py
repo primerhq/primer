@@ -373,7 +373,7 @@ async def get_canvas(
     """The canvas of a session; a session without one has the empty canvas (reading never creates it, nor marks an event read).
 
     The JSON view carries the values and the newest events WITH what the users entered: the canvas is part of the shared session read
-    (see the module docstring). Access (P2 Task 3): reading it needs read on the session's workspace; a stranger answers the
+    (see the module docstring). Access: reading it needs read on the session's workspace; a stranger answers the
     session's missing-row text.
     """
     # The gate first, so a stranger gets the missing session's text before the workspace-scope 404.
@@ -421,7 +421,7 @@ async def apply_canvas_ops(
 ) -> CanvasApplyResponse:
     """Apply ``source`` or ``ops`` as one atomic batch (source ``operator``, by the caller). 422 ``canvas_invalid`` names every bad line
     or op and applies nothing; 409 ``canvas_rev_conflict`` when ``base_rev`` is stale, with the users' changes since; full on the
-    session's workspace (P2 Task 3) before anything is read or written."""
+    session's workspace before anything is read or written."""
     # The gate first, so a stranger gets the missing session's text before the workspace-scope 404.
     await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.FULL)
     session = await _session_on(storage_provider, workspace_id, session_id)
@@ -475,7 +475,7 @@ async def clear_canvas(
     registry: Any = Depends(get_workspace_registry),
     event_bus: Any = Depends(get_event_bus),
 ) -> CanvasApplyResponse:
-    """Empty the canvas (an operator's ``clear`` batch). Full on the session's workspace (P2 Task 3) before anything is written."""
+    """Empty the canvas (an operator's ``clear`` batch). Full on the session's workspace before anything is written."""
     # The gate first, so a stranger gets the missing session's text before the workspace-scope 404.
     await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.FULL)
     session = await _session_on(storage_provider, workspace_id, session_id)
@@ -518,7 +518,7 @@ async def post_canvas_event(
 ) -> CanvasEventAccepted:
     """Record what a person did and deliver it to the agent by the session's state (``wait``, ``woken``, ``queued`` or ``recorded``).
 
-    A click drives the session like a steer, so the access gate comes first (full on the session's workspace, P2 Task 3), then an ENDED session is refused
+    A click drives the session like a steer, so the access gate comes first (full on the session's workspace), then an ENDED session is refused
     (409 ``session_ended``) before anything is recorded. A refused event is 422 with its ``code`` (``unknown_element``,
     ``kind_not_allowed``, ``invalid_value``, ``element_disabled``) or 429 (``rate_limited``: the waking events of a minute;
     ``silent_rate_limited``: the others), and nothing is recorded. The body is bounded before it is read (413).

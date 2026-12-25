@@ -45,10 +45,10 @@ class PoolConfig(BaseModel):
             "session_ready + session_cancel, claim engine claim_ready, and one "
             "per event-bus subscriber: yield listener, session/chat tick "
             "forwarders, mcp-task bridge, watchers) on top of per-turn storage "
-            "and rate-limiter acquires at worker concurrency. With the old "
-            "default of 10 those persistent listeners starved per-turn acquires "
-            "and a turn could block on pool.acquire. Large deployments should "
-            "raise this further to match expected concurrency."
+            "and rate-limiter acquires at worker concurrency. When too low, "
+            "those listeners starve the per-turn acquires and a turn blocks on "
+            "pool.acquire. Large deployments should raise this to match "
+            "expected concurrency."
         ),
     )
     acquire_timeout: float = Field(

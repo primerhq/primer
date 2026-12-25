@@ -308,8 +308,8 @@ async def test_semantic_search_provider_saved(
     belongs -- this route never receives it over the wire at all, in
     either direction.
 
-    The stored password may hold ``${secret:NAME}`` (spec 2.4): the row is
-    resolved as its recorded referrer (spec 5.3, the registry's shape)
+    The stored password may hold ``${secret:NAME}``: the row is
+    resolved as its recorded referrer
     BEFORE the probe opens a connection -- a referrer who may not use a
     name is the probe's own ``ConfigError`` (naming the secret), and no
     connection is opened.

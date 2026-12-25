@@ -168,7 +168,7 @@ class Trigger(Owned, Identifiable):
     secret_referrer: str | None = Field(
         default=None,
         description=(
-            "The user id of the person who last wrote a ${secret:NAME} reference into this row (spec 5.3). "
+            "The user id of the person who last wrote a ${secret:NAME} reference into this row. "
             "Server-set by the write hook when a new or changed reference is written (a request body cannot "
             "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
             "every build; None on rows written before this change: they resolve as nobody."
@@ -254,7 +254,7 @@ class SessionAppendSubConfig(BaseModel):
     The rendered payload becomes a user message on ``session_id``. When the
     target already has a non-terminal turn the steer is queued as a
     ``PendingSessionMessage`` (parallelism="queue") or dropped
-    (parallelism="skip"); see S6 section 3 and S1 section 4's routing rule.
+    (parallelism="skip").
     """
 
     kind: Literal["session_append"] = "session_append"

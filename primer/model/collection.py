@@ -146,7 +146,7 @@ class CollectionSourceState(BaseModel):
 
 
 class CollectionSource(BaseModel):
-    """Where a collection's documents come from: a git repository (spec 3.1).
+    """Where a collection's documents come from: a git repository.
 
     Set at creation; the kind cannot change later. ``state`` is
     platform-managed (the sync engine writes it).
@@ -203,7 +203,7 @@ class CollectionSource(BaseModel):
         default_factory=list,
         description=(
             "Document path prefixes the sync never deletes or rewrites and the push never "
-            "sends (spec 4.2): documents the platform itself generates inside the "
+            "sends: documents the platform itself generates inside the "
             "collection, outside the repository's tree. A prefix reserves its own path "
             "and every path below it."
         ),
@@ -366,7 +366,7 @@ class CollectionSource(BaseModel):
 class Collection(Owned, Describeable):
     """A wiki of pure-text documents; optionally vectorised via `search`.
 
-    Owned (access-control spec 6.2): read = read and search its documents, full = write them, owner = delete, share,
+    Owned: read = read and search its documents, full = write them, owner = delete, share,
     enable or disable search. Its documents carry no access of their own; they inherit the collection's.
     """
 
@@ -384,14 +384,14 @@ class Collection(Owned, Describeable):
         default=None,
         description=(
             "When set, the documents mirror this git repository: a sync maps the repo tree onto the "
-            "document tree (spec 3.1). Set at creation; the kind cannot change later. A collection "
-            "without a source behaves exactly as before."
+            "document tree. Set at creation; the kind cannot change later. A collection "
+            "without a source holds only what is written into it."
         ),
     )
     next_fire_at: datetime | None = Field(
         default=None,
         description=(
-            "Next scheduled sync of the git source (spec 3.2). Platform-managed by the "
+            "Next scheduled sync of the git source. Platform-managed by the "
             "COLLECTION_SYNC claim lease the trigger pattern arms on creation and re-arms on "
             "each release; None = nothing scheduled. Never client-set."
         ),
