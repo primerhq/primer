@@ -1,39 +1,23 @@
 """Provider-agnostic chat input and streaming-output types.
 
-These models define the unified interface that every LLM provider adapter in
-this project must accept (inputs) and emit (output stream events). The shapes
-were derived from comparative SDK research in
-``research/provider_interface.md``, which also documents the per-provider
-mapping rules adapters must follow.
+These models define the unified interface that every LLM provider adapter in this project must accept (inputs) and emit
+(output stream events). The shapes were derived from comparative SDK research in ``research/provider_interface.md``,
+which also documents the per-provider mapping rules adapters must follow.
 
 The interface is layered:
 
-* **Universal types** are the primary surface. Adapters MUST map
-  provider-specific signals onto these whenever a reasonable mapping exists
-  (e.g. fold OpenAI ``response.reasoning_summary_text.delta`` into
-  :class:`ReasoningDelta`; fold Anthropic ``stop_reason="refusal"`` into a
-  :class:`Done` with ``stop_reason="content_filter"``).
-* **Extended types** carry provider-specific information that has no clean
-  universal equivalent (raw reasoning trace, server-side tool lifecycles,
-  citations, logprobs, safety ratings, audio/video input). They are reached
-  through a single wrapper at each level — :class:`ExtendedPart` for inputs
-  and :class:`ExtendedEvent` for outputs — both exposing the underlying
-  payload via an ``extended`` property. Consumers that only care about the
-  universal interface can ignore extended content with one pattern-match
-  arm.
+* **Universal types** are the primary surface. Adapters MUST map provider-specific signals onto these whenever a
+  reasonable mapping exists.
+* **Extended types** carry provider-specific information that has no clean universal equivalent (raw reasoning trace,
+  server-side tool lifecycles, citations, logprobs, safety ratings, audio/video input). They are reached through a
+  single wrapper at each level -- :class:`ExtendedPart` for inputs and :class:`ExtendedEvent` for outputs -- both
+  exposing the underlying payload via an ``extended`` property.
 
-Two top-level discriminated unions are exported:
+Two top-level discriminated unions are exported: :data:`Part` (one element of a :class:`Message` ``parts`` list) and
+:data:`StreamEvent` (one event yielded by a provider's ``stream()`` generator).
 
-* :data:`Part` — one element of a :class:`Message` ``parts`` list. Members:
-  :class:`TextPart`, :class:`ImagePart`, :class:`DocumentPart`, and
-  :class:`ExtendedPart`.
-* :data:`StreamEvent` — one event yielded by a provider's ``stream()``
-  generator. Members: the universal lifecycle / content events plus
-  :class:`ExtendedEvent`.
-
-Adapters MUST prefer the universal type whenever a clean mapping exists; use
-the extended wrapper only when no reasonable subset equivalent captures the
-signal without information loss.
+Adapters MUST prefer the universal type whenever a clean mapping exists; use the extended wrapper only when no
+reasonable subset equivalent captures the signal without information loss.
 """
 
 from __future__ import annotations
@@ -353,7 +337,7 @@ class ToolResultPart(BaseModel):
 
     @model_validator(mode="after")
     def _mask_a_failures_credentials(self) -> "ToolResultPart":
-        """Mask the credentials in a FAILED result's text, whoever built it (security ticket 01a11fbc-d6de).
+        """Mask the credentials in a FAILED result's text, whoever built it.
 
         ``ToolExecutionManager.execute`` masks a failed call's text, but the park and resume tails build their error results themselves (the
         approved ``call_tool`` re-dispatch, the ``resume failed`` syntheses, the resume-hook error outputs, a ``ToolCallTask``'s stored
@@ -862,21 +846,14 @@ class Tool(Describeable):
 def tool_catalogue_flags(tool: Any) -> dict[str, Any]:
     """The five ``exclude=True`` picker flags on a :class:`Tool`, by wire name.
 
-    Every "list tools for a picker" route re-adds these on top of the
-    default ``model_dump()`` (which omits them) so the UI can render
-    per-tool badges - one seam for the flag set itself, so a fifth flag
-    added later needs one edit here instead of N call sites staying in
-    sync by hand.
+    Every "list tools for a picker" route re-adds these on top of the default ``model_dump()`` (which omits them) so the
+    UI can render per-tool badges - one seam for the flag set itself, so a fifth flag added later needs one edit here
+    instead of N call sites staying in sync by hand.
 
-    A module-level function reading via ``getattr``, not a ``Tool``
-    method calling ``self.x`` directly: several routers' tests pass a
-    bare ``unittest.mock.MagicMock`` standing in for a ``Tool`` with
-    only the flag attributes explicitly configured. A bound method
-    call (``tool.catalogue_flags()``) would hit the mock's own
-    auto-attribute machinery instead of this implementation; ``getattr``
-    reads the mock's configured attributes exactly like the plain
-    ``Tool`` case, so both are handled identically without duplicating
-    this function's body as a second "test-only" variant.
+    A module-level function reading via ``getattr``, not a ``Tool`` method: several routers' tests pass a bare
+    ``unittest.mock.MagicMock`` standing in for a ``Tool`` with only the flag attributes explicitly configured. A bound
+    method call would hit the mock's own auto-attribute machinery instead of this implementation; ``getattr`` reads the
+    mock's configured attributes exactly like the plain ``Tool`` case, so both are handled identically.
     """
     return {
         "yields": bool(getattr(tool, "yields", False)),
@@ -1186,7 +1163,7 @@ class Error(BaseModel):
     def _code_is_an_identifier(cls, value: object) -> str | None:
         """A provider can send any text as its code (an OpenResponses ``error`` event's), or a value that is not text at all (a proxy's ``"code": 429``):
         it reaches the ERROR record, ``ended_detail``, ``last_turn_error``, the ``session.turn_failed`` payload and a git trailer. Only an identifier
-        survives; anything else becomes the sentinel ``provider_error`` (01a11fbc-ffea). ``mode="before"``: the field is declared ``str | None``, and an
+        survives; anything else becomes the sentinel ``provider_error``. ``mode="before"``: the field is declared ``str | None``, and an
         ``after`` validator would never run for a non-string, pydantic would raise a validation error for the event instead."""
         return safe_code(value)
 
@@ -1194,23 +1171,18 @@ class Error(BaseModel):
 class TurnStreamFailure(Exception):
     """Raised when an LLM stream ends without producing a usable turn.
 
-    Carries the terminal :class:`Error` plus whatever the turn had
-    already produced before the failing call, so callers can salvage
-    partial output and construct an accurate ``ended_detail`` (e.g. the
-    error's own ``code``) instead of a generic "failed" string.
+    Carries the terminal :class:`Error` plus whatever the turn had already produced before the failing call, so callers
+    can salvage partial output and construct an accurate ``ended_detail`` (e.g. the error's own ``code``) instead of a
+    generic "failed" string.
 
-    Covers two shapes, distinguished by whether ``partial_messages`` is
-    empty: a stream that produced no convertible content at all, and one
-    that produced some assistant text before the terminal error (which
-    would otherwise round-trip as a plausible-looking, silently
-    truncated answer). ``partial_messages`` is for in-memory callers
-    only — durable stream records already preserve this content
-    independently, so this is not a second copy of the record trail.
+    Covers two shapes, distinguished by whether ``partial_messages`` is empty: a stream that produced no convertible
+    content at all, and one that produced some assistant text before the terminal error (which would otherwise
+    round-trip as a plausible-looking, silently truncated answer). ``partial_messages`` is for in-memory callers only --
+    durable stream records already preserve this content independently, so this is not a second copy of the record
+    trail.
 
-    01a070d6: retry semantics are deliberately out of scope. This does
-    not carry the prompt or enough state to retry the failing call — a
-    future retry design gets to decide what state it needs; this
-    exception isn't pre-loaded to guess at it.
+    Retry semantics are deliberately out of scope: this does not carry the prompt or enough state to retry the failing
+    call -- a future retry design gets to decide what state it needs; this exception isn't pre-loaded to guess at it.
     """
 
     def __init__(
@@ -1232,7 +1204,7 @@ class TurnStreamFailure(Exception):
 
         Several provider error classifiers construct their
         :class:`~primer.model.except_.PrimerError` with no ``code`` at all
-        (verified 01a070d6: every ``NetworkError`` site across ollama,
+        (every ``NetworkError`` site across ollama,
         anthropic, openai, google, and mcp), so ``error.code`` alone cannot
         be trusted to always carry a usable value. Every caller that wants
         a terminal-state detail string should read THIS, not ``error.code``
@@ -1258,7 +1230,7 @@ class TurnStreamOverflow(TurnStreamFailure):
 
 
 class ToolTurnCapReached(Exception):
-    """An agent turn that stopped at ``Agent.max_tool_turns`` and so did not finish (01a1095e).
+    """An agent turn that stopped at ``Agent.max_tool_turns`` and so did not finish.
 
     ``run_agent_turn`` answers every call of the round that trips the cap with an error result and then returns
     normally, reporting the trip through ``capped_out``. A caller that hands back a RESULT (a graph agent node, a
@@ -1998,69 +1970,32 @@ can ignore the entire branch with one pattern-match arm.
 def output_to_message(events: Iterable[StreamEvent]) -> Message:
     """Build an assistant :class:`Message` from a stream of output events.
 
-    The default converter for round-tripping the model's output back into
-    the next turn's input history. Lets the caller take a stream of
-    :data:`StreamEvent`s, append the resulting :class:`Message` to the
-    chat history, append a separate ``tool``-role message carrying the
-    :class:`ToolResultPart`s, and re-invoke the LLM with the updated
-    history — uniform across every provider adapter.
+    The default converter for round-tripping the model's output back into the next turn's input history. Lets the caller
+    take a stream of :data:`StreamEvent`s, append the resulting :class:`Message` to the chat history, append a separate
+    ``tool``-role message carrying the :class:`ToolResultPart`s, and re-invoke the LLM with the updated history --
+    uniform across every provider adapter.
 
     Processed events:
 
-    * :class:`TextDelta` — accumulated by ``index`` (multiple deltas
-      with the same index concatenate into one :class:`TextPart`).
-    * :class:`ToolCallStart` — opens a new :class:`ToolCallPart` keyed
-      by ``id``.
-    * :class:`ToolCallEnd` — supplies the parsed ``arguments`` dict for
-      the matching :class:`ToolCallPart`. A call with no end (the stream
-      was cut, or an aggregated pool failed over mid-call) is dropped:
-      its arguments never arrived, so it must never be run.
-    * :class:`ToolCallDelta` — ignored. The End event already carries
-      the fully-parsed arguments dict; replaying the partial JSON
-      fragments is unnecessary.
+    * :class:`TextDelta` -- accumulated by ``index`` (multiple deltas with the same index concatenate into one
+      :class:`TextPart`).
+    * :class:`ToolCallStart` -- opens a new :class:`ToolCallPart` keyed by ``id``.
+    * :class:`ToolCallEnd` -- supplies the parsed ``arguments`` dict for the matching :class:`ToolCallPart`. A call with
+      no end (the stream was cut, or an aggregated pool failed over mid-call) is dropped: its arguments never arrived,
+      so it must never be run.
+    * :class:`ToolCallDelta` -- ignored. The End event already carries the fully-parsed arguments dict.
 
-    Ignored events (not round-tripped by default):
+    Ignored events (not round-tripped by default): Lifecycle (:class:`StreamStart`, :class:`Done`, :class:`Error`),
+    Telemetry (:class:`Usage`), :class:`ReasoningDelta` (preserving reasoning across turns is provider-specific; the
+    default converter drops it; a reasoning-aware adapter can post-process the events before conversion),
+    :class:`MediaDelta` (produced media is not typically round-tripped on the input side), :class:`ExtendedEvent`
+    (provider-specific extras have no universal input mapping).
 
-    * Lifecycle (:class:`StreamStart`, :class:`Done`, :class:`Error`).
-    * Telemetry (:class:`Usage`).
-    * :class:`ReasoningDelta` — preserving reasoning across turns is
-      provider-specific (Anthropic needs cryptographic signatures,
-      Google needs ``thought_signature``, OpenAI needs reasoning items
-      with ``encrypted_content``). The default converter drops it; a
-      reasoning-aware adapter can post-process the events before
-      conversion if needed.
-    * :class:`MediaDelta` — produced media (audio bytes, generated
-      images) is not typically round-tripped on the input side.
-    * :class:`ExtendedEvent` — provider-specific extras (citations,
-      logprobs, server-tool lifecycles, refusals, safety ratings, raw
-      reasoning) have no universal input mapping.
+    Parts in the returned :class:`Message` appear in **first-appearance order** -- text and tool-call blocks are
+    interleaved according to when each new ``index`` (for text) or ``id`` (for tool call) first appeared in the stream.
 
-    Parts in the returned :class:`Message` appear in **first-appearance
-    order** — text and tool-call blocks are interleaved according to
-    when each new ``index`` (for text) or ``id`` (for tool call) first
-    appeared in the stream.
-
-    Parameters
-    ----------
-    events
-        Iterable of stream events. Typically the caller buffers an
-        async stream into a list first
-        (``events = [e async for e in llm.stream(...)]``) and passes
-        that list here.
-
-    Returns
-    -------
-    Message
-        :class:`Message` with ``role="assistant"`` and parts derived
-        from the stream.
-
-    Raises
-    ------
-    ValueError
-        If the event stream contains no convertible events (no
-        :class:`TextDelta` and no finished tool call). Callers
-        should handle empty or error-only streams before invoking this
-        converter.
+    Raises :class:`ValueError` if the event stream contains no convertible events (no :class:`TextDelta` and no finished
+    tool call). Callers should handle empty or error-only streams before invoking this converter.
     """
     text_buffers: dict[int, list[str]] = {}
     tool_call_names: dict[str, str] = {}

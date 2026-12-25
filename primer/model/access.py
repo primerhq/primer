@@ -92,7 +92,7 @@ class Grantable(BaseModel):
 
 
 class Owned(BaseModel):
-    """Mixin for the entities Phase 1 makes owned (spec 6.1)."""
+    """Mixin for the entities made owned."""
 
     access: Access = Field(
         default_factory=Access,

@@ -1209,10 +1209,10 @@ class WorkspaceSession(Identifiable):
            turn_status still "running" for a session that has already
            parked. Parked is the more specific/accurate transient truth.
         3. ``turn_status == "running"`` -> "running". The real signal
-           01a04d91-a7a0 introduced - see that field's own docstring for
+           introduced - see that field's own docstring for
            why this used to always read "idle" here instead.
         4. ``status in (WAITING, PAUSED) and turn_no > 0`` -> "parked"
-           (01a0518a). A completed-turn-rests-parked flip
+           A completed-turn-rests-parked flip
            (``_CLEAN_TURN_RESTS_PARKED`` in primer.session.dispatch)
            means a clean stop now leaves the row at WAITING, not ENDED -
            but WAITING is ALSO the value for two OTHER, older cases
@@ -1459,12 +1459,12 @@ PEER_PAYLOAD_KEY = "peer"
 MACHINE_ATTRIBUTION_KEY = "machine"
 """The key that marks a queued message no person wrote and no other session sent (a trigger fire, a tool call with no calling session):
 ``PendingSessionMessage.attribution["machine"] is True``. The drain reads it when it realizes the message: such a message, like a peer's, does not
-reopen a session an operator cancelled (lead ruling 1 of the G7 fixes), while a person's queued steer (no attribution) still does. A row queued
+reopen a session an operator cancelled, while a person's queued steer (no attribution) still does. A row queued
 before the key existed has none and is read as a person's. It can ride with :data:`BY_ATTRIBUTION_KEY`: the person the message is FROM (a fire's
 owner) and whether a PERSON typed it are two separate questions."""
 
 BY_ATTRIBUTION_KEY = "by"
-"""The key, in ``PendingSessionMessage.attribution``, of the person whose input the queued message is (spec 13 Q1): a ``PrincipalRef`` dump. The
+"""The key, in ``PendingSessionMessage.attribution``, of the person whose input the queued message is: a ``PrincipalRef`` dump. The
 drain reads it when it realizes the message and wakes with it, so the realized turn runs as that person. Absent on a row queued before the key
 existed (the realized turn keeps the person the row already ran with)."""
 
@@ -1480,7 +1480,7 @@ CANVAS_EVENT_PAYLOAD_KEY = "canvas_event"
 """The key a canvas click lives under (pivot P5): in the ``payload`` of the USER_INPUT record its ``<canvas_event>`` block becomes, and in the
 ``PendingSessionMessage.attribution`` of the steer it is queued as, from where the drain carries it back into the wake that realizes it. The
 value is ``primer.canvas.delivery.event_attribution``: the event WITHOUT what the user entered (its ``value`` and ``data``), which only the
-block's text carries (the lead's ruling 1 on S5). A queued message that carries it is a person's (``_written_by_a_person``)."""
+block's text carries. A queued message that carries it is a person's (``_written_by_a_person``)."""
 
 CANVAS_DIGEST_PAYLOAD_KEY = "canvas_digest"
 """The key, in a USER_INPUT record's ``payload``, of the canvas changes ``wake_session`` added to the instruction as a ``<canvas_changes>``

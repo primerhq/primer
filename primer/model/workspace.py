@@ -1627,7 +1627,7 @@ class WorkspaceProviderChoice(BaseModel):
     ``GET /v1/workspace_providers`` is admin-only because a provider row carries its connection (a kubeconfig path, a
     service-account token, a remote runtime's TLS key). A non-admin still has to pick a provider for a template, so
     ``GET /v1/workspace_providers/_choices`` and the ``list_workspace_provider_choices`` tool answer with this and no
-    other field of the row (platform revamp 2026-10, plan 08 task 7, design 14.2).
+    other field of the row.
     """
 
     id: str = Field(..., description="The provider's id: what a template's ``provider_id`` holds.")

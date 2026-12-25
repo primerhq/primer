@@ -112,7 +112,7 @@ class McpOAuthPendingSignIn(Identifiable):
     The row is built with the state as its id and STORED under the SHA-256 of it (:func:`primer.toolset.oauth.store.pending_key`, applied by the store),
     so the state, a capability while the sign-in is pending, is never a row id that storage code could print.
 
-    The state alone does not finish the sign-in: ``browser_binding`` ties it to the browser that started it (audit G4-01), so a leaked authorize URL,
+    The state alone does not finish the sign-in: ``browser_binding`` ties it to the browser that started it, so a leaked authorize URL,
     completed with another account at the provider, connects nothing.
     """
 

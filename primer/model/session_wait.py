@@ -23,7 +23,7 @@ def new_wait_id() -> str:
 
 
 class SessionWait(BaseModel):
-    """One stored wait of one session (spec section 5.1)."""
+    """One stored wait of one session."""
 
     id: str = Field(default_factory=new_wait_id)
     session_id: str
