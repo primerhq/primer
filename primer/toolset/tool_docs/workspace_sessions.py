@@ -176,14 +176,12 @@ DOCS: dict[str, ToolDoc] = {
             "switch back) - the escape from a park the current binding can no "
             "longer answer; not for re-opening an ended session (use restart) or "
             "for sending it a message. An idle session switches at once; a busy "
-            "one queues the switch for the checkpoint before the next turn (the "
-            "running turn finishes under its own binding); a parked one has its "
-            "gate closed, then switches. One waiting on tool calls that run as "
-            "jobs queues the switch, and is also stopped if it waits for an "
-            "approval or an answer. profile_id optionally changes the model "
-            "in the same gesture. The target must exist and be readable by the "
-            "caller: an unreadable target answers not-found, as a missing one "
-            "does." + _FULL
+            "one queues it until its next turn; a parked one has its gate closed, "
+            "then switches. One running tool jobs queues it, and is stopped if it "
+            "waits for a person. profile_id optionally changes the model in the "
+            "same gesture. The target must exist and be readable by the caller: "
+            "an unreadable target answers not-found, as a missing one does."
+            + _FULL
         ),
         returns=(
             "the updated session row: the binding switched, or the switch queued "
