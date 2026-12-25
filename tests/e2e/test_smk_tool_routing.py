@@ -88,7 +88,7 @@ async def test_call_tool_dispatch(authed_client, mock_llm, unique_suffix, tmp_pa
     restore = await enable_gate(authed_client, "system", "create_agent")
     try:
         sid = await start_agent_session(authed_client, workspace_id=wid, agent_id=agent["agent_id"])
-        # The inner system.create_agent meets the gate the test enabled (audit G6-1): call_tool parks on
+        # The inner system.create_agent meets the gate the test enabled: call_tool parks on
         # it once, and only the approval lets the write through.
         final, approvals = await wait_completed_approving(authed_client, sid)
         assert final.get("session_state") == "parked" and approvals == 1, (final, approvals)
@@ -177,7 +177,7 @@ async def test_system_tools_manage_entities(authed_client, mock_llm, unique_suff
     restore = await enable_gate(authed_client, "system", "create_agent")
     try:
         sid = await start_agent_session(authed_client, workspace_id=wid, agent_id=agent["agent_id"])
-        # The call meets the gate the test enabled (audit G6-1): it parks
+        # The call meets the gate the test enabled: it parks
         # once and the approval lets the write through.
         final, approvals = await wait_completed_approving(authed_client, sid)
         assert final.get("session_state") == "parked" and approvals == 1, (final, approvals)

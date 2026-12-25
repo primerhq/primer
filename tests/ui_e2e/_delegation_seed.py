@@ -128,7 +128,7 @@ def build(failures: bool = False) -> Seeded:
         child_call_seq = len(writer.records)
         if failures:
             # No text before the failure, to keep this seed's rows as the journeys count them. The recorder keeps a coalescing buffer PER RUN and a fatal Error flushes the run's
-            # buffered text ahead of its ERROR record (#578), so a subagent that streamed a partial answer and then failed would show that text in its own block; the recorder's
+            # buffered text ahead of its ERROR record, so a subagent that streamed a partial answer and then failed would show that text in its own block; the recorder's
             # own tests (tests/session/test_delegation_recorder_failed_run.py, tests/agent/test_failed_subagent_keeps_its_text.py) cover it, no journey draws it.
             await recorder.on_event(Error(message=GRANDCHILD_FAILURE, code="server_error", fatal=True), **grandchild)
         else:

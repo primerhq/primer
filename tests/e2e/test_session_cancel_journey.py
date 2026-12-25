@@ -1,4 +1,4 @@
-"""Journey: stopping a session turn (S1 P2 Task 16).
+"""Journey: stopping a session turn.
 
 Ported from tests/e2e/test_chat_cancel_journey.py, and the port is not
 one-to-one. Chat had a single cancel verb; sessions split it in two:

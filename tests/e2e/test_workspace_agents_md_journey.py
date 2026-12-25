@@ -1,4 +1,4 @@
-"""Journey: a workspace's agents.md reaches the agent's system prompt on every turn (pivot P2, Task 8).
+"""Journey: a workspace's agents.md reaches the agent's system prompt on every turn.
 
 A real server over HTTP, the real OpenChatLLM client and the scripted mock, which keeps the body of every request it is sent
 (``registry.requests``), so the test reads the system prompt the model was actually given. The file is written, edited, deleted and

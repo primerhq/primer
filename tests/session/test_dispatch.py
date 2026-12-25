@@ -342,8 +342,8 @@ async def test_turn_status_reads_running_for_the_whole_streaming_window(
     fake_event_bus: InMemoryEventBus,
     fake_storage_provider,
 ) -> None:
-    """Root-cause regression for the refresh-indicator diagnosis
-    : turn_status was declared Literal["idle","claimable",
+    """Root-cause regression for the refresh-indicator diagnosis:
+    turn_status was declared Literal["idle","claimable",
     "running"] but "running" was never actually written anywhere, so a
     REST client polling a session mid-turn always saw "idle" no matter
     how long the real turn ran (confirmed live: every 1s poll across a

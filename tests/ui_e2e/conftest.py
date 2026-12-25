@@ -144,7 +144,7 @@ def install_is_set_up(base_url: str) -> None:
 
 @pytest.fixture(scope="session", autouse=True)
 def main_session_exists(base_url: str, install_is_set_up: None) -> None:
-    """Make the test user's main operator session before any journey loads the console (pivot P2 Task 14, lead ruling).
+    """Make the test user's main operator session before any journey loads the console.
 
     The console opens a user's main session in the default workspace on their first login only: an empty-address load asks
     ``POST /v1/workspaces/{id}/main_session``, and opens the answer as a tab only when it says ``created: true``. This server runs

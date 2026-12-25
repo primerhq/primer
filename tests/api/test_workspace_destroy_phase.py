@@ -1,5 +1,4 @@
-"""A destroy marks the workspace ``terminating`` before it tears anything down, and a failed teardown leaves a phase that tells the truth
-.
+"""A destroy marks the workspace ``terminating`` before it tears anything down, and a failed teardown leaves a phase that tells the truth.
 
 ``terminating`` was in the model (the probe skips it, the reply-binding route refuses it), but nothing wrote it: a delete
 ran with the row still ``running`` until the row was gone. :meth:`WorkspaceRegistry.destroy` now writes it once the refusals are past (the default

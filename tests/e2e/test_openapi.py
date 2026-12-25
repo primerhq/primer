@@ -14,7 +14,7 @@ import pytest
 async def test_t0049_openapi_json_lists_documented_routes(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0049 — `GET /openapi.json` returns 200, parses as JSON, and
+    """`GET /openapi.json` returns 200, parses as JSON, and
     contains the major documented route prefixes."""
     resp = await client.get("/v1/openapi.json")
     assert resp.status_code == 200, resp.text
@@ -47,7 +47,7 @@ async def test_t0049_openapi_json_lists_documented_routes(
 async def test_t0050_swagger_docs_hidden_when_not_debug(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0050 — `/docs` returns 404 under the standard bringup config,
+    """`/docs` returns 404 under the standard bringup config,
     which sets log_level=info. Spec §1: Swagger/ReDoc are mounted only
     when `log_level=debug`.
 
@@ -75,7 +75,7 @@ async def test_t0050_swagger_docs_hidden_when_not_debug(
 async def test_t0231_openapi_paths_cover_all_documented_routers(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0231 — Extends T0049 from spot-check to exhaustive: every router
+    """Extends T0049 from spot-check to exhaustive: every router
     documented in 01-app-spec.md must show up under /openapi.json paths.
 
     Catches a regression where someone unwires a router or forgets to
@@ -91,7 +91,7 @@ async def test_t0231_openapi_paths_cover_all_documented_routers(
     full_set = [
         "/v1/health",
         "/v1/workers",
-        # Generator CRUD entities (spec §5)
+        # Generator CRUD entities
         "/v1/llm_providers",
         "/v1/embedding_providers",
         "/v1/cross_encoder_providers",
@@ -101,12 +101,12 @@ async def test_t0231_openapi_paths_cover_all_documented_routers(
         "/v1/collections",
         "/v1/documents",
         "/v1/workspace_templates",
-        # Bespoke entities (spec §12)
+        # Bespoke entities
         "/v1/workspaces",
         "/v1/workspace_providers",
-        # Sessions (spec §12 / §13)
+        # Sessions
         "/v1/sessions",
-        # Internal collections subsystem (spec §11)
+        # Internal collections subsystem
         "/v1/internal_collections/config",
         "/v1/internal_collections/bootstrap",
     ]
@@ -126,7 +126,7 @@ async def test_t0231_openapi_paths_cover_all_documented_routers(
 async def test_t0232_openapi_problem_schema_referenced_from_errors(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0232 — Spec §3 defines a single RFC 7807 envelope for all
+    """Spec §3 defines a single RFC 7807 envelope for all
     structured errors. The OpenAPI doc must reflect this: there must
     be a component schema describing the Problem shape (with at
     minimum type/title/status/detail properties) AND it must be
@@ -200,7 +200,7 @@ async def test_t0232_openapi_problem_schema_referenced_from_errors(
 async def test_t0255_openapi_includes_pagination_envelope_schemas(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0255 — Spec §4 declares two pagination envelope shapes:
+    """Spec §4 declares two pagination envelope shapes:
       - OffsetPageResponse with {items, offset, length, total}
       - CursorPageResponse with {items, next_cursor, length}
 
@@ -261,12 +261,12 @@ async def test_t0255_openapi_includes_pagination_envelope_schemas(
 async def test_t0339_openapi_every_crud_entity_has_six_ops(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0339 — Spec §5 says every CRUD-generator entity has 6 routes:
+    """Spec §5 says every CRUD-generator entity has 6 routes:
     POST /entity, GET /entity/{id}, PUT /entity/{id}, DELETE
     /entity/{id}, GET /entity, POST /entity/find. Pin all 6 are
     present in /openapi.json for every entity that uses the generator.
 
-    NB: WorkspaceProvider has no PUT (per spec §12), so it's
+    NB: WorkspaceProvider has no PUT, so it's
     excluded; Workspace is bespoke (no generator) so also excluded.
     """
     resp = await client.get("/v1/openapi.json")
@@ -350,7 +350,7 @@ async def test_t0339_openapi_every_crud_entity_has_six_ops(
 async def test_t0340_openapi_no_unreferenced_schemas(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0340 — Walk components.schemas; every schema name must appear
+    """Walk components.schemas; every schema name must appear
     as a $ref somewhere in the OpenAPI document (in paths or in
     other schemas). An orphaned schema indicates a route was removed
     but its body type wasn't.

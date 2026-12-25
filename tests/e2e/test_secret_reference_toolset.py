@@ -8,7 +8,7 @@ streamable-HTTP MCP fixture server (the same server the SMK MCP journeys
 mount) and the server sees the header with the RESOLVED value. A read of
 the toolset serves the reference as itself (spec 5.5, not masked and not
 the value). A second NON-ADMIN user (``bob``) cannot save a toolset that
-names ada's secret: the write-time check (spec 5.2) answers 422
+names ada's secret: the write-time check answers 422
 ``secret_not_usable`` naming the field and the name, never the value.
 """
 from __future__ import annotations
@@ -152,7 +152,7 @@ async def test_a_toolset_sends_a_referenced_secret(
         agent = None
         wid = None
         try:
-            # The read serves the reference as itself (spec 5.5): not the
+            # The read serves the reference as itself: not the
             # mask, and never the value.
             read = await ada.get(f"/v1/toolsets/{tid}")
             assert read.status_code == 200, read.text

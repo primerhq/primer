@@ -134,7 +134,7 @@ async def test_t0863_approval_timeout_resume_synthesises_rejection(
     unique_suffix: str,
     tmp_path,
 ) -> None:
-    """T0863 -- End-to-end timeout-as-rejection cycle for an
+    """End-to-end timeout-as-rejection cycle for an
     ``_approval`` park driven through the real engine path.
 
     Park-time invariants (asserted hard):

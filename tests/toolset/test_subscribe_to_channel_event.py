@@ -14,8 +14,7 @@ Covers:
   supplied ``event_matcher``.
 * A non-channel trigger is rejected with ``trigger_not_found_or_disabled``.
 * A disabled trigger is rejected with the same code.
-* A chat-only caller (no session id) is rejected with ``unsupported-surface``
-  .
+* A chat-only caller (no session id) is rejected with ``unsupported-surface``.
 * The matcher is round-tripped on the persisted Subscription.
 """
 

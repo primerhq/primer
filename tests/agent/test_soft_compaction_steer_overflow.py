@@ -448,8 +448,8 @@ def _result_outputs(call: dict) -> list[str]:
 async def test_an_overflow_whose_tail_trim_summarises_the_turns_earlier_rounds_keeps_the_true_anchors(
     tmp_path,
 ) -> None:
-    """A text-heavy overflow whose tail trim summarises the turn's earlier round
-    : the marker's kept tail is the turn's own [user run, newest round], so
+    """A text-heavy overflow whose tail trim summarises the turn's earlier round:
+    the marker's kept tail is the turn's own [user run, newest round], so
     its anchors are the user run's live numbers AND the newest round's own live numbers
     (the guard's live tail's last unit), the replay shows every kept message the anchor
     it had before the compaction, the post-recovery delete on a remembered number hides

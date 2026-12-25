@@ -1,8 +1,8 @@
 """SMK knowledge tests.
 
 Hermetic ids run against in-repo backends (HuggingFace embedder placeholder +
-LanceDB ssp): collection CRUD (KNW-01), graceful empty-search (KNW-05), file
-conversion (KNW-03).
+LanceDB ssp): collection CRUD, graceful empty-search, file
+conversion.
 
 The embedding-dependent ids run against the live e2e server's real backends:
 the LM Studio OpenAI-compatible embedder, the pgvector semantic-search provider,
@@ -271,7 +271,7 @@ async def test_ingest_search_and_chunks(authed_client, unique_suffix):
         for name, text in _DOCS.items()
     }
 
-    # KNW-02: documents are embedded synchronously on create -- chunks appear
+    # Documents are embedded synchronously on create -- chunks appear
     # in the indexed-documents listing with no separate re-index step.
     listing = await _indexed(authed_client, cid)
     assert listing["total"] >= len(_DOCS), listing
@@ -279,7 +279,7 @@ async def test_ingest_search_and_chunks(authed_client, unique_suffix):
     for did in doc_ids.values():
         assert did in indexed_doc_ids, (did, indexed_doc_ids)
 
-    # KNW-04: semantic search returns the on-topic document. Loosened to
+    # Semantic search returns the on-topic document. Loosened to
     # "relevant doc appears in top-k" rather than asserting a fixed score.
     r = await authed_client.post(
         f"/v1/collections/{cid}/search",
@@ -296,7 +296,7 @@ async def test_ingest_search_and_chunks(authed_client, unique_suffix):
     # the on-topic doc should also be the single best hit for this query.
     assert top_ids[0] == doc_ids["python"], top_ids
 
-    # KNW-06: chunk-level inspection; document_id filter narrows to one doc.
+    # Chunk-level inspection; document_id filter narrows to one doc.
     filtered = await _indexed(authed_client, cid, document_id=doc_ids["coffee"])
     assert filtered["total"] > 0, filtered
     assert all(
@@ -307,7 +307,7 @@ async def test_ingest_search_and_chunks(authed_client, unique_suffix):
 @smk("SMK-KNW-08")
 @requires("embedder", "pgvector", "cross_encoder")
 async def test_cross_encoder_rerank(authed_client, unique_suffix):
-    """KNW-08: a collection with a cross-encoder reranks and still returns
+    """A collection with a cross-encoder reranks and still returns
     relevant hits. Ordering is loosened (real cross-encoder), but the on-topic
     docs must surface above the off-topic one.
 
@@ -367,7 +367,7 @@ async def test_cross_encoder_rerank(authed_client, unique_suffix):
 @smk("SMK-KNW-10")
 @requires("embedder", "pgvector")
 async def test_update_reindexes_and_delete_removes_chunks(authed_client, unique_suffix):
-    """KNW-10: PUT replaces a document's chunks (no stale lingering); DELETE
+    """PUT replaces a document's chunks (no stale lingering); DELETE
     removes all chunks and drops the document from search."""
     eid = await _make_real_embedder(authed_client, unique_suffix)
     sid = await _make_pgvector_ssp(authed_client, unique_suffix)
@@ -426,7 +426,7 @@ async def test_update_reindexes_and_delete_removes_chunks(authed_client, unique_
 async def test_reenabling_search_backfills_missing_vectors(
     authed_client, unique_suffix
 ):
-    """KNW-09: documents that missed indexing are healed by a backfill.
+    """Documents that missed indexing are healed by a backfill.
 
     S2 deleted the boot-time backfill pass this used to drive in-process
     (``backfill_missing_document_vectors``) and made backfill part of an

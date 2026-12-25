@@ -29,7 +29,7 @@ async def test_the_text_streamed_before_a_mid_answer_failure_is_in_the_log_befor
     workspace_id = await make_local_workspace(client, suffix=unique_suffix, root=tmp_path)
     session_id = await start_agent_session(client, workspace_id=workspace_id, agent_id=agent["agent_id"], instructions="answer me")
 
-    # A stream that died without a code rests an interactive session (C-024): it is not terminal, so wait for the failure exit to finish.
+    # A stream that died without a code rests an interactive session: it is not terminal, so wait for the failure exit to finish.
     row = await wait_failed_turn(client, session_id)
     assert row["status"] == "waiting" and row["ended_reason"] is None, row
     assert row["last_turn_error"]["code"] == "llm_stream_error", row

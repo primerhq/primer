@@ -1,4 +1,4 @@
-"""End-to-end: a message sent mid-turn steers the running turn (plan Task 6).
+"""End-to-end: a message sent mid-turn steers the running turn.
 
 A scripted agent whose round 1 runs a deliberately slow ``workspace__exec``;
 the test sends a message through the steer route while the tool runs. The

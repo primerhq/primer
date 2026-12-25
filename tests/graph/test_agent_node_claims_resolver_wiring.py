@@ -1,5 +1,4 @@
-"""Graph-surface boundary (d) - node-qualified resolver + barrier wiring
-.
+"""Graph-surface boundary (d) - node-qualified resolver + barrier wiring.
 
 ``_make_node_scoped_call_resolver`` is the graph-surface sibling of
 ``primer.session.dispatch._make_scoped_call_resolver``: same two-step

@@ -1308,8 +1308,7 @@ class TestStream:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Strata's Responses endpoint refuses conversation state: the
-        request carries ``store: false`` and no ``previous_response_id``
-        ."""
+        request carries ``store: false`` and no ``previous_response_id``."""
         provider = _make_provider(flavor=OpenResponsesFlavor.STRATA, api_key=None)
         llm = OpenResponsesLLM(provider)
         client = _patched_client(monkeypatch)
@@ -1329,8 +1328,7 @@ class TestStream:
     async def test_strata_reasoning_item_streams_as_thinking_events(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A ``reasoning`` output item streams its text as thinking events
-        ."""
+        """A ``reasoning`` output item streams its text as thinking events."""
         provider = _make_provider(flavor=OpenResponsesFlavor.STRATA, api_key=None)
         llm = OpenResponsesLLM(provider)
         client = _patched_client(monkeypatch)

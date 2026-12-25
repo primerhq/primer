@@ -41,7 +41,7 @@ from .test_sessions_top_level import (
 async def test_t0733_sessions_filter_by_absent_worker_id_returns_empty(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0733 — GET /v1/sessions?worker_id=<absent> returns empty items[].
+    """GET /v1/sessions?worker_id=<absent> returns empty items[].
 
     BEFORE the filter is implemented the unfiltered result is returned
     and the just-created session leaks in; AFTER, the filter takes

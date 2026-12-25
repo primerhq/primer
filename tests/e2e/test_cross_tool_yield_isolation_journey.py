@@ -76,7 +76,7 @@ async def _create_gated_uuid_policy(
 async def test_t0854_cross_tool_yield_isolation_journey(
     client: httpx.AsyncClient, mock_llm, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0854 -- Park three sessions on three different yielding tools;
+    """Park three sessions on three different yielding tools;
     verify the per-tool REST surface only matches its own tool, and
     cancel-yielded-tool only affects its target.
 

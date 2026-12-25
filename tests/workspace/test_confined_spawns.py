@@ -153,8 +153,8 @@ async def test_the_exec_tool_leaves_a_privileged_template_unwrapped(
 async def test_unavailable_exec_refuses_with_the_named_fix(
     tmp_path, install_policy
 ) -> None:
-    """A host that cannot sandbox never runs the command unconfined
-    : the tool refuses with the message naming the fix."""
+    """A host that cannot sandbox never runs the command unconfined:
+    the tool refuses with the message naming the fix."""
     install_policy(ExecIsolation.UNAVAILABLE)
     root = tmp_path / "ws"
     root.mkdir()

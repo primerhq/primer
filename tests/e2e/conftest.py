@@ -134,7 +134,7 @@ async def authed_client(client):
 
 
 # ---------------------------------------------------------------------------
-# Shared pgvector SemanticSearchProvider body (2026-09-09).
+# Shared pgvector SemanticSearchProvider body.
 #
 # 14 e2e test modules each carried their own copy-pasted version of this
 # POST body, hardcoding hostname=localhost/port=5432/database=primer_e2e/

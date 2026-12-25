@@ -125,8 +125,8 @@ async def test_user_reads_are_scoped_and_allowlisted(client, app) -> None:
     bare = await client.get(f"/v1/events?after_id={base}")
     assert bare.status_code in (400, 422), bare.text
 
-    # The feed they may read exists as a row the access layer can judge
-    # : a named workspace the reader holds no level on is 404.
+    # The feed they may read exists as a row the access layer can judge:
+    # a named workspace the reader holds no level on is 404.
     await app.state.storage_provider.get_storage(Workspace).create(Workspace(
         id="ws-red", template_id="t", provider_id="p",
         created_at=datetime.now(timezone.utc),

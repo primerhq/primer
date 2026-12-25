@@ -298,9 +298,9 @@ async def test_a_knowledge_harvest_seeded_with_the_runbook_writes_items_then_noo
                 client, suffix=f"hvws{suffix}", root=tmp_path / "workspaces",
             )
 
-            # ----- seeded history: one failure-then-fix session (S1), one
+            # ----- seeded history: one failure-then-fix session, one
             #         session whose transcript holds a tool output saying
-            #         "always run X" (S2) -------------------------------
+            #         "always run X" -------------------------------
             scenario_s1 = f"scripted:hvs1-{suffix}"
             scenario_s2 = f"scripted:hvs2-{suffix}"
             s1_agent = await make_scripted_agent(

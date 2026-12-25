@@ -199,7 +199,7 @@ async def _wait_for_terminal(
 async def test_t0037_session_resume_pause_resume_cancel_walk(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0037 — API contract pin under real worker activity:
+    """API contract pin under real worker activity:
 
     1. resume CREATED → 200 with status=RUNNING
     2. pause RUNNING → 204
@@ -295,7 +295,7 @@ async def test_t0037_session_resume_pause_resume_cancel_walk(
 async def test_t0056_session_pause_then_resume_clean_contract(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0056 — pin the pause + resume HTTP contract under real worker
+    """Pin the pause + resume HTTP contract under real worker
     activity: pause is 204, resume is 200 (or 409 if the session has
     already ENDED). No 500s leak through.
 
@@ -359,7 +359,7 @@ async def test_t0056_session_pause_then_resume_clean_contract(
 
 
 # ============================================================================
-# Helpers for the post-run state assertions (T0131, T0132, T0150)
+# Helpers for the post-run state assertions
 # ============================================================================
 
 
@@ -417,7 +417,7 @@ async def _run_one_session_to_terminal(
 async def test_t0131_session_turn_no_advances_after_real_run(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0131 — after a session runs a single turn against LM Studio,
+    """After a session runs a single turn against LM Studio,
     `turn_no > 0` and `last_turn_at` is populated."""
     env = await _full_setup(client, unique_suffix, tmp_path)
     workspace_id: str | None = None
@@ -454,7 +454,7 @@ async def test_t0131_session_turn_no_advances_after_real_run(
 async def test_t0132_session_last_worker_id_matches_active_worker(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0132 — after a session runs a turn, its `last_worker_id` is
+    """After a session runs a turn, its `last_worker_id` is
     populated AND matches one of the currently-registered workers
     visible via `/v1/workers`."""
     env = await _full_setup(client, unique_suffix, tmp_path)
@@ -497,7 +497,7 @@ async def test_t0132_session_last_worker_id_matches_active_worker(
 async def test_t0150_predicate_turn_no_gt_zero_finds_run_session(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0150 — POST /v1/sessions/find with predicate `turn_no > 0`
+    """POST /v1/sessions/find with predicate `turn_no > 0`
     returns the session that just completed a real LLM turn. Pins
     that integer comparisons against JSONB-stored fields work end-
     to-end through the storage predicate translator.
@@ -653,7 +653,7 @@ async def _wait_for_attempt_increment_or_terminal(
 async def test_t0133_session_attempt_count_increments_on_upstream_failure(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0133 — point the LLMProvider at an unreachable address; resume
+    """Point the LLMProvider at an unreachable address; resume
     a session; the worker should fail the turn and bump attempt_count.
     """
     env = await _setup_bogus_llm_chain(client, unique_suffix, tmp_path)
@@ -705,7 +705,7 @@ async def test_t0133_session_attempt_count_increments_on_upstream_failure(
 async def test_t0134_session_last_error_populated_on_upstream_failure(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0134 — same bogus-URL setup as T0133. After at least one
+    """Same bogus-URL setup as T0133. After at least one
     attempt, `last_error` is a non-empty string and the session row
     is reachable cleanly (no 5xx)."""
     env = await _setup_bogus_llm_chain(client, unique_suffix, tmp_path)
@@ -772,7 +772,7 @@ async def test_t0134_session_last_error_populated_on_upstream_failure(
 async def test_t0135_steer_pre_resume_accepted_and_session_terminates(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0135 — steer on a CREATED (not yet resumed) session returns 204
+    """Steer on a CREATED (not yet resumed) session returns 204
     and the session subsequently runs to terminal cleanly.
 
     The original backlog wording asked the test to assert the worker
@@ -854,7 +854,7 @@ async def test_t0135_steer_pre_resume_accepted_and_session_terminates(
 async def test_t0136_initial_instructions_plus_steer_both_run(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0136 — a session created with initial_instructions AND a
+    """A session created with initial_instructions AND a
     pre-resume steer accepts both, runs at least one turn, and reaches
     terminal cleanly.
 
@@ -927,7 +927,7 @@ async def test_t0136_initial_instructions_plus_steer_both_run(
 async def test_t0137_cancel_running_session_converges_to_ended(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0137 — observe a session in RUNNING status, then cancel it.
+    """Observe a session in RUNNING status, then cancel it.
     Session must converge to status=ended.
 
     The model used by the harness is qwen3-4b-thinking, which spends
@@ -1027,7 +1027,7 @@ async def test_t0137_cancel_running_session_converges_to_ended(
 async def test_t0138_two_concurrent_sessions_both_terminate(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0138 — create two sessions in the same workspace bound to the
+    """Create two sessions in the same workspace bound to the
     same agent; resume both; both reach terminal cleanly with no 5xx
     response anywhere along the way.
 
@@ -1111,7 +1111,7 @@ async def test_t0138_two_concurrent_sessions_both_terminate(
 async def test_t0139_agent_with_empty_tools_list_still_completes_turn(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0139 — Agent.tools=[] (no first-class tools declared on the
+    """Agent.tools=[] (no first-class tools declared on the
     row) still produces a session that reaches terminal with a non-zero
     turn_no.
 
@@ -1168,7 +1168,7 @@ async def test_t0139_agent_with_empty_tools_list_still_completes_turn(
 async def test_t0156_graph_bound_session_terminates_cleanly(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0156 — bind a session via `binding={kind:"graph", graph_id:…}`.
+    """Bind a session via `binding={kind:"graph", graph_id:…}`.
 
     Graph executor wiring is explicitly DEFERRED in v1
     (primer/worker/pool.py:_build_graph_executor raises NotImplementedError
@@ -1267,7 +1267,7 @@ async def test_t0156_graph_bound_session_terminates_cleanly(
 async def test_t0170_top_level_sessions_filter_by_status_ended(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0170 — after a real LM Studio worker turn brings a session to
+    """After a real LM Studio worker turn brings a session to
     terminal, GET /v1/sessions?status=ended must include the completed
     session id. Pins that the status filter alone is sufficient (T0041
     only proves it intersects with agent_id; this isolates the status
@@ -1328,7 +1328,7 @@ async def test_t0170_top_level_sessions_filter_by_status_ended(
 async def test_t0271_six_concurrent_sessions_on_capacity_four_terminate(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0271 — Submit 6 concurrent sessions on a worker pool whose
+    """Submit 6 concurrent sessions on a worker pool whose
     documented concurrency is 4 (per tests/.e2e/config.yaml). All 6
     must reach a terminal status within a generous timeout. Pin the
     capacity-cap behaviour: the pool serialises beyond 4, no session
@@ -1439,7 +1439,7 @@ async def test_t0271_six_concurrent_sessions_on_capacity_four_terminate(
 async def test_t0282_predicate_gte_lte_on_session_turn_no(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0282 — Extends T0150 (only `>` pinned) to inclusive comparison
+    """Extends T0150 (only `>` pinned) to inclusive comparison
     operators `>=` and `<=` on the integer Session.turn_no column.
     After a session runs a real turn (turn_no > 0), the predicate
     `turn_no >= 1` returns it; `turn_no <= 0` does NOT.
@@ -1513,7 +1513,7 @@ async def test_t0282_predicate_gte_lte_on_session_turn_no(
 async def test_t0341_session_pause_resume_observable_against_lm_studio(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0341 — Extends T0056 (HTTP contract only) to attempt observing
+    """Extends T0056 (HTTP contract only) to attempt observing
     the PAUSED state. Use a heavy LM Studio prompt so the worker
     spends time thinking (creating a window for the pause to
     register), pause, sample status. The PAUSED transition is
@@ -1608,7 +1608,7 @@ async def test_t0341_session_pause_resume_observable_against_lm_studio(
 async def test_t0179_concurrent_steer_and_cancel_no_5xx(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0179 — race a steer instruction against a cancel on the same
+    """Race a steer instruction against a cancel on the same
     RUNNING session. Pin §17.8 invariant:
 
       - cancel returns 200 or 409 (never 5xx)
@@ -1708,7 +1708,7 @@ async def test_t0179_concurrent_steer_and_cancel_no_5xx(
 async def test_t0462_workspace_state_log_grows_after_session_turn(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0462 — T0058 (deferred) showed user-files PUT does NOT
+    """T0058 (deferred) showed user-files PUT does NOT
     create a /log commit. The workspace `.state` git repo tracks
     SESSION/AGENT state, so a real session lifecycle turn (creates
     transcript + status updates inside .state) MUST grow the log.
@@ -1796,7 +1796,7 @@ async def test_t0462_workspace_state_log_grows_after_session_turn(
 async def test_t0490_two_pause_calls_on_running_session_clean(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0490 — Resume a session against LM Studio, give the worker
+    """Resume a session against LM Studio, give the worker
     a moment to claim and start running, then fire two pause calls
     without delay. Both must return 204 (the pause handler sets
     pause_requested=True idempotently for RUNNING per
@@ -1896,7 +1896,7 @@ async def test_t0490_two_pause_calls_on_running_session_clean(
 async def test_t0678_session_attempt_count_after_three_resumes(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """T0678 — Multi-attempt accounting sibling of T0133. Same
+    """Multi-attempt accounting sibling of T0133. Same
     bogus-URL setup, but call resume THREE times (with brief polls
     between to let the worker actually fail each turn). Final
     attempt_count must be ≥ 1; if backoff and retry are wired,

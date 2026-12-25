@@ -252,7 +252,7 @@ async def _seed_ladder(
 async def test_t0759_ask_user_pending_404_when_parked_on_sleep(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0759 — A session parked on the sleep tool (not ask_user) must
+    """A session parked on the sleep tool (not ask_user) must
     cause GET /ask_user/pending to return 404, NOT 200 with sleep's
     resume_metadata leaked. Pins cross-tool isolation in the
     pending endpoint at primer/api/routers/yields.py.
@@ -294,7 +294,7 @@ async def test_t0759_ask_user_pending_404_when_parked_on_sleep(
 async def test_t0760_ask_user_respond_404_when_tool_call_id_mismatch(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0760 — POSTing to /ask_user/respond with a tool_call_id that
+    """POSTing to /ask_user/respond with a tool_call_id that
     doesn't match the parked yield's tool_call_id must 404 and leave
     the row parked. Defends primer/api/routers/yields.py's
     _tool_call_id_for() lookup against silently flipping the wrong
@@ -344,7 +344,7 @@ async def test_t0760_ask_user_respond_404_when_tool_call_id_mismatch(
 async def test_t0761_yields_cancel_returns_409_when_cancel_requested_true(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0761 — Per spec §9.2, cancel-session always wins over
+    """Per spec §9.2, cancel-session always wins over
     cancel-yielded-tool. If a session has cancel_requested=true
     already, POSTing to /yields/{tcid}/cancel must 409, not 202.
     Defends the conflict-resolution rule in

@@ -1,4 +1,4 @@
-"""W6: the real primer agent plans, creates a workspace and launches its sessions.
+"""The real primer agent plans, creates a workspace and launches its sessions.
 
 Only model answers are scripted. Wiki reads, meta-dispatch, the live gate
 resolver, workspace materialization, claiming, ask_user park/resume and

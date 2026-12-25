@@ -341,8 +341,7 @@ def test_a_local_or_docker_templates_unused_resources_are_not_capped_but_must_be
 
 @pytest.mark.parametrize(("pvc_size", "refused"), [("1Ei", True), ("2Ei", True), ("0.00001Ei", False), ("1E", True), ("1E3", False)])
 def test_ei_is_a_unit_and_never_an_exponent(pvc_size, refused):
-    """``Ei`` (exbibytes) used to be read as an exponent and raised ValueError: a 500 at create from a stored ``2Ei`` template
-    ."""
+    """``Ei`` (exbibytes) used to be read as an exponent and raised ValueError: a 500 at create from a stored ``2Ei`` template."""
     if refused:
         with pytest.raises(pydantic.ValidationError, match="more than the 64 TiB"):
             KubernetesTemplateConfig(image="rt:1", pvc_size=pvc_size)

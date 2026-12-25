@@ -1,6 +1,6 @@
 """The out-of-turn canvas record writer (``primer.canvas.records``): the seq reservation and the file append
-are one section, so two concurrent records land in the file in the order their reservations took their seqs
-. A record that lands after a later one is skipped by the tap's seq filter (``seq <= after_seq``), so
+are one section, so two concurrent records land in the file in the order their reservations took their seqs.
+A record that lands after a later one is skipped by the tap's seq filter (``seq <= after_seq``), so
 the order on the file IS the order the live stream sees.
 """
 

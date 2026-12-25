@@ -28,7 +28,7 @@ from tests._support.testconfig import requires
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
-# Copied verbatim from the wiki runbook's wrapper (spec 5.2): HOME, found
+# Copied verbatim from the wiki runbook's wrapper: HOME, found
 # from the wrapper's own path, scopes agent-browser's vault, state and
 # config to the workspace instead of the shared host home.
 WRAPPER = (

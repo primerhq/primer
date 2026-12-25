@@ -134,7 +134,7 @@ async def _seed_agent(p) -> Agent:
     return agent
 
 
-#: The person who set the rule up. A fire runs as the trigger's and the subscription's owner and is refused when either lost access (access-control P3):
+#: The person who set the rule up. A fire runs as the trigger's and the subscription's owner and is refused when either lost access:
 #: the tests seed the rows the way a real user's saves leave them, owned by that user.
 OWNER = PrincipalRef(type="user", id="u-e2a", display="e2a", role="user", source="local", user_id="u-e2a")
 OWNED = Access(owners=[OWNER.id])
@@ -150,8 +150,7 @@ async def _seed_channel(p) -> Channel:
         provider_id="cp-e2a",
         provider=ChannelProviderType.TELEGRAM,
         external_id="555",
-        # The room starts sessions: a binding that starts one does not fire in a room whose chats.enabled is false (ticket
-        # 01a16e37-b98e, ruling 4).
+        # The room starts sessions: a binding that starts one does not fire in a room whose chats.enabled is false.
         config=TelegramChannelConfig(
             chats={"enabled": True},
         ),
@@ -208,7 +207,7 @@ async def test_command_event_starts_a_mapped_session(tmp_path: Path, async_close
     ``EventMatcher`` (command_name == "deploy") fires the channel
     trigger; the created session is mapped to the source
     ``(channel_id, thread_anchor)`` and carries a reply binding anchored
-    there (S6 section 5). A non-matching ``status`` command creates no
+    there. A non-matching ``status`` command creates no
     session.
     """
     p = await _provider(tmp_path, async_closers)

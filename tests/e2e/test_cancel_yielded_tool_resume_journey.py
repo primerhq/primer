@@ -64,7 +64,7 @@ from tests._support.yield_journeys import drive_park_on_tool, wait_for_resume
 async def test_t0864_cancel_yielded_tool_publishes_and_resumes_session(
     client: httpx.AsyncClient, mock_llm, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0864 -- End-to-end cancel-yielded-tool cycle: park, POST
+    """End-to-end cancel-yielded-tool cycle: park, POST
     /yields/{tcid}/cancel, the bus publishes the YieldCancelled
     marker, the engine resumes, the resume cycle clears the park.
 

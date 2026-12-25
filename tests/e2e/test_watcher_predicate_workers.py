@@ -278,7 +278,7 @@ async def _poll_for_resumable(
 async def test_t0800_watcher_fires_on_file_change_and_flips_row(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0800 — End-to-end M4 pin. Inject a session parked on
+    """End-to-end M4 pin. Inject a session parked on
     watch_files with a single path. Touch the file via API/PUT.
     WatcherManager (running in the primer lifespan) polls mtimes
     every 500ms; on detecting the change it publishes
@@ -385,7 +385,7 @@ async def test_t0800_watcher_fires_on_file_change_and_flips_row(
 async def test_t0801_cancel_yielded_tool_on_resumable_session_returns_202(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0801 — The cancel-yielded-tool endpoint accepts both
+    """The cancel-yielded-tool endpoint accepts both
     parked AND resumable rows (a row that's already been published
     against but not yet resumed by a worker is still cancellable).
     POSTing cancel on a resumable row returns 202; the publish is
@@ -458,7 +458,7 @@ async def test_t0801_cancel_yielded_tool_on_resumable_session_returns_202(
 async def test_t0802_sessions_find_multi_clause_and_predicate(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0802 — POST /v1/sessions/find with a binary AND predicate
+    """POST /v1/sessions/find with a binary AND predicate
     (workspace_id == X AND status == 'created') returns the rows
     matching BOTH clauses; rows matching only one (different
     workspace or different status) are filtered out.
@@ -549,7 +549,7 @@ async def test_t0802_sessions_find_multi_clause_and_predicate(
 async def test_t0803_workers_list_returns_registered_worker(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0803 — The bringup launches primer with --run-worker, which
+    """The bringup launches primer with --run-worker, which
     registers one worker into the scheduler. GET /v1/workers must
     return at least that one worker with a non-empty id; envelope
     is the standard {"items": [...]} shape.

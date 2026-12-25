@@ -145,7 +145,7 @@ async def test_session_invoke_graph_runs_child_graph_to_completion(
         )
         # The turn finished NORMALLY: a failed invoke_graph (child graph
         # error) would surface as ended_reason=failed. A clean success now
-        # rests session_state="parked" instead of ending (01a0518a) -
+        # rests session_state="parked" instead of ending -
         # accept either non-failure shape; reject an explicit failure.
         assert final.get("ended_reason") != "failed", (
             f"invoke_graph session ended in failure -- the child graph or the "

@@ -20,7 +20,7 @@ import pytest
 async def test_t0079_health_full_contract_under_api_plus_worker(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0079 — under the standard `api+worker` bringup, the health
+    """Under the standard `api+worker` bringup, the health
     envelope shape pins:
 
     - `status == "ok"`
@@ -83,7 +83,7 @@ _REQUIRED_WORKER_FIELDS = (
 async def test_t0100_openapi_spec_byte_stable_across_fetches(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0100 — `GET /openapi.json` must return byte-identical bodies on
+    """`GET /openapi.json` must return byte-identical bodies on
     repeated calls. A nondeterministic key ordering (e.g. dict
     insertion order leaking from a runtime-built spec) would break
     SDK code-generators that diff the schema between releases.
@@ -103,7 +103,7 @@ async def test_t0100_openapi_spec_byte_stable_across_fetches(
 async def test_t0126_workers_list_shape_stable_under_50_gets(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0126 — `/v1/workers` is shape-stable across 50 sequential GETs:
+    """`/v1/workers` is shape-stable across 50 sequential GETs:
     same item count, same set of worker_ids. Catches a regression where
     the worker pool re-registers under load, or where a transient
     heartbeat-check leaks an extra row.
@@ -134,7 +134,7 @@ async def test_t0126_workers_list_shape_stable_under_50_gets(
 async def test_t0101_health_endpoint_stable_under_repeated_load(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0101 — 100 sequential `GET /v1/health` calls all return 200
+    """100 sequential `GET /v1/health` calls all return 200
     with the documented envelope keys. Catches schema drift mid-run
     (e.g. metrics keys appearing/disappearing) and any 5xx leakage
     from a metrics-snapshot call that throws.
@@ -159,7 +159,7 @@ async def test_t0101_health_endpoint_stable_under_repeated_load(
 async def test_t0102_options_preflight_pins_documented_behaviour(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0102 — `OPTIONS /v1/health` with an `Origin` header. The primer
+    """`OPTIONS /v1/health` with an `Origin` header. The primer
     server doesn't install CORS middleware (none is in the spec or
     `app.py`), so OPTIONS resolves through Starlette's default
     method-handling. This test pins the actual behaviour:
@@ -205,7 +205,7 @@ async def test_t0102_options_preflight_pins_documented_behaviour(
 async def test_t0080_workers_list_carries_required_heartbeat_fields(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0080 — under the single-process `api+worker` bringup, exactly
+    """Under the single-process `api+worker` bringup, exactly
     one worker is registered. Its row must carry every field documented
     in `WorkerInfo`. The check is structural: a future regression that
     drops or renames any of these fields will be caught.
@@ -230,7 +230,7 @@ async def test_t0080_workers_list_carries_required_heartbeat_fields(
 async def test_t0308_worker_capacity_is_positive_integer(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0308 — Pin that every worker row in /v1/workers has a
+    """Pin that every worker row in /v1/workers has a
     `capacity` field that's a positive integer. Catches a regression
     where capacity is omitted, null, or 0.
     """
@@ -254,7 +254,7 @@ async def test_t0308_worker_capacity_is_positive_integer(
 async def test_t0342_health_metrics_counters_monotonically_non_decreasing(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0342 — Sample /v1/health 20 times. Numeric counter values
+    """Sample /v1/health 20 times. Numeric counter values
     inside `scheduler.metrics` and `worker_pool.metrics` must NEVER
     decrease across consecutive snapshots — they're monotonic
     counters.
@@ -306,7 +306,7 @@ async def test_t0342_health_metrics_counters_monotonically_non_decreasing(
 async def test_t0343_worker_heartbeat_advances_under_idle(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0343 — Worker claim_loop must respect its poll interval and
+    """Worker claim_loop must respect its poll interval and
     not busy-loop. With no sessions in the system, the worker's
     `last_heartbeat` should still advance over a few seconds (the
     heartbeat task runs independently of claim activity).
@@ -357,7 +357,7 @@ _LOG_FILE = "tests/.e2e/logs/primer.log"
 async def test_t0354_log_file_jsonlines_with_required_fields(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0354 — Spec §16 declares the log file is JSON-lines with
+    """Spec §16 declares the log file is JSON-lines with
     `timestamp/level/logger/message`. Tail the configured log file
     and parse a recent line; assert all four required keys are
     present and typed correctly.
@@ -408,7 +408,7 @@ async def test_t0354_log_file_jsonlines_with_required_fields(
 async def test_t0355_log_extra_fields_promoted_to_top_level(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0355 — Spec §16 says `extra={...}` keyword args propagate as
+    """Spec §16 says `extra={...}` keyword args propagate as
     top-level fields (not nested under "extra"). Find any log record
     that has more than the 4 base keys; assert no nested "extra"
     object exists.
@@ -471,7 +471,7 @@ async def test_t0355_log_extra_fields_promoted_to_top_level(
 async def test_t0356_log_file_grows_monotonically(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0356 — Spec §16 says log_file is a `RotatingFileHandler` with
+    """Spec §16 says log_file is a `RotatingFileHandler` with
     10 MB cap × 5 backups. Fire 50 sequential GET /v1/health calls
     and snapshot file size before/after; size should strictly
     increase (at least one byte appended) and never exceed the
@@ -509,7 +509,7 @@ async def test_t0356_log_file_grows_monotonically(
 async def test_t0444_worker_heartbeat_advances_monotonically(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0444 — Sample /v1/workers every 2s for 12s (6 samples). The
+    """Sample /v1/workers every 2s for 12s (6 samples). The
     bringup config sets `heartbeat_interval_seconds: 5`, so the
     worker MUST advance `last_heartbeat` at least once during the
     window. Pin three invariants:
@@ -564,7 +564,7 @@ async def test_t0444_worker_heartbeat_advances_monotonically(
 async def test_t0461_worker_info_shape_stable_across_drain(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0461 — Drain is non-destructive (T0028/T0218 pin idempotency
+    """Drain is non-destructive (T0028/T0218 pin idempotency
     of the drain endpoint itself). This test extends those by pinning
     that the WORKER ROW's identifying fields stay stable across the
     drain transition: only `status` flips active→draining; id, host,
@@ -633,7 +633,7 @@ async def test_t0461_worker_info_shape_stable_across_drain(
 async def test_t0677_health_metrics_dicts_contain_numeric_values(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0677 — Extends T0079 (which pins metrics is a dict) by
+    """Extends T0079 (which pins metrics is a dict) by
     asserting that AT LEAST one key under scheduler.metrics OR
     worker_pool.metrics has a numeric value (int/float). This pins
     the "metrics dict carries actual counters" contract beyond the
@@ -678,7 +678,7 @@ async def test_t0677_health_metrics_dicts_contain_numeric_values(
 async def test_t0708_worker_last_heartbeat_consistent_across_rapid_gets(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0708 — Sister of T0343/T0444 (advance-over-time pins) for the
+    """Sister of T0343/T0444 (advance-over-time pins) for the
     cross-call freshness invariant. Five rapid sequential GETs on
     /v1/workers must show last_heartbeat values that:
         - are non-null for active workers
@@ -746,7 +746,7 @@ async def test_t0708_worker_last_heartbeat_consistent_across_rapid_gets(
 async def test_t0654_worker_drain_immediate_observability(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0654 — Pin the observability of drain-in-progress: after
+    """Pin the observability of drain-in-progress: after
     calling POST /v1/workers/{id}/drain on the only worker, an
     immediate /v1/workers GET must show the worker still present
     with status='draining' and capacity unchanged. /v1/health's

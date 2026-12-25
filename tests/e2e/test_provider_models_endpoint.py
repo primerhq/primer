@@ -103,7 +103,7 @@ def _bad_url_embedding_provider_body(entity_id: str) -> dict:
 async def test_t0175_embedding_provider_models_endpoint_is_row_cached(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0175 — mirrors T0025 for the embedding family.
+    """Mirrors T0025 for the embedding family.
     GET /v1/embedding_providers/{id}/models echoes the configured
     ``models`` list without touching the network.
     """
@@ -143,7 +143,7 @@ async def test_t0175_embedding_provider_models_endpoint_is_row_cached(
 async def test_t0262_put_embedding_provider_replaces_models_list(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0262 — Mirror of T0032 for the embedding family. PUT replaces
+    """Mirror of T0032 for the embedding family. PUT replaces
     the row's `models` list; subsequent GET /models reflects the new
     list (proving the row-cached endpoint reads fresh from storage).
     """
@@ -205,7 +205,7 @@ async def test_t0262_put_embedding_provider_replaces_models_list(
 async def test_t0187_invalidate_on_missing_llm_provider_is_silent_204(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0187 — POST /v1/llm_providers/{missing}/invalidate on a row that
+    """POST /v1/llm_providers/{missing}/invalidate on a row that
     doesn't exist returns 204, not 404. The handler treats invalidate
     as an unconditional "drop the cache for this id" operation; if
     nothing is cached (because no row exists), the no-op still returns
@@ -238,8 +238,8 @@ async def test_t0187_invalidate_on_missing_llm_provider_is_silent_204(
 async def test_t0188_models_endpoint_on_missing_llm_provider_returns_404(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0188 — GET /v1/llm_providers/{missing}/models returns 404
-    /errors/not-found. The endpoint is row-cached (T0025) so a missing
+    """GET /v1/llm_providers/{missing}/models returns 404
+    /errors/not-found. The endpoint is row-cached so a missing
     row has no models list to echo; the handler must reject cleanly.
     """
     missing_id = f"missing-models-llm-{unique_suffix}"
@@ -259,7 +259,7 @@ async def test_t0188_models_endpoint_on_missing_llm_provider_returns_404(
 async def test_t0450_embedding_model_extra_dim_field_silently_dropped(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0450 — Pin that EmbeddingProvider has NO row-level dim
+    """Pin that EmbeddingProvider has NO row-level dim
     cross-validation. Per primer/model/provider.py:290-307,
     EmbeddingModel only carries `name`. Extra fields like `dim`
     sent at create time are silently dropped (Pydantic v2's

@@ -18,8 +18,8 @@ tap, its log and its files. They follow the same reach rule and are driven throu
 The last section holds the follow-ups of #870 (tickets 01a16ba1-da9b and 01a16ba1-e2d1): a trigger subscription or a channel binding (created,
 updated, and fired by the worker's trigger handler), the reply-binding tools, ``delete_workspace``'s rank rule, ``create_workspace`` from a session
 outside prime, and the tools of a graph session that has no holder slot. Then who may fire a trigger now: the REST route and
-the tool follow the rank rule against the trigger's owner, after the reach rule. Then the subscription reads and the single-subscription deletes
-: a session outside prime lists, gets and deletes only the subscriptions whose target it reaches.
+the tool follow the rank rule against the trigger's owner, after the reach rule. Then the subscription reads and the single-subscription deletes:
+a session outside prime lists, gets and deletes only the subscriptions whose target it reaches.
 """
 
 from __future__ import annotations

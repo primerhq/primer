@@ -16,7 +16,7 @@ Covers backlog items:
   (reason=None); the endpoint signature treats the body as optional.
 
 The yielding-tools backlog tests that need a real LLM-parked session
-(T0759/T0760/T0761/T0768) remain deferred until LM Studio is wired
+ remain deferred until LM Studio is wired
 into the bringup or a debug park-injection endpoint lands.
 """
 
@@ -65,7 +65,7 @@ async def _seed_agent(
 async def test_t0769_sessions_find_filter_by_parked_status_clean_envelope(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0769 — Filter sessions by ``parked_status`` via the find
+    """Filter sessions by ``parked_status`` via the find
     endpoint. On a fresh DB no session has ever parked, so the filter
     should return an empty page with status=200 and `items: []`.
 
@@ -128,7 +128,7 @@ async def test_t0769_sessions_find_filter_by_parked_status_clean_envelope(
 async def test_t0770_cancel_yielded_tool_accepts_empty_body(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0770 — The cancel-yielded-tool endpoint defaults the body's
+    """The cancel-yielded-tool endpoint defaults the body's
     ``reason`` to ``None``. POSTing with an empty JSON body (or no
     body) must succeed at the body-parsing stage and return the
     documented 404 (no parked yield with that tcid) — NOT a 422 for
@@ -167,7 +167,7 @@ async def test_t0770_cancel_yielded_tool_accepts_empty_body(
 async def test_t0733_graph_session_post_terminal_log_query_clean(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0733 — Create a graph + bind a graph session that auto-starts.
+    """Create a graph + bind a graph session that auto-starts.
     Wait for it to converge to terminal (any of ended/failed/
     cancelled) — without an LLM the agent node fails which surfaces
     via the fatal path. Then GET /v1/workspaces/{wid}/log and assert

@@ -15,7 +15,7 @@ from tests._support.model_profiles import seed_llm_provider
 
 @pytest.mark.asyncio
 async def test_t0001_health_probe_returns_ok(client: httpx.AsyncClient) -> None:
-    """T0001 — GET /v1/health returns 200 with status=ok and non-null version."""
+    """GET /v1/health returns 200 with status=ok and non-null version."""
     resp = await client.get("/v1/health")
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -35,7 +35,7 @@ _SECURITY_HEADERS = {
 async def test_t0002_security_headers_present_on_health(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0002 — security middleware sets four headers on every response."""
+    """Security middleware sets four headers on every response."""
     resp = await client.get("/v1/health")
     for name, expected in _SECURITY_HEADERS.items():
         actual = resp.headers.get(name)
@@ -49,7 +49,7 @@ async def test_t0002_security_headers_present_on_health(
 async def test_t0002_security_headers_present_on_404(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0002 — security headers must also appear on error responses."""
+    """Security headers must also appear on error responses."""
     resp = await client.get(f"/v1/agents/{uuid.uuid4()}")
     assert resp.status_code == 404
     for name, expected in _SECURITY_HEADERS.items():
@@ -58,7 +58,7 @@ async def test_t0002_security_headers_present_on_404(
 
 @pytest.mark.asyncio
 async def test_t0003_rfc7807_404_envelope(client: httpx.AsyncClient) -> None:
-    """T0003 — 404 body matches RFC 7807 with the documented slug."""
+    """404 body matches RFC 7807 with the documented slug."""
     missing_id = f"does-not-exist-{uuid.uuid4().hex}"
     resp = await client.get(f"/v1/agents/{missing_id}")
     assert resp.status_code == 404, resp.text
@@ -93,7 +93,7 @@ def _toolset_body(entity_id: str) -> dict:
 async def test_t0181_security_headers_present_on_201_create(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0181 — POST creating an entity returns the four security headers
+    """POST creating an entity returns the four security headers
     documented in spec §2. Extends T0002 (GET + 404) to the create
     response path so middleware regressions on POST are caught.
     """
@@ -120,7 +120,7 @@ async def test_t0181_security_headers_present_on_201_create(
 async def test_t0182_security_headers_present_on_422_validation_error(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0182 — a body that fails Pydantic validation still carries all
+    """A body that fails Pydantic validation still carries all
     four security headers. Extends T0002 to the 422 path so an
     exception handler that bypasses the middleware would be caught.
     """
@@ -146,7 +146,7 @@ async def test_t0182_security_headers_present_on_422_validation_error(
 async def test_t0186_singular_entity_path_returns_clean_404(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0186 — All CRUD routes are mounted under the PLURAL entity name
+    """All CRUD routes are mounted under the PLURAL entity name
     (`/v1/llm_providers`, not `/v1/llm_provider`). A request to the
     singular form must produce a 404 without leaking a 5xx and without
     falling into a route handler that doesn't exist.
@@ -176,7 +176,7 @@ async def test_t0186_singular_entity_path_returns_clean_404(
 async def test_t0206_trailing_slash_variant_behaves_consistently(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0206 — GET /v1/toolsets and GET /v1/toolsets/ may resolve to
+    """GET /v1/toolsets and GET /v1/toolsets/ may resolve to
     the same handler, redirect, or 404. Whichever the API does, both
     must produce a clean envelope (no 5xx) and carry the four
     documented security headers.
@@ -207,7 +207,7 @@ async def test_t0206_trailing_slash_variant_behaves_consistently(
 async def test_t0312_404_error_carries_problem_json_content_type(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0312 — Spec §3 says all structured errors are RFC 7807
+    """Spec §3 says all structured errors are RFC 7807
     problem-details JSON. The Content-Type header on those responses
     should be `application/problem+json` per the RFC, not generic
     `application/json`.
@@ -230,7 +230,7 @@ async def test_t0312_404_error_carries_problem_json_content_type(
 async def test_t0313_422_error_carries_problem_json_content_type(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0313 — Same RFC 7807 media type pin for the 422 path
+    """Same RFC 7807 media type pin for the 422 path
     (Pydantic-overridden validation envelope per spec §3).
     """
     resp = await seed_llm_provider(client, {})
@@ -251,7 +251,7 @@ async def test_t0313_422_error_carries_problem_json_content_type(
 async def test_t0314_200_health_carries_application_json_content_type(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0314 — Pin the success-path Content-Type so a future regression
+    """Pin the success-path Content-Type so a future regression
     that flips problem+json on 200s is caught. /v1/health is the
     canonical 200 JSON endpoint.
     """
@@ -278,7 +278,7 @@ async def test_t0314_200_health_carries_application_json_content_type(
 async def test_t0315_post_with_trailing_slash_consistent(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0315 — Companion to T0206 (which tested GET trailing-slash on
+    """Companion to T0206 (which tested GET trailing-slash on
     list endpoints). Pin POST behaviour: both `/v1/llm_providers`
     and `/v1/llm_providers/` must produce a clean envelope (no 5xx)
     and carry the four security headers.
@@ -320,7 +320,7 @@ async def test_t0315_post_with_trailing_slash_consistent(
 async def test_t0367_vary_header_absent_on_list_endpoint(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0367 — Pin that any Vary header on list endpoints contains only
+    """Pin that any Vary header on list endpoints contains only
     benign, documented values. GZip compression (enabled in the current
     deployment) causes starlette to set ``Vary: Accept-Encoding``; that is
     the expected behaviour for content-encoding negotiation and is harmless.
@@ -351,7 +351,7 @@ async def test_t0367_vary_header_absent_on_list_endpoint(
 async def test_t0368_etag_header_absent_on_instance_get(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0368 — Pin no implicit ETag generation by FastAPI/middleware
+    """Pin no implicit ETag generation by FastAPI/middleware
     on instance GETs. Conditional GET semantics aren't part of the
     primer contract; an inadvertent ETag would mislead clients into
     using If-None-Match.
@@ -386,7 +386,7 @@ async def test_t0368_etag_header_absent_on_instance_get(
 async def test_t0374_post_with_charset_suffixed_json_content_type(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0374 — Pin that the parameter-suffixed Content-Type
+    """Pin that the parameter-suffixed Content-Type
     `application/json; charset=utf-8` is accepted (companion to
     T0209 which rejects `text/plain`). FastAPI's default body parser
     matches by media-type prefix, ignoring charset parameters.
@@ -426,7 +426,7 @@ async def test_t0374_post_with_charset_suffixed_json_content_type(
 async def test_t0375_rfc7807_instance_echoes_full_request_path(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0375 — Per spec §3, the RFC 7807 envelope's `instance` field
+    """Per spec §3, the RFC 7807 envelope's `instance` field
     must echo the request path. Pin this on both 404 (GET missing
     LLMProvider) and 422 (POST malformed body) responses.
     """
@@ -464,7 +464,7 @@ async def test_t0375_rfc7807_instance_echoes_full_request_path(
 async def test_t0387_delete_204_body_empty_content_length_zero(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0387 — Pin the documented DELETE response shape: 204 with
+    """Pin the documented DELETE response shape: 204 with
     empty body. Content-Length should be 0 (or absent — both are
     valid HTTP for 204).
     """
@@ -502,7 +502,7 @@ async def test_t0387_delete_204_body_empty_content_length_zero(
 async def test_t0388_get_content_length_matches_body_bytes(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0388 — Sanity-check the framework isn't emitting a stale
+    """Sanity-check the framework isn't emitting a stale
     Content-Length on a list endpoint. When GZip compression is active,
     Content-Length reflects the compressed byte count while
     ``resp.content`` is the decompressed body (httpx auto-decompresses).
@@ -533,7 +533,7 @@ async def test_t0388_get_content_length_matches_body_bytes(
 async def test_t0389_x_request_id_header_behaviour_on_health(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0389 — Spec doesn't promise X-Request-Id on the response, but
+    """Spec doesn't promise X-Request-Id on the response, but
     if it IS surfaced (commonly via middleware) then the contract is:
     when the client sends X-Request-Id, the server either echoes that
     exact value or omits the header entirely; it MUST NOT emit a
@@ -586,7 +586,7 @@ async def test_t0389_x_request_id_header_behaviour_on_health(
 async def test_t0390_problem_json_404_body_parses_as_json(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0390 — Strict-client compatibility: a 404 response carrying
+    """Strict-client compatibility: a 404 response carrying
     Content-Type `application/problem+json` (per RFC 7807) MUST also
     have a body that parses cleanly as JSON. Some strict clients
     branch on the Content-Type and refuse to parse anything other
@@ -623,9 +623,9 @@ async def test_t0390_problem_json_404_body_parses_as_json(
 async def test_t0466_options_steer_route_clean_allow_header(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0466 — OPTIONS verb-table pin for the nested session steer
+    """OPTIONS verb-table pin for the nested session steer
     sub-resource. /v1/workspaces/{wid}/sessions/{sid}/steer is a
-    POST-only route (per spec §11). OPTIONS must respond cleanly
+    POST-only route. OPTIONS must respond cleanly
     (200/204 with Allow listing POST, or 405 if the framework
     doesn't auto-respond). NEVER /errors/internal.
 
@@ -661,7 +661,7 @@ async def test_t0466_options_steer_route_clean_allow_header(
 async def test_t0543_post_health_returns_405_with_allow_get(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0543 — /v1/health is a GET-only route (per spec §1).
+    """/v1/health is a GET-only route.
     POST must be rejected with 405 method-not-allowed; the Allow
     header must list GET. Pin: clean envelope; security headers
     preserved (per T0002 contract — every response carries them).
@@ -702,7 +702,7 @@ async def test_t0543_post_health_returns_405_with_allow_get(
 async def test_t0727_get_with_accept_xml_returns_json_or_406_cleanly(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0727 — `GET /v1/llm_providers` with `Accept: application/xml`
+    """`GET /v1/llm_providers` with `Accept: application/xml`
     must produce a clean, documented response. Either:
 
     * 200 with `Content-Type: application/json` (FastAPI ignores the
@@ -759,7 +759,7 @@ async def test_t0727_get_with_accept_xml_returns_json_or_406_cleanly(
 async def test_t0728_post_with_oversize_content_length_returns_clean_4xx(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0728 — `POST /v1/llm_providers` with a body of N bytes but a
+    """`POST /v1/llm_providers` with a body of N bytes but a
     `Content-Length` header advertising 10×N bytes. The server must
     NOT hang waiting for the missing bytes; it must close the
     connection cleanly with either a 4xx response OR a transport-level
@@ -853,7 +853,7 @@ async def test_t0728_post_with_oversize_content_length_returns_clean_4xx(
 async def test_t0428_post_with_xml_content_type_returns_clean_4xx(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0428 — `POST /v1/llm_providers` with
+    """`POST /v1/llm_providers` with
     ``Content-Type: application/xml`` and an XML-shaped body must
     produce a clean 4xx envelope (typically 422 from Pydantic /
     FastAPI's body parser refusing the media type). T0209 covered
@@ -909,7 +909,7 @@ async def test_t0428_post_with_xml_content_type_returns_clean_4xx(
 async def test_t0465_post_with_charset_ascii_content_type_succeeds(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0465 — `POST /v1/llm_providers` with
+    """`POST /v1/llm_providers` with
     ``Content-Type: application/json; charset=ascii`` and an ASCII
     body must succeed (201). FastAPI's default body parser matches
     by media-type prefix and ignores the charset parameter
@@ -964,15 +964,15 @@ async def test_t0465_post_with_charset_ascii_content_type_succeeds(
 async def test_t0419_options_internal_collections_config_allow_header(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0419 — OPTIONS verb-table pin for the IC config singleton.
+    """OPTIONS verb-table pin for the IC config singleton.
     The /v1/internal_collections/config route supports PUT / GET /
     DELETE per spec §13 (config singleton). OPTIONS must respond
     cleanly (200/204 with Allow listing those verbs, or 405 if the
     framework doesn't auto-respond). NEVER /errors/internal.
 
     This route is a singleton (no {id} placeholder), which is a
-    notably different routing path from row-scoped OPTIONS (T0208)
-    and list-scoped OPTIONS (T0466); the test catches the regression
+    notably different routing path from row-scoped OPTIONS
+    and list-scoped OPTIONS; the test catches the regression
     where a singleton-style route fails to register an OPTIONS
     handler.
     """
@@ -1006,7 +1006,7 @@ async def test_t0419_options_internal_collections_config_allow_header(
 async def test_t0421_options_worker_drain_allow_includes_post(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0421 — OPTIONS verb-table pin for the worker drain
+    """OPTIONS verb-table pin for the worker drain
     sub-resource. /v1/workers/{id}/drain is POST-only (per spec §15;
     worker draining is a one-shot signal, not a CRUD verb). OPTIONS
     must respond cleanly with Allow listing POST. NEVER
@@ -1040,7 +1040,7 @@ async def test_t0421_options_worker_drain_allow_includes_post(
 async def test_t0423_post_internal_collections_config_returns_405(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0423 — Method-not-allowed pin for the IC config singleton.
+    """Method-not-allowed pin for the IC config singleton.
     Per spec §13 the route accepts PUT / GET / DELETE; POST is NOT
     documented. The router must reject POST with 405 + a non-empty
     Allow header listing at least one of the supported verbs;
@@ -1108,7 +1108,7 @@ async def test_t0423_post_internal_collections_config_returns_405(
 async def test_t0566_patch_llm_providers_list_returns_405(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0566 — Method-not-allowed pin for PATCH on the
+    """Method-not-allowed pin for PATCH on the
     /v1/llm_providers list route. CRUD list endpoints accept GET
     (list) and POST (create); PATCH is NOT documented on a list
     route. The router must reject PATCH with 405 + non-empty Allow;
@@ -1171,7 +1171,7 @@ async def test_t0566_patch_llm_providers_list_returns_405(
 async def test_head_entity_list_returns_headers_only(
     client: httpx.AsyncClient, path: str, backlog_id: str,
 ) -> None:
-    """T0615 + T0658 + T0659 + T0686 — HEAD on entity-list endpoints
+    """HEAD on entity-list endpoints
     (no body). Same shape as T0258 (HEAD /v1/llm_providers) — pin
     that the security headers and empty body apply uniformly across
     /v1/workers, /v1/agents, /v1/graphs, /v1/collections.
@@ -1213,7 +1213,7 @@ async def test_head_entity_list_returns_headers_only(
 async def test_t0420_options_internal_collections_bootstrap_allow_post(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0420 — OPTIONS verb-table pin for the IC bootstrap singleton.
+    """OPTIONS verb-table pin for the IC bootstrap singleton.
     The /v1/internal_collections/bootstrap route is POST-only per
     spec §13 (one-shot bootstrap signal). OPTIONS must respond
     cleanly (200/204 with Allow listing POST, or 405 fallback);
@@ -1248,7 +1248,7 @@ async def test_t0420_options_internal_collections_bootstrap_allow_post(
 async def test_t0422_get_agents_find_route_collision_returns_404_cleanly(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0422 — GET on the agents find route returns a clean 4xx,
+    """GET on the agents find route returns a clean 4xx,
     never /errors/internal. The backlog entry originally framed
     this as a 405 method-not-allowed pin (assuming GET /v1/agents/find
     would route to the find handler's verb table), but the actual
@@ -1306,7 +1306,7 @@ async def test_t0422_get_agents_find_route_collision_returns_404_cleanly(
 async def test_t0683_patch_cross_encoder_providers_list_returns_405(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0683 — Method-not-allowed pin for PATCH on the
+    """Method-not-allowed pin for PATCH on the
     /v1/cross_encoder_providers list route. CRUD list endpoints
     accept GET (list) and POST (create); PATCH is NOT documented
     on a list route (per spec §6 — PATCH is row-scoped where it
@@ -1373,7 +1373,7 @@ async def test_t0683_patch_cross_encoder_providers_list_returns_405(
 async def test_patch_provider_list_returns_405(
     client: httpx.AsyncClient, path: str, backlog_id: str,
 ) -> None:
-    """T0616 + T0660 — PATCH on the remaining provider-router list
+    """PATCH on the remaining provider-router list
     endpoints (workspace_providers + embedding_providers) must
     return 405 with a non-empty Allow header. Completes the
     PATCH-405 family alongside T0281 (toolsets), T0566
@@ -1447,7 +1447,7 @@ async def test_options_session_route_allow_header(
     expected_verb: str,
     backlog_id: str,
 ) -> None:
-    """T0684 + T0655 + T0656 + T0657 — OPTIONS verb-table pins for
+    """OPTIONS verb-table pins for
     the top-level sessions list and the three session signal routes.
     Each route accepts a single documented verb (GET for /v1/sessions
     per spec §11; POST for cancel/pause/resume signal sub-resources).
@@ -1488,7 +1488,7 @@ async def test_options_session_route_allow_header(
 async def test_t0661_delete_workers_list_returns_405(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0661 — Method-not-allowed pin for DELETE on the
+    """Method-not-allowed pin for DELETE on the
     /v1/workers list route. Per spec §15 the workers router is
     read-only at the list path (only GET is documented). DELETE
     must reject with 405 + Allow listing the supported verb;
@@ -1593,16 +1593,16 @@ async def _workspace_for_verb_table(
 @pytest.mark.parametrize(
     "method,subpath,expected_verb,backlog_id",
     [
-        # T0418: HEAD /v1/workspaces/{wid}/files — bespoke list route.
+        # HEAD /v1/workspaces/{wid}/files - bespoke list route.
         ("HEAD", "/files", None, "T0418"),
-        # T0467: HEAD /v1/workspaces/{wid}/log — bespoke git-log route.
+        # HEAD /v1/workspaces/{wid}/log - bespoke git-log route.
         ("HEAD", "/log", None, "T0467"),
-        # T0614: OPTIONS /v1/workspaces/{wid}/sessions — nested list/create.
+        # OPTIONS /v1/workspaces/{wid}/sessions - nested list/create.
         # The route is GET (list) + POST (create) per spec §11.
         ("OPTIONS", "/sessions", "GET", "T0614"),
-        # T0591: OPTIONS /v1/workspaces/{wid}/files/info — read-only info.
+        # OPTIONS /v1/workspaces/{wid}/files/info - read-only info.
         ("OPTIONS", "/files/info", "GET", "T0591"),
-        # T0710: OPTIONS /v1/workspaces/{wid}/files/download — streaming.
+        # OPTIONS /v1/workspaces/{wid}/files/download - streaming.
         ("OPTIONS", "/files/download", "GET", "T0710"),
     ],
     ids=[
@@ -1622,15 +1622,15 @@ async def test_workspace_scoped_verb_table(
     expected_verb: str | None,
     backlog_id: str,
 ) -> None:
-    """T0418 + T0467 + T0591 + T0614 + T0710 — workspace-scoped
+    """Workspace-scoped
     HEAD / OPTIONS verb-table pins on a real (fixture-seeded)
     workspace. Each parametrised case asserts one of two contracts:
 
-    * **HEAD** (T0418, T0467): 200 or 405; empty body; security
+    * **HEAD**: 200 or 405; empty body; security
       headers preserved on 200. Sister of T0258 / T0417 / T0615 /
       T0658 / T0659 / T0686 for the bespoke workspace sub-resources.
 
-    * **OPTIONS** (T0614, T0591, T0710): no 5xx; if 200/204, Allow
+    * **OPTIONS**: no 5xx; if 200/204, Allow
       includes the expected verb. Sister of T0421 (worker drain),
       T0466 (session steer), T0420 (IC bootstrap).
 
@@ -1695,10 +1695,10 @@ async def test_workspace_scoped_verb_table(
 @pytest.mark.parametrize(
     "method,subpath,assert_kind,backlog_id",
     [
-        # T0709: HEAD streaming download with a real file. The GET form
+        # HEAD streaming download with a real file. The GET form
         # streams bytes; HEAD must drop the body but preserve headers.
         ("HEAD", "/files/download", "head_with_file", "T0709"),
-        # T0468: DELETE on the read-only /files/info sub-resource —
+        # DELETE on the read-only /files/info sub-resource -
         # must reject with 405 + Allow listing GET.
         ("DELETE", "/files/info", "delete_405", "T0468"),
     ],
@@ -1716,7 +1716,7 @@ async def test_workspace_scoped_verb_table_with_seeded_file(
     assert_kind: str,
     backlog_id: str,
 ) -> None:
-    """T0709 + T0468 — Two workspace-scoped polish items that need
+    """Two workspace-scoped polish items that need
     a real file in the workspace before the verb-table assertion
     is meaningful. Seeds ``probe.txt`` via PUT, then exercises the
     parametrised verb at the parametrised path.
@@ -1755,7 +1755,7 @@ async def test_workspace_scoped_verb_table_with_seeded_file(
     )
 
     if assert_kind == "head_with_file":
-        # T0709: 200 (HEAD-on-GET mirror, body dropped) or 405.
+        # 200 (HEAD-on-GET mirror, body dropped) or 405.
         assert resp.status_code in (200, 405), (
             f"{backlog_id}: HEAD {path} expected 200 or 405; got "
             f"{resp.status_code}: {resp.text}"
@@ -1773,7 +1773,7 @@ async def test_workspace_scoped_verb_table_with_seeded_file(
                     f"{actual!r}"
                 )
     elif assert_kind == "delete_405":
-        # T0468: must be 405; Allow includes GET; DELETE absent.
+        # Must be 405; Allow includes GET; DELETE absent.
         assert resp.status_code == 405, (
             f"{backlog_id}: DELETE {path} should be 405; got "
             f"{resp.status_code}: {resp.text}"

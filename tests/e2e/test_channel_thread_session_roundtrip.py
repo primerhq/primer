@@ -1,4 +1,4 @@
-"""E2E: a platform thread IS a session (S6 section 5).
+"""E2E: a platform thread IS a session.
 
 Replaces test_channel_regression_message_to_chat.py: the default inbound
 path no longer opens a chat, it creates and maps a session. Runs in process
@@ -65,8 +65,7 @@ async def test_thread_roundtrip(tmp_path: Path, monkeypatch, async_closers) -> N
     channel = Channel(
         id="ch-rt", provider_id="cp-rt",
         provider=ChannelProviderType.TELEGRAM, external_id="777",
-        # The room starts sessions (chats.enabled): a binding that starts one does not fire in a room where it is false
-        # (ticket 01a16e37-b98e, ruling 4).
+        # The room starts sessions (chats.enabled): a binding that starts one does not fire in a room where it is false.
         config=TelegramChannelConfig(chats={"enabled": True}),
     )
     await p.get_storage(Channel).create(channel)

@@ -1,4 +1,4 @@
-"""Journey: session compaction (S1 P2 Task 16).
+"""Journey: session compaction.
 
 Ported from tests/e2e/test_chat_compact_journey.py. Compaction stays
 append-only on sessions: the marker carries the summary and the span it

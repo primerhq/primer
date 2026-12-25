@@ -1,8 +1,8 @@
 """scrub_args_for_display: the single place the console route and the channel prompt ask what may show.
 
 The allowlist language (paths, classify, closed sets) is :mod:`primer.common.preview_paths`; this module
-is where the language is APPLIED: the stamped allowlist, the default rule for an unstamped park
-, and the bare-value withhold.
+is where the language is APPLIED: the stamped allowlist, the default rule for an unstamped park,
+and the bare-value withhold.
 """
 
 from primer.common.preview_allowlist import (

@@ -1565,8 +1565,8 @@ class TestWorkspaceRouter:
         assert "last_probe_ok" in body
         assert "failure_reason" in body
         assert "runtime_meta" in body
-        # Every create door writes the same first phase
-        # : "pending" until the probe's first good ping promotes
+        # Every create door writes the same first phase:
+        # "pending" until the probe's first good ping promotes
         # it to "running" (tests/api/test_workspace_one_create_path.py).
         assert body["phase"] == "pending"
         assert body["last_probe_at"] is None

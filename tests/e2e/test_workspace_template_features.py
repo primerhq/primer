@@ -705,7 +705,7 @@ async def test_env_injection(
     Env values are ``SecretStr`` in the model, but the API accepts a plain
     string in the JSON body, so we pass the marker as a plain string. We read
     the value back via a diagnostic exec. The diagnostic runs one program with
-    no shell (A-06), so ``echo $PRIMER_SMK_VAR`` can no longer expand it; the
+    no shell, so ``echo $PRIMER_SMK_VAR`` can no longer expand it; the
     allowlist has ``printenv NAME`` (exactly one variable name, never bare) for
     this: it prints the variable as the workspace's process sees it.
     """

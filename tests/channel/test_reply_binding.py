@@ -73,8 +73,8 @@ async def test_resolve_precedence_session_over_workspace_over_none():
     resolved = await resolve_reply_binding(session, storage_provider=sp)
     assert resolved == ReplyBinding(channel_id="ch-sess", anchor="ts-1")
 
-    # Clear the session metadata -> fall back to the workspace-standing binding, whose anchor is a SHARED one
-    # : several sessions post into it, so an ask_user question opens the session's own thread.
+    # Clear the session metadata -> fall back to the workspace-standing binding, whose anchor is a SHARED one:
+    # several sessions post into it, so an ask_user question opens the session's own thread.
     session.metadata = {}
     resolved = await resolve_reply_binding(session, storage_provider=sp)
     assert resolved == ReplyBinding(channel_id="ch-ws", anchor=None, shared_anchor=True)

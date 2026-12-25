@@ -1,10 +1,10 @@
-"""Journey: structured output on sessions (S1 P2 Task 16).
+"""Journey: structured output on sessions.
 
 Ported from tests/e2e/test_chat_response_format_journey.py. The PUT
 persists a schema for every later turn; a steer can carry one for a
 single turn that outranks it.
 
-Precedence (spec decision 8): ephemeral beats session beats agent. The
+Precedence: ephemeral beats session beats agent. The
 ephemeral value is popped rather than read, which is what stops a
 retried turn silently re-applying a schema the caller asked for once.
 

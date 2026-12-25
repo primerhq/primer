@@ -31,7 +31,7 @@ import pytest
 async def test_t0245_mcp_stdio_command_outside_allowlist_returns_503(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0245 — POST a toolset whose stdio ``command[0]`` is not in
+    """POST a toolset whose stdio ``command[0]`` is not in
     the allowlist (the bringup config sets
     ``mcp_stdio_allowed_commands: [npx, python, uv]``). The POST
     succeeds because the allowlist is checked lazily at session-open

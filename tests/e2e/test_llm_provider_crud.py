@@ -75,7 +75,7 @@ async def test_t0004_llm_provider_crud_round_trip(
 async def test_t0119_delete_then_recreate_same_id_returns_new_row(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0119 — sequence: POST id `X` v1 → DELETE → POST id `X` v2 →
+    """Sequence: POST id `X` v1 → DELETE → POST id `X` v2 →
     GET id `X`. Final GET must return the v2 body (never 410, never
     a stale v1 read from a leftover cache).
     """
@@ -114,7 +114,7 @@ async def test_t0119_delete_then_recreate_same_id_returns_new_row(
 async def test_t0125_provider_with_10kib_description_round_trips(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0125 — pin the practical max-length contract. LLMProvider
+    """Pin the practical max-length contract. LLMProvider
     extends Identifiable (no description field), so this test uses
     a 10 KiB API key — that's the realistic "large blob" surface on
     LLMProvider.
@@ -154,7 +154,7 @@ async def test_t0125_provider_with_10kib_description_round_trips(
 async def test_t0127_invalidate_then_delete_leaves_no_orphaned_state(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0127 — sequence: POST → POST /invalidate (204) → DELETE (204)
+    """Sequence: POST → POST /invalidate (204) → DELETE (204)
     → GET (404). After DELETE, no surprise 200 from a leftover cached
     adapter and no 5xx from inconsistent state.
     """
@@ -179,7 +179,7 @@ async def test_t0127_invalidate_then_delete_leaves_no_orphaned_state(
 async def test_t0098_crud_lookup_case_sensitive_on_id(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0098 — entity ids are case-sensitive. An LLMProvider created
+    """Entity ids are case-sensitive. An LLMProvider created
     as `Foo<suffix>` is NOT findable via `foo<suffix>`."""
     cased_id = f"Foo-{unique_suffix}"
     base = "/v1/llm_providers"
@@ -207,7 +207,7 @@ async def test_t0098_crud_lookup_case_sensitive_on_id(
 async def test_t0105_invalidate_does_not_delete_row(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0105 — `POST /llm_providers/{id}/invalidate` only drops the
+    """`POST /llm_providers/{id}/invalidate` only drops the
     cached adapter; it must NOT remove the persisted row. Subsequent
     GET still returns 200 with the same id and config."""
     entity_id = f"llm-inv-row-{unique_suffix}"
@@ -244,7 +244,7 @@ async def test_t0105_invalidate_does_not_delete_row(
 async def test_t0032_put_then_invalidate_reflects_update(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0032 — PUT an LLMProvider, then `/invalidate`, then GET. The
+    """PUT an LLMProvider, then `/invalidate`, then GET. The
     GET must reflect the updated row (proof the cache was cleared on
     PUT or invalidate; either way the API view is consistent), and
     `/invalidate` itself must return 204.
@@ -281,7 +281,7 @@ async def test_t0032_put_then_invalidate_reflects_update(
 async def test_t0448_llm_provider_models_endpoint_single_item(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0448 — Pin the singular case of GET /v1/llm_providers/{id}/
+    """Pin the singular case of GET /v1/llm_providers/{id}/
     models. T0025 reframed pinned that this endpoint is row-cached
     (returns configured names, NOT a live upstream call). With a
     single-item models list, the response body must be
@@ -373,7 +373,7 @@ async def test_t0449_llm_provider_create_with_no_models_is_accepted(
 async def test_t0459_llm_provider_create_with_one_mib_body_clean(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0459 — POST a body with a 1 MiB padded `api_key` field
+    """POST a body with a 1 MiB padded `api_key` field
     (api_key is a real LLMProvider field — `description` is NOT a
     field on LLMProvider since it inherits from Identifiable, not
     Describeable, so Pydantic extra=ignore would silently drop it).
@@ -424,7 +424,7 @@ async def test_t0459_llm_provider_create_with_one_mib_body_clean(
 async def test_t0460_llm_provider_create_with_sixteen_mib_body_clean(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0460 — Push to 16 MiB. Most HTTP frameworks have an
+    """Push to 16 MiB. Most HTTP frameworks have an
     implicit body-size limit (uvicorn defaults can vary; some
     setups cap at 16 MiB). Pin: 413/4xx with clean envelope, OR
     201 if the server accepts it; either way no 5xx, no
@@ -480,7 +480,7 @@ async def test_t0460_llm_provider_create_with_sixteen_mib_body_clean(
 async def test_t0493_llm_provider_create_with_deep_unicode_escapes_clean(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0493 — POST a body whose config.api_key field is a string
+    """POST a body whose config.api_key field is a string
     containing 100+ stacked `\\u` escape sequences. The wire form
     is well-formed JSON (each escape resolves to a single
     character), and the server must round-trip the parsed string

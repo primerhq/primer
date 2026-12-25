@@ -30,7 +30,7 @@ def _llm_body(entity_id: str) -> dict:
 async def test_t0007_invalid_llm_provider_returns_422(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0007 - malformed config body yields 422 with /errors/validation.
+    """Malformed config body yields 422 with /errors/validation.
 
     The LLMProvider validator coerces ``config`` to the concrete config
     class matching ``provider`` (see ``_coerce_config_to_provider``).
@@ -62,7 +62,7 @@ async def test_t0007_invalid_llm_provider_returns_422(
 async def test_t0008_duplicate_toolset_id_returns_409(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0008 — POSTing the same id twice yields 409 with /errors/conflict."""
+    """POSTing the same id twice yields 409 with /errors/conflict."""
     entity_id = f"ts-dup-{unique_suffix}"
     body = _toolset_body(entity_id)
     first = await client.post("/v1/toolsets", json=body)
@@ -106,7 +106,7 @@ async def test_t0097_model_profile_empty_model_name_rejected_422(
 async def test_t0103_parallel_create_same_id_yields_201_and_409(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0103 — race two POSTs of the same Toolset id concurrently.
+    """Race two POSTs of the same Toolset id concurrently.
     Exactly one must win 201; the other must lose 409 with the
     documented `/errors/conflict` slug.
 
@@ -152,7 +152,7 @@ async def test_t0103_parallel_create_same_id_yields_201_and_409(
 async def test_t0009_delete_on_missing_returns_404(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0009 — DELETE on an already-deleted row returns 404 with the
+    """DELETE on an already-deleted row returns 404 with the
     /errors/not-found envelope.
 
     NB: the original backlog wording said DELETE was idempotent (returned
@@ -187,7 +187,7 @@ async def test_t0009_delete_on_missing_returns_404(
 async def test_t0172_put_with_mismatched_body_id_returns_409(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0172 — Spec §3 lists "mismatched body id" as a 409 trigger.
+    """Spec §3 lists "mismatched body id" as a 409 trigger.
     Verify against LLMProvider (a generator-CRUD entity): PUT to
     /v1/llm_providers/<path-id> with body.id=<different-id> must
     surface 409 /errors/conflict.
@@ -224,7 +224,7 @@ async def test_t0172_put_with_mismatched_body_id_returns_409(
 async def test_t0183_post_entity_with_empty_body_returns_clean_422(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0183 — POSTing `{}` to /v1/llm_providers fails Pydantic validation
+    """POSTing `{}` to /v1/llm_providers fails Pydantic validation
     (the required fields are absent). Pin 422 + /errors/validation-error,
     never 5xx.
     """
@@ -244,7 +244,7 @@ async def test_t0183_post_entity_with_empty_body_returns_clean_422(
 async def test_t0184_post_entity_with_malformed_json_body_clean_4xx(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0184 — Sending a non-JSON body to a JSON route. The middleware
+    """Sending a non-JSON body to a JSON route. The middleware
     must respond with 4xx (typically 400 /errors/bad-request or 422
     /errors/validation-error) carrying the RFC 7807 envelope shape.
     No 500 leak; the documented `instance` field present.
@@ -272,7 +272,7 @@ async def test_t0184_post_entity_with_malformed_json_body_clean_4xx(
 async def test_t0185_patch_on_crud_entity_returns_405_with_allow_header(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0185 — PATCH is not a documented verb on the CRUD generator
+    """PATCH is not a documented verb on the CRUD generator
     (spec §5 lists POST/GET/PUT/DELETE). The router must respond with
     405 Method Not Allowed and include an `Allow` header signalling
     that other verbs ARE supported on this path.
@@ -319,7 +319,7 @@ async def test_t0185_patch_on_crud_entity_returns_405_with_allow_header(
 async def test_t0209_post_with_wrong_content_type_returns_clean_4xx(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0209 — POST to a JSON endpoint with `Content-Type: text/plain`
+    """POST to a JSON endpoint with `Content-Type: text/plain`
     must produce a clean 4xx envelope (typically 422 from Pydantic's
     "expected json"). T0184 covered malformed JSON body; this covers
     the wrong-content-type case where the body itself is even string
@@ -351,7 +351,7 @@ async def test_t0209_post_with_wrong_content_type_returns_clean_4xx(
 async def test_t0280_delete_on_llm_providers_list_endpoint_returns_405(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0280 — DELETE on the entity-collection path (no `{id}`) is not
+    """DELETE on the entity-collection path (no `{id}`) is not
     a documented verb. Per spec §5, the generator mounts POST/GET on
     the collection path and only DELETE on `/{id}`. Pin: 405 with
     non-empty Allow header listing the actual collection-level verbs.
@@ -377,7 +377,7 @@ async def test_t0280_delete_on_llm_providers_list_endpoint_returns_405(
 async def test_t0281_patch_on_toolsets_list_endpoint_returns_405(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0281 — PATCH on the list endpoint is not documented. Mirror
+    """PATCH on the list endpoint is not documented. Mirror
     of T0185 (which covered PATCH on the instance endpoint) for the
     collection-list path.
     """
@@ -400,7 +400,7 @@ async def test_t0281_patch_on_toolsets_list_endpoint_returns_405(
 async def test_t0292_parallel_create_same_agent_id_yields_201_and_409(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0292 — Mirror of T0103 (which raced Toolsets) for the Agent
+    """Mirror of T0103 (which raced Toolsets) for the Agent
     entity. Two concurrent POSTs of the same agent_id with the table
     pre-warmed must produce exactly one 201 and one 409
     /errors/conflict — never both 201 (would corrupt) nor 502
@@ -458,7 +458,7 @@ async def test_t0292_parallel_create_same_agent_id_yields_201_and_409(
 async def test_t0379_provider_config_no_cross_field_validation_pinned(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0379 — Pin actual behaviour: `provider` and `config` are NOT
+    """Pin actual behaviour: `provider` and `config` are NOT
     cross-validated for *rejection*, but `config` IS coerced to the
     concrete config class matching `provider`.
 
@@ -516,7 +516,7 @@ async def test_t0379_provider_config_no_cross_field_validation_pinned(
 async def test_t0380_openresponses_flavor_invalid_value_coerced_to_default(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0380 — Pin actual behaviour: an unknown `flavor` value is
+    """Pin actual behaviour: an unknown `flavor` value is
     silently coerced to OpenResponsesFlavor.OTHER (the documented
     default) rather than rejected. The Pydantic enum field accepts
     the input and falls back to default on parse failure.
@@ -560,7 +560,7 @@ async def test_t0380_openresponses_flavor_invalid_value_coerced_to_default(
 async def test_t0381_model_profile_context_length_zero_rejected_422(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0381 — ModelProfile.context_length is PositiveInt; 0 is invalid.
+    """ModelProfile.context_length is PositiveInt; 0 is invalid.
     Must reject with 422 cleanly, no /errors/internal from asyncpg.
 
     The constraint used to sit on ``LLMProvider.models[].context_length``;
@@ -583,7 +583,7 @@ async def test_t0381_model_profile_context_length_zero_rejected_422(
 async def test_t0382_model_profile_context_length_negative_rejected(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0382 — Companion to T0381 with a negative value. The 422
+    """Companion to T0381 with a negative value. The 422
     envelope's `extensions.errors` should include the offending
     nested field path so clients can locate the bad input.
     """
@@ -615,7 +615,7 @@ async def test_t0382_model_profile_context_length_negative_rejected(
 async def test_t0383_agent_temperature_negative_rejected_422(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0383 — AgentModel.temperature has `ge=0.0`. Negative value
+    """AgentModel.temperature has `ge=0.0`. Negative value
     must be rejected with 422 /errors/validation-error cleanly.
     """
     # Need an LLMProvider for the model reference
@@ -651,7 +651,7 @@ async def test_t0383_agent_temperature_negative_rejected_422(
 async def test_t0304_delete_on_collections_list_endpoint_returns_405(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0304 — Mirror of T0280 (DELETE on /v1/llm_providers list) for
+    """Mirror of T0280 (DELETE on /v1/llm_providers list) for
     the Collections router. Pins per-router method handling parity:
     every CRUD-generator entity rejects DELETE on the collection-
     plural path with 405 + non-empty Allow.
@@ -675,7 +675,7 @@ async def test_t0304_delete_on_collections_list_endpoint_returns_405(
 async def test_t0322_delete_on_sessions_list_endpoint_returns_405(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0322 — Mirror of T0280/T0304 for the cross-workspace
+    """Mirror of T0280/T0304 for the cross-workspace
     /v1/sessions router. DELETE on the list path is not a documented
     verb (per spec §12: top-level Sessions is GET + POST /find +
     GET /{id} only). 405 with non-empty Allow.
@@ -699,7 +699,7 @@ async def test_t0322_delete_on_sessions_list_endpoint_returns_405(
 async def test_t0323_patch_on_workers_list_endpoint_returns_405(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0323 — Mirror of T0281 for the read-only /v1/workers router.
+    """Mirror of T0281 for the read-only /v1/workers router.
     PATCH on the list path is not a documented verb (per spec §6:
     workers is GET only at the list path; only POST /{id}/drain is
     mounted on instance paths). 405 with non-empty Allow.
@@ -724,7 +724,7 @@ async def test_t0323_patch_on_workers_list_endpoint_returns_405(
 async def test_t0564_delete_on_openapi_json_returns_405(
     client: httpx.AsyncClient,
 ) -> None:
-    """T0564 — The /v1/openapi.json route is always available
+    """The /v1/openapi.json route is always available
     (FastAPI auto-generated). DELETE is not a documented verb on it;
     must return 405 with a non-empty Allow header listing GET.
 
@@ -771,7 +771,7 @@ async def test_t0564_delete_on_openapi_json_returns_405(
 async def test_t0701_model_profile_context_length_int64_max_clean_envelope(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0701 — Extends T0381/T0382 (lower bound) to the int64-max
+    """Extends T0381/T0382 (lower bound) to the int64-max
     path through Pydantic + JSONB serialisation. PositiveInt has no
     upper bound in Pydantic v2 (Python int is unbounded), but the
     server-side path may stumble on Postgres BIGINT range or asyncpg
@@ -817,7 +817,7 @@ async def test_t0701_model_profile_context_length_int64_max_clean_envelope(
 async def test_t0702_model_profile_context_length_string_coercion_clean(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0702 — context_length="42" (string). Pydantic v2 has strict-
+    """context_length="42" (string). Pydantic v2 has strict-
     by-default int parsing (no string→int coercion), so this should
     be 422. Hard pin: never /errors/internal.
 
@@ -855,7 +855,7 @@ async def test_t0702_model_profile_context_length_string_coercion_clean(
 async def test_t0703_embedding_provider_empty_models_returns_422(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0703 — Cross-family mirror of T0097/T0449 (LLMProvider). The
+    """Cross-family mirror of T0097/T0449 (LLMProvider). The
     `models` field has min_length=1 across all three provider
     families; this confirms EmbeddingProvider enforces it.
     """
@@ -891,7 +891,7 @@ async def test_t0703_embedding_provider_empty_models_returns_422(
 async def test_t0704_cross_encoder_provider_empty_models_returns_422(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0704 — Third-family mirror of T0097/T0449 (LLMProvider) and
+    """Third-family mirror of T0097/T0449 (LLMProvider) and
     T0703 (EmbeddingProvider). Completes the cross-family
     `min_length=1` contract symmetry pin.
     """
@@ -926,7 +926,7 @@ async def test_t0704_cross_encoder_provider_empty_models_returns_422(
 async def test_t0705_openresponses_flavor_null_clean_envelope(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0705 — Sub-discriminator edge sibling of T0380 (which pinned
+    """Sub-discriminator edge sibling of T0380 (which pinned
     unknown-string coercion to 'other' default). This pins explicit
     `null`. Acceptable: 422 (Pydantic enum reject), 201 with default
     coerced to "other", or clean 4xx. Hard pin: never /errors/internal.
@@ -975,7 +975,7 @@ async def test_t0705_openresponses_flavor_null_clean_envelope(
 async def test_t0713_embedding_provider_invalidate_missing_id_returns_204(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0713 — Sister of T0187 for the embedding provider family.
+    """Sister of T0187 for the embedding provider family.
     Spec §7 documents invalidate as "204 always — unconditional
     cache-drop, NOT gated on row existence". This pins the
     embedding family conforms to the same contract.
@@ -1005,7 +1005,7 @@ async def test_t0713_embedding_provider_invalidate_missing_id_returns_204(
 async def test_t0714_embedding_provider_models_missing_id_returns_404(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0714 — Direct sister of T0188 (LLM family) and T0235
+    """Direct sister of T0188 (LLM family) and T0235
     (cross_encoder family) for the embedding family. Spec §7 says
     the /models route IS gated on row existence — must return 404
     /errors/not-found when the provider id doesn't exist.
@@ -1035,7 +1035,7 @@ async def test_t0714_embedding_provider_models_missing_id_returns_404(
 async def test_t0725_openresponses_flavor_whitespace_only_clean_envelope(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0725 — Sister of T0380 (unknown flavor value → coerced to default
+    """Sister of T0380 (unknown flavor value → coerced to default
     "other") and T0705 (flavor=null → 422 strict-mode). T0725 probes the
     whitespace-only case: ``flavor="   "`` is a string that's neither a
     known enum value nor an empty string nor null. Document whichever
@@ -1098,7 +1098,7 @@ async def test_t0725_openresponses_flavor_whitespace_only_clean_envelope(
 
 
 # ============================================================================
-# The default workspace (prime) cannot be deleted (pivot P2 Task 2)
+# The default workspace (prime) cannot be deleted
 # ============================================================================
 
 

@@ -210,7 +210,7 @@ async def test_mcp_service_drives_a_session_end_to_end(
                 # MCP-as-a-service client cares about anyway.
                 # Through the supported transcript reader, not the raw
                 # .state/sessions/<sid>/messages.jsonl path: raw .state
-                # reads are admin-only (A-22) and this client is not one.
+                # reads are admin-only and this client is not one.
                 content = ""
                 for _ in range(120):
                     read_res = await _meta_call(

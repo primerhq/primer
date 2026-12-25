@@ -5,8 +5,8 @@ is exercised by test_full_journey_no_llm.py which creates +
 lists + queries /models + deletes a CrossEncoderProvider as part
 of the multi-subsystem operator journey. The remaining tests pin
 behaviours specific to this provider family that the journey doesn't
-assert: row-cached /models echo (T0234), invalidate/models asymmetry
-on missing rows (T0235), and PUT-replaces-models propagation (T0263).
+assert: row-cached /models echo, invalidate/models asymmetry
+on missing rows, and PUT-replaces-models propagation.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from tests._support.smk import smk
 async def test_t0234_cross_encoder_models_endpoint_is_row_cached(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0234 — Mirror of T0025 (LLM) and T0175 (Embedder) for the
+    """Mirror of T0025 (LLM) and T0175 (Embedder) for the
     CrossEncoder family: GET /v1/cross_encoder_providers/{id}/models
     must echo the configured model names without touching the network.
     """
@@ -69,7 +69,7 @@ async def test_t0234_cross_encoder_models_endpoint_is_row_cached(
 async def test_t0235_cross_encoder_invalidate_and_models_asymmetry(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0235 — Mirror of T0187 + T0188 for the CrossEncoder family:
+    """Mirror of T0187 + T0188 for the CrossEncoder family:
     /invalidate on a missing row is silent 204 (unconditional cache
     drop), while /models on the same missing id is 404. Pins the
     asymmetric contract is consistent across all three provider families.
@@ -103,7 +103,7 @@ async def test_t0235_cross_encoder_invalidate_and_models_asymmetry(
 async def test_t0263_put_cross_encoder_replaces_models_list(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0263 — Mirror of T0032/T0262 for the cross-encoder family.
+    """Mirror of T0032/T0262 for the cross-encoder family.
     PUT replaces the row's `models` list; subsequent /models reflects
     the new list. Closes the shared-CRUD PUT pin across all 3
     provider families.

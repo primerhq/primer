@@ -3,8 +3,8 @@
 Pins the most subtle corner of the yielding-tools state machine —
 the interaction between a soft-pause signal and an in-flight park.
 
-Spec §9.2 covers cancel-session vs cancel-yielded-tool precedence
-(T0761). This journey pins the OTHER cross-signal precedence: pause
+Spec §9.2 covers cancel-session vs cancel-yielded-tool precedence.
+This journey pins the OTHER cross-signal precedence: pause
 vs resume. With the worker pool's resume wiring landed (roadmap §7),
 pause_requested takes precedence over a resumable park —
 ``_run_one_turn`` checks pause_requested BEFORE the parked_status
@@ -347,7 +347,7 @@ async def _cleanup(client: httpx.AsyncClient, urls: list[str]) -> None:
 async def test_t0867_pause_while_parked_then_cancel_then_resume_cycle(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0867 — Walk a session through pause-while-parked,
+    """Walk a session through pause-while-parked,
     cancel-yielded-tool (worker pickup pauses-not-resumes),
     /resume (worker pickup resumes-via-hook). Pin the full
     interaction primer in one test.

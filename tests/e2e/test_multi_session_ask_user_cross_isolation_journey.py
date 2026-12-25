@@ -63,7 +63,7 @@ from tests._support.yield_journeys import drive_park_on_tool, wait_for_resume
 async def test_t0866_multi_session_ask_user_cross_isolation_journey(
     client: httpx.AsyncClient, mock_llm, unique_suffix: str, tmp_path,
 ) -> None:
-    """T0866 -- Two sessions parked on ``ask_user`` simultaneously
+    """Two sessions parked on ``ask_user`` simultaneously
     must maintain full isolation across pending/respond/resume.
 
     Steps:

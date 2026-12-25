@@ -1,4 +1,4 @@
-"""Journey: session rewind and its compaction guard (S1 P2 Task 16).
+"""Journey: session rewind and its compaction guard.
 
 Ported from tests/e2e/test_chat_rewind_journey.py. The transport moves
 from chats to workspace sessions, and one behaviour genuinely changes:

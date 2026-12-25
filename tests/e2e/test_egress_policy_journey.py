@@ -84,12 +84,12 @@ async def test_the_egress_allowlist_applies_without_a_restart(
         await wait_terminal(client, sid, timeout_s=30)
         return result
 
-    # Phase 1: nothing allowed, so the loopback call is refused; the refusal names the setting.
+    # Nothing allowed, so the loopback call is refused; the refusal names the setting.
     r1 = await _check("a", timeout_s=15.0)
     assert _REFUSED_MARK in r1, r1
     assert "Allowed internal addresses" in r1, "the refusal points at the setting"
 
-    # Phase 2: an admin PUTs the entry; the same call succeeds within 5 s (poll, not sleep).
+    # An admin PUTs the entry; the same call succeeds within 5 s (poll, not sleep).
     r = await client.put("/v1/egress_policy", json={"allow": ["127.0.0.1"]})
     assert r.status_code == 200, r.text
     assert r.json()["allow"] == ["127.0.0.1"]
@@ -101,14 +101,14 @@ async def test_the_egress_allowlist_applies_without_a_restart(
     assert payload["status"] == 200 and '"status":"ok"' in payload["body"], r2
     assert _REFUSED_MARK not in r2
 
-    # Phase 3: a PUT that removes the entry refuses it again within 5 s.
+    # A PUT that removes the entry refuses it again within 5 s.
     r = await client.put("/v1/egress_policy", json={"allow": []})
     assert r.status_code == 200, r.text
     assert r.json()["allow"] == []
     r3 = await _check("c", timeout_s=5.0)
     assert _REFUSED_MARK in r3, r3
 
-    # Phase 4: a floor entry is a 422 that names it and stores nothing.
+    # A floor entry is a 422 that names it and stores nothing.
     r = await client.put("/v1/egress_policy", json={"allow": ["169.254.0.0/16"]})
     assert r.status_code == 422, r.text
     assert r.json()["extensions"]["error"] == "validation-error"

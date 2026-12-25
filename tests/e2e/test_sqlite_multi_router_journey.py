@@ -72,7 +72,7 @@ _FAKE_DISCORD_TOKEN = "x" * 60
 
 @pytest.mark.asyncio
 async def test_t0852_sqlite_multi_router_crud_journey(tmp_path: Path) -> None:
-    """T0852 — One pytest function walks every major entity router
+    """One pytest function walks every major entity router
     against an in-process SQLite-backed FastAPI app.
 
     Steps:

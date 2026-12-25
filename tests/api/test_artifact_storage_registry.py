@@ -124,8 +124,8 @@ async def test_the_routing_store_resolves_providers_through_the_registry():
 @pytest.mark.asyncio
 async def test_the_routing_store_checks_the_provider_row_not_the_cache_after_the_record():
     """A put confirms the provider row still exists after it writes the record, by reading the registry's row storage: the cached instance
-    outlives a delete until the eviction lands (the bus publishes, every process evicts asynchronously), so ``resolve`` cannot tell
-    . Here the instance is cached and the row is gone: the put fails with a 409 and leaves no record."""
+    outlives a delete until the eviction lands (the bus publishes, every process evicts asynchronously), so ``resolve`` cannot tell.
+    Here the instance is cached and the row is gone: the put fails with a 409 and leaves no record."""
     from primer.model.artifact import ArtifactLocation
     from primer.model.except_ import ConflictError
     from primer.model.providers.artifact import ACTIVE_ARTIFACT_STORAGE_CONFIG_ID, ActiveArtifactStorageConfig

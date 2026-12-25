@@ -150,7 +150,7 @@ def _llm_policy_body(
 async def test_t0858_tool_approval_policy_multi_strategy_journey(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """T0858 — one journey across all three approval strategies +
+    """One journey across all three approval strategies +
     the (toolset_id, tool_name) uniqueness + the cross-router LLM
     provider integrity hook.
 

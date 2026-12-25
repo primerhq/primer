@@ -1,5 +1,4 @@
-"""A multi-valued ``patch_if`` guard is re-checked against the row a concurrent writer committed, on a live Postgres
-.
+"""A multi-valued ``patch_if`` guard is re-checked against the row a concurrent writer committed, on a live Postgres.
 
 Writer A moves the row inside an open transaction, so it holds the row lock; writer B's ``patch_if`` (through
 ``patch_if_checked``, the drift tripwire) blocks on that lock; A commits. Under READ COMMITTED, Postgres then re-checks B's
