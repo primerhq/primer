@@ -18,7 +18,15 @@ import httpx
 import pytest
 
 from tests._support.mock_llm import Rule, ToolEmit
-from tests._support.runs import make_local_workspace, make_scripted_agent, start_agent_session, wait_for_status
+from tests._support.runs import (
+    make_graph,
+    make_local_workspace,
+    make_scripted_agent,
+    start_agent_session,
+    start_graph_session,
+    wait_for_status,
+    wait_terminal,
+)
 from tests.distributed.cluster import TestCluster
 from tests.e2e.tool_jobs.harness import (
     add_slow_toolset,
@@ -400,3 +408,108 @@ async def test_no_job_runs_after_a_cancel_or_a_delete(cluster: TestCluster, api,
     assert await job_states(cluster.schema, deleted) == {}, "a deleted session keeps no job rows"
     assert cancelled_marker.read_text().split() == ["read"]
     assert deleted_marker.read_text().split() == ["read"]
+
+
+async def _start_two_nodes(
+    api: httpx.AsyncClient, mock_llm, tmp_path: Path, *, suffix: str, rounds: dict[str, list[ToolEmit]],
+) -> tuple[str, dict[str, str]]:
+    """A graph whose agent nodes run side by side, each asking for its own round and then saying ``<node>-done``."""
+    registry, base_url = mock_llm
+    models: dict[str, str] = {}
+    agents = []
+    for node, calls in rounds.items():
+        models[node] = f"scripted:tool-jobs-{node}-{suffix}"
+        agent = await make_scripted_agent(
+            api, registry, base_url, suffix=f"{node}-{suffix}", scenario=models[node], tools=[c.name for c in calls],
+            rules=[Rule(when_tool_result=True, emit_text=f"{node}-done-{suffix}"), Rule(emit_tools=calls)],
+        )
+        agents.append({"kind": "agent", "id": node, "agent_id": agent["agent_id"], "input_template": "go"})
+    graph_id = await make_graph(
+        api, suffix=suffix,
+        nodes=[
+            {"kind": "begin", "id": "start"},
+            {"kind": "fan_out", "id": "split", "specs": [{"kind": "tee", "target_node_ids": list(rounds)}]},
+            *agents,
+            {"kind": "fan_in", "id": "join", "aggregate_template": " ".join(f"{{{{ nodes.{n}[0].text }}}}" for n in rounds)},
+            {"kind": "end", "id": "done", "output_template": "{{ nodes.join.text }}"},
+        ],
+        edges=[
+            {"kind": "static", "from_node": "start", "to_node": "split"},
+            *({"kind": "static", "from_node": node, "to_node": "join"} for node in rounds),
+            {"kind": "static", "from_node": "join", "to_node": "done"},
+        ],
+    )
+    workspace_id = await make_local_workspace(api, suffix=suffix, root=tmp_path / "workspaces")
+    return await start_graph_session(api, workspace_id=workspace_id, graph_id=graph_id), models
+
+
+async def test_a_graph_node_goes_to_its_end_while_the_other_waits_for_an_approval(
+    cluster: TestCluster, api, mock_llm, tmp_path: Path,
+) -> None:
+    registry, _ = mock_llm
+    s = uuid.uuid4().hex[:8]
+    first_read, first_write, second_read, second_write = [
+        await add_slow_toolset(api, f"{name}-{s}") for name in ("one-read", "one-write", "two-read", "two-write")
+    ]
+    await gate_tool(api, first_write)
+    markers = {node: tmp_path / f"{node}.txt" for node in ("first", "second")}
+    session_id, models = await _start_two_nodes(api, mock_llm, tmp_path, suffix=s, rounds={
+        "first": _slow_round(first_read, first_write, markers["first"], 0),
+        "second": _slow_round(second_read, second_write, markers["second"], 0),
+    })
+    [request] = await wait_for_requests(api, session_id, 1)
+    await wait_for_text(api, session_id, f"second-done-{s}")
+    await wait_for_job_state(cluster.schema, session_id, f"{first_read}__slow_read", "done")
+    assert markers["first"].read_text().split() == ["read"], "the gated call ran before it was approved"
+    [still_open] = await wait_for_requests(api, session_id, 1)
+    assert still_open["gate_id"] == request["gate_id"], still_open
+
+    await decide(api, session_id, still_open, "approved")
+    final = await wait_terminal(api, session_id, timeout_s=120)
+    assert (final["status"], final["ended_reason"]) == ("ended", "completed"), final
+    for node, marker in markers.items():
+        results = tool_results(registry, models[node])
+        assert "read finished" in results["call_read"] and "write finished" in results["call_write"], results
+        assert sorted(marker.read_text().split()) == ["read", "write"]
+    log = (await api.get(f"/v1/sessions/{session_id}/messages", params={"limit": 500})).json()["items"]
+    ends = Counter(item["payload"]["call_id"] for item in log if item.get("kind") == "tool_result")
+    assert sorted(ends.values()) == [1, 1, 1, 1], ends
+
+
+@pytest.mark.parametrize(
+    "order", [("first", "second"), ("second", "first")], ids=["the-graph's-gate-first", "the-job's-gate-first"],
+)
+async def test_a_graph_gate_and_a_job_gate_open_together_are_answered_in_either_order(
+    cluster: TestCluster, api, mock_llm, tmp_path: Path, order: tuple[str, str],
+) -> None:
+    registry, _ = mock_llm
+    s = uuid.uuid4().hex[:8]
+    alone, read, write = [await add_slow_toolset(api, f"{name}-{s}") for name in ("alone", "beside", "gated")]
+    gated = {"first": alone, "second": write}
+    for toolset in gated.values():
+        await gate_tool(api, toolset)
+    markers = {node: tmp_path / f"{node}.txt" for node in gated}
+    session_id, models = await _start_two_nodes(api, mock_llm, tmp_path, suffix=s, rounds={
+        # One call stays in its node's turn, so its gate is the graph's own; two run as jobs.
+        "first": [ToolEmit(f"{alone}__slow_write", {"marker": str(markers["first"]), "seconds": 0}, "call_write")],
+        "second": _slow_round(read, write, markers["second"], 0),
+    })
+    requests = await wait_for_requests(api, session_id, 2)
+    assert len({r["gate_id"] for r in requests}) == 2, requests
+    await wait_for_job_state(cluster.schema, session_id, f"{read}__slow_read", "done")
+    assert set(await job_states(cluster.schema, session_id)) == {f"{read}__slow_read", f"{write}__slow_write"}
+    assert not markers["first"].exists() and markers["second"].read_text().split() == ["read"]
+
+    earlier, later = order
+    await decide(api, session_id, approval_of(requests, gated[earlier]), "approved")
+    await wait_for_text(api, session_id, f"{earlier}-done-{s}")
+    [still_open] = await wait_for_requests(api, session_id, 1)
+    assert still_open["gate_id"] == approval_of(requests, gated[later])["gate_id"], still_open
+
+    await decide(api, session_id, still_open, "approved")
+    final = await wait_terminal(api, session_id, timeout_s=120)
+    assert (final["status"], final["ended_reason"]) == ("ended", "completed"), final
+    for node in gated:
+        assert "write finished" in tool_results(registry, models[node])["call_write"]
+    assert markers["first"].read_text().split() == ["write"]
+    assert sorted(markers["second"].read_text().split()) == ["read", "write"]
