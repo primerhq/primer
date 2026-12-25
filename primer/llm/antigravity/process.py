@@ -33,6 +33,7 @@ from primer.llm.agent_runtime.process import (
     _worker_is_alive,
     _worker_pid_from_dir,
     child_env as _shared_child_env,
+    copy_regular,
     read_stderr_tail,
     sweep_orphans as _shared_sweep_orphans,
 )
@@ -128,23 +129,6 @@ def antigravity_child_env(
     if fake_home is not None:
         env["HOME"] = str(fake_home)
     return env
-
-
-def _copy_regular(source: Path, destination: Path) -> bool:
-    """Copy ``source`` to ``destination`` ONLY when it is a regular file
-    (NOT a symlink); False when it is absent or unsafe (refusing symlinks
-    the way the codex staging does)."""
-    if source.is_symlink() or not source.is_file():
-        return False
-    try:
-        data = source.read_bytes()
-    except OSError:
-        return False
-    try:
-        destination.write_bytes(data)
-    except OSError:
-        return False
-    return True
 
 
 def build_step_hooks() -> dict[str, Any]:
@@ -320,13 +304,13 @@ async def antigravity_step_process(
         staged_cli.mkdir()
         os.chmod(staged_cli, 0o700)
         for name in _STAGED_ROOT_FILES:
-            if _copy_regular(source_home / name, staged_gemini / name):
+            if copy_regular(source_home / name, staged_gemini / name):
                 if name in _SECRET_ROOT_FILES:
                     os.chmod(staged_gemini / name, 0o600)
                 if name == "oauth_creds.json":
                     initial_oauth_bytes = (staged_gemini / name).read_bytes()
         for name in _STAGED_CLI_FILES:
-            if _copy_regular(source_home / "antigravity-cli" / name, staged_cli / name):
+            if copy_regular(source_home / "antigravity-cli" / name, staged_cli / name):
                 if name in _SECRET_CLI_FILES:
                     os.chmod(staged_cli / name, 0o600)
                 if name == "jetski_state.pbtxt":

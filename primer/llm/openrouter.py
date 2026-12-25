@@ -19,9 +19,10 @@ from pydantic import BaseModel
 
 from primer.common.openai_errors import classify_openai_exception
 from primer.int.coordinator import RateLimiter
-from primer.int.llm import LLM
+from primer.int.llm import DetailedCountLLM
 from primer.llm._failure import describe_failure
 from primer.llm._reasoning import openrouter_extended
+from primer.llm._sdk_client import ClosesSdkClient
 from primer.llm._timeout import GenerationBudgetExceeded, _iter_with_timeout, _open_with_connect_timeout
 from primer.llm._openai_compat import (
     _build_sampling_params,
@@ -105,7 +106,7 @@ def _attribution_headers(config: OpenRouterConfig) -> dict[str, str]:
     return headers
 
 
-class OpenRouterLLM(LLM):
+class OpenRouterLLM(ClosesSdkClient, DetailedCountLLM):
     """Streaming LLM adapter for OpenRouter (OpenAI-compatible upstream)."""
 
     def __init__(
@@ -162,20 +163,6 @@ class OpenRouterLLM(LLM):
                 max_retries=0,  # RetryingLLM owns the retry policy (AG-H5)
             )
         return self._client
-
-    async def count_tokens(
-        self,
-        *,
-        model: str,
-        messages: list[Message],
-        tools: list[Tool] | None = None,
-    ) -> int:
-        """Approximate via tiktoken cl100k_base."""
-        return (
-            await self.count_tokens_detailed(
-                model=model, messages=messages, tools=tools,
-            )
-        ).total
 
     async def count_tokens_detailed(
         self,
@@ -351,15 +338,6 @@ class OpenRouterLLM(LLM):
                 "llm.duration_ms",
                 int((time.monotonic() - _t0) * 1000),
             )
-
-    async def aclose(self) -> None:
-        """Close the openai SDK client (httpx pool). Idempotent.
-
-        This adapter explicitly closes it so the cached registry entry releases its
-        connection pool when invalidated."""
-        if self._client is not None:
-            await self._client.close()
-            self._client = None
 
 
 async def _discover_openrouter_models(

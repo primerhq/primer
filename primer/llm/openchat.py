@@ -20,10 +20,11 @@ from pydantic import BaseModel
 
 from primer.common.openai_errors import classify_openai_exception
 from primer.int.coordinator import RateLimiter
-from primer.int.llm import LLM
+from primer.int.llm import DetailedCountLLM
 from primer.llm._failure import describe_failure
 from primer.llm._openai_common import fit_openai_reasoning_request
 from primer.llm._reasoning import openchat_extended
+from primer.llm._sdk_client import ClosesSdkClient
 from primer.llm._timeout import (
     GenerationBudgetExceeded, _close_streams, _iter_with_timeout,
     _open_with_connect_timeout, _protect_sdk_response_close,
@@ -156,7 +157,7 @@ _POLICY_BY_FLAVOR: dict[OpenChatFlavor, _FlavorPolicy] = {
 }
 
 
-class OpenChatLLM(LLM):
+class OpenChatLLM(ClosesSdkClient, DetailedCountLLM):
     """Streaming LLM adapter for the OpenAI Chat Completions API."""
 
     def __init__(
@@ -215,20 +216,6 @@ class OpenChatLLM(LLM):
         )
 
 
-    async def count_tokens(
-        self,
-        *,
-        model: str,
-        messages: list[Message],
-        tools: list[Tool] | None = None,
-    ) -> int:
-        """Delegate to ``primer.llm._tokenizer.openai`` (tiktoken)."""
-        return (
-            await self.count_tokens_detailed(
-                model=model, messages=messages, tools=tools,
-            )
-        ).total
-
     async def count_tokens_detailed(
         self,
         *,
@@ -255,13 +242,6 @@ class OpenChatLLM(LLM):
                 max_retries=0,  # RetryingLLM owns the retry policy (AG-H5)
             )
         return self._client
-
-    async def aclose(self) -> None:
-        """Close the openai SDK client (releases the httpx pool).
-        Idempotent (safe to call twice)."""
-        if self._client is not None:
-            await self._client.close()
-            self._client = None
 
     def profile_extended(
         self, config: ModelProfileConfig, *, model: str | None = None,

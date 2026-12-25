@@ -18,10 +18,11 @@ from anthropic import AsyncAnthropic
 from pydantic import BaseModel as PydanticBaseModel
 
 from primer.common.anthropic_errors import classify_anthropic_exception
-from primer.int.llm import LLM
+from primer.int.llm import DetailedCountLLM
 from primer.llm._failure import describe_failure
 from primer.llm._openai_common import parse_tool_arguments
 from primer.llm._reasoning import anthropic_extended, claude_traits, debug_once
+from primer.llm._sdk_client import ClosesSdkClient
 from primer.llm._timeout import (
     GenerationBudgetExceeded, _close_streams, _iter_with_timeout,
     _open_with_connect_timeout, _protect_sdk_response_close,
@@ -709,7 +710,7 @@ def _translate_event(  # noqa: C901  (intentional dispatch table)
 from primer.llm._trace import _serialize_messages  # noqa: E402
 
 
-class AnthropicLLM(LLM):
+class AnthropicLLM(ClosesSdkClient, DetailedCountLLM):
     """Streaming LLM adapter for the Anthropic Messages API."""
 
     DEFAULT_MAX_TOKENS = _DEFAULT_MAX_TOKENS
@@ -760,19 +761,6 @@ class AnthropicLLM(LLM):
         )
 
 
-    async def count_tokens(
-        self,
-        *,
-        model: str,
-        messages: list[Message],
-        tools: list[Tool] | None = None,
-    ) -> int:
-        return (
-            await self.count_tokens_detailed(
-                model=model, messages=messages, tools=tools,
-            )
-        ).total
-
     async def count_tokens_detailed(
         self,
         *,
@@ -799,13 +787,6 @@ class AnthropicLLM(LLM):
             # No SDK retries: RetryingLLM owns the policy (AG-H5).
             self._client = AsyncAnthropic(api_key=key, max_retries=0)
         return self._client
-
-    async def aclose(self) -> None:
-        """Close the anthropic SDK client (releases the httpx pool).
-        Idempotent (safe to call twice)."""
-        if self._client is not None:
-            await self._client.close()
-            self._client = None
 
     def profile_extended(
         self, config: ModelProfileConfig, *, model: str | None = None,

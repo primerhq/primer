@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 import shutil
 import socket
 import tempfile
@@ -20,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from primer.common.process_group import NEW_SESSION, kill_process_group
+from primer.llm.agent_runtime.process import parse_version, run_captured
 from primer.llm.codex.process import (
     child_env,
     codex_step_process,
@@ -31,8 +30,6 @@ from primer.llm.codex.process import (
 #: contract the adapter relies on is pinned to it; older CLIs get a clean
 #: failure instead of a half-working stream.
 MINIMUM_VERSION = (0, 171, 0)
-
-_VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
 
 #: Each CLI call is bounded; a hung CLI is group-killed and reported as missing.
 _CALL_TIMEOUT_S = 10.0
@@ -57,12 +54,6 @@ class RuntimeStatus:
     version: str | None
     logged_in: bool
     meets_minimum: bool
-
-
-def _parse_version(text: str) -> str | None:
-    """The first ``X.Y.Z`` of the ``--version`` line, or None."""
-    match = _VERSION_RE.search(text)
-    return match.group(0) if match else None
 
 
 def _parse_logged_in(returncode: int, combined: str) -> bool:
@@ -92,42 +83,6 @@ def _parse_logged_in(returncode: int, combined: str) -> bool:
     return False
 
 
-async def _run(
-    binary_path: str, *args: str, env: Mapping[str, str]
-) -> tuple[int, str] | None:
-    """Run ``binary_path *args`` and return ``(returncode, stdout+stderr)``, or None
-    when it cannot be used.
-
-    ``None`` when the binary is missing, or it does not finish within the bound
-    (its process group is then killed, so a hung CLI leaves no residue). A cancel
-    of the caller kills the group the same way, before the cancellation
-    propagates. ``env`` replaces the worker's environment wholesale."""
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            binary_path,
-            *args,
-            env=dict(env),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            **NEW_SESSION,
-        )
-    except OSError:
-        return None  # missing or not executable
-    try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout=_CALL_TIMEOUT_S)
-    except TimeoutError:
-        await asyncio.shield(kill_process_group(proc))
-        return None  # a hung CLI is group-killed and reported as missing
-    except BaseException:
-        # A CANCEL (a client disconnect while communicate() is awaited) must not
-        # leave the child running: kill the group before the exception goes on,
-        # shielded so the cancel cannot interrupt the kill itself.
-        await asyncio.shield(kill_process_group(proc))
-        raise
-    return proc.returncode, (out + err).decode("utf-8", "replace")
-
-
 async def _logged_in(
     binary_path: str, *, codex_home: str | None = None, env: Mapping[str, str]
 ) -> bool:
@@ -151,7 +106,9 @@ async def _logged_in(
         probe_env = dict(env)
         probe_env["HOME"] = str(fake_home)
         probe_env["CODEX_HOME"] = str(staged_codex)
-        result = await _run(binary_path, "login", "status", env=probe_env)
+        result = await run_captured(
+            binary_path, "login", "status", env=probe_env, timeout=_CALL_TIMEOUT_S
+        )
         if result is None:
             return False
         returncode, combined = result
@@ -171,8 +128,8 @@ async def runtime_status(
     ``socket.gethostname()`` -- the worker answering, which is what a "your CLI
     is not logged in ON <host>" error must name."""
     host = socket.gethostname()
-    version_result = await _run(binary_path, "--version", env=env)
-    version = _parse_version(version_result[1]) if version_result is not None else None
+    version_result = await run_captured(binary_path, "--version", env=env, timeout=_CALL_TIMEOUT_S)
+    version = parse_version(version_result[1]) if version_result is not None else None
     installed = version is not None
     logged_in = False
     if installed:
