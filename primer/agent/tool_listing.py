@@ -1,30 +1,26 @@
-"""Turn-time listing of the toolsets whose tools live behind a network or a process (platform revamp, design 20 Q4).
-
-A turn starts by listing the tools of every toolset its agent uses. A toolset that is only a table in this process
-cannot fail to list, so when one does it is a bug and still ends the turn. An MCP toolset can fail for reasons that
-are nobody's bug at that moment: the server is down, it needs an operator to sign in, or it accepts the connection
-and never answers. That must not end every turn of every agent that uses it. So a provider that sets
-``ToolsetProvider.lists_remotely`` is listed here instead, each toolset bounded at :data:`TURN_TOOLSET_LIST_TIMEOUT_S`,
-and one that cannot list is LEFT OUT of the turn. The model is told in the system message of the prompt it is sent
-(:func:`with_system_notice`; the notice is never persisted), in a fixed vocabulary only (:data:`NOTICE_STATES`: needs
-sign-in, unreachable, timed out, failed), because the system message outranks everything else the model reads and the
-reason a listing fails can be the server's own text (a JSON-RPC error of ``tools/list``; audit G4-14). The reason itself
+"""Turn-time listing of the toolsets whose tools live behind a network or a process. A turn starts by listing the tools
+of every toolset its agent uses. A toolset that is only a table in this process cannot fail to list, so when one does it
+is a bug and still ends the turn. An MCP toolset can fail for reasons that are nobody's bug at that moment: the server
+is down, it needs an operator to sign in, or it accepts the connection and never answers. That must not end every turn
+of every agent that uses it. So a provider that sets ``ToolsetProvider.lists_remotely`` is listed here instead, each
+toolset bounded at :data:`TURN_TOOLSET_LIST_TIMEOUT_S`, and one that cannot list is LEFT OUT of the turn. The model is
+told in the system message of the prompt it is sent (:func:`with_system_notice`; the notice is never persisted), in a
+fixed vocabulary only (:data:`NOTICE_STATES`: needs sign-in, unreachable, timed out, failed), because the system message
+outranks everything else the model reads and the reason a listing fails can be the server's own text. The reason itself
 (credentials masked, one line, cut) answers a call that names one of the left-out toolset's tools, at a tool result's
 rank (:meth:`primer.agent.tool_manager.ToolExecutionManager.unavailable_toolsets`).
 
-Cancellation is the reason for the shape of :func:`list_remote_toolset`. Each listing runs in its OWN task and is awaited
-with ``asyncio.wait``, which does not raise when the listing fails and raises ``CancelledError`` only when the CALLING
-task is cancelled (a Stop delivered through :func:`primer.agent.interrupt.interruptible`, a session Cancel, a
-shutdown). So:
+Cancellation is the reason for the shape of :func:`list_remote_toolset`. Each listing runs in its OWN task and is
+awaited with ``asyncio.wait``, which does not raise when the listing fails and raises ``CancelledError`` only when the
+CALLING task is cancelled. So:
 
 * A cancellation that belongs to the caller is never turned into "this toolset is unavailable". The listing is cancelled
-  with it, given a moment to close its connection, and the ``CancelledError`` goes on. ``uncancel()`` is never called, so
-  an enclosing ``asyncio.timeout`` (the Stop scope) keeps its own count and still converts the cancel it raised.
+  with it, given a moment to close its connection, and the ``CancelledError`` goes on. ``uncancel()`` is never called,
+  so an enclosing ``asyncio.timeout`` (the Stop scope) keeps its own count and still converts the cancel it raised.
 * A cancellation that belongs to the listing stays in the listing. The MCP SDK runs anyio task groups, and the stdio
-  handshake absorbs the cancels its scope leaks (``McpToolsetProvider._enter_stdio_session``); run in the caller's task
-  either would eat or leave behind a cancel that is the caller's (tests/agent/test_subagent_stop.py is the incident).
-  In its own task they are contained, and a listing that ends cancelled without the caller being cancelled is simply
-  a toolset that could not list.
+  handshake absorbs the cancels its scope leaks; run in the caller's task either would eat or leave behind a cancel that
+  is the caller's. In its own task they are contained, and a listing that ends cancelled without the caller being
+  cancelled is simply a toolset that could not list.
 """
 
 from __future__ import annotations
@@ -41,8 +37,7 @@ from primer.model.chat import Message, TextPart, Tool
 logger = logging.getLogger(__name__)
 
 #: How long a turn waits for ONE remote toolset to list its tools. Generous on purpose: a cold ``npx`` start of a stdio
-#: MCP server takes tens of seconds. Callers read it as ``tool_listing.TURN_TOOLSET_LIST_TIMEOUT_S`` at the moment they
-#: list, not at import, so a test can lower it.
+#: MCP server takes tens of seconds. Callers read it at the moment they list, not at import, so a test can lower it.
 TURN_TOOLSET_LIST_TIMEOUT_S: float = 60.0
 
 #: The first line of the notice the model reads.
@@ -58,8 +53,8 @@ NO_ACCESS = "not available to you"
 SOME_TOOLS = "some tools not available to you"
 NOTICE_STATES = frozenset({NEEDS_SIGN_IN, UNREACHABLE, TIMED_OUT, FAILED, NO_ACCESS, SOME_TOOLS})
 
-#: How long a listing that has been cancelled gets to close its connection (a stdio server is given 2 s to exit before it
-#: is killed) before the turn stops waiting for it. It finishes on its own after that; nothing waits on it.
+#: How long a listing that has been cancelled gets to close its connection before the turn stops waiting for it. It
+#: finishes on its own after that; nothing waits on it.
 _UNWIND_GRACE_S = 5.0
 
 _MAX_REASON_CHARS = 200
@@ -72,12 +67,11 @@ _RUNNING: set[asyncio.Task[list[Tool]]] = set()
 
 @dataclass(frozen=True)
 class ToolListing:
-    """What one remote toolset answered: its tools, or why it could not list them (``reason`` and ``state`` set, ``tools`` empty).
-
-    ``reason`` is the account a call into the toolset answers with (it can hold the server's text); ``state`` is the word the
-    system message says (:data:`NOTICE_STATES`). ``error`` is the exception the listing failed with (``None`` for a listing that
-    answered, timed out or was torn down). It is for the DEBUG log only (the traceback of a bug inside the provider), never
-    shown to the model, and not compared.
+    """What one remote toolset answered: its tools, or why it could not list them (``reason`` and ``state`` set,
+    ``tools`` empty). ``reason`` is the account a call into the toolset answers with (it can hold the server's text);
+    ``state`` is the word the system message says (:data:`NOTICE_STATES`). ``error`` is the exception the listing failed
+    with (``None`` for a listing that answered, timed out or was torn down). It is for the DEBUG log only, never shown
+    to the model, and not compared.
     """
 
     tools: list[Tool]
@@ -121,8 +115,8 @@ def _reason_for(failure: BaseException) -> str:
         if cause is None:
             return _TORN_DOWN
     message = classify_mcp_exception(cause).message  # type: ignore[arg-type]
-    # Masked BEFORE it is cut: a secret that straddles the cut keeps its head otherwise. One line: this goes into a system
-    # message as one bullet, so a server that sends newlines cannot add lines (or a header) of its own.
+    # Masked BEFORE it is cut: a secret that straddles the cut keeps its head otherwise. One line: this goes into a
+    # system message as one bullet, so a server that sends newlines cannot add lines of its own.
     text = " ".join(redact_credentials(message).split()) or type(failure).__name__
     return text if len(text) <= _MAX_REASON_CHARS else text[: _MAX_REASON_CHARS - 3] + "..."
 
@@ -163,9 +157,8 @@ def _state_for(failure: BaseException) -> str:
 
 
 async def list_remote_toolset(provider: ToolsetProvider, *, principal: str | None, timeout_s: float) -> ToolListing:
-    """List ``provider``'s tools, waiting at most ``timeout_s`` seconds; never raises for a listing that fails.
-
-    A failure (an error, a timeout, a connection torn down) comes back as a :class:`ToolListing` with a ``reason``. The
+    """List ``provider``'s tools, waiting at most ``timeout_s`` seconds; never raises for a listing that fails. A
+    failure (an error, a timeout, a connection torn down) comes back as a :class:`ToolListing` with a ``reason``. The
     only exception that comes out is the CALLER's own cancellation: see the module docstring.
     """
     label = str(getattr(provider, "_toolset_id", type(provider).__name__))
@@ -203,10 +196,9 @@ async def list_remote_toolset(provider: ToolsetProvider, *, principal: str | Non
 
 
 def unavailable_toolsets_notice(unavailable: Mapping[str, str]) -> str | None:
-    """The notice the model reads for the toolsets left out of this turn (toolset id to its state), or ``None`` when none was.
-
-    Each toolset is said with a word of :data:`NOTICE_STATES` only: anything else it is handed (a manager that passes a reason, a
-    server's text) is said as ``failed``, so no text from a server reaches the system message (audit G4-14).
+    """The notice the model reads for the toolsets left out of this turn (toolset id to its state), or ``None`` when
+    none was. Each toolset is said with a word of :data:`NOTICE_STATES` only: anything else it is handed (a manager that
+    passes a reason, a server's text) is said as ``failed``, so no text from a server reaches the system message.
     """
     if not isinstance(unavailable, Mapping) or not unavailable:
         return None
@@ -217,9 +209,8 @@ def unavailable_toolsets_notice(unavailable: Mapping[str, str]) -> str | None:
 
 
 def with_system_notice(messages: list[Message], notice: str | None) -> list[Message]:
-    """``messages`` as they are SENT: ``notice`` added to the first system message's text, or in a system message of its own.
-
-    Never changes the messages it is given: the prompt a turn keeps, and the messages it persists, do not carry the
+    """``messages`` as they are SENT: ``notice`` added to the first system message's text, or in a system message of its
+    own. Never changes the messages it is given: the prompt a turn keeps, and the messages it persists, do not carry the
     notice (it describes THIS turn's catalogue, and the next turn lists again).
     """
     if not notice:
@@ -242,12 +233,9 @@ def with_system_notice(messages: list[Message], notice: str | None) -> list[Mess
 
 
 def with_trailing_notice(messages: list[Message], notice: str | None) -> list[Message]:
-    """``messages`` as they are SENT with ``notice`` appended at the very end, as a user message of its own.
-
-    Never touches the messages it is given: the note the soft-compaction guard appends while the
-    outgoing prompt is at or above the agent's soft trigger (compaction controls) describes THIS
-    call, and the prompt a turn keeps and the messages it persist do not carry it. ``None`` (or an
-    empty notice) returns the messages unchanged.
+    """``messages`` as they are SENT with ``notice`` appended at the very end, as a user message of its own. Never
+    touches the messages it is given: the note the soft-compaction guard appends while the outgoing prompt is at or
+    above the agent's size target is not part of the prompt a turn keeps.
     """
     if not notice:
         return messages
