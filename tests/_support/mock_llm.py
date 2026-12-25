@@ -29,17 +29,13 @@ class ToolEmit:
     call_id: str | None = None
 
 
-# How a multi-call response is chunked on the wire. Real providers differ and the adapter must cope with all:
-#   per_call   one delta per call carrying id, name and the whole arguments (OpenAI-style, small calls)
-#   batched    every call in ONE delta (some gateways)
-#   fragmented headers (id + name, empty arguments) for every index first, then the argument text in two
-#              fragments per index, interleaved across indexes (what a long parallel batch streams like)
-#   same_index every call numbered with index 0 (a gateway that does not number parallel calls), streamed one
-#              after the other: header (id + name, first half of the arguments), then the rest of the arguments
-#              as a fragment with no id, before the next call's header
-#   same_index_no_id the same_index wire shape minus the call ids: the gateway numbers every call with index 0 AND
-#              omits the id of every header chunk. The only new-call signal left is function.name on the header
-#              (the adapter must recognize the new call by it and mint its own correlation id)
+# How a multi-call response is chunked on the wire; the adapter must cope with all:
+#   per_call: one delta per call carrying id, name and whole arguments.
+#   batched: every call in ONE delta.
+#   fragmented: headers for every index first, then argument text in two interleaved fragments per index.
+#   same_index: every call numbered 0, streamed one after another.
+#   same_index_no_id: same_index minus the call ids; the only new-call signal is function.name, so the
+#              adapter mints its own correlation id from it.
 ToolChunking = Literal["per_call", "batched", "fragmented", "same_index", "same_index_no_id"]
 
 
@@ -68,14 +64,11 @@ class Rule:
     # sends when it dies mid-answer) instead of the finish chunk and [DONE]. The status is still 200, so the client is mid-stream
     # when it fails, unlike ``emit_status`` which fails the request before any stream opens. Text rules only.
     fail_mid_stream: str | None = None
-    # Slow-streaming support (01a04d91-a7a0, refresh-mid-turn diagnosis):
-    # every default rule above resolves in a single event loop tick, which
-    # can never reproduce what a real multi-second LLM call does to
-    # turn_status/the UI's rowBusy gate. chunk_delay_s sleeps between EACH
-    # emitted SSE chunk (the role-preamble, every word-chunk of emit_text,
-    # and before the tool_calls chunk); text_chunk_words splits emit_text
-    # into that many words per chunk instead of one lump. Both default to
-    # 0/unset so every existing rule keeps resolving instantly.
+    # Slow-streaming support: every default rule above resolves in a single event loop tick, which can never reproduce
+    # what a real multi-second LLM call does to turn_status/the UI's rowBusy gate. chunk_delay_s sleeps between EACH
+    # emitted SSE chunk (the role-preamble, every word-chunk of emit_text, and before the tool_calls chunk);
+    # text_chunk_words splits emit_text into that many words per chunk instead of one lump. Both default to 0/unset so
+    # every existing rule keeps resolving instantly.
     chunk_delay_s: float = 0.0
     text_chunk_words: int = 0
     # Several tool calls in ONE assistant response (parallel tool use), each with its own stream ``index``.
@@ -142,7 +135,7 @@ class Rule:
 class AfterTool(Rule):
     """A rule selected by the id of the tool call that just ran.
 
-    The soft-note trap (mid-turn steering, plan Task 6): near the
+    The soft-note trap (mid-turn steering): near the
     soft-compaction trigger the runtime appends its note as the last user
     message, so a rule keying on the last message stops being that message
     by the time a later call in the turn is answered. This keys on the
@@ -300,18 +293,10 @@ def build_app(registry: ScriptRegistry) -> Starlette:
                 ]
                 yield _chunk(model, {"tool_calls": tc})
                 if rule.chunk_delay_s:
-                    # Real, pollable gap between the tool-calls delta and
-                    # the finish_reason chunk: a
-                    # zero-gap pair collapses ToolCallStart+ToolCallEnd
-                    # (primer.llm._openai_compat._translate_chunk emits
-                    # Start on the delta chunk, End on the finish_reason
-                    # chunk) into sub-millisecond real time - long enough
-                    # for a live tap frame to catch but invisible to any
-                    # REST poll, which is exactly how the first version of
-                    # this e2e regression test silently never observed
-                    # agent_phase="executing" despite the tool call
-                    # genuinely happening (confirmed via the durable
-                    # tool_call/tool_result records).
+                    # Real, pollable gap between the tool-calls delta and the finish_reason chunk: a zero-gap pair
+                    # collapses ToolCallStart+ToolCallEnd into sub-millisecond real time, long enough for a live tap
+                    # frame to catch but invisible to any REST poll. Without this gap a REST-polling test silently never
+                    # observes agent_phase="executing" despite the tool call genuinely happening.
                     await asyncio.sleep(rule.chunk_delay_s)
                 yield _chunk(model, {}, finish="tool_calls")
             else:
@@ -366,35 +351,15 @@ def slow_turn_with_mid_stream_tool_call(
     ),
     total_seconds: float = 15.0,
 ) -> list[Rule]:
-    """Two rules that together reproduce a genuinely long-running real
-    turn: 01a04d64-b4ba's live diagnosis needed exactly this shape (a
-    turn spanning 10-20s across two real LLM round-trips with a tool
-    call in between) and had no way to get it except a real, rate-
-    limited, sometimes-unreachable provider. Register on a model id with
-    ``registry.register(model_id, slow_turn_with_mid_stream_tool_call())``
-    and bind an agent/profile to a llm_providers row pointed at the
-    mock_llm fixture's base_url (or a standalone run of this module, see
-    scripts/e2e/run_mock_llm.py, for a real HTTP round-trip against a
-    live :8765-style stack).
+    """Two rules that together reproduce a genuinely long-running real turn: 10-20s across two real LLM round-trips with
+    a tool call in between. Register with ``registry.register(model_id, slow_turn_with_mid_stream_tool_call())`` and
+    bind an agent/profile to a llm_providers row pointed at the mock_llm fixture's base_url.
 
-    A single OpenAI-shaped response is either a text message or a
-    tool-calls message (this mock's ``gen()`` mirrors that split), so the
-    "mid-stream tool call" is spread across the two real round-trips a
-    tool-calling turn actually makes, matching what the live diagnosis
-    observed (two separate real "OpenChat stream starting" log lines
-    ~25s apart): round-trip 1 spends ~half of *total_seconds* split into
-    two real, independently-pollable gaps - a "thinking" gap before the
-    tool-calls chunk (a client polling mid-thought sees genuine business,
-    not a reasoning delta - reasoning-capable providers would
-    additionally stream reasoning deltas here, which this mock does not
-    model), then an "executing" gap between the tool-calls delta and the
-    finish_reason chunk (mock_llm.py's ``gen()`` - without this second
-    gap, primer.llm._openai_compat._translate_chunk's ToolCallStart and
-    ToolCallEnd collapse into sub-millisecond real time, long enough for
-    a live tap frame but invisible to a REST poll) - then calls
-    *tool_name*; round-trip 2, triggered once the tool result is back
-    (``when_tool_result=True``), streams the final answer as slow
-    multi-word chunks for the remaining ~half.
+    A single OpenAI-shaped response is either a text message or a tool-calls message, so the mid-stream tool call is
+    spread across the two round-trips a tool-calling turn makes: round-trip 1 spends ~half of *total_seconds* split into
+    two real, pollable gaps - a "thinking" gap before the tool-calls chunk, then an "executing" gap between the
+    tool-calls delta and the finish_reason chunk - then calls *tool_name*; round-trip 2 (``when_tool_result=True``)
+    streams the final answer as slow chunks.
     """
     half = max(1.0, total_seconds / 2)
     words_per_chunk = 3

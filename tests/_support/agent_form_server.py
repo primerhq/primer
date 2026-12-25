@@ -1,14 +1,12 @@
 """The REAL routers the console's agent form talks to, for the UI tests that read what they answer.
 
-The agent form's tests used to feed it error shapes written by hand (``{"fieldErrors": [{"loc": ["body", "tools"], ...}]}``), a shape the
-server never sends for a refused tool binding, so they passed while a real refusal landed in a toast. ``agent_form_server()``
-answers through ``TestClient`` from a FastAPI app with the API's own ``register_error_handlers`` and the routers the form calls, included
-the way ``primer/api/_app_routes.py`` includes them: ``model_profile_choices_router`` behind ``require_user``, the admin-only
-``model_profile_router`` behind ``require_admin``, and ``compute.agent_router`` behind ``require_user``. The storage is the root suite's
-in-memory fake, holding only the profiles and agents the test names.
+``agent_form_server()`` answers through ``TestClient`` from a FastAPI app with the API's own ``register_error_handlers``
+and the routers the form calls, included the way ``primer/api/_app_routes.py`` includes them:
+``model_profile_choices_router`` behind ``require_user``, the admin-only ``model_profile_router`` behind
+``require_admin``, and ``compute.agent_router`` behind ``require_user``. The storage is the root suite's in-memory fake.
 
-The caller's role is a header (``x-test-role``), turned into the signed-in ``User`` and actor the auth middleware would set: what a route answers to
-a ``user`` account and to an ``admin`` is the router's own decision, not the test's.
+The caller's role is a header (``x-test-role``), turned into the signed-in ``User`` and actor the auth middleware would
+set: what a route answers to a ``user`` account and to an ``admin`` is the router's own decision, not the test's.
 """
 
 # No ``from __future__ import annotations`` here: the middleware below is defined inside the function, and FastAPI resolves its parameter

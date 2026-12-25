@@ -1,18 +1,13 @@
-"""Golden transcripts of the session message log (Task 14, H2, Stage 0).
+"""Golden transcripts of the session message log.
 
-``messages.jsonl`` is the system of record of a session's transcript; Stage 1 changes how it is READ, Stage 2 how it is WRITTEN, behind a flag. Neither
-may change what ends up on disk or what a reader makes of it. So each scenario here drives the REAL session and executor over a real local workspace,
-then records, normalised (timestamps and ids are the only bytes that differ between runs):
+``messages.jsonl`` is the system of record of a session's transcript; the read and write changes it must survive are
+behind a flag. Neither may change what ends up on disk or what a reader makes of it. So each scenario here drives the
+REAL session and executor over a real local workspace, then records, normalised: the bytes of ``messages.jsonl`` (and a
+digest), the shape of the ``.state/`` git history, the history a reader reconstructs as role/part fingerprints, the
+highest event-log ``seq``, and what ``take_pending_messages`` returns.
 
-* the bytes of ``messages.jsonl`` (and a digest of them),
-* the shape of the ``.state/`` git history: how many commits, and each one's subject and the files it touched,
-* the history a reader reconstructs (marker folded), as role/part fingerprints,
-* the highest event-log ``seq`` of the file,
-* what ``take_pending_messages`` returns.
-
-``tests/session/test_message_log_golden.py`` compares a fresh run with ``tests/session/fixtures/message_log_golden/<scenario>.json``; that file was captured from
-the code BEFORE Stage 1 and is the contract for every later stage, with the append-only flag both off and on. Regenerate it only deliberately:
-``PRIMER_CAPTURE_LOG_GOLDEN=1 uv run pytest tests/session/test_message_log_golden.py``.
+``tests/session/test_message_log_golden.py`` compares a fresh run with the captured golden file. Regenerate it only
+deliberately: ``PRIMER_CAPTURE_LOG_GOLDEN=1 uv run pytest tests/session/test_message_log_golden.py``.
 """
 
 from __future__ import annotations

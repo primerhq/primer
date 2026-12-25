@@ -1,15 +1,12 @@
 """Fail the test that leaves a ``SqliteStorageProvider`` open, instead of letting some later test pay for it.
 
-An aiosqlite connection owns a worker thread. A provider a test never ``aclose()``d is finished by the garbage collector, at an arbitrary
-moment, inside whichever test happens to be running: ``Connection.__del__`` asks the worker to stop through a future created on the loop that is
-current THEN, and the worker thread delivers the answer with ``future.get_loop().call_soon_threadsafe``. When that loop has been closed the worker
-dies with ``RuntimeError: Event loop is closed`` and pytest reports a ``PytestUnhandledThreadExceptionWarning`` against the innocent test. A
-connection that is still referenced at exit is worse: its worker is a non-daemon thread, so the interpreter never finishes and the pytest process
-hangs after its last test.
+An aiosqlite connection owns a worker thread. A provider a test never ``aclose()``d is finished by the garbage collector
+at an arbitrary moment; when the test's loop has been closed the worker dies with ``RuntimeError: Event loop is closed``
+and pytest reports a warning against the innocent test. A connection still referenced at exit is worse: its worker is a
+non-daemon thread, so the interpreter never finishes and the process hangs after its last test.
 
-:class:`OpenSqliteProviders` records every provider a test initialises and forgets it when it is closed. :meth:`close_leaked` closes the survivors on
-a private event loop (in its own thread, so the test loop and the loop policy are untouched) and returns where each was opened, for the failure
-message. Wired as an autouse fixture in ``tests/conftest.py``.
+:class:`OpenSqliteProviders` records every provider a test initialises and forgets it when closed. :meth:`close_leaked`
+closes the survivors on a private event loop. Wired as an autouse fixture in ``tests/conftest.py``.
 """
 
 from __future__ import annotations

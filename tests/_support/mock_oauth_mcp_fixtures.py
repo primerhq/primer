@@ -1,16 +1,16 @@
-"""Run the mock OAuth and MCP server of ``tests/_support/mock_oauth_mcp.py`` for one test (plan 07, Task 2).
+"""Run the mock OAuth and MCP server of ``tests/_support/mock_oauth_mcp.py`` for one test.
 
-The server runs in the pytest process (uvicorn in a daemon thread) on a socket this module binds itself, so the port is known before the app is built
-(the metadata documents name it) and no other process can take it between "find a free port" and "listen". A test imports the fixture it needs::
+The server runs in the pytest process (uvicorn in a daemon thread) on a socket this module binds itself, so the port is
+known before the app is built (the metadata documents name it). A test imports the fixture it needs::
 
     from tests._support.mock_oauth_mcp_fixtures import mock_oauth_mcp  # noqa: F401
 
-* ``mock_oauth_mcp`` listens on ``127.0.0.1``: for the in-process and live-server (``tests/e2e``) suites, whose primer server is a host process.
-* ``mock_oauth_mcp_lan`` listens on ``0.0.0.0`` and advertises the host's LAN address, like ``tests/ui_e2e/conftest.py::mock_llm_lan``: for a primer
-  server inside a container, which cannot reach the test process's loopback. Every URL the mock hands out (the metadata, the authorization and token
-  endpoints, the resource) names that address, so the browser and the server both follow them.
+* ``mock_oauth_mcp`` listens on ``127.0.0.1``: for the in-process and live-server (``tests/e2e``) suites.
+* ``mock_oauth_mcp_lan`` listens on ``0.0.0.0`` and advertises the host's LAN address: for a primer server inside a
+  container. Every URL
+  the mock hands out names that address, so the browser and the server follow them.
 
-Both are function-scoped: each test gets fresh state, so a knob one test turns never reaches the next.
+Both are function-scoped: each test gets fresh state, so a knob never reaches the next.
 """
 
 from __future__ import annotations

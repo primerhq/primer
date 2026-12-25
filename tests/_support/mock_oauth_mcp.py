@@ -1,22 +1,13 @@
-"""A hermetic OAuth authorization server and MCP resource server in one ASGI app, for tests (plan 07, Task 2).
+"""A hermetic OAuth authorization server and MCP resource server in one ASGI app, for tests.
 
-One origin (``base_url``) serves both roles, like a hosted MCP product does:
+One origin (``base_url``) serves both roles: the protected MCP endpoint ``/mcp`` behind a bearer check that answers a
+missing, unknown or expired token with ``401`` and a ``WWW-Authenticate`` challenge; the RFC 9728 and RFC 8414 metadata
+documents, both PATH-AWARE (the root documents answer 404); and the authorization server under ``/as``: RFC 7591
+registration, the authorization endpoint (auto-consent), the token endpoint (authorization code with PKCE S256, rotating
+refresh tokens) and RFC 7009 revocation.
 
-* the protected MCP endpoint ``/mcp`` (the ``echo`` and ``bump`` tools of ``tests/_support/mcp/_tools.py``) behind a bearer check that answers a
-  missing, unknown or expired token with ``401`` and ``WWW-Authenticate: Bearer resource_metadata="...", scope="mcp"``;
-* the RFC 9728 protected-resource metadata and the RFC 8414 authorization-server metadata, both PATH-AWARE (the root documents answer 404, so a
-  client that skips the path-aware lookup finds nothing);
-* the authorization server under ``/as``: RFC 7591 registration, the authorization endpoint (auto-consent), the token endpoint (authorization
-  code with PKCE S256, rotating refresh tokens, client credentials) and RFC 7009 revocation.
-
-It speaks the specs strictly on purpose. Anything a real server would refuse (a plain PKCE method, a missing ``state``, a ``resource`` that is not the
-MCP URL, a second use of a code or of a rotated-away refresh token, a body that is not a form) is refused here with a precise ``error_description``, so
-a client bug fails at its cause instead of passing against a forgiving server.
-
-The test process owns the :class:`MockOAuthState` and the server runs in a thread (see ``mock_oauth_mcp_fixtures.py``), so the state is guarded by a
-lock; a test changes a knob or reads a record from its own thread at any time.
-
-Never use this in product code. It issues readable tokens (``mock-at-...``, ``mock-rt-...``) and keeps them for the life of the process.
+It speaks the specs strictly on purpose: anything a real server would refuse is refused here, so a client bug fails at
+its cause. The server runs in a thread. Never use this in product code.
 """
 
 from __future__ import annotations
@@ -96,30 +87,20 @@ class _Books:
 
 @dataclass
 class MockOAuthState:
-    """The knobs a test turns and the records it reads.
+    """The knobs a test turns and the records it reads (``token_requests``, ``registrations``, ``revocations``,
+    ``seen_tokens``).
 
     Knobs
-        ``access_token_ttl_s``: lifetime of the access tokens issued from now on, and the ``expires_in`` they carry.
-        ``rotate_refresh_tokens``: a refresh grant answers a NEW refresh token and spends the one it was given. When False the answer carries none and the
-        old one stays valid, like a server that does not rotate.
-        ``issue_refresh_tokens``: when False no grant answers a refresh token and no refresh grant spends the one it was given (the old one is kept).
-        ``token_status_override``: every token request is answered with this status and a matching error, touching nothing (503 is "the server is down").
-        ``token_delay_s``: seconds the token endpoint waits before it answers (the request is recorded when it arrives).
-        ``deny_next_authorize``: the next valid authorization request is declined with ``access_denied``; the flag is then reset.
-        ``reject_bearer_tokens``: ``/mcp`` answers every bearer token with the 401 challenge, a live one too (a resource server that will not take
-        what its authorization server issues: another audience, a consent revoked on the resource side). The token endpoint is untouched.
-        ``legacy_metadata``: the 2025-03-26 shape. No protected-resource metadata (those documents answer 404 and the 401 challenge names none), the
-        authorization-server metadata is at the root of the origin with the origin as its issuer, and an authorization or token request that carries
-        a ``resource`` is refused: on this path a client must send none.
-        ``register_confidential``: a registration answers a client secret (``client_secret_basic``) although the client asked for a public client,
-        as some servers do; that client must then authenticate with it at the token and revocation endpoints.
-        ``static_clients``: pre-registered clients, id to secret. An empty secret makes the client public.
-
-    Records
-        ``token_requests``: the form fields of each token request, in arrival order, whatever the answer was.
-        ``registrations``: the JSON body of each accepted registration.
-        ``revocations``: the token of each accepted revocation request, in arrival order.
-        ``seen_tokens``: every bearer token presented to ``/mcp``, in arrival order, valid or not.
+        ``access_token_ttl_s``: access-token lifetime.
+        ``rotate_refresh_tokens``: a refresh grant answers a NEW refresh token.
+        ``issue_refresh_tokens``: when False no grant answers a refresh token.
+        ``token_status_override``: every token request gets this status.
+        ``token_delay_s``: seconds the token endpoint waits.
+        ``deny_next_authorize``: the next valid authorization request is declined.
+        ``reject_bearer_tokens``: ``/mcp`` answers every bearer token with the 401.
+        ``legacy_metadata``: the 2025-03-26 shape: no protected-resource metadata.
+        ``register_confidential``: a registration answers a client secret for a public client.
+        ``static_clients``: pre-registered clients, id to secret.
     """
 
     access_token_ttl_s: int = 3600

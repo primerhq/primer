@@ -1,12 +1,11 @@
 """The REAL problem envelopes every kind of refused write reaches the browser as, for the UI tests that read them.
 
-A FastAPI app with the real ``register_error_handlers`` answers through ``TestClient``; each route raises what the real code raises, by calling the
-real producer: the auth gate (``require_user``), the trigger router's ``_raise_code`` (with the code and message its call sites use), the agent checks
-themselves (``check_profile_exists`` and ``check_agent_fields``, re-raised by the agent routers' ``_agent_check_as_rest_error``), the channel router's
-``_as_rest_error`` over the channel check's own conflict, ``build_reference_block_hook`` for ``in_use_by`` (with the child kinds the routers declare),
-``default_agent_refusal`` for the default-agent block, a real pydantic request body for a field validation error, and the primer error classes. A
-producer that needs a store gets a stand-in that answers the one row it asks for. No envelope is written by hand, so a server-side change in any of
-them changes what the tests read (the #572 review: a hand-built ``extensions.code`` hid that the auth gate puts its code in ``extensions.error``).
+A FastAPI app with the real ``register_error_handlers`` answers through ``TestClient``; each route raises what the real
+code raises, by calling the real producer: the auth gate (``require_user``), the trigger router's ``_raise_code``, the
+agent checks themselves, the channel router's ``_as_rest_error``, ``build_reference_block_hook`` for ``in_use_by``,
+``default_agent_refusal``, a real pydantic request body for a field validation error, and the primer error classes. A
+producer that needs a store gets a stand-in that answers the one row it asks for. No envelope is written by hand, so a
+server-side change changes what the tests read.
 """
 
 # No ``from __future__ import annotations`` here: the routes below are defined inside the function, and FastAPI resolves their parameter annotations
