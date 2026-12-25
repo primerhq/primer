@@ -41,6 +41,7 @@ SUBSYSTEM_DOCS = [
     "workspaces",
     "sessions",
     "agents",
+    "compaction",
     "graphs",
     "channels",
     "knowledge",
