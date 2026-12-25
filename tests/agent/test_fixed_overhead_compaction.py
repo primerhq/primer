@@ -557,10 +557,9 @@ class TestTheExecutor:
             llm = g.ScriptedLLM()
             llm.session_id = session.session_id
             try:
-                # 11,000-token window: budget 5,500, trigger 4,950; the real fixed part is about 4,370 tokens (the
-                # registry docs grew the workspace tools' descriptions), so a 600-token message puts the prompt
-                # between them and the trigger cannot be reached
-                await g.append_messages(workspace, session, g.user_message("p" * 2_400), g.assistant_message("ok"))
+                # 11,000-token window: budget 5,500, trigger 4,950; the real fixed part is about 4,240 tokens, so a
+                # 1,000-token message puts the prompt in the middle between them and the trigger cannot be reached
+                await g.append_messages(workspace, session, g.user_message("p" * 4_000), g.assistant_message("ok"))
                 notes_per_turn, calls = [], 0
                 for turn in range(3):
                     await g.append_messages(workspace, session, g.user_message(f"Q{turn}"))
