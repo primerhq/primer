@@ -1,14 +1,7 @@
 """Background worker pool: claims sessions and runs one turn each.
 
-Claim loop architecture:
-* A single ``_engine_claim_loop`` and ``_engine_bus_loop`` handle all claim
-  kinds via the injected ``ClaimEngine``.
-
-One unified ``_in_flight: set[tuple[ClaimKind, str]]`` tracks all in-flight
-items regardless of kind.  Capacity: ``free = max_concurrency - len(_in_flight)``.
-
-See ``docs/superpowers/specs/2026-05-10-background-execution-scheduler-design.md``
-§6 for the full design.
+A single ``_engine_claim_loop`` and ``_engine_bus_loop`` handle all claim kinds through the injected ``ClaimEngine``.
+One ``_in_flight: set[tuple[ClaimKind, str]]`` holds every in-flight item of any kind.
 """
 
 from __future__ import annotations
@@ -86,15 +79,11 @@ DRAIN_TIMEOUT_CANCEL_REASON = "worker_drain_timeout"
 _ENGINE_BUS_BACKOFF_INITIAL_S = 1.0
 _ENGINE_BUS_BACKOFF_MAX_S = 30.0
 
-# Total in-flight turns a worker may carry while some of them wait for a provider's concurrency slot: this many times
-# its ``concurrency``. A waiting turn frees its claim budget so other work can run (review 2026-11-23, 1.5), and this
-# bounds how far that goes. The ceiling is real work, not just waiting: the freed budget is spent on other turns, and
-# when the provider admits the waiters all of them run at once, so up to this many turns (their tool calls and
-# sandboxes included) can be actively running on one worker. ``WorkerConfig.concurrency`` is the claim budget in steady
-# state, not the most the worker ever runs. No turn pins a database connection while it waits or runs (the claim
-# wake, the cancel watch and the event bus each hold one connection per PROCESS, and a limiter wait is a shared
-# subscription plus short statements), so the factor does not widen the pool's pinned connections; each running turn
-# still draws short-lived pool connections for its storage calls, so size ``db.config.pool.max_size`` for the ceiling.
+# Ceiling on in-flight turns while some wait for a provider's concurrency slot: this many times ``concurrency``. A
+# waiting turn frees its claim budget so other work can run, and when the provider admits the waiters all of them run at
+# once, so up to this many turns (their tool calls and sandboxes included) can be running on one worker: ``concurrency``
+# is the steady-state claim budget, not the most a worker ever runs. No turn pins a database connection while it waits
+# or runs, but each running turn draws short-lived ones, so size ``db.config.pool.max_size`` for the ceiling.
 _OVERCOMMIT_FACTOR = 2
 
 # What connecting or re-subscribing raises while Postgres is down, restarting or
@@ -108,9 +97,8 @@ _OUTAGE_ERRORS: tuple[type[BaseException], ...] = (
     asyncpg.CrashShutdownError,        # 57P02: a crash shutdown terminated the connection
 )
 
-# The fixed words of a resume that could not run (an unclassified error out of a
-# resume handler; GR-2). Transcript and row carry these words only, like
-# RUN_REFUSED_MESSAGE; the exception detail goes to the log.
+# The fixed words of a resume that could not run (an unclassified error out of a resume handler). Transcript and row
+# carry these words only, like RUN_REFUSED_MESSAGE; the exception detail goes to the log.
 RESUME_FAILED_CODE = "resume_failed"
 RESUME_FAILED_MESSAGE = "this session's pending resume could not be run"
 
@@ -155,8 +143,8 @@ class WorkerPool:
         self._channel_dispatcher = channel_dispatcher
         self._event_bus = event_bus
         self._artifact_storage_registry = artifact_storage_registry
-        # Optional SecretProvider for git-backed collection sync/push (spec 3.3): None means the git source runs
-        # with the server's own configuration (a source that names a secret answers a clear error instead).
+        # Optional SecretProvider for git-backed collection sync/push: None means the git source runs with the server's
+        # own configuration (a source that names a secret answers a clear error instead).
         self._secret_provider = secret_provider
         self._engine = engine
 
@@ -177,25 +165,18 @@ class WorkerPool:
         # heartbeat stalled past the lease TTL while a turn was still running.
         self._duplicate_claims_total: int = 0
 
-        # Unified in-flight tracking — one set for all claim kinds.
+        # Unified in-flight tracking: one set for all claim kinds.
         # (ClaimKind, entity_id) tuples for all kinds.
         self._in_flight: set[tuple[ClaimKind, str]] = set()
-        # Session turns drop their lease before they leave ``_in_flight``.
-        # When that release exposes a queued next turn, re-arming it inside
-        # the handler lets the claim loop claim the fresh lease while the old
-        # execution still owns this process-local slot; duplicate suppression
-        # then strands the claimed lease until its TTL. Defer those re-arms to
-        # ``_run_engine`` after it releases the slot. The bool records whether
-        # the release also needs the carried-reply re-arm.
+        # A session turn drops its lease before it leaves ``_in_flight``. Re-arming a queued next turn inside the
+        # handler would let the claim loop claim the fresh lease while the old execution still owns the slot, and
+        # duplicate suppression would strand it until its TTL. So ``_run_engine`` re-arms after releasing the slot; the
+        # bool records whether the carried-reply re-arm is needed too.
         self._session_rearms_after_release: dict[str, bool] = {}
-        # A direct wake can arm and the claim loop can claim the NEXT session
-        # lease after the current handler has released its lease, but before
-        # this wrapper has removed the old process-local in-flight key.  The
-        # duplicate guard must not abandon that claimed lease until its TTL.
-        # Hold it until the old slot closes, then give it back unstarted so it
-        # is immediately claimable.  An expired re-claim of the old lease can
-        # land here too; the old handler's release deletes that row and the
-        # eventual give-back is then an idempotent no-op.
+        # A direct wake can arm, and the claim loop claim, the NEXT session lease between the handler's release and this
+        # wrapper removing the old in-flight key. The duplicate guard must not abandon that lease until its TTL: hold it
+        # until the old slot closes, then give it back unstarted, so it is immediately claimable. An expired re-claim of
+        # the old lease can land here too; the old release deleted that row, so the give-back is then a no-op.
         self._deferred_session_duplicate_claims: dict[str, ClaimLease] = {}
 
         # Strong references to in-flight per-turn tasks so the GC does not
@@ -212,71 +193,54 @@ class WorkerPool:
         # Strong references to those abandoned loops until they end: the drain drops its own and the event loop
         # holds tasks only weakly, so one pending on something only it references would be garbage-collected.
         self._abandoned_loops: set[asyncio.Task] = set()
-        # A release that has not finished in this long is abandoned (see ``_release_lease``). A slow release does NOT
-        # leave the worker's leases heartbeated meanwhile: on Postgres the heartbeat is ONE ``UPDATE`` over every lease
-        # this worker holds, the key being released is among them (it stays in ``_in_flight`` until the release ends),
-        # and that statement waits on the row lock the release transaction holds, so the WHOLE heartbeat stalls. Each
-        # other lease was last refreshed up to one heartbeat interval before the release began, so it can lapse
-        # ``lease_ttl - heartbeat_interval`` into the release: the bound is exactly that. ``WorkerConfig`` enforces
-        # ``lease_ttl >= 2 * heartbeat_interval``, so it is at least half a TTL: 3 s at the 5 s minimum TTL (heartbeat
-        # 2 s), 20 s at the defaults. That keeps the stall within the TTL for ONE slow release only. Overlapping slow
-        # releases chain it: the UPDATE waits on each locked row in turn, so a second release that took its row lock
-        # before the stalled UPDATE reached that row (say while the first was running or being abandoned) holds the
-        # heartbeat until it ends as well, up to one bound after IT began, and the other leases can still lapse.
+        # A release that has not finished in ``lease_ttl - heartbeat_interval`` is abandoned (see ``_release_lease``).
+        # On Postgres the heartbeat is ONE ``UPDATE`` over every lease this worker holds, and it waits on the row lock
+        # the release transaction holds, so a slow release stalls every other lease's refresh. Each was refreshed up to
+        # one interval before the release began, so this bound keeps the stall within the TTL for ONE slow release only:
+        # overlapping slow releases chain it (the ``UPDATE`` waits on each locked row in turn), and the other leases can
+        # still lapse. ``WorkerConfig`` enforces ``lease_ttl >= 2 * heartbeat_interval``, so the bound is at least half
+        # a TTL.
         self._release_timeout_seconds: float = float(config.lease_ttl_seconds - config.heartbeat_interval_seconds)
         self._release_timeouts_total: int = 0
         # After a timed-out release, how long the one ``has_lease`` probe that decides its outcome may take: a primary-key
         # lookup that has not answered in a heartbeat interval counts as no answer, and the bound plus the probe stay
         # within one lease TTL.
         self._release_probe_timeout_seconds: float = float(config.heartbeat_interval_seconds)
-        # Monotonic time each in-flight lease was last CONFIRMED held: stamped at
-        # its claim and refreshed by every successful engine heartbeat. A heartbeat
-        # that FAILS (a database outage) says nothing about the leases: their TTL
-        # keeps running with nothing refreshing it, and at expiry a peer reclaims
-        # one and runs its turn while this worker still runs it - a duplicate
-        # execution the worker never learns of (review 2026-11-23, 1.6). A key
-        # whose last confirmation (the START of the call that confirmed it) is older
-        # than _self_cancel_after (below) can no longer be ours: its scope is
-        # cancelled like a loss, and the release's fence on claimed_by keeps this
+        # Monotonic time each in-flight lease was last CONFIRMED held: stamped at its claim and refreshed by every
+        # successful heartbeat. A heartbeat that FAILS (a database outage) says nothing about the leases: their TTL
+        # keeps running, and at expiry a peer reclaims one while this worker still runs it, a duplicate execution it
+        # never learns of. A key whose last confirmation (the START of the confirming call) is older than
+        # ``_self_cancel_after`` has its scope cancelled like a loss; the release's fence on ``claimed_by`` keeps this
         # worker from writing over the new owner.
         self._lease_last_confirmed: dict[tuple[ClaimKind, str], float] = {}
-        # Keys whose execution this worker itself cut while it may still hold the lease: the drain timeout and the
-        # 1.6 staleness self-cancel. A session cut this way is handed back claimable with the row untouched (an
-        # entity_noop release), decided from this set and NOT from the message of whichever cancel reaches the
-        # handler: the drain follows its cut with a plain cancel() a few seconds later, and a turn whose unwind
-        # outlives that releases from the plain one (review 2026-11-23 round 1, 1.1). Dropped by _run_engine's
-        # finally, with the scope.
+        # Keys this worker cut itself while it may still hold the lease (drain timeout, staleness self-cancel). A
+        # session cut this way is handed back claimable with the row untouched (an entity_noop release), decided from
+        # this set and NOT from the cancel message: the drain follows its cut with a plain cancel() a few seconds later.
+        # Dropped by _run_engine's finally, with the scope.
         self._hand_back_keys: set[tuple[ClaimKind, str]] = set()
-        # In-flight keys with a turn currently WAITING for a provider's concurrency slot (a rate limiter acquire that
-        # has not been granted), with how many acquires wait. Such a turn holds a worker slot and runs nothing: a
-        # slow provider (a local model with ``max_concurrency`` 1) would otherwise fill the whole worker with queued
-        # turns and starve every other kind of work (review 2026-11-23, 1.5). The claim budget counts a waiting turn
-        # as free up to ``_OVERCOMMIT_FACTOR`` x the capacity in flight (see ``_free_slots``); the full fix, a per-provider
-        # holdback at claim time, belongs to the parked work-priority feature.
+        # In-flight keys with a turn WAITING for a provider's concurrency slot, with how many acquires wait. Such a turn
+        # holds a worker slot and runs nothing, so a slow provider (``max_concurrency``=1) would otherwise fill the
+        # worker with queued turns; the claim budget counts a waiting turn as free up to ``_OVERCOMMIT_FACTOR`` x the
+        # capacity in flight (see ``_free_slots``).
         self._rate_waiting: dict[tuple[ClaimKind, str], int] = {}
-        # The 1.6 self-cancel arithmetic (round 1). H = heartbeat interval, TTL = lease TTL. A heartbeat's UPDATE stamps
-        # ``expires_at`` from the START of its statement, so the last successful call that began at S keeps the lease
-        # until S + TTL and no peer can claim before that. This worker therefore stops its own turn at
-        # S + TTL - H/8 (``_self_cancel_after`` from S), a margin of H/8 for scheduling and clock skew; the margin is
-        # no wider because a heartbeat stalled behind a row lock may legitimately land until the release bound
-        # (see tests/worker/test_release_is_bounded.py: it lands 0.4 s before the lease lapses at H=2, TTL=5).
-        # Two things deliver it. A watchdog checks the stamps every H/16 (``_lease_watchdog``): it is purely
-        # local, so a worker cut off from the database (a heartbeat that hangs until the 30 s command timeout, as
-        # long as the TTL; a worker-row write that hangs) still stops on time. The heartbeat call is also capped
-        # at TTL - H - H/8 from its own start (it begins H after the previous confirmation, so the cap ends at the
-        # same instant) so a hang counts as a failure in time instead of sitting there.
+        # Self-cancel arithmetic, H = heartbeat interval, TTL = lease TTL. A heartbeat stamps ``expires_at`` from the
+        # START of its statement, so a call that began at S keeps the lease until S + TTL and no peer can claim before
+        # that. The worker stops its own turn at S + TTL - H/8 (``_self_cancel_after``), and no earlier: a heartbeat
+        # stalled behind a row lock may legitimately land until the release bound. ``_lease_watchdog`` checks the stamps
+        # every H/16, purely locally, so a worker cut off from the database (a hanging heartbeat or worker-row write)
+        # still stops on time. The heartbeat call is also capped at TTL - H - H/8 from its own start (the same instant),
+        # so a hang counts as a failure in time.
         margin = config.heartbeat_interval_seconds / 8
         self._self_cancel_after: float = config.lease_ttl_seconds - margin
         self._heartbeat_call_timeout_seconds: float = (
             config.lease_ttl_seconds - config.heartbeat_interval_seconds - margin
         )
-        # Each worker-row write of the heartbeat tick (the liveness stamp, then the load) has its own bound, so a
-        # database that answers slower than a quarter interval (pool contention) still gets its liveness stamped
-        # instead of being skipped every tick, which a peer's sweep would read as a dead worker (H3-4). The bound is
-        # max(H/2, 2 s), cut down so the two writes plus the interval still leave the next lease heartbeat a quarter
-        # interval to answer before the watchdog's self-cancel: the next lease call begins at most H + 2 x bound after
-        # the previous one began, and must land by ``TTL - H/8`` (``TTL - 1.375 H`` is the room for the two writes;
-        # the config guarantees ``TTL >= 2H``, so it is at least ``0.625 H``).
+        # Bound for each worker-row write of the heartbeat tick (the liveness stamp, then the load), so a database
+        # slower than a quarter interval still gets liveness stamped instead of being skipped every tick, which a peer's
+        # sweep would read as a dead worker. The bound is max(H/2, 2 s), cut down so the two writes plus the interval
+        # leave the next lease heartbeat a quarter interval to answer before the self-cancel: the next lease call begins
+        # at most H + 2 x bound after the previous one and must land by ``TTL - H/8``; ``TTL >= 2H`` leaves at least
+        # ``0.625 H`` for the two writes.
         self._worker_row_timeout_seconds: float = min(
             max(config.heartbeat_interval_seconds / 2, 2.0),
             (config.lease_ttl_seconds - 1.375 * config.heartbeat_interval_seconds) / 2,
@@ -299,16 +263,15 @@ class WorkerPool:
         # ---- engine-driven loop tasks ----
         self._engine_claim_task: asyncio.Task | None = None
         self._engine_bus_task: asyncio.Task | None = None
-        # The worker-row writes run on their own task off the lease-heartbeat path (H-3 r1 minor 4):
-        # the lease heartbeat is the tick's margin-load-bearing call, so a slow registry must not
-        # sit on it. At most one pass runs; a tick that finds the previous one still running skips it.
+        # The worker-row writes run on their own task, off the lease-heartbeat path: that heartbeat is margin-critical,
+        # so a slow registry must not delay it. At most one pass runs; a tick that finds one still running skips it.
         self._worker_row_write_task: asyncio.Task | None = None
 
         # Dispatch table: routes engine claims by kind to the appropriate
         # per-turn coroutine.  Populated in start() after _worker_id is set.
         self._dispatch: dict[ClaimKind, Callable[[ClaimLease], Coroutine]] = {}
 
-        # ---- metrics (spec §14) ----
+        # ---- metrics ----
         self._claims_total: int = 0
         self._claims_empty_total: int = 0
         self._turns_total_by_result: dict[str, int] = {}
@@ -333,12 +296,9 @@ class WorkerPool:
             self._scheduler.lease_ttl_seconds = self.config.lease_ttl_seconds  # type: ignore[attr-defined]
         except AttributeError:
             pass
-        # Tell the claim engine our lease TTL too, so its claim/heartbeat SQL
-        # (postgres) and lease expiry (in-memory) use the configured interval
-        # rather than a hardcoded 60s -- this is what makes the
-        # lease_ttl >= 2*heartbeat validator actually govern the engine (arch
-        # review A-I1). The ClaimEngine ABC doesn't mandate the attribute, so
-        # guard it the same way as the scheduler push above.
+        # Give the claim engine our lease TTL too, so its claim and heartbeat SQL (postgres) and lease expiry
+        # (in-memory) use the configured interval, which is what makes the ``lease_ttl >= 2 * heartbeat`` validator
+        # govern the engine. The ClaimEngine ABC does not require the attribute, so guard it.
         try:
             self._engine.lease_ttl_seconds = self.config.lease_ttl_seconds  # type: ignore[attr-defined]
         except AttributeError:
@@ -356,11 +316,9 @@ class WorkerPool:
         except Exception:
             logger.exception("Failed to report worker label for %s", self._worker_id)
 
-        # Build the dispatch table now that _worker_id is known. TOOL_CALL is
-        # registered UNCONDITIONALLY (the executor slice, BPF wave 1): the
-        # feature flag controls whether task rows are produced and whether the
-        # reserved claim loop is selected. A pool test that starts the pool with
-        # a hand-rolled dispatch table can still opt out of the handler.
+        # Build the dispatch table now that _worker_id is known. TOOL_CALL is registered UNCONDITIONALLY: the feature
+        # flag controls whether task rows are produced and whether the reserved claim loop is selected. A test with its
+        # own dispatch table can opt out.
         self._dispatch = {
             ClaimKind.SESSION: self._run_engine_session,
             ClaimKind.TRIGGER: self._run_engine_trigger,
@@ -370,7 +328,7 @@ class WorkerPool:
 
         # Engine path: one claim loop + one bus loop.
         # Heartbeat + cancel loops keep the worker row alive and handle
-        # mid-turn session cancellations.  _notify_loop is NOT needed —
+        # mid-turn session cancellations.  _notify_loop is NOT needed:
         # the engine bus loop provides the equivalent wakeup signal.
         self._tasks = [
             asyncio.create_task(
@@ -503,11 +461,10 @@ class WorkerPool:
     async def _stop_claiming(self, grace: float | None = None) -> None:
         """Stop the claim and bus loops, then wait for leases handed back unstarted.
 
-        Every wait here is bounded by ``grace``, including the wait for a CANCELLED loop to finish: a loop stuck in a
-        call that ignores cancellation is abandoned (see :meth:`_await_stopped_loop`) so the drain still reaches its
-        turn wait. The worst case is therefore four graces (the bus loop's cancel, the claim loop's iteration and then
-        its cancel, the hand-backs); ``drain_and_stop`` allows two for it, so a loop that has to be abandoned shortens
-        the turn wait rather than pushing it past what the keep-alive covers.
+        Every wait is bounded by ``grace``, including the wait for a CANCELLED loop: one stuck in a call that ignores
+        cancellation is abandoned (:meth:`_await_stopped_loop`) so the drain still reaches its turn wait. The worst case
+        is four graces; ``drain_and_stop`` allows two, so an abandoned loop shortens the turn wait rather than pushing
+        it past what the keep-alive covers.
         """
         grace = self._claim_stop_grace_seconds if grace is None else grace
         if self._engine_bus_task is not None:
@@ -550,12 +507,9 @@ class WorkerPool:
         task.add_done_callback(_retrieve)
 
     async def run_one_turn_now(self, session_id: str) -> None:
-        """Test helper: claim and execute exactly one turn for ``session_id``.
+        """Test helper: claim and execute exactly one turn for ``session_id``, bypassing the claim loop's polling.
 
-        Bypasses the claim loop's polling so tests get a deterministic step
-        function. Uses the engine to claim the session. Assumes ``session_id``
-        has been upserted into the engine and is ready to claim. Raises if no
-        lease is returned (the session wasn't actually runnable).
+        Assumes the session was upserted into the engine and is ready to claim; raises if no lease is returned.
         """
         from primer.int.claim import ClaimKind as _CK, Lease as _ClaimLease
         engine_leases = await self._engine.claim_due(self._worker_id, max_count=1)
@@ -570,13 +524,11 @@ class WorkerPool:
     # ---- Metrics ---------------------------------------------------------
 
     def metrics_snapshot(self) -> dict[str, Any]:
-        """Snapshot of worker-pool metrics. See spec §14.
+        """Snapshot of worker-pool metrics.
 
-        Synchronous + lock-free: weak consistency is acceptable per
-        spec §3 — concurrent claim/complete activity may race the
-        snapshot but the values are still useful for dashboards.
-        Histograms beyond ``count`` + ``sum`` are deferred (a real
-        Prometheus exporter can fold these into proper buckets later)."""
+        Synchronous and lock-free: concurrent claims may race it, which is acceptable for dashboards. Histograms beyond
+        ``count`` and ``sum`` are deferred.
+        """
         return {
             "primer_worker_id": self._worker_id,
             "primer_worker_in_flight": len(self._in_flight),
@@ -615,21 +567,17 @@ class WorkerPool:
                 try:
                     # Engine path: heartbeat all in-flight leases via engine.
                     if self._in_flight:
-                        # Decide "lost" from what was SENT, never from the live set
-                        # after the await: a key dispatched while this round trip is
-                        # outstanding was not sent, so it is not in ``confirmed`` and
-                        # would be reported lost and cancelled at its start. Capture
-                        # the scopes now as well, for the same reason: a key that
-                        # finishes and is dispatched again during the round trip owns
-                        # a NEW scope, and the cancel must hit the execution whose
-                        # lease was actually checked.
+                        # Decide "lost" from what was SENT, never from the live set after the await: a key dispatched
+                        # during the round trip was not sent, so it is not in ``confirmed`` and would be cancelled at
+                        # its start. Capture the scopes now too: a key that finishes and is dispatched again meanwhile
+                        # owns a NEW scope, and the cancel must hit the execution whose lease was checked.
                         sent = {
                             kind_id: self._active_scopes.get(kind_id)
                             for kind_id in self._in_flight
                         }
-                        # Bounded (review 2026-11-23 round 1, 1.6; the arithmetic is in __init__): a worker cut
-                        # off from the database hangs here until the 30 s command timeout, as long as the lease
-                        # TTL, so without a cap this loop would not see the failure before a peer claims.
+                        # Bounded (the arithmetic is in __init__): a worker cut off from the database hangs here until
+                        # the 30 s command timeout, as long as the lease TTL, so without a cap this loop would not see
+                        # the failure before a peer claims.
                         sent_at = asyncio.get_event_loop().time()
                         async with asyncio.timeout(self._heartbeat_call_timeout_seconds):
                             confirmed = await self._engine.heartbeat(self._worker_id, list(sent))
@@ -646,28 +594,21 @@ class WorkerPool:
                             # Unconditional on purpose (see _CancelScope): a lease lost
                             # mid-turn must be able to push a turn that is stuck unwinding.
                             scope.cancel(CANCEL_REASON_PREEMPTED)
-                        # A round trip that answered is a CONFIRMATION for every lease it
-                        # still holds: refresh their staleness stamps (see
-                        # _lease_last_confirmed). The keys it did not confirm were just
-                        # cancelled above (or already returned their lease), so they are
-                        # no longer this worker's to keep alive.
-                        # Stamped with when the call STARTED, not when it returned: the statement stamps
-                        # the lease expiry from its start, so a call that stalled behind a lock confirmed
-                        # the lease only as far as its start.
+                        # An answered round trip CONFIRMS every lease it still holds: refresh their stamps. The
+                        # unconfirmed keys were just cancelled (or already gave their lease back). Stamp with when the
+                        # call STARTED: the statement stamps the expiry from its start, so a call stalled behind a lock
+                        # confirmed the lease only that far.
                         for kind_id in confirmed_set:
                             if kind_id in self._lease_last_confirmed:
                                 self._lease_last_confirmed[kind_id] = sent_at
                 except Exception:
                     logger.exception("heartbeat_loop iteration failed")
-                    # The round trip failed, so the round trip said nothing: the leases'
-                    # TTL is running with no confirmation. Past the bound a peer may
-                    # already hold one, so the local turns must stop like a loss (review
-                    # 2026-11-23, 1.6) instead of running duplicates.
+                    # A failed round trip confirms nothing: past the bound a peer may already hold a lease, so the local
+                    # turns must stop like a loss instead of running duplicates.
                     self._cancel_stale_scopes()
-                # The worker-row writes run on their own task (H-3 r1 minor 4): the lease heartbeat above is
-                # the tick's margin-load-bearing call, so even a bounded row write must not sit on its path -
-                # a registry that answers slowly used to hold every next lease refresh back. A pass still
-                # running when the next tick fires is skipped, not queued (see _start_worker_row_writes).
+                # The worker-row writes run on their own task: even a bounded row write must not sit on the lease
+                # heartbeat's path. A pass still running when the next tick fires is skipped, not queued (see
+                # _start_worker_row_writes).
                 self._start_worker_row_writes()
         except asyncio.CancelledError:
             return
@@ -675,11 +616,9 @@ class WorkerPool:
     def _start_worker_row_writes(self) -> None:
         """Fire the tick's worker-row writes on their own task, skipping a pass that is still running.
 
-        The load rides the same pass (Lead sweep M2): the registry is the one place every API sees,
-        and an item count held only in this process was why an API-only /v1/health could not say how
-        busy the fleet was. The skip (not queue) is the point: a registry that answers slower than
-        the interval is slow on purpose-bound, and a second queued pass would only add latency
-        without stamping the row any sooner; the next pass retries.
+        The load rides the same pass: the registry is the one place every API sees, so a count held only in this process
+        would not show in an API-only ``/v1/health``. Skip, not queue: a second queued pass would not stamp the row any
+        sooner, and the next pass retries.
         """
         task = self._worker_row_write_task
         if task is not None and not task.done():
@@ -717,9 +656,10 @@ class WorkerPool:
     async def _lease_watchdog(self) -> None:
         """Purely local: stop the turns whose leases stopped being confirmed, whatever the database is doing.
 
-        Its own task, NOT a step of ``_heartbeat_loop``: that loop is exactly what hangs when the worker is cut off
-        from the database, and a check that waits behind it would run after the lease had lapsed (review 2026-11-23
-        round 1, 1.6). Runs through a drain, like the heartbeat (see ``_keepalive_done``)."""
+        Its own task, NOT a step of ``_heartbeat_loop``: that loop is what hangs when the worker is cut off from the
+        database, and a check waiting behind it would run after the lease had lapsed. Runs through a drain, like the
+        heartbeat (see ``_keepalive_done``).
+        """
         interval = self.config.heartbeat_interval_seconds / 16
         try:
             while not self._keepalive_over():
@@ -727,9 +667,8 @@ class WorkerPool:
                 try:
                     self._cancel_stale_scopes()
                 except Exception:
-                    # One check must not kill the watchdog: a check that raises (a state it
-                    # cannot parse) leaves its leases for the NEXT check to cut
-                    # (review 2026-11-23, H-2 deferred).
+                    # One check must not kill the watchdog: a check that raises leaves its leases for the NEXT check to
+                    # cut.
                     logger.exception("lease watchdog check failed; the next check still runs")
         except asyncio.CancelledError:
             return
@@ -737,13 +676,9 @@ class WorkerPool:
     def _cancel_stale_scopes(self) -> None:
         """Cancel the in-flight scopes whose leases stopped being confirmed past their TTL bound.
 
-        Called by the lease watchdog every H/16 and from the heartbeat loop's failure path
-        (``_self_cancel_after`` in __init__ has the arithmetic). The cancel takes the
-        lost-lease form on purpose: it is the same unconditional preempt a genuine loss
-        delivers (a stalled-unwinding turn must still be pushed out), and whatever the
-        database does afterwards, the release's fence on claimed_by refuses a write over
-        a lease the new owner holds, so this worker writes nothing over the peer
-        (review 2026-11-23, 1.6).
+        Called by the lease watchdog and the heartbeat failure path (``__init__`` has the arithmetic). It takes the
+        lost-lease form, the same unconditional preempt a real loss delivers; the release's fence on ``claimed_by`` then
+        refuses a write over a lease the new owner holds.
         """
         now = asyncio.get_event_loop().time()
         bound = self._self_cancel_after
@@ -760,21 +695,18 @@ class WorkerPool:
                 "refuses a write over a new owner)",
                 kind_id[0].value, kind_id[1], now - last_confirmed, bound,
             )
-            # Not a known loss: the lease may still be ours (a database that flaps back inside the
-            # window). Hand it back claimable with the row untouched instead of releasing with the
-            # default delete-the-lease outcome, which would clear the park and the person's answer
-            # (review 2026-11-23 round 1, 1.6). If a peer did take it, the release's fence refuses.
+            # Not a known loss: the lease may still be ours (a database that flaps back inside the window). Hand it back
+            # claimable with the row untouched, not with the default delete-the-lease release, which would clear the
+            # park and the person's answer. If a peer did take it, the release's fence refuses.
             self._hand_back_keys.add(kind_id)
             scope.cancel(CANCEL_REASON_PREEMPTED)
 
     def _note_rate_wait(self, key: tuple[ClaimKind, str], scope: _CancelScope, waiting: bool) -> None:
         """The limiter's signal for a turn of ``key``: a slot wait began (True) or ended (False).
 
-        Only the key's CURRENT turn is credited. Two guards: a task a turn spawned and did not await
-        (an abandoned stoppable call, a deferred window close) can wait on a limiter after the turn has
-        returned (the key is then not in flight at all), and a stray task can also outlive the turn while
-        the SAME key is claimed again: the signal it fires still names the key, but carries the previous
-        turn's scope, which is no longer the key's active scope. Both are ignored."""
+        Only the key's CURRENT turn is credited: a task the turn spawned and did not await can signal after the turn
+        returned, or after the SAME key was claimed again, and then carries the previous turn's scope. Both are ignored.
+        """
         if key not in self._in_flight:
             return
         if self._active_scopes.get(key) is not scope:
@@ -800,13 +732,13 @@ class WorkerPool:
             _OVERCOMMIT_FACTOR * capacity - in_flight,
         )
 
-    # ---- engine-driven loops (Task 13: one loop, one bus loop) -----------
+    # ---- engine-driven loops: one claim loop, one bus loop -----------
 
     def _select_claim_loop(self) -> Callable[[], Coroutine]:
         """Which claim loop start() schedules, decided once.
 
-        With the switch on, jobs have their own slots and the loop that counts them apart. A reserve set with the
-        switch off is ignored, although the TOOL_CALL handler is always registered.
+        With the switch on, jobs have their own slots and the loop that counts them apart. A reserve set with the switch
+        off is ignored, although the TOOL_CALL handler is always registered.
         """
         if (
             self.config.tool_calls_as_claims_enabled
@@ -843,11 +775,9 @@ class WorkerPool:
                     leases, claimed_at = await self._claim_stamped(
                         self._worker_id,
                         max_count=min(self.config.claim_batch_size, free),
-                        # Only kinds this pool can run. Without it the unified loop would claim leases of
-                        # a kind with no handler and then log "no handler" and sit on them until they
-                        # expired. Every shipped kind has a handler (TOOL_CALL registered unconditionally),
-                        # so the filter today mainly decides WHICH loop claims a tool-call lease (the
-                        # reserved tool slice vs the unified one), not whether anything can run it.
+                        # Only kinds this pool can run: a claim of a kind with no handler would sit until it expired.
+                        # Every shipped kind has a handler, so today this mainly decides WHICH loop claims a tool-call
+                        # lease (the reserved slice or the unified loop).
                         kinds=list(self._dispatch),
                     )
                 except Exception:
@@ -875,11 +805,11 @@ class WorkerPool:
     async def _claim_stamped(self, worker_id: str, **kw: Any) -> tuple[list[ClaimLease], float]:
         """``claim_due`` plus the monotonic time to start the leases' staleness clock from.
 
-        The statement stamps the lease expiry from its own start, so the clock starts when the statement ran: the
-        engine records that moment (``claim_statement_at``) right after the statement returns, which leaves out the
-        wait for a pool connection before it and the per-lease on_claim hooks after it (H3-5; the hooks were H-2's
-        carry-over). Return latency of the statement itself is absorbed by the watchdog's H/8 margin. An engine that
-        records nothing (a test double) gets the time before the call, the earlier and so the safe side."""
+        The statement stamps the lease expiry from its own start, so the clock starts when it ran (the engine records
+        ``claim_statement_at``), leaving out the wait for a pool connection and the per-lease on_claim hooks. The
+        watchdog's H/8 margin absorbs the statement's return latency. An engine that records nothing gets the time
+        before the call, the safe side.
+        """
         before = asyncio.get_event_loop().time()
         claim_statement_at.set(None)
         leases = await self._engine.claim_due(worker_id, **kw)
@@ -888,64 +818,23 @@ class WorkerPool:
     def _reserve_and_dispatch(self, leases: list[ClaimLease], *, claimed_at: float | None = None) -> None:
         """Reserve in_flight slots for ``leases`` and dispatch each.
 
-        Extracted from the unified claim loop so the Phase 3 stage 7a
-        (01a0518b) reserved-split loop below can share it verbatim -
-        the reserve-then-dispatch bookkeeping is identical either way,
-        only WHICH leases get claimed differs.
+        A lease whose ``(kind, id)`` is ALREADY in ``_in_flight`` is a duplicate claim (``claim_due`` re-claims any
+        expired lease, this worker's own included) and is skipped: no second executor and no replacement cancel scope.
+        Never release or requeue it: a requeue clears ``claimed_by``, the next heartbeat reports the key lost and
+        cancels the only executor. A SESSION duplicate is held and handed back unstarted once the old wrapper has
+        removed its key.
 
-        A lease whose ``(kind, id)`` is ALREADY in ``_in_flight`` is a duplicate
-        claim and is skipped: no second executor and no replacement cancel
-        scope. ``claim_due`` re-claims any lease whose
-        ``expires_at`` has passed, including this worker's own claim, so when a
-        heartbeat stalls past the lease TTL while a turn is still running, this
-        pool's claim loop claims the same row again. ``worker_id`` is minted per
-        pool start, so that can only ever happen here, in the pool still running
-        the first execution. Dispatching it would run a second copy of the turn
-        and replace the first one's cancel scope. Releasing or requeueing it would
-        be worse: a requeue clears ``claimed_by``, the next heartbeat (fenced on
-        ``claimed_by``) reports the in-flight key lost and cancels the only
-        executor. The re-claim already re-stamped the very row the in-flight
-        execution's heartbeat keeps alive, so it is left alone WHILE that
-        execution runs. A SESSION duplicate is remembered and handed back
-        unstarted only after the old wrapper has removed its in-flight key. If
-        it was the expired old lease, the handler's release has already deleted
-        it and the hand-back is a no-op. If it was a fresh lease armed after
-        that release, the hand-back makes the queued next turn claimable now
-        instead of one lease TTL later.
+        Invariant, which lets the engine's release fence be ``claimed_by`` only: a handler's ``engine.release``
+        completes BEFORE its key leaves ``_in_flight``, so there is never a second in-process executor for a key. Where
+        a release raises, a second cancel lands inside the handler's ``finally``, or a handler exits before releasing,
+        the task is dead; its lease expires after one TTL and is claimed again.
 
-        Pool invariant this relies on, and what keeps the engine's release fence
-        at ``claimed_by`` only (no ``claimed_at`` term): a handler's
-        ``engine.release`` of its lease completes BEFORE its key leaves
-        ``_in_flight`` (the handler releases from inside itself, before
-        :meth:`_run_engine`'s ``finally``). So there is never a second in-process
-        executor for one key, and an older ``claimed_at`` on a release means the
-        sole execution is finishing, not a zombie. It holds on every normal and
-        exception path. On abnormal paths (a release that raises, a second cancel
-        landing inside the handler's ``finally``, a handler that exits before it
-        releases) the key is discarded without the release; no concurrent executor
-        results because the task is dead, and the lease, still claimed by this
-        worker but no longer heartbeated, expires after one lease TTL and is claimed
-        again.
+        Known gap, NOT bounded by the TTL, that CAN lose work: a preempted execution still unwinding keeps its key in
+        flight. If a peer finished the work and re-armed the row and this worker claimed that fresh row, it is skipped
+        here, and the unwinding handler's release (``success=False, drop_lease=True``) matches it on ``claimed_by``
+        alone and DELETES it. A session recovers only if something re-arms it.
 
-        The session handler's own re-arm waits until :meth:`_run_engine` has
-        discarded this key. An independent wake can still arm a lease inside
-        the release-to-discard window; remembering that duplicate here closes
-        the corresponding external-wake race.
-
-        Residual 2, NOT bounded by a TTL and it CAN lose work (tracked as task
-        01a1084f): a preempted execution that is still unwinding keeps its key in
-        flight. If a peer meanwhile finished the work and re-armed the row, and THIS
-        worker's claim loop claimed that fresh row, the duplicate is skipped here and
-        the unwinding handler's release (``success=False, drop_lease=True``) then
-        matches the fresh row on ``claimed_by`` alone and DELETES it. A session
-        recovers only if something re-arms it. It
-        needs a stalled heartbeat, a peer's claim and a full claim cycle inside the
-        unwind window, so it is rare, and before this change the same sequence ran a
-        second executor instead.
-
-        ``claimed_at`` is the monotonic time the claim statement ran (see ``_claim_stamped``): it stamps the lease
-        expiry from its own start, so the staleness clock starts there, not when the call (and its per-lease
-        on_claim hooks) returned. Defaults to now for a caller that has no earlier stamp.
+        ``claimed_at`` is the monotonic time the claim statement ran (``_claim_stamped``); it defaults to now.
         """
         stamp = claimed_at if claimed_at is not None else asyncio.get_event_loop().time()
         # Reserve in_flight slots immediately before dispatching so
@@ -973,9 +862,8 @@ class WorkerPool:
                 self._give_back_unstarted(lease)
                 continue
             self._in_flight.add(key)
-            # Its lease is confirmed held the moment the claim returns: the
-            # staleness clock (see _lease_last_confirmed) starts here, and the
-            # next successful heartbeat refreshes it (review 2026-11-23, 1.6).
+            # Its lease is confirmed held when the claim returns: the staleness clock (_lease_last_confirmed) starts
+            # here, and the next successful heartbeat refreshes it.
             self._lease_last_confirmed[key] = stamp
             fresh.append(lease)
         for lease in fresh:
@@ -998,10 +886,9 @@ class WorkerPool:
     def _give_back_unstarted(self, lease: ClaimLease) -> None:
         """Hand a just-claimed lease back, untouched, because this worker is shutting down.
 
-        ``entity_noop``: the lease never reached a handler, so NO ``on_release`` may run (the
-        session adapter's non-park branch would clear a resumable session's park and bump
-        ``turn_no`` for a turn that never ran). It is requeued immediately, so a peer's next
-        claim takes it. The release is awaited by :meth:`drain_and_stop`.
+        ``entity_noop``: the lease never reached a handler, so NO ``on_release`` may run (the session adapter's non-park
+        branch would clear a resumable park and bump ``turn_no`` for a turn that never ran). It is requeued immediately,
+        and :meth:`drain_and_stop` awaits the release.
         """
         logger.info(
             "shutdown in progress: returning just-claimed %s/%s unstarted",
@@ -1032,8 +919,8 @@ class WorkerPool:
     async def _engine_claim_loop_reserved(self) -> None:
         """The claim loop with jobs: TOOL_CALL leases have their own slots, on top of ``concurrency``.
 
-        Each side counts its own free slots and makes its own ``claim_due`` call, so a burst of jobs cannot
-        starve sessions and triggers, nor the reverse. Otherwise it is ``_engine_claim_loop``.
+        Each side counts its own free slots and makes its own ``claim_due`` call, so a burst of jobs cannot starve
+        sessions and triggers, nor the reverse. Otherwise it is ``_engine_claim_loop``.
         """
         assert self._engine is not None
         reserve = self.config.tool_call_reserved_concurrency
@@ -1073,11 +960,8 @@ class WorkerPool:
                         # A failed claim_due is not an empty poll, and ``_claim_slice`` already backed off for
                         # one poll interval after it: counting it as empty and waiting again slept twice.
                         continue
-                    # Only count as an "empty poll" when at least one
-                    # slice actually had free capacity to claim into -
-                    # mirrors the unified loop's own free>0-but-empty
-                    # accounting; both-slices-full is the reserved
-                    # equivalent of its free<=0 short-circuit.
+                    # Only count an "empty poll" when a slice had free capacity: both-slices-full is the reserved
+                    # equivalent of the unified loop's free<=0 short-circuit.
                     if general_free > 0 or tool_call_can_claim:
                         self._claims_empty_total += 1
                     self._wake.clear()
@@ -1096,12 +980,10 @@ class WorkerPool:
     async def _claim_slice(
         self, *, kinds: list[ClaimKind], max_count: int,
     ) -> bool | None:
-        """One claim_due call restricted to ``kinds``, then dispatch.
+        """One ``claim_due`` restricted to ``kinds``, then dispatch.
 
-        Returns True if anything was claimed, False if the poll came back empty (the reserved loop's
-        empty-poll backoff, mirroring the unified loop's own "if not leases" branch), and None if
-        ``claim_due`` FAILED: it has already slept one poll interval, and the caller must neither count
-        an empty poll nor wait again.
+        Returns True if anything was claimed, False on an empty poll, and None if ``claim_due`` FAILED: it has already
+        slept one poll interval, so the caller must neither count an empty poll nor wait again.
         """
         try:
             leases, claimed_at = await self._claim_stamped(
@@ -1124,14 +1006,12 @@ class WorkerPool:
         lease: ClaimLease,
         handler: Callable[[ClaimLease], Coroutine],
     ) -> None:
-        """Wrapper that manages _in_flight bookkeeping + a cancel scope
-        around a handler call. The scope lets the heartbeat loop preempt a
-        running turn of ANY kind when its lease is lost.
+        """Keep the ``_in_flight`` bookkeeping and a cancel scope around a handler call, so the heartbeat can preempt a
+        running turn of any kind when its lease is lost.
 
-        Invariant (see :meth:`_reserve_and_dispatch`): a handler releases its
-        lease before this wrapper's ``finally`` discards the key (on every normal
-        and exception path), so at most one execution per ``(kind, id)`` exists
-        in this pool at any time."""
+        A handler releases its lease before this wrapper's ``finally`` discards the key (see
+        :meth:`_reserve_and_dispatch`).
+        """
         key = (lease.kind, lease.entity_id)
         scope = _CancelScope()
         self._active_scopes[key] = scope
@@ -1178,12 +1058,9 @@ class WorkerPool:
                 )
                 if duplicate is not None:
                     try:
-                        # Safe only now: while the old execution was live, a
-                        # give-back would make its next heartbeat report the
-                        # lease lost and cancel it. If this duplicate was the
-                        # expired old lease, the handler's release has already
-                        # deleted it; engines treat this as a no-op. If it is a
-                        # fresh post-release lease, it becomes claimable at
+                        # Safe only now: a give-back while the old execution was live would make its next heartbeat
+                        # report the lease lost and cancel it. If this duplicate was the expired old lease, its release
+                        # already deleted it and the engine treats this as a no-op; a fresh lease becomes claimable at
                         # once, with no entity adapter side effect.
                         await self._release_lease(
                             duplicate,
@@ -1207,26 +1084,13 @@ class WorkerPool:
             self._wake.set()
 
     async def _engine_bus_loop(self) -> None:
-        """Subscribe to ClaimEngine.watch_ready and wake the claim loop.
+        """Subscribe to ``ClaimEngine.watch_ready`` and wake the claim loop.
 
-        The wake is only a hint (the claim loop also polls), but this loop is
-        what notices the watcher died and re-subscribes. What ended the watcher
-        decides how it is logged, and every case restarts it after a wait that
-        doubles while it keeps failing and starts over once a watcher has
-        stayed up for the cap:
-
-        * ``ListenConnectionLost``: a live LISTEN connection was lost (a
-          Postgres restart or failover). One WARNING, no traceback.
-        * an outage error (``_OUTAGE_ERRORS``: an ``OSError`` such as a refused
-          or reset connection or a timeout, or one of asyncpg's connection
-          errors such as ``CannotConnectNowError`` while the server is starting
-          up or ``ConnectionDoesNotExistError`` mid-LISTEN): it could not
-          connect or re-subscribe, which is expected while the server is down
-          or restarting. One WARNING naming the cause, no traceback. The
-          watcher never reached a subscribed state, so this is not reported
-          as a lost LISTEN connection (a connection may well have been lost
-          during the subscribe itself, as with 57P01 or 08xxx).
-        * anything else is unexpected: an ERROR with its traceback.
+        The wake is only a hint (the claim loop also polls), but this loop notices a dead watcher and re-subscribes,
+        after a wait that doubles while it keeps failing and starts over once a watcher stayed up for the cap. A lost
+        live LISTEN connection (``ListenConnectionLost``) is one WARNING. An ``_OUTAGE_ERRORS`` error (it could not
+        connect or re-subscribe, expected while the server is down) is one WARNING naming the cause and is not reported
+        as a lost LISTEN connection. Anything else is an ERROR with its traceback.
         """
         assert self._engine is not None
         backoff = _ENGINE_BUS_BACKOFF_INITIAL_S
@@ -1270,13 +1134,8 @@ class WorkerPool:
     # ---- engine per-kind handlers ----------------------------------------
 
     async def _run_engine_session(self, engine_lease: ClaimLease) -> None:
-        """Handle a SESSION claim from the engine.
-
-        Dispatches to :func:`run_one_session_turn`, building a
-        :class:`SessionDispatchDeps` bundle at the call site.  The return
-        value is a :class:`ReleaseOutcome` which is passed to
-        ``engine.release`` so the engine's lease book-keeping stays
-        consistent.
+        """Handle a SESSION claim through :func:`run_one_session_turn`; its ``ReleaseOutcome`` goes to
+        ``engine.release``.
         """
         from primer.int.claim import ReleaseOutcome
 
@@ -1356,43 +1215,26 @@ class WorkerPool:
             if session_row is not None and session_row.parked_status == "resumable":
                 # A pause does not hold a Stop of a round of jobs: the round ends now and the session rests PAUSED.
                 stopped_round = session_row.interrupt_requested and is_tool_wait_park(session_row.parked_state)
-                # Cancel/end-while-parked: a cancelled or already-ended
-                # resumable session ends instead of resuming (spec error
-                # handling 5). run_one_session_turn applies the same guard
-                # for the normal path at dispatch.py:137-144; the resume
-                # branch bypasses that function, so re-check here.
+                # A cancelled or already-ended resumable session ends instead of resuming. run_one_session_turn applies
+                # the same guard on the normal path; the resume branch bypasses it, so re-check here.
                 if session_row.status == SessionStatus.ENDED:
                     outcome = ReleaseOutcome(success=True, drop_lease=True)
                 elif session_row.cancel_requested:
-                    # Cancel that landed while the park was out: end it with
-                    # the SAME full cancelled terminal a normal turn's
-                    # claim-time exit uses (CANCELLED transcript record,
-                    # tick, the session.ended event, the session:{id}:terminal
-                    # publish a webhook hold waits on, drain checkpoint), not
-                    # _end_session's bare status write -- which ended the row
-                    # silently, so webhook holds (trigger/hold.py) waited on
-                    # the terminal event until their cap and session.ended
-                    # subscribers never fired (review 2026-11-23, K1 round 1).
-                    # Register the session so the shim's CANCELLED-record
-                    # write resolves the workspace (the executor never builds
-                    # on this path, so nothing else would).
+                    # A Cancel that landed while the park was out ends it with the same full cancelled terminal a normal
+                    # turn's claim-time exit uses (record, tick, ``session.ended``, the terminal publish a webhook hold
+                    # waits on, drain checkpoint), not ``_end_session``'s bare status write, which would leave holds
+                    # waiting until their cap. Register the session so the shim's CANCELLED-record write resolves the
+                    # workspace: the executor never builds on this path.
                     io_shim.register_session(sid, session_row.workspace_id)
                     try:
                         outcome = await _end_cancelled_at_claim(
                             deps, session_storage, sid
                         )
                     except WorkspaceRefusedError:
-                        # This deployment refuses the workspace, so the
-                        # full cancelled terminal's transcript record
-                        # cannot be written into it and the exit cannot
-                        # complete. End the row with the pool's own status
-                        # write, which still publishes the terminal and
-                        # the session.ended event (only the transcript
-                        # record write is skipped; review 2026-11-23,
-                        # K1 round 2): the Cancel still lands and the
-                        # lease drops, instead of the refused-workspace
-                        # pause swallowing it (review 2026-11-23, K1
-                        # round 1).
+                        # This deployment refuses the workspace, so the cancelled record cannot be written. End the row
+                        # with the pool's own status write, which still publishes the terminal and ``session.ended``
+                        # (only the record is skipped): the Cancel still lands and the lease drops, instead of the
+                        # refused-workspace pause swallowing it.
                         outcome = await self._end_session(
                             session_row, reason="cancelled"
                         )
@@ -1410,14 +1252,12 @@ class WorkerPool:
                     # bypasses that function, so re-check here (e2e t0867).
                     outcome = await self._pause_session(session_row)
                 elif session_resume_coordinator.resume_already_applied(session_row):
-                    # The resume of THIS park already ran and its release never committed (abandoned at the
-                    # pool's bound, or raised, so it rolled back and the park columns are still there; ticket
-                    # 01a10b54-425b). Running the handler again would inject the reply a second time and run
-                    # an approved tool a second time, so it does not run: the outcome is the one the handler
-                    # returned (success, lease kept), and this claim's own release clears the park and
-                    # applies the lost turn_no bump, once (the adapter fences it). It sits after the ENDED,
-                    # cancel and pause exits, which are decided from the row as before, and before the
-                    # workspace check and the Stop clear, which belong to a park being resolved NOW.
+                    # The resume of THIS park already ran and its release never committed (abandoned at the pool's
+                    # bound, or raised, so the park columns are still there). Running the handler again would inject the
+                    # reply twice and run an approved tool twice: reuse its outcome (success, lease kept), and this
+                    # claim's release clears the park and applies the lost turn_no bump once. It sits after the ENDED,
+                    # cancel and pause exits, and before the workspace check and the Stop clear, which belong to a park
+                    # being resolved NOW.
                     logger.warning(
                         "session %s: the resume of the park stamped %s was already applied (its release did "
                         "not commit); not running the handler again, releasing the park",
@@ -1426,11 +1266,10 @@ class WorkerPool:
                     _metrics.session_resume_noop_total.inc()
                     outcome = ReleaseOutcome(success=True, drop_lease=False)
                 else:
-                    # A workspace this deployment refuses (ticket 01a1072f) is found HERE, before the Stop is
-                    # cleared, a handler is chosen or anything is reported: the handlers emit
-                    # ``session.resumed`` before they load the workspace, and the adapter's release would
-                    # clear the park the human just answered. The cancel and pause cases above never need
-                    # the workspace, so they were decided first.
+                    # A workspace this deployment refuses is found HERE, before the Stop is cleared, a handler is chosen
+                    # or anything is reported: the handlers emit ``session.resumed`` before they load the workspace, and
+                    # the adapter's release would clear the park the human just answered. The cancel and pause cases
+                    # above never need the workspace, so they come first.
                     if self._workspace_registry is not None:
                         await self._workspace_registry.check_workspace_allowed(session_row.workspace_id)
                     # A park is being resolved (an approval or an answer, a tool_wait batch, or
@@ -1454,11 +1293,9 @@ class WorkerPool:
                         # the typed arms below decide these
                         raise
                     except Exception:
-                        # GR-2: a resume handler that raised an unclassified error ends the session
-                        # failed and keeps the park (the person's answer) instead of the default
-                        # release, which clears the park and leaves the row RUNNING with no lease,
-                        # forever. Mirrors the turn's build-failure exit (dispatch.py) and the
-                        # RunRefused arm.
+                        # A resume handler that raised an unclassified error ends the session failed and keeps the park
+                        # (the person's answer): the default release would clear the park and leave the row RUNNING with
+                        # no lease, forever. Mirrors the turn's build-failure exit and the RunRefused arm.
                         logger.exception(
                             "session %s: its resume raised unexpectedly; ending it failed", sid,
                         )
@@ -1467,37 +1304,19 @@ class WorkerPool:
                 with current_session(sid):
                     outcome = await run_one_session_turn(engine_lease, deps)
         except asyncio.CancelledError as cancel:
-            # Three causes reach this arm. The row read below decides the first
-            # two; the third (a cut this worker made itself) is recognised from
-            # the recorded key, not from the cancel's message:
-            #   (a) a REST cancel set cancel_requested=True and dropped the
-            #       lease -> the session must converge to ENDED/cancelled,
-            #       otherwise the normal-turn path leaves it stuck RUNNING
-            #       (the graceful in-stream cancel only wins under a fast
-            #       LLM; a slow completion is killed here first), or
-            #   (b) a genuine lease STEAL/expiry: another worker legitimately
-            #       took over (cancel_requested is False). We MUST NOT end the
-            #       session in that case or we corrupt the multi-worker
-            #       handoff -- the owning worker drives it to terminal.
-            #   (c) this worker cut the turn itself (the drain timeout, or the
-            #       1.6 staleness self-cancel; the key is in _hand_back_keys):
-            #       it may STILL hold the lease and the row carries no user
-            #       Cancel (a flagged row took (a) above). The session must
-            #       stay re-runnable by the next worker exactly as a crash
-            #       leaves it (review 2026-11-23, 1.1/1.6) -- the hand-back
-            #       outcome is set first thing below.
-            # Disambiguate on the FRESH row's cancel_requested, converge only
-            # on (a), and ALWAYS re-raise so _run_engine still logs/cleans up.
+            # Three causes reach this arm. (a) A REST cancel set ``cancel_requested`` and dropped the lease: the session
+            # must converge to ENDED/cancelled or it stays RUNNING. (b) A real lease steal or expiry
+            # (``cancel_requested`` False): the session MUST NOT be ended, its new owner drives it. (c) This worker cut
+            # the turn itself (drain timeout or stale-lease self-cancel; the key is in ``_hand_back_keys``): it may
+            # still hold the lease, and the row stays re-runnable, as a crash leaves it. Tell (a) from (b) by the FRESH
+            # row's ``cancel_requested``, converge only on (a), and ALWAYS re-raise.
             if (ClaimKind.SESSION, sid) in self._hand_back_keys:
-                # 1.1 / 1.6: this worker cut the turn itself (the drain timeout, or the staleness
-                # self-cancel) while it may still hold the lease: hand the lease back CLAIMABLE with
-                # the row untouched. Set BEFORE the first await, from the recorded key and not from
-                # this cancel's message: the drain follows its cut with a plain cancel a few seconds
-                # later, and a turn whose unwind outlives that (an aclose, a slow row read) used to
-                # release with the default delete-the-lease outcome. entity_noop runs no on_release,
-                # so a cut RESUME keeps the person's answer on its park and no terminal error record
-                # or turn_no bump lands on a turn that merely stopped; the next claim re-runs the
-                # turn, as a crash leaves it. A user Cancel on the row still wins below.
+                # This worker cut the turn itself while it may still hold the lease: hand it back CLAIMABLE with the row
+                # untouched. Set this BEFORE the first await, from the recorded key and not the cancel message: the
+                # drain follows its cut with a plain cancel a few seconds later, and an unwind that outlives it must not
+                # release with the delete-the-lease outcome. ``entity_noop`` runs no ``on_release``, so a cut RESUME
+                # keeps the person's answer and no ERROR record or turn_no bump lands. A user Cancel on the row still
+                # wins below.
                 outcome = ReleaseOutcome(success=False, entity_noop=True)
             try:
                 if self._storage is not None:
@@ -1508,30 +1327,19 @@ class WorkerPool:
                         and fresh.cancel_requested
                         and fresh.status != SessionStatus.ENDED
                     ):
-                        # End it with the SAME full cancelled terminal a normal
-                        # turn's claim-time exit uses (CANCELLED transcript
-                        # record, the session.ended event, the session:{id}:terminal
-                        # publish a webhook hold waits on, drain checkpoint), not
-                        # _end_session's bare status write -- which ended the row
-                        # silently, so webhook holds (trigger/hold.py) waited on
-                        # the terminal event until their cap and session.ended
-                        # subscribers never fired (review 2026-11-23, K1 round 2).
-                        # Register the session so the shim's CANCELLED-record
-                        # write resolves the workspace (the executor never builds
-                        # on this path, so nothing else would).
+                        # The same full cancelled terminal a normal turn's claim-time exit uses, not ``_end_session``'s
+                        # bare status write, which would leave webhook holds and ``session.ended`` subscribers waiting.
+                        # Register the session so the shim's CANCELLED-record write resolves the workspace: the executor
+                        # never builds on this path.
                         io_shim.register_session(sid, fresh.workspace_id)
                         try:
                             outcome = await _end_cancelled_at_claim(
                                 deps, session_storage, sid
                             )
                         except WorkspaceRefusedError:
-                            # This deployment refuses the workspace, so the
-                            # full cancelled terminal's transcript record
-                            # cannot be written into it and the exit cannot
-                            # complete. End the row with the pool's own status
-                            # write, which still publishes the terminal and the
-                            # session.ended event (only the transcript record
-                            # write is skipped; review 2026-11-23, K1 round 2).
+                            # This deployment refuses the workspace, so the cancelled record cannot be written. End the
+                            # row with the pool's own status write, which still publishes the terminal and
+                            # ``session.ended``; only the record is skipped.
                             outcome = await self._end_session(
                                 fresh, reason="cancelled"
                             )
@@ -1565,16 +1373,15 @@ class WorkerPool:
                         session_storage, io_shim, unusable_row, unusable, event_bus=self._event_bus,
                     )
         except executor_builders.RunRefused as refused:
-            # The session's creator is deleted, disabled or revoked (G6-6, G7 ruling 2): a resume does not run the
-            # parked call, approved or not, at any rank. A normal turn already ends failed when its executor cannot
-            # be built (dispatch.py); a resume handler builds its own, so its refusal ends the session here, or the
-            # park would stay resumable with no lease, forever.
+            # The session's creator is deleted, disabled or revoked: a resume does not run the parked call, approved or
+            # not, at any rank. A normal turn ends failed when its executor cannot be built; a resume handler builds its
+            # own, so its refusal ends the session here, or the park would stay resumable with no lease, forever.
             logger.warning("session %s does not run: %s; ending it failed", sid, refused)
             if self._storage is not None:
                 session_storage = self._storage.get_storage(WorkspaceSession)
                 refused_row = await session_storage.get(sid)
                 if refused_row is not None and refused_row.status != SessionStatus.ENDED:
-                    # The transcript and the row say why, in fixed words (review of #853, N5), before the session ends.
+                    # The transcript and the row say why, in fixed words, before the session ends.
                     from primer.session.dispatch import record_refused_run
 
                     io_shim = _WorkspaceIOShim(workspace_registry=self._workspace_registry)
@@ -1598,23 +1405,12 @@ class WorkerPool:
                     "_run_engine_session: engine.release for %s failed", sid,
                 )
             else:
-                # C1 fix: a wake_session() steer that lands while a normal
-                # worker holds the lease sets turn_status="claimable" but
-                # (unable to touch an already-claimed lease) can't create a
-                # new claim itself. Normal-turn ReleaseOutcomes from
-                # dispatch.py drop the lease, so without this the queued turn
-                # is stranded: no lease exists for the engine to re-claim.
-                # Resume coordinators are the exception: they retain the
-                # existing lease for their continuation turn. Re-arm AFTER a
-                # dropping release (once the old lease is actually gone) so a
-                # genuinely queued turn gets a fresh claim.
-                # A resumed park returns ``drop_lease=False`` deliberately:
-                # its existing lease is the continuation LLM turn. Do not run
-                # the generic late-queue recovery before that continuation,
-                # or a message queued while the tool was parked becomes the
-                # continuation's last user input and hides the resumed tool
-                # result. The continuation's own terminal checkpoint realizes
-                # that queued head in the normal order.
+                # A ``wake_session()`` steer that lands while a worker holds the lease sets turn_status="claimable" but
+                # cannot create a claim, and a normal turn's outcome drops the lease, so re-arm AFTER the dropping
+                # release, or the queued turn is stranded. A resume keeps its lease (``drop_lease=False``) for the
+                # continuation: do not run this recovery before that continuation, or a message queued while the tool
+                # was parked becomes its last user input and hides the tool result. The continuation's terminal
+                # checkpoint realizes the queued head in order.
                 if outcome.drop_lease:
                     key = (ClaimKind.SESSION, sid)
                     if key in self._in_flight:
@@ -1629,24 +1425,11 @@ class WorkerPool:
     def _select_resume_handler(
         self, session_row: WorkspaceSession,
     ) -> Callable[[ClaimLease, WorkspaceSession], Coroutine]:
-        """Which resume handler pool.py's resume branch should call.
+        """Which resume handler the resume branch should call.
 
-        Phase 3 stage 7a (01a0518b): a tool_wait park
-        (``session_row.parked_state`` kind ``"tool_wait"``) is NOT
-        ``Yielded``-shaped — ``session_resume_coordinator``'s own
-        ``ParkedState.from_jsonable`` rehydration assumes exactly that
-        shape (built from a ``Yielded`` sentinel), so a tool_wait park
-        must never reach it. Peeked here, BEFORE
-        ``session_resume_coordinator`` is ever entered, so its own
-        contract stays "Yielded-shaped blobs only", un-widened — pool.py
-        already owns what-kind-of-work-is-this dispatch (see
-        ``_select_claim_loop``, the same pattern). A defensive tripwire
-        also guards the top of ``resume_engine_session`` itself in case
-        this routing is ever bypassed (see that function's own
-        docstring) — belt and braces, not redundancy: the tripwire turns
-        a hypothetical mis-route from a silent misparse into a loud
-        error, this function is what actually prevents it from
-        happening in the first place.
+        A ``tool_wait`` park is NOT ``Yielded``-shaped, so it must never reach ``session_resume_coordinator``, whose
+        ``ParkedState.from_jsonable`` assumes that shape: peek here, before it. A tripwire at the top of
+        ``resume_engine_session`` turns a mis-route into a loud error.
         """
         parked_state = session_row.parked_state or {}
         if parked_state.get("kind") == "tool_wait":
@@ -1654,13 +1437,11 @@ class WorkerPool:
         return self._resume_engine_session
 
     def _hand_back_outcome(self, lease: ClaimLease) -> ReleaseOutcome | None:
-        """The release outcome for a turn THIS worker cut itself (the drain timeout, or the staleness
-        self-cancel: the key is recorded in ``_hand_back_keys``): the lease is handed back CLAIMABLE with
-        the entity untouched, so the work item (a trigger fire) is
-        re-run by the next claim, exactly as a crash leaves it. None when this worker did not cut the
-        turn (the handler releases with its own outcome). The session path keeps its own ordering
-        (a user Cancel on the row still wins); every other kind takes this on a failed release
-        (review 2026-11-23, 1.1/1.6; the H-2 hand-back kinds)."""
+        """The release outcome for a turn THIS worker cut itself (its key is in ``_hand_back_keys``): the lease is
+        handed back CLAIMABLE with the entity untouched, so the work (a trigger fire) is re-run by the next claim, as a
+        crash leaves it. None otherwise. The session path keeps its own ordering (a user Cancel on the row still wins);
+        every other kind takes this on a failed release.
+        """
         if (lease.kind, lease.entity_id) in self._hand_back_keys:
             return ReleaseOutcome(success=False, entity_noop=True)
         return None
@@ -1668,81 +1449,31 @@ class WorkerPool:
     async def _release_lease(self, lease: ClaimLease, outcome: ReleaseOutcome) -> None:
         """Hand a running execution's lease back through the engine.
 
-        Every handler releases through here, not ``self._engine.release`` directly: it first marks
-        the execution's scope ``lease_returned``, so a lost-lease verdict from a heartbeat that was
-        already in flight when the release ran is not delivered to an execution that has given its
-        lease back (see :meth:`_CancelScope.mark_lease_returned`). The mark comes BEFORE the call,
-        not after it: the engine answers "not yours" as soon as the release commits, which can be
-        before the call returns to this task, and the release's own post-commit hooks (the tool-call
-        wake) must not be cancelled either. If the release itself fails the lease is still held and
-        still heartbeated until the wrapper discards the key, which follows immediately.
+        Every handler releases through here, never ``self._engine.release`` directly: it first marks the scope
+        ``lease_returned``, so a lost-lease verdict from a heartbeat already in flight cannot cancel an execution that
+        gave its lease back. Mark BEFORE the call: the engine can answer "not yours" before the call returns, and
+        post-commit hooks must not be cancelled either.
 
-        The release is BOUNDED (``_release_timeout_seconds``, the lease TTL minus one heartbeat interval). Once the
-        scope is marked, a lost-lease verdict can no longer push a release that hangs (a stuck connection after the
-        lease was genuinely lost), so without a bound only the drain timeout would end it. The bound is no longer than
-        that because a slow release is not harmless to the worker's OTHER leases: on Postgres the heartbeat's single
-        ``UPDATE`` waits on this release's row lock, so none of them is refreshed until the release ends, and each can
-        lapse one TTL after its last refresh (see ``__init__``). On timeout the release is cancelled and counted.
+        The release is BOUNDED (``_release_timeout_seconds``, the TTL minus one heartbeat interval; see ``__init__``).
+        The bound is best-effort: cancelling only reaches the awaiting task, and asyncpg then waits, with no timeout,
+        for the server to answer the cancelled statement, so the row lock can stay. A vanished server is caught only by
+        TCP keepalive (``primer/storage/_pg_pool.py``).
 
-        The bound is BEST-EFFORT, not firm. ``asyncio.timeout`` only cancels the awaiting task. What asyncpg 0.31 then
-        does (read from its source, not exercised against a live server here): it stops the statement's own
-        ``command_timeout`` timer, sends the server a cancel request over a separate connection and lets the
-        ``CancelledError`` through; the release's ``conn.transaction()`` exit then sends ``ROLLBACK``, and asyncpg runs
-        no statement on that connection before the server has answered the cancelled one, a wait with NO timeout. So
-        this task stays inside the release, and the server keeps the row lock (the heartbeat stays stalled), until the
-        server answers (normally at once: the cancel aborts the statement). The storage pool's ``command_timeout``
-        (``PoolConfig.acquire_timeout``, 30 s by default, passed in ``primer/storage/postgres.py``) does not bound that
-        wait; it can end the release first only if one statement of it has already run for 30 s, which needs a bound
-        above 30 s, and then it is the engine's own ``TimeoutError``. For a server that has gone away, the backstop is
-        the kernel TCP keepalive ``keepalive_init_hook`` (``primer/storage/_pg_pool.py``) switches on for every storage
-        pool connection (``tcp_keepalive_idle_seconds`` 60, interval 10, count 3 by default: a vanished peer is noticed
-        within about 90 s; off when the idle setting is 0); it does nothing for a live server that is merely slow, and
-        asyncpg's connection-lost path fails the statement's waiter but, as read, not that cancel wait, so whether a
-        lost connection ends it is not established. Work ``on_release`` awaits that is not a statement (the session
-        adapter's terminal-record workspace write) stops only as far as that I/O honours cancellation.
+        A timed-out release has an UNKNOWN outcome (the bound covers what follows the commit too), so one bounded
+        ``has_lease`` probe decides. Lease row ABSENT: it committed; return normally, so the caller re-arms as after any
+        release. Row PRESENT, or the probe failed: ``TimeoutError`` propagates (a cancel being unwound propagates
+        instead), the key leaves ``_in_flight`` and the lease expires after one TTL. The probe undercounts a committed
+        release that keeps its row (``drop_lease=False``).
 
-        A timed-out release has an UNKNOWN outcome, not a failed one: the bound also covers what follows the commit
-        (the post-release hook, the COMMIT's own reply), so the release may well have committed. One bounded probe
-        (``has_lease``, within ``_release_probe_timeout_seconds``) decides. Lease row ABSENT: the release evidently
-        committed (or something else removed the lease; either way there is no lease left to wait for), so this
-        returns normally and the caller runs exactly what it runs after a release that returned (the session handler
-        re-arms a queued steer, which would otherwise be stranded with no lease); counted again in
-        ``_release_timeouts_committed_total``. Lease row PRESENT, or the probe failed or timed out (unknown): the
-        ``TimeoutError`` propagates and the caller treats it like any failed release (unless the caller is unwinding a
-        cancel, releasing from its ``finally``: then that cancel propagates instead, so the task still ends cancelled
-        and ``worker_tasks_total`` labels it so, not ``error``). The key then leaves ``_in_flight``, nothing heartbeats
-        the lease, it expires after one TTL and a peer (or this worker) re-claims it.
+        An abandoned release is NOT a harmless retry: if it rolled back, what ``on_release`` wrote is lost and the work
+        runs AGAIN (a trigger fires again). A session turn that completed or parked is safe (``completed_turn_no``, the
+        ``pending_park`` stash); a resume is covered on the continue path only (``resumed_park_at``), so one that
+        re-parks runs again. The session ERROR record is a workspace write outside the transaction and can be written
+        twice.
 
-        That is NOT a harmless retry when the work had finished, unlike a drain hand-back (an unstarted lease). A
-        bound that fired BEFORE the commit rolled back what ``on_release`` wrote (a session's ``turn_no`` bump and
-        ``last_turn_at``, or its park columns; a trigger's next fire time),
-        so the re-claim finds the entity runnable and does the work AGAIN: a trigger
-        fires again. A session turn that COMPLETED is the exception: it recorded ``completed_turn_no`` before its
-        release, so the re-claim finds ``completed_turn_no == turn_no`` and ``run_one_session_turn`` takes its no-op
-        path (no model call; its own release applies the lost bump; see ``_noop_if_turn_already_completed``). A session
-        turn that PARKED is the same: it stashed its park on the row (``pending_park``) before its release, so the
-        re-claim finds a stash for its own ``turn_no`` and hands that park on as its outcome (see
-        ``_apply_pending_park_if_stashed``). A resume release that
-        rolls back is covered for the continue path only (``resumed_park_at``, ticket 01a10b54-425b: the re-claim does
-        not run the handler again); a resume that re-parks still runs again (ticket 01a1206e-0acc). A failed session release's terminal ERROR record is a workspace write the database transaction
-        does not cover, so the rollback does not undo it and it can be written twice. This is the cost of a bound
-        below the lease TTL: a shorter bound abandons more releases that are slow but alive, while the longer bound it
-        replaced let a slow release stall the heartbeat long enough to duplicate the turns of the worker's OTHER leases
-        instead.
-
-        The probe UNDERCOUNTS committed timeouts: the contract has no read of who holds a lease (``heartbeat`` would
-        tell, but it writes, refreshes the TTL and on Postgres waits on the very row lock an open release holds), so a
-        committed release that KEEPS its row (``drop_lease=False``: the trigger handler, a resumed session's
-        continuation) leaves it unclaimed, reads as present and is handled as abandoned. That is harmless for the
-        lease (the row is already claimable) but such a release is not counted as committed and gets no post-release
-        path (a trigger task is labelled ``error``).
-
-        WHERE IT MAY BE CALLED FROM. Whether the caller is unwinding a cancel is read from ``sys.exception()``, the
-        exception being handled where this is awaited (including by any coroutine up the ``await`` chain). Call it
-        from ordinary code (nothing is being handled: ``None``), from a ``finally`` (the exception it is unwinding,
-        if any) or from an ``except`` block that re-raises what it caught. NEVER from an ``except`` that swallows a
-        ``CancelledError`` (or ``BaseException``), nor from code awaited inside one: ``sys.exception()`` reports the
-        swallowed cancel there, and a timed-out release would raise it again.
+        Call it from ordinary code, a ``finally``, or an ``except`` that re-raises. NEVER from an ``except`` that
+        swallows a ``CancelledError`` (or ``BaseException``), nor from code awaited inside one: ``sys.exception()``
+        reports the swallowed cancel, and a timed-out release would raise it again.
         """
         in_flight = sys.exception()   # a cancel the caller's ``finally`` is unwinding, if it releases from one
         scope = self._active_scopes.get((lease.kind, lease.entity_id))
@@ -1783,11 +1514,12 @@ class WorkerPool:
         await hint_freed_jobs(self, lease, outcome)
 
     async def _rearm_carried_reply(self, session_id: str) -> None:
-        """Re-arm the lease of a re-park that left the row ``resumable`` (GR-3).
+        """Re-arm the lease of a re-park that left the row ``resumable``.
 
-        The session adapter carries a reply accepted while the resume ran onto the new park and makes the row ``resumable``
-        (``SessionClaimAdapter._repark_carrying_replies``), but the release drops the lease that reply's flip armed. Re-armed here,
-        after the release, with the flip's own ``mark_resumable``; every live status the park release accepts.
+        The session adapter carries a reply accepted while the resume ran onto the new park and makes the row
+        ``resumable`` (``SessionClaimAdapter._repark_carrying_replies``), but the release drops the lease that reply's
+        flip armed. Re-arm here, after the release, with the flip's own ``mark_resumable``, for every live status the
+        park release accepts.
         """
         if self._storage is None:
             return
@@ -1808,37 +1540,16 @@ class WorkerPool:
     async def _maybe_rearm_session(self, session_id: str) -> None:
         """Realize a late queued steer, then re-arm a fresh SESSION claim lease.
 
-        Normal session-turn ``ReleaseOutcome`` values drop the lease
-        unconditionally (see ``primer.session.dispatch``), so instead of
-        keeping the old lease alive this re-upserts a brand-new one, once
-        release has actually dropped the old one -- calling upsert first would
-        just touch the (still held-by-us, about to be dropped) lease's priority
-        and be wiped out the instant release runs. Resume coordinators retain
-        the old lease for their continuation and therefore never call this
-        generic recovery for that release.
+        A normal turn's release drops the lease, so this upserts a new one only after that release (an upsert before it
+        would touch the lease being dropped). Resume coordinators keep their lease and never call this. A steer can
+        commit after the turn's last drain checkpoint read an empty queue, and a producer cancelled after its durable
+        commit cannot be the only recovery; the realization has its own exactly-once queue receipt and may arm the lease
+        itself. A turn flips ``turn_status`` to "running" and back to "idle" unless a wake set "claimable", so a
+        lingering "claimable" is a steer that landed during or just after the turn, or unanswered input found by the
+        completed-turn no-op path.
 
-        A pending steer can commit after the terminating turn's one drain
-        checkpoint read an empty queue but before that turn releases its
-        lease. Its producer normally nudges the same realization too, but a
-        producer cancelled after the durable queue commit cannot be the only
-        recovery. Once the old lease is gone, an idle RUNNING/WAITING row with
-        a queued head is safe to realize here. The realization owns its own
-        exact-once queue receipt and may itself arm the lease.
-
-        ``run_one_session_turn`` flips ``turn_status`` to "running"
-        unconditionally when a turn starts (whatever it was) and the turn's
-        cleanup returns it to "idle" unless a wake set "claimable"
-        meanwhile, so a lingering ``turn_status == "claimable"`` at this
-        point means a ``wake_session()`` steer landed during (or right
-        after) the turn that just released -- not a stale, already-serviced
-        signal -- or the completed-turn no-op path found an unanswered
-        input and set it (``_noop_if_turn_already_completed``).
-
-        No-ops when the session ended (a restart is required, and reset
-        clears turn_status itself) or is not RUNNING/WAITING (e.g.
-        PAUSED, or parked -- its own resume event re-arms it, not this
-        generic path, so re-arming here would race the resumable-park
-        dispatch above).
+        No-op when the session ended (a restart is required) or is not RUNNING/WAITING: a parked one is re-armed by its
+        resume event, and re-arming here would race the resumable-park dispatch.
         """
         if self._storage is None:
             return
@@ -1903,10 +1614,9 @@ class WorkerPool:
     async def _end_resume_failed(self, session_row: WorkspaceSession):
         """End the session of a resume whose handler raised an unclassified error, keeping its park.
 
-        Mirrors the turn's build-failure exit (dispatch.py) and the RunRefused arm above: a fixed ERROR
-        record + ``last_turn_error`` (no exception text), then the terminal ENDED/failed write. The
-        release keeps the park (``preserve_park``) instead of clearing it, so an operator sees what
-        the person answered and why the resume died, and the dropped lease stops the row churning.
+        Like the turn's build-failure exit: a fixed ERROR record and ``last_turn_error`` (no exception text), then
+        ENDED/failed. ``preserve_park`` keeps the person's answer for an operator, and the dropped lease stops the row
+        churning.
         """
         from primer.session.dispatch import record_turn_refusal
 
@@ -1925,21 +1635,20 @@ class WorkerPool:
         return ReleaseOutcome(success=False, drop_lease=True, preserve_park=True)
 
     async def _end_session(self, session, *, reason: str):
-        """Write a terminal ENDED status to the session row, announce it
-        (the session.ended event + the session:{id}:terminal publish, the
-        same announcement dispatch.py's terminal exits make) and return a
-        drop-lease outcome. Mirrors dispatch.py's cancel/end pattern so the
-        engine path ends sessions without the scheduler. Only the transcript
-        record a full terminal would add is skipped here: a webhook hold or
-        a session.ended subscriber must not wait on an end this method makes
-        (review 2026-11-23, K1 round 2)."""
+        """Write a terminal ENDED status, announce it (``session.ended`` and the terminal publish, as dispatch.py's
+        exits do) and return a drop-lease outcome.
+
+        Only the transcript record a full terminal would add is skipped: webhook holds and ``session.ended`` subscribers
+        must not wait on an end made here.
+        """
         from primer.int.claim import ReleaseOutcome
 
         storage = self._storage.get_storage(WorkspaceSession)
         fresh = await storage.get(session.id)
         if fresh is not None:
-            # ONE field-scoped write of the end, fenced on the row not being ENDED already (the first terminal reason wins), never the whole
-            # row read above: a wake on another process may have reserved a seq or armed a turn since (audit G7-03, review M5).
+            # ONE field-scoped write of the end, fenced on the row not being ENDED already (the first terminal reason
+            # wins), never the whole row read above: a wake on another process may have reserved a seq or armed a turn
+            # since.
             ended_row = None
             try:
                 ended_row = await storage.patch_if(
@@ -1954,16 +1663,9 @@ class WorkerPool:
             except NotFoundError:
                 pass
             if ended_row is not None:
-                # K1 carry (review 2026-11-23): this write is a TERMINAL end, so it
-                # announces itself the way dispatch.py's terminal exits do - the
-                # durable session.ended and the session:{id}:terminal publish a
-                # webhook hold waits on. Before the fix a row ended here
-                # (the preempt-cancel and failed-resume exits) announced nothing, so
-                # webhook holds waited on the terminal event until their cap and
-                # session.ended subscribers never fired. Advisory on purpose, like
-                # _publish_terminal itself: a failed publish never fails the end it
-                # reports. Only the transcript record write this path skips is the
-                # one _end_cancelled_at_claim's full terminal would have added.
+                # This write is a TERMINAL end, so announce it like dispatch.py's exits: the durable ``session.ended``
+                # and the ``session:{id}:terminal`` publish a webhook hold waits on. Advisory, like _publish_terminal: a
+                # failed publish never fails the end it reports.
                 try:
                     # The pool holds every ref _publish_terminal reads (the recorder's
                     # storage + bus, the claim engine); the turn-only fields it never
@@ -2004,20 +1706,9 @@ class WorkerPool:
                 event_bus=self._event_bus,
             )
         else:
-            # 01a08bf0: "vanished because something else already ended it"
-            # and "vanished unexpectedly" are genuinely indistinguishable
-            # here -- fresh is None carries no reason. success=True is left
-            # as-is deliberately rather than hardened, because it is
-            # observably inert: SessionClaimAdapter.on_release does its OWN
-            # independent re-fetch of this row and returns immediately if
-            # that ALSO finds nothing (its first read of the row), so a
-            # genuinely-gone row never reaches the
-            # outcome.success branch that would otherwise write a terminal
-            # error record or bump turn_no. This is a COINCIDENTAL property
-            # of on_release's re-check, not a designed guarantee -- see
-            # test_end_session_vanished_row_mislabel_is_inert_via_on_release_recheck
-            # in tests/worker/test_pool.py, which would need updating if
-            # on_release's re-check ever changes.
+            # A vanished row cannot be told from one ended elsewhere (``fresh`` is None either way). success=True is
+            # inert: ``SessionClaimAdapter.on_release`` re-reads the row and returns at once if it is gone, so no ERROR
+            # record or turn_no bump lands. That is a coincidence of on_release, not a guarantee.
             logger.warning(
                 "end_session: row %s vanished before terminal write (reason=%r)",
                 session.id, reason,
@@ -2027,19 +1718,18 @@ class WorkerPool:
         return ReleaseOutcome(success=True, drop_lease=True)
 
     async def _pause_session(self, session):
-        """Write a PAUSED status to a resumable session and return a
-        park-preserving outcome. Mirrors _end_session, but keeps the park:
-        preserve_park=True tells on_release to leave parked_status (still
-        'resumable') and parked_state untouched, so a later /resume re-arms
-        the lease and replays the hook. It does not leave turn_no alone: on
-        a successful release the adapter's preserve-park branch still bumps
-        turn_no and stamps last_turn_at (SessionClaimAdapter.on_release)."""
+        """Write a PAUSED status to a resumable session and keep the park.
+
+        ``preserve_park=True`` tells ``on_release`` to leave ``parked_status`` and ``parked_state`` untouched, so a
+        later /resume re-arms the lease and replays the hook. A successful release still bumps ``turn_no`` and stamps
+        ``last_turn_at``.
+        """
         from primer.int.claim import ReleaseOutcome
 
         storage = self._storage.get_storage(WorkspaceSession)
         fresh = await storage.get(session.id)
         if fresh is not None:
-            # ONE field-scoped write, fenced on the row not having ENDED meanwhile (audit G7-03, review M5).
+            # ONE field-scoped write, fenced on the row not having ENDED meanwhile.
             try:
                 await storage.patch_if(
                     session.id, to_jsonable_python({"status": SessionStatus.PAUSED}), where={"status": NON_ENDED_STATUSES()},
@@ -2047,10 +1737,8 @@ class WorkerPool:
             except NotFoundError:
                 pass
         else:
-            # 01a08bf0: same reasoning as _end_session's vanished-row branch
-            # above -- success=True is left as-is; the re-fetch at the top of
-            # SessionClaimAdapter.on_release makes this inert today,
-            # coincidentally rather than by design.
+            # As for _end_session's vanished row above: success=True is left as-is; SessionClaimAdapter.on_release's
+            # re-fetch makes this inert today, coincidentally rather than by design.
             logger.warning(
                 "pause_session: row %s vanished before pause write", session.id,
             )
@@ -2080,10 +1768,9 @@ class WorkerPool:
         )
 
     async def _resume_engine_tool_wait(self, engine_lease, session):
-        """Resume a session parked on a tool_wait batch (Phase 3 stage
-        7a, 01a0518b). Routed here by ``_select_resume_handler`` -
-        never reaches ``session_resume_coordinator``, whose own
-        rehydration assumes a ``Yielded``-shaped park."""
+        """Resume a session parked on a tool_wait batch. Routed here by ``_select_resume_handler``: it never reaches
+        ``session_resume_coordinator``, whose rehydration assumes a ``Yielded``-shaped park.
+        """
         return await tool_wait_resume_coordinator.resume_engine_tool_wait(
             self, engine_lease, session,
         )
@@ -2165,33 +1852,18 @@ class WorkerPool:
         return await engine_handlers.run_engine_collection_sync(self, engine_lease)
 
     async def _cancel_loop(self) -> None:
-        """Drain cancel notifications. When a sid arrives that this worker
-        holds an active scope for, fire scope.cancel_once(reason). The reason
-        string is informational; the running turn inspects the Session row
-        to determine cancel-vs-pause routing.
+        """Drain cancel notifications and fire ``scope.cancel_once`` for a session this worker is running; the turn
+        reads the row to tell cancel from pause.
 
-        ``cancel_once``, not ``cancel``: a second cancel (a double-clicked
-        Cancel sends two NOTIFYs) landing while the session handler is still
-        converging the preempted session to ENDED would skip that convergence
-        and strand the session (see :class:`_CancelScope`).
-
-        NOTIFY is not durable, so this loop alone can miss a cancel (while the
-        watcher reconnects, or while a dead connection has not been detected
-        yet); :meth:`_cancel_reconcile_loop` is the safety net for those.
-
-        Restart-on-failure pattern mirrors :meth:`_notify_loop`.
+        ``cancel_once``, not ``cancel``: a double-clicked Cancel sends two NOTIFYs, and a second cancel while the
+        handler is still ending the session would skip that and strand it. NOTIFY is not durable, so
+        :meth:`_cancel_reconcile_loop` is the safety net. Restarts on failure like :meth:`_notify_loop`.
         """
         backoff = 1.0
         while not self._keepalive_over():
             try:
-                # aclosing: the early return below (or any other exit from
-                # the loop body) would otherwise abandon a SUSPENDED async
-                # generator. CPython's async-generator finalizer would still
-                # close it on the next loop iteration once nothing references
-                # it, so the scheduler's pooled LISTEN connection is released
-                # either way; aclosing makes that release deterministic and
-                # inline instead of one loop tick late, and does not depend
-                # on refcount-driven finalization.
+                # aclosing: the early return would leave a SUSPENDED async generator; this closes it, and releases the
+                # pooled LISTEN connection, inline instead of a loop tick late.
                 async with contextlib.aclosing(self._cancel_iter()) as cancel_iter:
                     async for sid in cancel_iter:
                         scope = self._active_scopes.get((ClaimKind.SESSION, sid))
@@ -2213,7 +1885,7 @@ class WorkerPool:
                 backoff = min(backoff * 2, 30.0)
             else:
                 # Generator exited cleanly. Yield to the event loop before
-                # restarting — prevents a tight spin when the scheduler's
+                # restarting: prevents a tight spin when the scheduler's
                 # cancel generator immediately exits (e.g. in tests where
                 # no session cancellations are expected).
                 backoff = 1.0
@@ -2237,23 +1909,12 @@ class WorkerPool:
     async def _reconcile_cancels(self) -> int:
         """Cancel running sessions whose row says a cancel is pending.
 
-        ``cancel_session`` records ``cancel_requested`` on the session row and
-        then sends a ``session_cancel`` NOTIFY, which is what lets
-        :meth:`_cancel_loop` hard-preempt a turn blocked in a long LLM or tool
-        call. The NOTIFY can be lost (the watcher is reconnecting, a half-open
-        connection has not been detected yet, startup before the first LISTEN),
-        and then the API answered 200 while the turn kept running until it next
-        yielded an event. The row is the truth, so this re-reads it for every
-        SESSION scope this worker holds. It is idempotent, so a cancel that
-        arrives both ways is cancelled once (``cancel_once``).
-
-        Only ``cancel_requested`` is checked: that is the one flag
-        ``cancel_session`` signals through the NOTIFY. Interrupt (Stop) never had
-        this path. Returns how many scopes it cancelled. A storage error for one
-        session is logged and skipped; it never propagates. The rows of every
-        pending scope come from ONE ``id IN`` read per interval (never one read
-        per scope); a batch that fails falls back to the per-scope reads, so one
-        bad session still costs only itself.
+        ``cancel_session`` writes ``cancel_requested`` and then sends a ``session_cancel`` NOTIFY, which can be lost (a
+        reconnecting watcher, a half-open connection, startup before the first LISTEN). The row is the truth, so re-read
+        it for every SESSION scope held here; ``cancel_once`` makes a cancel that arrives both ways fire once. Only
+        ``cancel_requested`` is checked: Interrupt (Stop) never had this path. Returns how many scopes it cancelled.
+        Rows come from ONE ``id IN`` read per interval, falling back to per-scope reads if it fails; a storage error for
+        one session is logged and skipped, never propagated.
         """
         pending = [
             (sid, scope)
@@ -2299,12 +1960,9 @@ class WorkerPool:
     async def _cancel_reconcile_loop(self) -> None:
         """Run :meth:`_reconcile_cancels` every ``heartbeat_interval_seconds``.
 
-        Its own task, not a step of :meth:`_heartbeat_loop`: the row read can
-        block up to the pool's ``command_timeout`` (30s), which inside the
-        heartbeat loop would delay lease heartbeats past the lease TTL and cost
-        leases. The cadence deliberately follows the heartbeat interval (no
-        separate setting), so a cancel whose NOTIFY was lost is preempted within
-        about that long, whichever way it was lost.
+        Its own task, not a step of :meth:`_heartbeat_loop`: the row read can block up to the pool's ``command_timeout``
+        (30 s), which would delay lease heartbeats past the TTL. A cancel whose NOTIFY was lost is preempted within
+        about one interval.
         """
         try:
             while not self._keepalive_over():

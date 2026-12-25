@@ -1,83 +1,10 @@
-"""Tool-wait batch resume coordinator for the worker pool.
+"""Resume coordinator for a session parked on a round of tool jobs (``parked_state.kind == "tool_wait"``), the sibling
+of :mod:`primer.worker.session_resume_coordinator`, whose rehydration assumes a ``Yielded`` blob.
 
-Phase 3 stage 7a (docs/superpowers/2026-08-29-phase3-execution-topology-design.md,
-01a0518b). The sibling of :mod:`primer.worker.session_resume_coordinator`
-for a session parked on a batch of independently-claimed
-``ToolCallTask``s (``parked_state.kind == "tool_wait"``) instead of a
-single ``Yielded`` yield. Routed here by
-:meth:`primer.worker.pool.WorkerPool._select_resume_handler`, which
-peeks the park kind BEFORE ``session_resume_coordinator`` is ever
-entered — that module's own rehydration assumes a ``Yielded``-shaped
-blob and must stay untouched by this arc (see its own tripwire).
-
-Two things wake a parked round: the last job ending (its ``on_release``
-re-arms the session's lease) and a reply to a job
-that waits. So the resume first hands stored replies to their jobs
-(``primer.session.task_gates.forward_task_wakes``) and, while a job is
-still open, parks the round again. Once all have ended it is a pure
-read-and-materialize step, NOT re-execution:
-
-1. Read every sibling task by id — the ids come straight from the
-   ``ToolWaitParkedState`` blob (``outstanding_task_ids`` +
-   ``notifying_task_ids``), not a live ``(session_id, turn_no)`` storage
-   query (see that dataclass's own docstring for why direct-id lookup
-   was chosen over a predicate query for this first cut).
-2. Assemble the SAME ``[assistant_tool_use_msg, tool-role Message(N
-   ToolResultParts)]`` shape :func:`primer.agent.loop._dispatch_tool_calls`
-   already builds for the in-process case, from each sibling's
-   ``result_state`` — order-independent (ruling: the original design's
-   own "order-independent result assembly" goal), since every
-   ``ToolResultPart`` carries its own ``id`` and adapters pair by id,
-   not position.
-3. Append that delta via the same persistence seam
-   ``session_resume_coordinator.inject_resume_and_continue`` uses
-   (single in-process writer, existing lock — the persist-and-handoff
-   finding: no new writer concurrency, the atomic-seq question does
-   not apply here).
-4. Publish the tick, release with ``drop_lease=False`` — the SAME
-   "next claim runs an ordinary turn" handoff the session-level resume
-   already uses; no special "continue the turn" call is needed.
-
-Gated-then-resumed siblings write ``ToolApprovalRecord`` in the claim
-executor immediately before it consumes the validated resolution receipt.
-The write is best-effort and deduplicated by the gate event key plus occurrence
-token; this coordinator remains a pure terminal-result materializer and never
-replays that audit side effect.
-
-REQUIRED INVARIANT FOR THE CLAIM-BASED TOOL-CALL WORKER (design note,
-01a0518b review, pinned before that worker existed; it now exists at
-``primer.worker.engine_handlers.run_engine_tool_call`` and applies this
-invariant through ``primer.session.tool_wait_batches.task_is_live_for_session``,
-shared with its own boot sweep so the two cannot drift):
-``primer.session.dispatch``'s crash-retry doctrine
-(``_create_tool_call_task_idempotent``) only covers a BYTE-IDENTICAL
-replay — the crashed attempt's re-run mints the same scoped ids
-because the LLM re-emits the same tool calls in the same order. LLM
-non-determinism means this is not guaranteed: a re-run can legitimately
-emit a DIFFERENT batch, in which case the crashed attempt's own
-QUEUED ``ToolCallTask`` rows (+ their claim-engine leases) never get
-referenced by the NEW attempt's park at all — they become orphans, a
-different failure mode from the mismatch case
-``_create_tool_call_task_idempotent`` already raises loudly on (that
-one fires when a NEW id collides with an old one under a different
-record_seq; an orphan is the reverse — an OLD id nothing ever
-references again). This coordinator's own read-by-id-from-the-blob
-design makes it immune (an orphaned id simply never appears in
-``outstanding_task_ids``/``notifying_task_ids`` here), but the
-claim-based worker that claims and executes QUEUED
-``ToolCallTask`` rows is NOT immune by construction (and is not
-immune today either, which is why the invariant below is enforced in
-its step 1, not assumed): it must not blindly execute whatever it
-dequeues:
-
-    Before executing a claimed ``ToolCallTask``, the worker MUST
-    verify the task's id is still referenced by the OWNING session's
-    live ``tool_wait`` ``parked_state`` (or an equivalent liveness
-    check). An id that is no longer referenced is an orphan from a
-    since-abandoned turn attempt — mark it terminal/orphaned (never
-    QUEUED again) and never execute its tool call. Executing an
-    orphan means running a tool call the session never actually
-    committed to for its CURRENT turn.
+The last job ending and a reply to a waiting job both wake it: it hands stored replies to their jobs and parks again
+while one is open; once all have ended it assembles the results from the rows, never re-executing. A job worker MUST
+check that the owning session's live park still lists a claimed task (a retried turn can orphan rows) and never execute
+one that is not (``task_is_live_for_session``).
 """
 
 from __future__ import annotations
@@ -116,29 +43,11 @@ def _result_part_for(task: "ToolCallTask") -> "Any":
 async def resolve_ready_graph_tool_waits(
     task_storage, pending_tool_waits: "list[dict]",
 ) -> "tuple[dict[str, list], dict[str, list[ToolCallTask]]]":
-    """Check readiness PER NODE for a graph checkpoint's co-pending
-    tool_wait batches (01a0518b boundary d, graph third-list).
+    """Readiness PER NODE for a graph checkpoint's co-pending tool_wait batches, used by both graph resume paths: a
+    human reply says nothing about them.
 
-    Shared by BOTH graph resume entry points: :func:`resume_graph_tool_wait`
-    (the PURE case, no co-pending human gate) and
-    :func:`primer.worker.graph_resume_coordinator.resume_graph_engine`
-    (the MIXED case - a human gate answered while a tool_wait batch was
-    ALSO co-pending; that gate's own reply carries no information about
-    tool_wait readiness at all, so the classic resume must independently
-    re-check every co-pending batch on each drain cycle rather than
-    assume none are ready).
-
-    An entry with EVERY one of its ``outstanding_task_ids`` +
-    ``notifying_results`` ids terminal (``DONE``/``FAILED``) is ready;
-    a missing id or one still in flight leaves that node OUT of the
-    returned dicts entirely (the caller's own ``_pending_tool_waits``
-    keeps it pending for a later drain - partial wake, see
-    ``resume_from_checkpoint``'s own ``resolved_tool_wait`` docstring).
-
-    Returns ``(node_id -> ToolResultPart list, node_id -> ToolCallTask
-    list)`` - the first for injection (``resume_from_checkpoint``'s
-    ``resolved_tool_wait`` param), the second for the caller's own
-    TOOL_RESULT persistence write. Both empty when nothing is ready yet.
+    A node is ready only when every one of its task ids is terminal; a missing or running one leaves it out, so it stays
+    pending for a later drain. Returns ``(node_id -> ToolResultPart list, node_id -> ToolCallTask list)``.
     """
     from primer.model.chat import ToolResultPart
     from primer.model.tool_call_task import ToolCallTaskState
@@ -185,14 +94,8 @@ async def resolve_ready_graph_tool_waits(
 async def resume_engine_tool_wait(
     pool: "WorkerPool", engine_lease: "ClaimLease", session: "WorkspaceSession",
 ):
-    """Drive a tool_wait-parked session's batch to conclusion.
-
-    Hands stored replies to their jobs, then parks again while a job is
-    open and otherwise gives the results to the turn (see module
-    docstring). Fails the session (ENDED/failed) on any structural
-    surprise (a missing task row or a persist failure), mirroring
-    ``session_resume_coordinator.resume_engine_session``'s own
-    fail-closed posture.
+    """Drive a tool_wait-parked session's batch to conclusion: hand stored replies to their jobs, park again while one
+    is open, else give the results to the turn. A missing task row or a persist failure ends the session ``failed``.
     """
     from primer.int.claim import ReleaseOutcome
     from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
@@ -207,15 +110,8 @@ async def resume_engine_tool_wait(
     handed = await forward_task_wakes(session, task_storage, engine=pool._engine)
 
     if parked.graph_checkpoint is not None:
-        # 01a0518b boundary d: a graph-bound park's flattened
-        # outstanding_task_ids/notifying_task_ids span EVERY co-pending
-        # node's batch (see _build_pending_tool_wait_park) - "every
-        # sibling is terminal by construction" does NOT hold here the way
-        # it does for the agent-only path below: a fan-out sibling node's
-        # last-task wake can fire while a DIFFERENT node's batch is still
-        # mid-flight (partial wake). Route to the dedicated graph
-        # coordinator, which checks readiness PER NODE from
-        # graph_checkpoint['pending_tool_waits'] instead.
+        # A graph park's flattened ids span EVERY co-pending node's batch, and one node's last job can wake it while
+        # another's is still running, so the graph coordinator checks readiness per node.
         return await resume_graph_tool_wait(pool, session, parked, handed=handed)
 
     tasks = await _batch_tasks(task_storage, parked, sid)
@@ -318,9 +214,9 @@ async def _give_results_to_turn(
         Message.model_validate(m) for m in parked.llm_messages
     ]
     tool_result_msg = Message(role="tool", parts=result_parts)
-    # The parked turn's queued soft-compaction edits and live numbering (compaction controls,
-    # review P1): this executor is fresh, so they come back to it before its commit interleaves
-    # the records with the turn's messages. Absent on a park written before the field existed.
+    # The parked turn's queued soft-compaction edits and live numbering: this executor is fresh, so they come back to it
+    # before its commit interleaves the records with the turn's messages. Absent on a park written before the field
+    # existed.
     restore = getattr(executor, "restore_soft_park_state", None)
     if callable(restore):
         restore(getattr(parked, "soft_state", None))
@@ -344,29 +240,12 @@ async def resume_graph_tool_wait(
     pool: "WorkerPool", session: "WorkspaceSession", parked: "ToolWaitParkedState",
     *, handed: frozenset[str] = frozenset(),
 ):
-    """Graph-bound sibling of :func:`resume_engine_tool_wait`'s agent-only
-    path (01a0518b boundary d, graph third-list).
+    """Graph-bound sibling of :func:`resume_engine_tool_wait`.
 
-    Readiness is checked PER NODE from ``parked.graph_checkpoint[
-    'pending_tool_waits']`` (never the flattened
-    ``outstanding_task_ids``/``notifying_task_ids`` fields, which
-    conflate every co-pending node's ids into one list) - a fan-out
-    sibling node's last-task wake can fire while a DIFFERENT node's batch
-    is still mid-flight, so "every pending entry is ready" is not a valid
-    assumption here the way it is for the agent-only path. With no node
-    ready (a reply to a job woke the session) the round is parked again;
-    a missing task row fails the session, mirroring
-    ``resume_engine_tool_wait``'s own fail-closed posture.
-
-    Delegates the actual injection + superstep continuation to
-    ``primer.worker.graph_resume.resume_graph_from_checkpoint`` (the
-    SAME driver the classic ToolCall-approval graph resume uses) via its
-    ``resolved_tool_wait`` parameter - deliberately NOT
-    ``primer.worker.graph_resume_coordinator.resume_graph_engine``
-    itself, whose nested-yield-continuation / approval-record / rejection
-    machinery has nothing to do with a tool_wait batch (no approval
-    decision to classify here, just "inject already-computed tool
-    results into ready node(s) and continue").
+    Readiness is per node from ``graph_checkpoint['pending_tool_waits']``, never the flattened id lists. With no node
+    ready (a reply to a job woke the session) the round is parked again; a missing task row fails the session. Injection
+    goes through ``resume_graph_from_checkpoint``, not ``resume_graph_engine``: there is no approval decision to
+    classify here.
     """
     from primer.model.tool_call_task import ToolCallTask
     from primer.session.task_gates import park_again
@@ -404,8 +283,8 @@ async def resume_graph_tool_wait(
     try:
         executor_or_driver = await pool._build_graph_executor(session, workspace)
     except RunRefused as refused:
-        # The creator can no longer run it (G6-6): a warning, not a fault, and the transcript and the row say why in fixed words before the
-        # graph ends failed (review of #853, N5).
+        # The creator can no longer run it: a warning, not a fault, and the transcript and row say why in fixed words
+        # before the graph ends failed.
         logger.warning("resume: graph session %s does not run: %s; ending failed", sid, refused)
         await _record_refused_run(pool, session, refused)
         return await end_graph(pool, session, reason="failed")
@@ -473,50 +352,11 @@ async def persist_resume_tool_result_records(
     pool: "WorkerPool", session: "WorkspaceSession", tasks: "list[ToolCallTask]",
     *, node_id_by_task_id: "dict[str, str] | None" = None,
 ) -> None:
-    """Write the modern TOOL_RESULT counterpart for every resumed task that has none.
+    """Write the TOOL_RESULT record for every resumed task that has none (a job normally writes its own). Best effort.
 
-    A job writes its own record when its call ends, so what is left for here is a call that failed before it was made, one
-    ended by a Stop, one whose worker stopped, and one whose record could not be written.
-
-    Batch-shaped sibling of ``session_resume_coordinator.
-    _persist_resume_tool_result_record`` — same reasoning (secondary,
-    display-side record; the turn's continuation already stands on
-    ``inject_resume_messages`` having succeeded), extended to write one
-    record per sibling task instead of one for a single park.
-    Best-effort: a write failure here is logged and swallowed, exactly
-    as the single-task version does.
-
-    What each record holds is read from the TASK, never from the part the model was shown. The result is
-    ``task.result_state or {}``; ``output`` is its ``output`` and ``error`` is its ``error``, and each falls back
-    (to ``task.last_error``, which may be ``None``, and to ``task.state == "failed"``) only when the KEY is absent,
-    so ``{"output": None}`` stays ``None``. A task whose ``result_state`` is ``None`` is shown to the model as a
-    synthesised part, ``output=last_error or "tool call failed"`` and ``error=True``, whatever its state (the model
-    path tests ``is not None``, so an empty ``{}`` is not synthesised there, while the ``or {}`` above treats it like
-    ``None``). A FAILED one is
-    recorded as ``output=last_error`` and ``error=True``: the two agree on the cause but not necessarily on the text.
-    A DONE one is recorded as ``output=last_error`` and ``error=False``: the record says it succeeded where the
-    model was told it failed.
-
-    ``node_id_by_task_id`` (01a0518b boundary d): the graph-bound caller's
-    task-id -> owning-node-id map, so each record carries ``node_id``
-    like the classic graph resume's own
-    ``persist_resume_tool_result_record_for_graph`` does. ``None`` for
-    the agent-only caller (no node concept), which leaves every record's
-    ``node_id`` unset, byte-identical to before this parameter existed.
-
-    7a gate review (verdict item C): seeds the writer from a FRESH
-    storage read of ``last_seq``, never the ``session`` object threaded
-    down the call chain - for a graph-bound caller, ``resume_graph_from_
-    checkpoint``'s own resume-drain tap (``_ResumeDrainTap``) may ALREADY
-    have advanced ``last_seq`` in storage by the time this runs
-    (streaming the resumed node's own continuation), and this function
-    is always called AFTER that drain returns. Trusting the stale
-    parameter would start this writer's own counter behind the drain's,
-    producing either a seq collision (two records claiming the same
-    seq) or a gap, depending on write-order luck. Uses the SAME shared
-    ``fresh_session_row_and_last_seq`` helper ``_ResumeDrainTap.create``
-    does for the exact same hazard, one call earlier in the same chain
-    (extracted after a third call site missed this pattern - R2-3).
+    Each record is read from the TASK, not from the part the model was shown: with no ``result_state``, a DONE task's
+    record reads as success where the model was told it failed. ``node_id_by_task_id`` tags graph records. Seeded from a
+    FRESH ``last_seq``, because a graph drain may have advanced it and a stale one collides or gaps the seqs.
     """
     if pool._storage is None:
         return
@@ -559,9 +399,9 @@ async def persist_resume_tool_result_records(
                 created_at=datetime.now(timezone.utc),
             ))
         await writer.flush()
-        # ONE field-scoped write: advance last_seq only (GR-5). The whole-row update from the
-        # pre-append read wrote back whatever a concurrent writer committed during the append
-        # (a Cancel, a steer) to its old value, and regressed last_seq below the steer's seq.
+        # ONE field-scoped write: advance last_seq only. A whole-row update from the pre-append read wrote back whatever
+        # a concurrent writer committed during the append (a Cancel, a steer) and regressed last_seq below the steer's
+        # seq.
         await advance_last_seq(pool._storage.get_storage(WorkspaceSession), session.id, new_seq)
         if pool._event_bus is not None:
             try:

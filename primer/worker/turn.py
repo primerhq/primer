@@ -9,29 +9,13 @@ from primer.model.except_ import TransientError
 
 
 class _CancelScope:
-    """Anchors the current asyncio task so an external caller can cancel it.
+    """Anchors the current asyncio task so an external caller can cancel it: ``async with scope:`` then
+    ``scope.cancel(msg)``.
 
-    Usage::
-
-        scope = _CancelScope()
-        async with scope:
-            await something_long()
-        # elsewhere:
-        scope.cancel("user_pause")
-
-    The cancellation propagates through the awaitable chain via
-    :class:`asyncio.CancelledError`. ``msg`` is best-effort: passed to
-    ``Task.cancel`` on Python 3.9+; silently dropped on older versions
-    (primer targets 3.12 so this fallback is defensive).
-
-    :meth:`cancel` is UNCONDITIONAL: every call delivers another cancel. That is
-    what the forced paths need (a lease lost mid-turn, the drain timeout aborting
-    a turn stuck unwinding). A USER cancel must use :meth:`cancel_once` instead: a
-    second cancel arriving while the session handler is still converging a
-    preempted session to ENDED lands inside its ``except CancelledError`` block
-    (which awaits storage), skips the convergence, and leaves the session RUNNING
-    with its lease dropped. A double-clicked Cancel, or a NOTIFY plus the row
-    reconciler both reporting the same cancel, would otherwise do exactly that.
+    :meth:`cancel` is UNCONDITIONAL: every call delivers another cancel, for the forced paths (a lost lease, the drain
+    timeout). A USER cancel must use :meth:`cancel_once`: a second cancel while the session handler converges to ENDED
+    lands in its ``except CancelledError`` block, skips the convergence, and leaves the session RUNNING with its lease
+    dropped.
     """
 
     def __init__(self) -> None:
@@ -52,14 +36,11 @@ class _CancelScope:
     def mark_lease_returned(self) -> None:
         """Record that the execution is handing its lease back.
 
-        From here the execution has nothing left for a LOST-LEASE verdict to preempt: its work is
-        done and what remains is the release itself and whatever the handler does after it (the
-        session handler re-arms a queued steer). The heartbeat loop decides "lost" from a round trip
-        that left BEFORE the release, so it can report the key lost for the very lease the execution
-        just gave back, and a cancel delivered then lands in that tail and strands what it was
-        finishing. The loop therefore does not cancel a scope that has this mark. Only that verdict
-        is skipped: :meth:`cancel` itself stays unconditional, so the drain timeout can still abort
-        a release that hangs."""
+        The heartbeat loop must not cancel a scope with this mark: it can report the key lost for the lease the
+        execution just gave back, and a cancel then strands what the handler does after the release (re-arming a queued
+        steer). Only that verdict is skipped: :meth:`cancel` stays unconditional, so the drain timeout can still abort a
+        release that hangs.
+        """
         self.lease_returned = True
 
     def cancel(self, reason: str) -> None:
@@ -90,9 +71,9 @@ def classify_exception(
 ) -> Literal["transient", "cancelled", "fatal"]:
     """Classify a worker-loop exception for the retry decision.
 
-    * ``cancelled``: ``asyncio.CancelledError`` — pause / cancel arrived.
-    * ``transient``: ``TransientError`` — retryable adapter failure.
-    * ``fatal``:     anything else — end the session as failed.
+    * ``cancelled``: ``asyncio.CancelledError`` (pause / cancel arrived).
+    * ``transient``: ``TransientError`` (retryable adapter failure).
+    * ``fatal``:     anything else; end the session as failed.
     """
     if isinstance(exc, asyncio.CancelledError):
         return "cancelled"

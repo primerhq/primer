@@ -1,31 +1,9 @@
-"""Pure continuation-walk for the unified nested-yield resume flow.
+"""Pure continuation walk for resuming a nested yield.
 
-When a yield (an approval gate or a yielding tool) is raised inside a
-*nested* invocation, the worker parks the whole chain of in-flight callers
-as a :mod:`primer.worker.frames` stack plus a leaf yield. On resume, this
-module owns the **pure walk** that:
-
-1. lets the innermost frame resolve its OWN leaf polymorphically
-   (:meth:`primer.worker.frames.AgentFrame.resume_leaf` via ``apply_leaf``,
-   :meth:`primer.worker.frames.GraphFrame.resume_leaf` via the child graph's
-   own resume), then
-2. unwinds the rest of the frame stack innermost -> outermost, threading each
-   frame's completed result up into its parent as the resolved child result.
-
-The walk produces exactly one of two outcomes:
-
-* :class:`Deliver` - the chain finished cleanly; its single
-  ``tool_result`` is the value the *session's* pending tool call resolves
-  to (the worker injects it and re-runs the session turn).
-* :class:`Repark` - a frame (or the leaf re-dispatch) raised a fresh
-  yield mid-unwind; the worker must re-park with the reconstructed frame
-  stack + new leaf.
-
-This module is deliberately I/O-free and pool-free: it takes the frames,
-the leaf, the resume payload, and a small :class:`InvocationServices`
-bundle of callables (bound to real implementations by the pool wiring in
-Task 3.3b). The frames themselves reach those callables via
-``services.<name>(...)``.
+On resume the innermost frame resolves its own leaf, then the walk unwinds the stack innermost to outermost, each
+frame's result going into its parent: :class:`Deliver` when the chain finishes (the value of the session's pending call)
+or :class:`Repark` on a fresh yield. Deliberately I/O-free and pool-free: real work is reached through
+:class:`InvocationServices`.
 """
 
 from __future__ import annotations
@@ -46,43 +24,12 @@ from primer.model.chat import ToolResultPart
 
 @dataclass
 class InvocationServices:
-    """Callables the frames need to rehydrate + drive nested invocations.
+    """Callables the frames need to rehydrate and drive nested invocations, so the pure walk needs no pool or storage.
 
-    A thin carrier so the pure walk (and the frames it drives) can reach the
-    real rehydration/resume implementations without importing pool/storage.
-    Task 3.3b binds these to concrete implementations; the walk only ever
-    calls them as ``services.<name>(...)``.
-
-    Attributes
-    ----------
-    build_subagent_toolmanager
-        Build a tool manager for a subagent from its
-        :class:`~primer.worker.frames.AgentResumeContext` (used by
-        :func:`~primer.worker.frames.apply_leaf` to re-dispatch an approved
-        gated tool).
-    resume_subagent
-        Rehydrate + re-run a parked subagent turn with a resolved child
-        result; returns the subagent's final text or re-raises
-        :class:`~primer.model.yield_.YieldToWorker`.
-    resolve_graph
-        Resolve a graph id to its graph definition.
-    build_child_graph_executor
-        Build a child graph executor from a resolved graph + child
-        graph-session id, for resuming a parked :class:`GraphFrame`.
-    graph_agent_tool_result
-        Compute the ``agent_tool_result`` Message an agent-node leaf inside a
-        child graph continues from (from the child checkpoint + tool_call_id +
-        raw payload), or ``None`` for approval/verdict leaves. Used by
-        :meth:`~primer.worker.frames.GraphFrame.resume_leaf`.
-    session_id
-        The session being resumed, for the ``ResumeContext`` a value-yielding
-        ``tool_call`` node inside a child graph hands its resume hook. Used by
-        :meth:`~primer.worker.frames.GraphFrame.resume_leaf`. ``None`` for a
-        bundle built without a session.
-    resolve_provider
-        The provider registry's ``get_toolset``, for the same context (a python
-        toolset's hook reaches its provider through it). ``None`` where the
-        worker has no registry.
+    ``graph_agent_tool_result`` computes the Message an agent-node leaf in a child graph continues from, ``None`` for
+    approval and verdict leaves. ``session_id`` is for the ``ResumeContext`` of a value-yielding ``tool_call`` node in a
+    child graph (``None`` without a session); ``resolve_provider`` is the registry's ``get_toolset`` for the same
+    context (``None`` without a registry).
     """
 
     build_subagent_toolmanager: Callable[..., Any]
@@ -139,28 +86,13 @@ async def resume_continuation(
     gate_id: str | None = None,
     leaf_tool_call_id: str | None = None,
 ) -> Deliver | Repark:
-    """Resolve ``leaf`` at the innermost frame, then unwind the stack.
+    """Resolve ``leaf`` at the innermost frame, then unwind the stack. ``frames`` MUST be non-empty.
 
-    ``frames`` MUST be non-empty (the worker resolves the empty-frames case -
-    a session that yielded directly with no nesting - via its own path; this
-    walk only handles nested continuations).
-
-    Returns :class:`Deliver` when the whole chain completes, or
-    :class:`Repark` when the leaf re-dispatch or any frame's resume raises a
-    fresh yield mid-unwind. On a mid-unwind repark the reconstructed stack
-    keeps the frames *outer* of the reparking frame and appends the new
-    yield's own nested stack (``ny.frames``); the new leaf is ``ny.yielded``.
-
-    ``fired_key`` is the event key the reply FIRED (the parked row's ``resume_event_key``). An agent session parked on an ``invoke_graph`` child offers every
-    pending gate of the child, but ``leaf`` is the child's PRIMARY projection, so a reply for a non-primary sibling must select the entry it names, not the
-    leaf (C-033 round 3, ticket 01a11fc6-0cce). A frame whose leaf is exact (an agent frame) ignores it.
-
-    ``gate_id`` is the gate the decision named, read from the RAW wake (the ``payload`` here is the classified one, whose ``__yield_gate_id__`` is stripped). A child graph's sibling gates can share the key and
-    a gated inner call runs with the approval bypassed, so the child resumes only the entry of that gate (security review of #724, round 3, B1-r2a). It is handed on only when there is one.
-
-    ``leaf_tool_call_id`` is the exact pending call the parked leaf belongs to.
-    It differs from an :class:`~primer.worker.frames.AgentFrame`'s own
-    ``tool_call_id``, which names the parent's ``invoke_agent`` call.
+    ``fired_key`` is the event key the reply FIRED (``resume_event_key``): ``leaf`` is a child graph's PRIMARY gate, so
+    a reply for a non-primary sibling must select the entry it names. ``gate_id`` is read from the RAW wake; sibling
+    gates can share the key and a gated inner call runs with the approval bypassed, so the child resumes only that
+    gate's entry. ``leaf_tool_call_id`` is the pending call of the leaf (an agent frame's ``tool_call_id`` names the
+    parent's call).
     """
     assert frames, "resume_continuation requires a non-empty frame stack"
 
@@ -209,10 +141,8 @@ async def resume_pending_agent_yield(
 ) -> Deliver | Repark:
     """Resume the nested continuation carried by one graph agent entry.
 
-    Graph sessions and invoked child graphs persist the same
-    ``pending_agent_yields`` shape.  Keeping its frame/leaf decoding and walk
-    in one helper prevents the child-graph path from bypassing the nested
-    subagent before it resumes the graph node.
+    Graph sessions and invoked child graphs persist the same ``pending_agent_yields`` shape; one helper keeps the
+    child-graph path from bypassing the nested subagent before it resumes the graph node.
     """
     from primer.model.yield_ import Yielded
     from primer.worker.frames import frames_from_jsonable
@@ -240,10 +170,8 @@ def checkpoint_with_reparked_agent_yield(
 ) -> dict[str, Any]:
     """Return ``checkpoint`` with ``entry`` advanced to ``outcome``.
 
-    The graph itself has not advanced when the nested continuation re-yields;
-    only the selected pending entry's frame stack, leaf and wait metadata do.
-    Matching by node plus the old event key preserves sibling selection when
-    provider call ids collide.
+    The graph has not advanced when the nested continuation re-yields: only that entry's frame stack, leaf and wait
+    metadata change. Matching by node plus the old event key keeps sibling selection when provider call ids collide.
     """
     from primer.model.yield_ import wait_deadline
     from primer.worker.frames import frames_to_jsonable
