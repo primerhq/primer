@@ -24,7 +24,6 @@ import asyncio
 import functools
 import json
 import logging
-import re
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
@@ -60,9 +59,6 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
-
-#: A fan-out copy's node id is its node's id with its place in the fan-out after it (``worker[2]``).
-_INSTANCE_SUFFIX = re.compile(r"\[\d+\]$")
 
 
 def _make_node_scoped_call_resolver(
@@ -161,11 +157,6 @@ class _AgentNodeMixin:
         if node.profile_id:
             return await self._llm_resolver(agent, node.profile_id)
         return await self._llm_resolver(agent)
-
-    async def tool_manager_for_node(self, node_id: str) -> ToolExecutionManager:
-        """The manager node ``node_id`` makes its calls with, for a tool job; a fan-out copy's id is ``<node>[n]``."""
-        node = self._nodes_by_id.get(node_id) or self._nodes_by_id[_INSTANCE_SUFFIX.sub("", node_id)]
-        return await self._select_node_tool_manager(node, await self._agent_resolver(node.agent_id))
 
     async def _select_node_tool_manager(
         self, node: _AgentNodeRef, agent: "Agent",

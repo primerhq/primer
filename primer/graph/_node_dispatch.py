@@ -30,8 +30,9 @@ import asyncio
 import dataclasses
 import functools
 import json
+import re
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from primer.agent.invoke import InvocationDepthExceeded, invocation_depth_guard
 from primer.agent.parked_round import ParkedRound
@@ -94,6 +95,12 @@ from primer.model.graph import (
 )
 from primer.model.yield_ import ToolWaitPark, YieldToWorker, wait_deadline
 
+if TYPE_CHECKING:
+    from primer.agent.tool_manager import ToolExecutionManager
+
+#: A fan-out copy's node id is its node's id with its place in the fan-out after it (``worker[2]``).
+_INSTANCE_SUFFIX = re.compile(r"\[\d+\]$")
+
 
 class _SubgraphFailed(Exception):
     """A child graph (a ``graph`` node's delegate) ended ``failed``.
@@ -120,6 +127,12 @@ class _NodeDispatchMixin:
         if instance is not None:
             return self._nodes_by_id[instance.target_node_id]
         return self._nodes_by_id[node_id]
+
+    async def tool_manager_for_node(self, node_id: str) -> ToolExecutionManager:
+        """The manager node ``node_id`` makes its calls with, for a tool job. A job's executor holds no fan-out
+        instances, so a copy's id (``<node>[n]``) is read as its node's."""
+        node = self._nodes_by_id.get(node_id) or self._nodes_by_id[_INSTANCE_SUFFIX.sub("", node_id)]
+        return await self._select_node_tool_manager(node, await self._agent_resolver(node.agent_id))
 
     def _node_kind_for(self, node_id: str) -> str:
         """Return the ``kind`` discriminator of the node ``node_id`` resolves to.
