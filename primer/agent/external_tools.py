@@ -1,13 +1,10 @@
-"""Invoker-supplied (external) tools: provider, park raise, resume hook.
-
-An API caller may attach tool definitions to an invocation. Those defs become an in-memory toolset merged into the
-turn's :class:`~primer.agent.tool_manager.ToolExecutionManager` catalogue under the reserved ``external`` toolset id.
-Calling one never executes anything server-side: the provider records a pending
+"""Invoker-supplied (external) tools: provider, park raise, resume hook. An API caller may attach tool definitions to an
+invocation. Those defs become an in-memory toolset merged into the turn's catalogue under the reserved ``external``
+toolset id. Calling one never executes anything server-side: the provider records a pending
 :class:`~primer.model.external_tool.ExternalToolCall` row and raises :class:`YieldToWorker` so the turn parks until the
-invoker responds through the invocation API.
-
-The park marker tool name is ``_external`` (mirroring the approval gate's ``_approval``): the real tool name is dynamic
-and cannot key the resume registry, so the marker does, with the original call carried in ``resume_metadata``.
+invoker responds through the invocation API. The park marker tool name is ``_external`` (mirroring the approval gate's
+``_approval``): the real tool name is dynamic and cannot key the resume registry, so the marker does, with the original
+call carried in ``resume_metadata``.
 """
 
 from __future__ import annotations
@@ -52,13 +49,8 @@ def is_external_tool_name(scoped_name: str) -> bool:
 
 
 class ExternalToolsetProvider(ToolsetProvider):
-    """In-memory ToolsetProvider over one invocation's external tool defs.
-
-    ``call`` NEVER returns a result: it records the pending ``ExternalToolCall`` row, then raises ``YieldToWorker`` so
-    the turn parks until the invoker responds.
-
-    ``node_id`` (graph surfaces) stamps which node raised each call so the pending endpoints can attribute concurrent
-    parks.
+    """In-memory ToolsetProvider over one invocation's external tool defs. ``call`` NEVER returns a result: it records
+    the pending ``ExternalToolCall`` row, then raises ``YieldToWorker`` so the turn parks until the invoker responds.
     """
 
     def __init__(

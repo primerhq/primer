@@ -1,10 +1,7 @@
-"""The two runtime context-edit tools (compaction controls).
-
-``ctx__delete`` and ``ctx__replace`` belong to the soft-compaction layer, not to any toolset: they are registered in
-every call of an agent with ``soft_compaction`` on (and in no other agent's calls), never enter the tool catalogue, and
-the :class:`primer.agent.tool_manager.ToolExecutionManager` answers them through its ``context_edit_handler`` before
-catalogue routing, the agent's allowlist, approval and the tool records. The definitions are short on purpose: they ride
-on every call, so the two together are kept at a measured size.
+"""The two runtime context-edit tools. ``ctx__delete`` and ``ctx__replace`` belong to the soft-compaction layer, not to
+any toolset: they are registered in every call of an agent with ``soft_compaction`` on (and in no other agent's calls),
+never enter the tool catalogue, and the :class:`primer.agent.tool_manager.ToolExecutionManager` answers them through its
+``context_edit_handler`` before catalogue routing, the agent's allowlist, approval and the tool records.
 """
 
 from __future__ import annotations

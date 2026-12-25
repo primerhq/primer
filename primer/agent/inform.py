@@ -1,9 +1,8 @@
 """One-way inform delivery sink for the inform_user tool. A sink is an async callable ``(message: str) -> int``
 returning the number of destinations actually reached. SessionInformSink fans the message to the session's channels
-(best-effort) via a plain ``inform`` PromptEnvelope.
-
-Chat-surface inform delivery is intentionally not implemented here yet: appending the line mid-tool-dispatch would split
-a multi-tool batch's tool_result rows and corrupt the next turn's reconstructed history.
+(best-effort) via a plain ``inform`` PromptEnvelope. Chat-surface inform delivery is intentionally not implemented here
+yet: appending the line mid-tool-dispatch would split a multi-tool batch's tool_result rows and corrupt the next turn's
+reconstructed history.
 """
 
 from __future__ import annotations

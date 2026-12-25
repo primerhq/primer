@@ -4,7 +4,6 @@
   :class:`primer.model.chat.StreamEvent` events out to every registered subscriber concurrently.
 * :class:`Subscription` -- handle the executor returns from ``subscribe``. Calling :meth:`unsubscribe` removes the
   subscriber from the fan-out list.
-* :class:`_ExecutorToolResult` -- re-export of the chat-side synthetic event class.
 """
 
 from __future__ import annotations
