@@ -9448,8 +9448,7 @@ export interface components {
          *     written by the manifest builder; ``pod_overrides`` still cannot set them. ``tolerations`` and
          *     ``service_account_name`` are admin-only, and so is a ``gpu.resource_name`` other than the default
          *     (``primer.workspace.template_privilege``). The CPU and memory request and
-         *     limit strings, ``network_policy_name`` and ``container_security_context_overrides`` are not applied; they stay so
-         *     that rows written before the 2026-10 revamp load.
+         *     limit strings and ``network_policy_name`` are not applied; they stay so that older rows load.
          */
         KubernetesTemplateConfig: {
             /**
@@ -9529,7 +9528,7 @@ export interface components {
             } | null;
             /**
              * Container Security Context Overrides
-             * @description Not applied; any non-empty value is refused.
+             * @description Merged over the container's security context. Only an admin may set it; a field or value outside the allowlist is refused.
              */
             container_security_context_overrides?: {
                 [key: string]: unknown;

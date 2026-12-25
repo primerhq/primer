@@ -213,9 +213,16 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
         limits: { max_concurrency: 4 },
       };
       await apiPost("/llm_providers", body).catch(async (err: unknown) => {
-        // 409: the row exists from an earlier run; a PUT replaces it.
+        // 409: the row exists from an earlier run. A PUT replaces it whole, so
+        // a key left blank here and the limits come from the stored row.
         if (!(err instanceof ApiError) || err.status !== 409) throw err;
-        await apiPut(`/llm_providers/${encodeURIComponent(id)}`, body);
+        const path = `/llm_providers/${encodeURIComponent(id)}`;
+        const stored = await apiGet<{ config?: object }>(path);
+        await apiPut(path, {
+          ...body,
+          ...stored,
+          config: { ...stored.config, ...config },
+        });
       });
       setSavedProviderId(id);
       setStep(2);

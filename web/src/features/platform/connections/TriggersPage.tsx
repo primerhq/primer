@@ -104,12 +104,13 @@ function TriggerForm({
     }
     if (kind === "webhook") {
       return {
+        // An edit replaces the whole config: what this form does not show, and
+        // the signing secret it cannot show, go back as they were served.
+        ...editing?.config,
         kind: "webhook",
         token: "",
         ...(hmacSecret.trim() ? { hmac_secret: hmacSecret.trim() } : {}),
         interactive: interactiveWebhook,
-        wait_timeout_seconds: 60,
-        legacy_body_hmac: true,
       };
     }
     return {
@@ -261,7 +262,11 @@ function TriggerForm({
           <>
             <FormField
               label="HMAC secret"
-              help="Optional; verifies webhook signatures."
+              help={
+                editing?.config?.hmac_secret
+                  ? "A secret is set. Leave blank to keep it."
+                  : "Optional; verifies webhook signatures."
+              }
             >
               <Input
                 type="password"
