@@ -206,7 +206,7 @@ def prune_prompt(
     the largest remaining results (the newest rounds included) to ``truncate_chars`` characters. It may shed less than
     asked when there is nothing left to reduce; the outcome reports what was actually shed. ``placeholders`` is the text
     a reduced result is replaced by (:data:`ALREADY_RAN_PLACEHOLDERS` for results that have executed and must not be
-    called again); pass the same value on every call that re-applies a recorded set.
+    called again).
     """
     raw = list(messages)
     keys = result_keys(raw)

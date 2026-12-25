@@ -71,14 +71,10 @@ def pending_from(messages: Sequence[Message]) -> int:
     """Index where the CURRENT turn's unanswered part of ``messages`` begins. That is the run of user messages the model
     has not answered, together with the tool rounds that follow them: walk back over the trailing tool rounds, then over
     the run of user messages in front of them. Everything from there on is never summarised: a summary of the question
-    the model is about to answer would delete the question.
-
-    It is the CURRENT turn only. Tool rounds that belong to an EARLIER turn, one that ended without a final text reply,
-    are not pending once a later user message follows them: they are ordinary history and summarisable. A history that
-    ends on a final assistant answer has nothing pending (the index is ``len(messages)``).
-
-    A compaction summary that stands between the user run and the rounds is transparent: the walk goes on through it to
-    the question.
+    the model is about to answer would delete the question. It is the CURRENT turn only. Tool rounds that belong to an
+    EARLIER turn, one that ended without a final text reply, are not pending once a later user message follows them:
+    they are ordinary history and summarisable. A history that ends on a final assistant answer has nothing pending (the
+    index is ``len(messages)``).
     """
     n = len(messages)
     i = n
@@ -133,9 +129,6 @@ def split_for_compaction(
     the pending suffix and is still over budget, the turn's EARLIER rounds are summarised too, oldest first, each as a
     whole unit. The summary goes after the user run (``summary_after``), so the compacted history reads ``[user run,
     summary, newest rounds]``.
-
-    ``size`` must be additive: the size of a list is the sum of the sizes of its messages, as the strategy's token
-    estimate is.
     """
     if tail_turns < 0:
         raise ValueError(f"tail_turns must be >= 0, got {tail_turns!r}")

@@ -1,5 +1,4 @@
-"""The inner dispatch: one tool running another tool of any toolset for the same run. ``system__call_tool`` runs a tool
-by ``(toolset_id, tool_name)``, and the approval re-runs of such a call run it again. The tool manager's RBAC floor
+"""The inner dispatch: one tool running another tool of any toolset for the same run. The tool manager's RBAC floor
 (``ToolExecutionManager._dispatch_toolset``) only ever sees the OUTER tool, so whatever runs a tool for another must
 check the INNER tool's ``required_role`` itself, or a user-role run reaches every admin tool through a role-user door.
 
@@ -101,10 +100,8 @@ async def dispatch_inner_tool(
     (:func:`inner_access_refusal`), so an approved re-run after a revoke is refused too. With a ``secret_provider`` the
     listed argument fields resolve for the run's person: a name the run may not use is the same ``forbidden`` as the
     role refusal, naming the secret, and the value is written back out of the inner result before it answers. The inner
-    provider gets ``ctx`` itself (so a pausing tool parks under the caller's call id, and an owner-dependent tool sees
-    the run's identity) and ``ctx.principal`` as its principal, and runs as the run's person (an approved re-run
-    included). A :class:`primer.model.yield_.YieldToWorker` (the inner tool paused) and a
-    :class:`primer.model.except_.PrimerError` propagate to the caller, which decides how to report them.
+    provider gets ``ctx`` itself and ``ctx.principal`` as its principal, and runs as the run's person (an approved
+    re-run included).
     """
     refusal = inner_role_refusal(provider, toolset_id=toolset_id, tool_name=tool_name, ctx=ctx)
     if refusal is not None:

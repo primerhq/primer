@@ -13,11 +13,7 @@ The base class owns:
   with the caller's iterator.
 * Hard-overflow recovery -- catch a RAISED :class:`BadRequestError` that
   :func:`primer.common.context_overflow.is_context_overflow` classifies as a context overflow, force-compact, and
-  CONTINUE the turn once. A YIELDED overflow is recovered the same way: the loop holds the ``Error`` back instead of
-  yielding it and raises ``TurnStreamOverflow``, which :meth:`_overflow_of` turns into the ``BadRequestError`` the
-  recovery works on.
-
-Subclasses provide three abstract hooks: :meth:`_load_history`, :meth:`_persist_turn`, :meth:`_replace_compacted_head`.
+  CONTINUE the turn once.
 """
 
 from __future__ import annotations

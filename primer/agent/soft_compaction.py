@@ -5,9 +5,7 @@ guard rebuilds the anchored view of the history, applies the recorded edits, ren
 prompt, and appends the warning note while the estimate is at or above the agent's soft trigger and below the hard
 trigger - and while no context edit of the turn has freed nothing: once an edit is refused (or leaves the estimate no
 lower) the note stops for the rest of the turn, and the next turn's fresh guard starts armed again. The anchors and the
-two tool definitions ride on EVERY call; only the note comes and goes, and nothing it adds is stored. The guard also
-answers the ``ctx__delete`` and ``ctx__replace`` calls through its :class:`ContextEditHandler` face: a successful plan
-is persisted through the executor-supplied callback, appended to the turn's edits, and answered in one short line.
+two tool definitions ride on EVERY call; only the note comes and goes, and nothing it adds is stored.
 """
 
 from __future__ import annotations
@@ -107,9 +105,7 @@ class SoftCompactionGuard:
     too, from the first call they appear in, continuing the stream. A number, once shown, never changes within the turn:
     the loop only appends to the prompt, so the turn's messages keep their identity across calls and the guard numbers
     the new tail. Once a context edit of the turn frees nothing (it is refused, or the estimate after it is not lower
-    than before it), the guard stops adding the note for the rest of the turn. A successful edit that frees context
-    keeps the note's normal behaviour. The flag is per-turn (the guard is constructed per turn), so the next turn starts
-    armed again; nothing it does ends the turn.
+    than before it), the guard stops adding the note for the rest of the turn.
     """
 
     def __init__(
@@ -441,9 +437,7 @@ def build_soft_turn(
     region -- one made when the turn's own messages were counted, as when a parked node's resume re-renders its input --
     stands up a slot the turn's numbers jump over, so they are the same after a park and resume. ``turn_edits`` starts
     as the run's stored edits; the guard appends the turn's own, so ``turn_edits[len(stored_edits):]`` are the new ones
-    to save with the turn (or to hand to the next park). ``persist`` fills the run fields the store leaves to it. Every
-    edit emits the run's ``run.history_edited`` event with its op, count and token figures. A run turn has no automatic
-    compaction, so the note leaves the hard-trigger sentence out (``hard_pct=None``).
+    to save with the turn (or to hand to the next park).
     """
     turn_edits: list[HistoryEdit] = [edit_from_dict(d) for d in stored_edits]
     # The stream the guard continues: the region's slots plus the stored summaries at or inside the region. A stored

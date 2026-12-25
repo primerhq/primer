@@ -358,16 +358,14 @@ class CompactionStrategy:
         fixed_overhead: int = 0,
         last_compaction_tokens: int | None = None,
     ) -> CompactedTurn | None:
-        """Decide whether to compact; if so, do it. Returns ``None`` if not. ``fixed_overhead`` is the estimated size of
-        what goes out on every call and no history can give back (the rendered system prompt and the tool schemas; see
-        :meth:`estimate_fixed_overhead`). ``last_compaction_tokens`` is the prompt size the newest compaction left (its
-        marker's ``tokens_after``), when known. It is the strategy's only memory: when the trigger cannot be reached, a
-        prompt that does not fit the budget is compacted again only once it has grown by a summary allowance beyond that
-        size, so a compaction that bottoms out above the budget does not summarise its own summary on every turn. When
-        ``tool_manager`` is supplied (the agent has ``compaction_tool_access`` on), the tier-2 summarisation call
-        carries the agent's tools and runs a bounded, ephemeral tool-use loop; tool activity is streamed to
-        ``event_sink`` but never enters the compacted history. When it is ``None`` the call is plain text-only
-        summarisation.
+        """Decide whether to compact; if so, do it. Returns ``None`` if not. ``last_compaction_tokens`` is the prompt
+        size the newest compaction left (its marker's ``tokens_after``), when known. It is the strategy's only memory:
+        when the trigger cannot be reached, a prompt that does not fit the budget is compacted again only once it has
+        grown by a summary allowance beyond that size, so a compaction that bottoms out above the budget does not
+        summarise its own summary on every turn. When ``tool_manager`` is supplied (the agent has
+        ``compaction_tool_access`` on), the tier-2 summarisation call carries the agent's tools and runs a bounded,
+        ephemeral tool-use loop; tool activity is streamed to ``event_sink`` but never enters the compacted history.
+        When it is ``None`` the call is plain text-only summarisation.
         """
         new_tokens = self._estimate_tokens(new_messages)
         before = self._estimate_tokens(history) + new_tokens + fixed_overhead

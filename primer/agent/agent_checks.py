@@ -3,9 +3,8 @@ builder's ``crud`` toolset. The rule is the question ``/status`` already asks, a
 it:
 
 * ``model.profile_id`` must name a stored ModelProfile (code ``model_profile_not_found``, field ``model.profile_id``);
-* every toolset a tool id names must resolve (code ``toolset_not_found``, field ``tools``). A tool id is
-  ``<toolset_id>__<tool>`` (the toolset is the part before the LAST ``__``). A toolset resolves when it is an in-process
-  built-in or a stored Toolset row. ``search`` is a stored row, not a built-in.
+* every toolset a tool id names must resolve (code ``toolset_not_found``, field ``tools``). A toolset resolves when it
+  is an in-process built-in or a stored Toolset row. ``search`` is a stored row, not a built-in.
 * when the check is given a provider registry (the REST route is), a scoped tool id whose tool name the toolset does not
   list is refused (code ``tool_not_found_in_toolset``, field ``tools``). On an UPDATE only the ids the update NEWLY
   names are checked.
@@ -13,14 +12,6 @@ it:
 An UPDATE refuses only a reference it ADDS: an agent that already names a toolset (or a profile) that has since been
 deleted can still have its description edited, while pointing it at a missing profile or adding a tool of a missing
 toolset is refused. Each check raises :class:`~primer.common.entity_checks.EntityCheckError`.
-
-Two field rules come first:
-
-* a NEW agent's id must match ``AGENT_ID_PATTERN`` (code ``agent_id_invalid``, field ``id``). Two underscores in a row
-  are RESERVED: they are the scoped-tool-id separator. It applies on CREATE only: an id is immutable, a deployment may
-  hold ids older than the rule;
-* the description must not be blank (code ``agent_description_blank``, field ``description``), on create and on an
-  update that MAKES it blank.
 """
 
 from __future__ import annotations

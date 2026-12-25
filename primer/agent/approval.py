@@ -146,10 +146,6 @@ def _choose_policy(rows: Sequence[ToolApprovalPolicy], *, toolset_id: str, tool_
       closed as the evaluator does for an error.
     * WHO may decide it: unless every candidate is unconditional with one identical approver spec, ONLY AN ADMIN may
       decide.
-
-    The chosen copy keeps the identity and timeout of the lowest-id candidate (of the unconditional ones if there are
-    any), a stored row, so the approval record and the card still name a real policy; its gate reason names the
-    duplicates.
     """
     if not rows:
         return None
@@ -222,8 +218,7 @@ def approval_resume_metadata(
     an earlier gate under the same provider tool_call_id is refused as stale instead of deciding this one. Every path
     that answers a gate judges the answer against this stamp, so a park site that built its own dict and left the stamp
     out silently let any user decide a restricted gate. ``extra`` carries a site's own keys; a key that collides with a
-    stamped one raises ``ValueError``. ``preview`` is the Inbox card's allowlist (:func:`resolve_preview`), resolved by
-    the site that has the tool and the policy in hand.
+    stamped one raises ``ValueError``.
     """
     clash = sorted(set(extra) & _RESUME_METADATA_KEYS)
     if clash:

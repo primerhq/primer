@@ -6,11 +6,10 @@ of every agent that uses it. So a provider that sets ``ToolsetProvider.lists_rem
 toolset bounded at :data:`TURN_TOOLSET_LIST_TIMEOUT_S`, and one that cannot list is LEFT OUT of the turn. The model is
 told in the system message of the prompt it is sent (:func:`with_system_notice`; the notice is never persisted), in a
 fixed vocabulary only (:data:`NOTICE_STATES`: needs sign-in, unreachable, timed out, failed), because the system message
-outranks everything else the model reads and the reason a listing fails can be the server's own text. The reason itself
-(credentials masked, one line, cut) answers a call that names one of the left-out toolset's tools, at a tool result's
-rank. Cancellation is the reason for the shape of :func:`list_remote_toolset`. Each listing runs in its OWN task and is
-awaited with ``asyncio.wait``, which does not raise when the listing fails and raises ``CancelledError`` only when the
-CALLING task is cancelled. So:
+outranks everything else the model reads and the reason a listing fails can be the server's own text. Cancellation is
+the reason for the shape of :func:`list_remote_toolset`. Each listing runs in its OWN task and is awaited with
+``asyncio.wait``, which does not raise when the listing fails and raises ``CancelledError`` only when the CALLING task
+is cancelled. So:
 
 * A cancellation that belongs to the caller is never turned into "this toolset is unavailable". The listing is cancelled
   with it, given a moment to close its connection, and the ``CancelledError`` goes on. ``uncancel()`` is never called,

@@ -64,14 +64,14 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class _SoftTurn:
-    """The soft-compaction state of one workspace turn. ``next_anchor`` is the anchor stream's length when the turn
-    started. ``records`` are the turn's queued context edits, each with the number the guard's counter held when the
-    edit was made and the event's figures. They are held -- not written -- until the turn's messages are written, so the
-    commit can interleave them with the messages in stream order. ``numbers`` is the live numbering the turn's messages
-    held when a park split them from the guard: the resume's fresh executor carries them back so its commit interleaves
-    the records under the same numbers. ``rebase_point`` is the floor a mid-turn overflow rebase moved the guard's
-    counter onto: a park after the recovery carries post-rebase records whose numbers are already in the log's anchor
-    coordinates, so the resume's commit translates them from that floor, not from the turn's start.
+    """The soft-compaction state of one workspace turn. ``records`` are the turn's queued context edits, each with the
+    number the guard's counter held when the edit was made and the event's figures. They are held -- not written --
+    until the turn's messages are written, so the commit can interleave them with the messages in stream order.
+    ``numbers`` is the live numbering the turn's messages held when a park split them from the guard: the resume's fresh
+    executor carries them back so its commit interleaves the records under the same numbers. ``rebase_point`` is the
+    floor a mid-turn overflow rebase moved the guard's counter onto: a park after the recovery carries post-rebase
+    records whose numbers are already in the log's anchor coordinates, so the resume's commit translates them from that
+    floor, not from the turn's start.
     """
 
     next_anchor: int
@@ -218,11 +218,10 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         """Append ``turn_messages`` to ``messages.jsonl`` via ``commit_state``. This is itself a read-modify-rewrite:
         ``_rewrite_log`` reads the current file and ``commit_state`` writes the whole thing back. The session's messages
         lock is held across BOTH so a concurrent writer (an ``append_instruction`` steer, or a streamed event row)
-        cannot land in the read->rewrite gap and be silently truncated by the rewrite. Lock order is ``messages_lock ->
-        _commit_lock`` (commit_state takes the latter internally), matching every other acquirer. The turn's event-log
-        writer is flushed first, when one is bound: a Message line carries no seq and is tagged with the last seq before
-        it, so lines written ahead of the records the writer still buffers were tagged with the turn's user_input seq,
-        and a rewind to it left the answer in the model's history. The turn's queued context-edit records ride the SAME
+        cannot land in the read->rewrite gap and be silently truncated by the rewrite. The turn's event-log writer is
+        flushed first, when one is bound: a Message line carries no seq and is tagged with the last seq before it, so
+        lines written ahead of the records the writer still buffers were tagged with the turn's user_input seq, and a
+        rewind to it left the answer in the model's history. The turn's queued context-edit records ride the SAME
         commit, interleaved in stream order, so the log's fold re-anchors the turn exactly the way the guard's numbers
         showed it.
         """
@@ -468,10 +467,8 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         before the LAST marker into one synthetic assistant summary. The in-memory compacted history for THIS turn is
         already applied by the base loop; this hook only records the marker for future loads. Nothing is deleted.
         ``summary_message is None`` => pruning-only compaction (tier 1): there is nothing to summarise, so NO marker is
-        written. The messages lock is held across the read+append so it cannot interleave with a concurrent O_APPEND
-        event row or another full-file rewriter. Message lines written AFTER ``snapshot`` was taken are not in
-        ``compacted``: they are read again here, under the lock, and appended to the marker's kept tail, after the
-        strategy's own tail.
+        written. Message lines written AFTER ``snapshot`` was taken are not in ``compacted``: they are read again here,
+        under the lock, and appended to the marker's kept tail, after the strategy's own tail.
         """
         if summary_message is None:
             return []
@@ -588,10 +585,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         history as it is now (a concurrent rewrite), or a tail position holds an unanchored message. Each of the tail
         takes the anchor it holds in the log's stream: the pre-turn messages their TRUE snapshot anchors (read off by
         identity), the turn's rounds the guard's live numbers shifted PAST the carried lines, and the carried lines
-        their fold anchors right after the snapshot. When ``summary_after`` > 0 the kept tail is the turn's own [user
-        run, newest rounds]: the user run keeps the turn's FIRST live numbers and the newest rounds keep their OWN last
-        live numbers, so the turn's part takes two slices of the live numbers, not the contiguous run that follows the
-        user run.
+        their fold anchors right after the snapshot.
         """
         if not strategy_tail and not carried:
             return None

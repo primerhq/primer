@@ -3,9 +3,8 @@ round. The loop runs them one after another, and when one of them asks to wait (
 a nested run that parks) the park leaves in the middle of the round: the calls before it have run and have answers, the
 calls after it have not run. A provider that pairs every ``tool_use`` with a result (Anthropic, OpenAI) rejects the next
 request if one is missing, so the park carries the round and the resume finishes it before the model is called again. A
-remaining call that asks to wait leaves with the round as it then stands, and the resume parks again on it. A park
-written before rounds were carried stores none: its round is empty, and the parked call alone is answered, as it always
-was.
+park written before rounds were carried stores none: its round is empty, and the parked call alone is answered, as it
+always was.
 """
 
 from __future__ import annotations
@@ -116,10 +115,8 @@ async def finish_round(
     own role floor and approval gate: none of them was approved) and ``principal`` (the string the resumed run
     dispatches with). Each call runs as the live batch runs it: a notifying call is delivered, a ``PrimerError`` is an
     error result. A call that raises anything else is answered with an error result too, logged: the resume cannot move
-    the session to waiting in the middle of a round, and every call of the round must be answered. Yields, per call it
-    runs, what the live batch yields for it. When it returns, ``results_out`` holds EVERY answer of the round, once and
-    in order. A remaining call that asks to wait leaves as its :class:`~primer.model.yield_.YieldToWorker`, stamped with
-    the round as it then stands, so the resume parks again carrying it.
+    the session to waiting in the middle of a round, and every call of the round must be answered. When it returns,
+    ``results_out`` holds EVERY answer of the round, once and in order.
     """
     # Function-local: primer.agent.loop imports the tool manager and its transitive graph.
     from primer.agent.loop import _dispatch_tool_calls

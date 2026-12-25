@@ -11,9 +11,6 @@ against the Stop event. The rules, in the order they apply:
   kept in a strong set and a done-callback retrieves and logs its exception.
 * A hard Cancel of the turn cancels the call, waits for it (shielded, bounded) so its cleanup has run when the turn task
   ends, and re-raises: a ``CancelledError`` is never swallowed.
-
-The call runs in a COPY of the caller's context; every primer context variable is set and reset inside one call, so
-nothing a call sets is expected back in the turn.
 """
 
 from __future__ import annotations

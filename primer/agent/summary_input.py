@@ -10,8 +10,6 @@ compaction marker can record it:
    next chunk. Nothing is ever sent that does not fit.
 3. **Cut a single unit** that alone is over a chunk: its largest part is cut head and tail, and media is replaced by a
    text placeholder.
-
-Pure: no model call, no I/O. The caller (``CompactionStrategy._full_compact``) makes the calls.
 """
 
 from __future__ import annotations
@@ -112,9 +110,7 @@ def size_summariser_input(
     overflowed did not fit the overflow is explained and the head is reduced to that; when it says the call fitted, the
     provider counted more than we did and the head is reduced to :data:`PROVIDER_COUNTED_MORE` of our count, however
     close to the room it is. ``head_known_to_fit``: an earlier round of a tool loop was accepted with the head and the
-    schemas in it, so the head alone, text only, fits: it is never cut below its own size. A chunk of the fold is at
-    most ``chunk_fraction`` of the budget, and leaves room for the summary so far; when no chunk fits beside it the
-    retry is ONE call. Raises :class:`SummaryInputUnreachable` when the window leaves no room for any input.
+    schemas in it, so the head alone, text only, fits: it is never cut below its own size.
     """
     room = window - summary_tokens - frame
     target = int(safety * room)
