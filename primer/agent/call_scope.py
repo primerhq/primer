@@ -1,16 +1,11 @@
-"""The scope of ONE running tool call, inherited by everything the call starts.
-
-When a Stop gives up on a call that did not unwind (it is ABANDONED, see :mod:`primer.agent.stoppable_call`), the call
-keeps running in the background; what it still emits must not reach the session log after the Stop's answer. A subagent
-that itself delegated tags its events with the INNER call's id, so a filter on the abandoned call's own id misses it:
-abandonment has to follow the call's TASK TREE instead. A :class:`CallScope` is that: a small mutable box, created for a
-call, bound into the call TASK's context (:func:`bind_call_scope`, called inside the task), and therefore inherited by
-every coroutine and task the call starts. Abandoning the call flips the box; the delegation recorder asks
+"""The scope of ONE running tool call, inherited by everything the call starts. When a Stop gives up on a call that did
+not unwind (it is ABANDONED, see :mod:`primer.agent.stoppable_call`), the call keeps running in the background; what it
+still emits must not reach the session log after the Stop's answer. A subagent that itself delegated tags its events
+with the INNER call's id, so a filter on the abandoned call's own id misses it: abandonment has to follow the call's
+TASK TREE instead. A :class:`CallScope` is that: a small mutable box, bound into the call TASK's context and therefore
+inherited by every coroutine and task the call starts. Abandoning the call flips the box; the delegation recorder asks
 :func:`current_call_scope` and drops what it is handed while the box is flipped. Scopes chain: a call started inside
 another call has the outer scope as its parent and is abandoned with it.
-
-This module imports nothing from primer on purpose: both the agent loop side (``stoppable_call``) and the session side
-(``delegation``) use it.
 """
 
 from __future__ import annotations
@@ -23,12 +18,11 @@ if TYPE_CHECKING:
 
 
 class CallScope:
-    """One tool call's abandonment flag, chained to the scope of the call it runs inside (if any).
-
-    It also carries the Stop event of the turn the call belongs to (``interrupt``), so that what the call starts can
-    stop on its own. A cancel of the call's task is not enough: it can land where it is swallowed (the MCP stdio
-    handshake clears every pending cancel), and a subagent whose cancel was swallowed would carry on with its next model
-    call and its tools after the Stop.
+    """One tool call's abandonment flag, chained to the scope of the call it runs inside (if any). It also carries the
+    Stop event of the turn the call belongs to (``interrupt``), so that what the call starts can stop on its own. A
+    cancel of the call's task is not enough: it can land where it is swallowed (the MCP stdio handshake clears every
+    pending cancel), and a subagent whose cancel was swallowed would carry on with its next model call and its tools
+    after the Stop.
     """
 
     __slots__ = ("_abandoned", "parent", "interrupt")

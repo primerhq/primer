@@ -1,11 +1,8 @@
 """The pure core of the compaction controls: anchors and history edits. An anchored view is a sequence of
 :class:`AnchoredMessage`: each stored message carries the stable number (anchor) it holds in the history's anchor
-stream, and the current turn's messages carry theirs too, from the first call they appear in, continuing the stream. The
-two runtime tools (``ctx__delete`` and ``ctx__replace``) and replay all reduce to :func:`plan_delete`,
+stream. The two runtime tools (``ctx__delete`` and ``ctx__replace``) and replay all reduce to :func:`plan_delete`,
 :func:`plan_replace` and :func:`apply_edits` on such a view, so the rules live here once, with no store, provider or
-I/O.
-
-Blocks stay whole: an assistant message with tool calls and the tool messages that answer those calls are one unit;
+I/O. Blocks stay whole: an assistant message with tool calls and the tool messages that answer those calls are one unit;
 edits name whole blocks only. Edits are total: applying a recorded edit whose anchors the view no longer shows hides
 what is left of them instead of raising, so a replay of a log can never fail on a stale anchor.
 """
@@ -175,11 +172,10 @@ def plan_replace(
     view: Sequence[AnchoredMessage], first: int, last: int, text: str
 ) -> HistoryEdit:
     """Plan the ``ctx__replace`` edit: hide ``first``..``last`` (inclusive) and stand the summary in for them. The range
-    spans the anchor numbers, not view positions: anchors the view no longer shows are simply skipped, so the edit hides
-    the messages still shown between ``first`` and ``last``. Refusals: ``first`` after ``last`` or a text over
-    :data:`REPLACE_TEXT_MAX` (``validation-error``); a range with nothing left in it (``not-found``); a range that
-    splits a block or covers the newest user input the model has not answered yet (``bad-request``). ``summary_anchor``
-    is left ``None`` for the store to fill when it persists the edit.
+    spans the anchor numbers, not view positions: anchors the view no longer shows are simply skipped. Refusals:
+    ``first`` after ``last`` or a text over :data:`REPLACE_TEXT_MAX` (``validation-error``); a range with nothing left
+    in it (``not-found``); a range that splits a block or covers the newest user input the model has not answered yet
+    (``bad-request``).
     """
     if first > last:
         raise ContextEditError("validation-error", f"first is after last: {first} > {last}")

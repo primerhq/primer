@@ -1,37 +1,26 @@
 """Pre-write checks for :class:`~primer.model.agent.Agent`, shared by the REST router, the system tools and the
-builder's ``crud`` toolset.
-
-The rule is the question ``/status`` already asks, asked before the write instead of after it:
+builder's ``crud`` toolset. The rule is the question ``/status`` already asks, asked before the write instead of after
+it:
 
 * ``model.profile_id`` must name a stored ModelProfile (code ``model_profile_not_found``, field ``model.profile_id``);
 * every toolset a tool id names must resolve (code ``toolset_not_found``, field ``tools``). A tool id is
-  ``<toolset_id>__<tool>`` (the toolset is the part before the LAST ``__``); an id with no ``__`` is its own toolset. A
-  toolset resolves when it is an in-process built-in (``RESERVED_TOOLSET_IDS``, after a retired ``_system``-style alias
-  is mapped to its current id) or a stored Toolset row. ``search`` is a stored row, not a built-in.
+  ``<toolset_id>__<tool>`` (the toolset is the part before the LAST ``__``). A toolset resolves when it is an in-process
+  built-in or a stored Toolset row. ``search`` is a stored row, not a built-in.
 * when the check is given a provider registry (the REST route is), a scoped tool id whose tool name the toolset does not
   list is refused (code ``tool_not_found_in_toolset``, field ``tools``). On an UPDATE only the ids the update NEWLY
-  names are checked. Toolsets that are stored rows (python / mcp) resolve their tools at turn time, so their names are
-  left to that; the same for a toolset the registry cannot list.
+  names are checked.
 
 An UPDATE refuses only a reference it ADDS: an agent that already names a toolset (or a profile) that has since been
 deleted can still have its description edited, while pointing it at a missing profile or adding a tool of a missing
-toolset is refused. Each check raises :class:`~primer.common.entity_checks.EntityCheckError`; the router's hooks
-re-raise the 422 shape the profile and channel routers use for the two REFERENCE codes, the tools answer
-``validation-error`` with the field path in front.
-
-The profile is reported before the toolsets, and every missing toolset is named once, sorted, in one message.
+toolset is refused. Each check raises :class:`~primer.common.entity_checks.EntityCheckError`.
 
 Two field rules come first:
 
 * a NEW agent's id must match ``AGENT_ID_PATTERN`` (code ``agent_id_invalid``, field ``id``). Two underscores in a row
-  are RESERVED: they are the scoped-tool-id separator, and a REST-created ``acme__assistant`` would be indistinguishable
-  from the tool ``assistant`` of toolset ``acme``. It applies on CREATE only: an id is immutable, a deployment may hold
-  ids older than the rule;
+  are RESERVED: they are the scoped-tool-id separator. It applies on CREATE only: an id is immutable, a deployment may
+  hold ids older than the rule;
 * the description must not be blank (code ``agent_description_blank``, field ``description``), on create and on an
-  update that MAKES it blank. An agent whose description is already blank can be edited without describing it.
-
-The id is reported before the description. On the route these two answer a request-validation 422 at ``body.id`` /
-``body.description`` (see ``AGENT_FIELD_CODES``).
+  update that MAKES it blank.
 """
 
 from __future__ import annotations
@@ -222,12 +211,9 @@ async def _unreadable_toolset_ids(tool_ids: Iterable[str], *, storage_provider: 
 async def _unknown_tool_names(
     tool_ids: list[str], missing_toolsets: set[str], provider_registry: "ProviderRegistry",
 ) -> str:
-    """The offending scoped tool ids, each with the toolset's actual tools ("" when there is none).
-
-    ``tool_ids`` must already be the scoped ids the write newly names (on an update, the stored agent's own ids are not re-checked). Only
-    in-process built-in toolsets can be checked at write time: the registry holds their providers and their tool lists are static. A
-    stored row (python / mcp) resolves its tools from its provider at turn time, and a toolset the registry cannot list (canvas with the
-    feature off) keeps that turn-time behaviour.
+    """The offending scoped tool ids, each with the toolset's actual tools ("" when there is none). Only in-process
+    built-in toolsets can be checked at write time: the registry holds their providers and their tool lists are static.
+    A stored row (python / mcp) resolves its tools from its provider at turn time.
     """
     from primer.toolset.internal import InternalToolsetProvider
 
@@ -263,15 +249,12 @@ async def check_toolsets_exist(
     person: Person | None = None,
     provider_registry: "ProviderRegistry | None" = None,
 ) -> None:
-    """Every toolset the agent's tools name must resolve, and every scoped tool id the write NEWLY names must name a tool its toolset
-    lists.
-
-    With ``existing`` (an update) only the toolsets the update ADDS are toolset-checked, and only the scoped ids it NEWLY names are
-    tool-name-checked; a tool id the stored agent already names (even a typo'd one, or one of a since-deleted toolset) is not
-    re-checked, so a legacy row is not retroactively refused. With a ``person``, a toolset row they hold no level on and none of whose
-    named tools is public counts as missing (spec 9). With a ``provider_registry``, a scoped id whose tool name an in-process
-    built-in toolset does not list is refused (code ``tool_not_found_in_toolset``); names of stored rows (python / mcp) are left to
-    turn time.
+    """Every toolset the agent's tools name must resolve, and every scoped tool id the write NEWLY names must name a
+    tool its toolset lists. With ``existing`` (an update) only the toolsets the update ADDS are toolset-checked, and
+    only the scoped ids it NEWLY names are tool-name-checked; a tool id the stored agent already names is not
+    re-checked, so a legacy row is not retroactively refused. With a ``person``, a toolset row they hold no level on and
+    none of whose named tools is public counts as missing. With a ``provider_registry``, a scoped id whose tool name an
+    in-process built-in toolset does not list is refused; names of stored rows (python / mcp) are left to turn time.
     """
     tool_ids = list(entity.tools)
     if existing is not None:

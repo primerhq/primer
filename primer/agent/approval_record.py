@@ -3,9 +3,6 @@ transient ``parked_state`` on a session/chat. The instant the decision is finali
 call resumes; this module captures the resolved decision into a persisted row so the Approvals records view can show
 real history.
 
-Two builders cover the two parked-state shapes: :func:`record_from_parked_blob` (the session/graph ``parked_state`` JSON
-blob) and :func:`record_from_chat_pending` (the chat ``pending_tool_call`` dict).
-
 :func:`write_approval_record` is best-effort: a failure to persist the record MUST NOT block or fail a resume, so
 callers wrap it and it swallows + logs.
 """
@@ -29,12 +26,10 @@ def _now() -> datetime:
 
 def gate_record_key(event_key: str | None, gate_id: str | None) -> str | None:
     """The key a gate's record is deduplicated on: ``<event_key>@<gate_id>``, or just ``event_key`` for a park that has
-    no gate id.
-
-    The event key is built from the provider's tool_call_id, which repeats across rounds, so on its own it is the key of
-    "whatever gate was pending under this id", not of THE gate: the second approval of ``call_0`` in a session collided
-    with the first and its record was dropped. The gate id (minted when the gate was created) tells the two apart. A
-    park from before gates had ids keeps ``event_key``.
+    no gate id. The event key is built from the provider's tool_call_id, which repeats across rounds, so on its own it
+    is the key of "whatever gate was pending under this id", not of THE gate: the second approval of ``call_0`` in a
+    session collided with the first and its record was dropped. The gate id (minted when the gate was created) tells the
+    two apart.
     """
     if not event_key:
         return event_key
@@ -55,18 +50,12 @@ def record_from_parked_blob(
     decided_by: str | None = None,
     gate_event_key: str | None = None,
 ) -> ToolApprovalRecord:
-    """Build a record from a session/graph ``parked_state`` blob.
-
-    ``blob['yielded']['resume_metadata']`` carries ``original_call`` (the gated ``id``/``name``/``arguments``) plus
-    ``policy_id`` / ``approval_type`` / ``gate_reason`` and, for ``call_tool`` meta-dispatch, ``via_call_tool`` (the
-    inner toolset and tool; a park written before pivot P1 carries the inner toolset and a model-chosen ``principal``
-    instead, which is read here for the audit field only).
-
-    ``gate_event_key`` defaults to None (backward/forward compatible with every existing caller); a caller with a real
-    ``ParkedState.yielded.event_key`` in hand should pass it explicitly so the respond-time and resume-time write sites
-    can dedupe against the same gate via ``ToolApprovalRecord``'s unique index. The stored key is
-    :func:`gate_record_key` of it and the gate's own ``gate_id``, so ONE gate yields one key whichever site writes it,
-    and a later gate under the same raw tool_call_id yields another.
+    """Build a record from a session/graph ``parked_state`` blob. ``blob['yielded']['resume_metadata']`` carries
+    ``original_call`` (the gated ``id``/``name``/``arguments``) plus ``policy_id`` / ``approval_type`` /
+    ``gate_reason``. A caller with a real ``ParkedState.yielded.event_key`` in hand should pass it explicitly so the
+    respond-time and resume-time write sites can dedupe against the same gate. The stored key is :func:`gate_record_key`
+    of it and the gate's own ``gate_id``, so ONE gate yields one key whichever site writes it, and a later gate under
+    the same raw tool_call_id yields another.
     """
     yielded: dict = blob.get("yielded") or {}
     metadata: dict = yielded.get("resume_metadata") or {}
@@ -136,21 +125,14 @@ async def write_approval_record(
     warn_on_decision_mismatch: bool = False,
 ) -> None:
     """Persist a record best-effort. Never raises. A failure here must not block or fail an in-progress resume (or a
-    respond request), so any exception (including a missing storage) is logged and swallowed.
-
-    A record with a non-None ``gate_event_key`` can legitimately lose a race against the OTHER write site for the same
-    gate (respond-time vs. the resume-time fallback) - ``ToolApprovalRecord``'s unique index on that field turns the
-    loser's insert into a :class:`~primer.model.except_.ConflictError`. That is the mechanism working as intended, not a
-    failure: log it at DEBUG rather than the ERROR-level ``logger.exception`` a genuine write failure gets.
-
-    ``warn_on_decision_mismatch``: set this when ``record`` is a resume-time synthesised timeout/cancel verdict -- the
-    ONE case where a losing ConflictError is NOT automatically benign. A channel reply can legitimately write "approved"
-    and then have its publish never actually land; the gate then genuinely times out, and this synthesis computes the
-    TRUE terminal outcome ("rejected"/"timed-out"). Silently dropping that as an ordinary dedup no-op would leave the
-    audit trail claiming a decision that never actually happened, forever -- append-only means the wrong row is never
-    corrected. When set, a ConflictError triggers an extra read of the record that won the race; if its decision
-    disagrees with this one, that disagreement is logged at ERROR with both values so it is loud rather than silently
-    swallowed. The wrong row is still never overwritten (append-only holds).
+    respond request), so any exception (including a missing storage) is logged and swallowed. A record with a non-None
+    ``gate_event_key`` can legitimately lose a race against the OTHER write site for the same gate:
+    ``ToolApprovalRecord``'s unique index turns the loser's insert into a ConflictError. That is the mechanism working
+    as intended, not a failure: log it at DEBUG. ``warn_on_decision_mismatch``: set this when ``record`` is a
+    resume-time synthesised timeout/cancel verdict -- the ONE case where a losing ConflictError is NOT automatically
+    benign. When set, a ConflictError triggers an extra read of the record that won the race; if its decision disagrees
+    with this one, that disagreement is logged at ERROR with both values. The wrong row is still never overwritten
+    (append-only holds).
     """
     if storage is None:
         return

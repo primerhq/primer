@@ -78,12 +78,9 @@ async def should_compact(
     trigger_ratio: float = DEFAULT_TRIGGER_RATIO,
     reserved_output_tokens: int = DEFAULT_RESERVED_OUTPUT_TOKENS,
 ) -> tuple[bool, int]:
-    """Decide whether the next turn should be preceded by compaction.
-
-    Threshold: ``count >= (context_length - reserved_output_tokens) * trigger_ratio``.
-
-    The count goes through ``primer.llm.counting.count_prompt_tokens`` (the never-raises wrapper) rather than
-    ``llm.count_tokens`` directly: a failed or slow counter degrades to a labelled estimate and never crashes the turn.
+    """Decide whether the next turn should be preceded by compaction. Threshold: ``count >= (context_length -
+    reserved_output_tokens) * trigger_ratio``. The count goes through ``primer.llm.counting.count_prompt_tokens`` (the
+    never-raises wrapper): a failed or slow counter degrades to a labelled estimate and never crashes the turn.
     """
     count = (
         await count_prompt_tokens(
@@ -141,16 +138,10 @@ async def apply_compaction(
     fixed_overhead: int = 0,
     config: "ModelProfileConfig | None" = None,
 ) -> CompactionResult:
-    """Run the :class:`CompactionStrategy` and assemble a :class:`CompactionResult`.
-
-    ``fixed_overhead`` is the estimated size of the part of every prompt that no history can give back, as far as the
-    caller can count it: it is part of the budget rules and of the figures the result reports.
-
-    ``config`` is the resolved profile's ``config`` (its reasoning level and ``extended``): the summariser applies it to
-    its model call like every call made under the profile does.
-
-    The strategy expects an Agent-like shim with a ``compaction_prompt`` field, and a model shim with ``model_name``,
-    ``context_length`` and ``config``.
+    """Run the :class:`CompactionStrategy` and assemble a :class:`CompactionResult`. ``fixed_overhead`` is the estimated
+    size of the part of every prompt that no history can give back: it is part of the budget rules and of the figures
+    the result reports. The strategy expects an Agent-like shim with a ``compaction_prompt`` field, and a model shim
+    with ``model_name``, ``context_length`` and ``config``.
     """
 
     class _AgentShim:
