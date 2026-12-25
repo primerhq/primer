@@ -1,22 +1,18 @@
 """Turn-pairing bookkeeping ported from chat's terminal counting.
 
-Chat's invariant (primer/chat/dispatch.py:684-751): every user message is
-closed by exactly one terminal record, and the next turn is found by
-COUNTING those pairs, never by reading a flag. Counting survives a worker
-dying mid-turn, where a flag would strand the session.
+Every user message is closed by exactly one terminal record, and the next turn is found by COUNTING those pairs, never
+by reading a flag: counting survives a worker dying mid-turn, where a flag would strand the session.
 
 On sessions the terminals are the DONE / ERROR / CANCELLED that ``terminals.closes_turn`` accepts: a model call that
 ended in a tool call (``done(tool_use)``) ends a round, and a subagent's terminal (``payload.delegated``) ends the
-subagent's turn, so neither closes the user's. A failed turn is one terminal however many error records it wrote (dispatch's error with the
-same words and the release marker are copies, ``terminals.TurnWindowScanner``, ticket 01a11ca5). YIELDED is NOT terminal: a parked turn is still open, and the resumed
-continuation writes the closing record. The routing rule in the steer path keeps the
-pairing 1:1 by turning a steer that arrives while a turn is open into a
-PendingSessionMessage rather than a second USER_INPUT.
+subagent's turn, so neither closes the user's. A failed turn is one terminal however many error records it wrote (the
+extras are copies, ``terminals.TurnWindowScanner``). YIELDED is NOT terminal: a parked turn is still open, and the
+resumed continuation writes the closing record. The routing rule in the steer path keeps the pairing 1:1 by turning a
+steer that arrives while a turn is open into a PendingSessionMessage rather than a second USER_INPUT.
 
-The log is dual-format: SessionMessageRecord dumps interleave with plain
-role/parts Message lines (primer/workspace/session.py:113-161). Only the
-record lines carry ``seq`` and ``kind``, so everything else is skipped,
-along with any partially written line a crash may have left behind.
+The log is dual-format: SessionMessageRecord dumps interleave with plain role/parts Message lines. Only the record lines
+carry ``seq`` and ``kind``, so everything else is skipped, along with any partially written line a crash may have left
+behind.
 """
 
 from __future__ import annotations
@@ -31,11 +27,8 @@ from primer.session.terminals import CLOSES, TurnWindowScanner, payload_of
 @dataclass
 class TurnCount:
     """Tally of a scan window: the input and terminal TOTALS, the turns still open, and the high-water seq.
-
-    ``open_turns`` is what decides whether a turn is open, and it is order-aware: each terminal closes one input that came BEFORE it, so a terminal
-    at the front of the window (the claim adapter's release marker is written at the seq the failure exit moved the cursor to) closes nothing and
-    cannot cancel out an input that arrived after it. ``open_user_inputs - terminals`` is not that: it equals ``open_turns`` exactly when every
-    terminal has an open input before it to close.
+    ``open_turns`` is order-aware: each terminal closes one input that came BEFORE it, so a terminal at the front of the
+    window closes nothing and cannot cancel out an input that arrived after it.
     """
 
     open_user_inputs: int
@@ -80,9 +73,9 @@ def count_turn_state(raw_lines: list[str], *, cursor: int) -> TurnCount:
     )
 
 
-#: How far below the cursor a record must be before the tail is known to hold every record at or past it. Records are written in seq order
-#: except that a record reserved while a turn runs (task 55) can land in the file before the turn's own later records, which sit inside the
-#: turn writer's lease (``persistence._SEQ_LEASE_BLOCK``, 64); twice that is the margin.
+#: How far below the cursor a record must be before the tail is known to hold every record at or past it. Records are
+#: written in seq order except that a record reserved while a turn runs can land in the file before the turn's own later
+#: records, which sit inside the turn writer's lease (``persistence._SEQ_LEASE_BLOCK``, 64); twice that is the margin.
 _WINDOW_MARGIN = 128
 
 

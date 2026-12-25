@@ -1,28 +1,14 @@
-"""Who may decide an approval gate: ONE enforcement for every path that answers one (ticket 01a11b64).
-
-A gate is parked with the approver spec that applies to it (the policy row's, or the evaluator's per-call override) stamped into the
-park's ``resume_metadata["approvers"]`` (:func:`primer.agent.approval.approval_resume_metadata` builds that metadata for every approval
-park). An answer must be judged against THAT gate's stamped spec, whichever surface it arrives on: the REST respond route, a channel
-inbox reply, any tool that answers a gate. Each surface used to carry its own idea of this check (or none), so a spec was enforced on one
-and silently ignored on the others.
-
-The rule, in :func:`may_decide`:
-
-* no stamped spec, or ``kind == "anyone"``: anyone who can answer may decide it;
-* otherwise the decider must be IDENTIFIED (a primer user with a username and a role) and admitted by :meth:`ApproverSpec.allows`
-  (admins are always admitted, whatever the kind);
-* an UNIDENTIFIED decider (a chat-platform user whose id maps to no primer account) is admitted only when the spec is ``anyone``: a
-  restricted gate cannot be proven to be answered by someone it admits, so it fails closed and is decided in the console;
-* a stored spec that cannot be read fails CLOSED to admin-only (it is stamped by our own code, so this is corruption; admins are always
-  admitted, so it cannot wedge a park);
-* a ``call_tool`` park (it carries ``via_call_tool``) whose ``approvers`` KEY is absent was parked before the stamp existed: admin-only too.
-
+"""Who may decide an approval gate: ONE enforcement for every path that answers one. A gate is parked with the approver
+spec that applies to it stamped into the park's ``resume_metadata["approvers"]``. An answer must be judged against THAT
+gate's stamped spec, whichever surface it arrives on. The rule, in :func:`may_decide`: no stamped spec, or ``kind ==
+"anyone"``: anyone who can answer may decide it; otherwise the decider must be IDENTIFIED and admitted by
+:meth:`ApproverSpec.allows` (admins are always admitted); an UNIDENTIFIED decider is admitted only when the spec is
+``anyone``, otherwise it fails closed and is decided in the console; a stored spec that cannot be read fails CLOSED to
+admin-only; a ``call_tool`` park whose ``approvers`` KEY is absent was parked before the stamp existed: admin-only too.
 What to pass as ``metadata``: the ``resume_metadata`` of the SPECIFIC pending gate, taken from
-:func:`primer.session.pending_gates.resolve_pending_gate` (a graph park can hold several gates, each with its own stamp). NEVER judge the
-top-level ``parked_state["yielded"]`` of a graph park directly: it is a projection of the primary gate
-(``_CheckpointMixin._build_pending_park_yield``) and, when that primary is a ToolCall node's approval, it carries ``original_call`` and
-nothing else, so it is key-less (no ``approvers``, no ``via_call_tool``) and reads as "anyone" whatever the gate says. A caller that
-cannot resolve the gate has nothing to judge and passes :data:`ADMIN_ONLY_METADATA`, which fails closed.
+:func:`primer.session.pending_gates.resolve_pending_gate`. NEVER judge the top-level ``parked_state["yielded"]`` of a
+graph park directly: it is a projection of the primary gate and is key-less, so it reads as "anyone" whatever the gate
+says. A caller that cannot resolve the gate passes :data:`ADMIN_ONLY_METADATA`, which fails closed.
 """
 
 from __future__ import annotations

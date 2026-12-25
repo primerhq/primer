@@ -1,9 +1,7 @@
-"""A small bounded cache for a session's usage totals (architecture review A-05).
-
-The usage of a session is a pure function of its log (``primer.session.usage.session_usage``), and the session detail route folded the
-whole log on every read. The route keys this cache on the identity of the log (every segment's name, size and modification time as the
-workspace lists them, and the row's ``last_seq`` and ``turn_no``), so an entry is served only for a log that has not changed. Process
-local and bounded: the entries are a handful of integers, the bound is what keeps a long-running API from keeping one per session it ever served.
+"""A small bounded cache for a session's usage totals. The route keys this cache on the identity of the log (every
+segment's name, size and modification time as the workspace lists them, and the row's ``last_seq`` and ``turn_no``), so
+an entry is served only for a log that has not changed. Process local and bounded: the bound is what keeps a
+long-running API from keeping one entry per session it ever served.
 """
 
 from __future__ import annotations
@@ -62,13 +60,13 @@ class UsageCache:
 
 
 async def fold_usage(log: SessionLog, cache: UsageCache, key: Hashable, *, segments: list[SegmentInfo] | None = None) -> SessionUsage:
-    """The usage of the session ``log``, folding only what was appended since the last call for ``key``.
-
-    The fold of the lines already seen is kept in ``cache`` with the LOGICAL offset it reached (into the concatenation of the segments, so it
-    stays valid across a rotation) and the last bytes before it; a later call reads from there (``log.read_from``), checks that those bytes are
-    still what it folded (a rewrite or trim makes them differ: the log is then folded whole), and folds the complete new lines. A trailing line
-    with no newline yet is counted in the answer but not consumed. A log with a rewind marker is folded whole each time (``session_usage``), as
-    before. ``segments`` is a listing the caller just made. Raises ``NotFoundError`` for a log with no segment.
+    """The usage of the session ``log``, folding only what was appended since the last call for ``key``. The fold of the
+    lines already seen is kept in ``cache`` with the LOGICAL offset it reached (so it stays valid across a rotation) and
+    the last bytes before it; a later call reads from there (``log.read_from``), checks that those bytes are still what
+    it folded (a rewrite or trim makes them differ: the log is then folded whole), and folds the complete new lines. A
+    trailing line with no newline yet is counted in the answer but not consumed. A log with a rewind marker is folded
+    whole each time (``session_usage``). ``segments`` is a listing the caller just made. Raises ``NotFoundError`` for a
+    log with no segment.
     """
     segments = segments if segments is not None else await log.segments()
     if not segments:

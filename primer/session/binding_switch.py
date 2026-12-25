@@ -1,20 +1,11 @@
-"""Applying a binding switch that was requested while a turn was running.
-
-A running turn owns its binding, so a switch cannot take effect the
-moment it is asked for. It is queued on the row and applied at the next
-drain checkpoint, before any queued steer is realized, so a follow-up
-that was waiting behind the turn runs under the INCOMING binding.
-
-Every caller funnels through :func:`apply_binding_switch`, so the epoch
-bump, the re-snapshot and the attribution marker are written in exactly
-one place and cannot drift apart.
-
-The switch is one protocol for every caller, under ``session_lifecycle_lock``
-(held by the CALLER: this module never takes the non-reentrant lock): RESERVE
-the marker's seq with a guarded ``patch_if``, append the marker with the
-reserved seq, then ONE fenced ``patch_if`` of the binding fields. A rejected
-reservation writes nothing; the old whole-row write from a stale read repeated
-a seq a steer had just taken and erased the steer's ``last_seq`` and armed turn.
+"""Applying a binding switch that was requested while a turn was running. A running turn owns its binding, so a switch
+cannot take effect the moment it is asked for: it is queued on the row and applied at the next drain checkpoint, before
+any queued steer is realized, so a follow-up that was waiting behind the turn runs under the INCOMING binding. Every
+caller funnels through :func:`apply_binding_switch`, so the epoch bump, the re-snapshot and the attribution marker are
+written in exactly one place. The switch is one protocol for every caller, under ``session_lifecycle_lock`` (held by the
+CALLER: this module never takes the non-reentrant lock): RESERVE the marker's seq with a guarded ``patch_if``, append
+the marker with the reserved seq, then ONE fenced ``patch_if`` of the binding fields. A rejected reservation writes
+nothing; the old whole-row write from a stale read repeated a seq a steer had just taken.
 """
 
 from __future__ import annotations
@@ -98,9 +89,7 @@ def build_switched_binding(
     agent_snapshot: Any | None = None,
     graph_snapshot: Any | None = None,
 ):
-    """Build the binding a switch request asks for.
-
-    Handles all four transitions: agent to agent, agent to graph, graph
+    """Build the binding a switch request asks for. Handles all four transitions: agent to agent, agent to graph, graph
     to agent, and a profile-only change that keeps the target.
     """
     kind = request.get("kind")
@@ -125,11 +114,9 @@ def agent_marker_payload(
     actor: str,
     binding_epoch: int,
 ) -> dict[str, Any]:
-    """Attribution for a hand-off, as the transcript records it.
-
-    Carries the epoch because the record and its tap event have to be
-    informationally identical: a client that missed the event and reads
-    the log later must be able to reconstruct the same binding history.
+    """Attribution for a hand-off, as the transcript records it. Carries the epoch because the record and its tap event
+    have to be informationally identical: a client that missed the event and reads the log later must be able to
+    reconstruct the same binding history.
     """
     return {
         "from_binding": from_binding,
@@ -161,44 +148,26 @@ async def apply_binding_switch(
     resolve_snapshot: Any,
     guard: Mapping[str, Sequence[Any]],
 ) -> WorkspaceSession | None:
-    """Apply a queued switch: re-snapshot, reserve the seq, mark, then ONE fenced write.
+    """Apply a queued switch: re-snapshot, reserve the seq, mark, then ONE fenced write. ``resolve_snapshot`` is
+    injected so this module never imports the agent or graph storage, and so a deleted target degrades to a
+    snapshot-less binding the executor builder resolves live rather than failing the switch.
 
-    ``resolve_snapshot`` is injected so this module never imports the
-    agent or graph storage, and so a deleted target degrades to a
-    snapshot-less binding the executor builder resolves live rather than
-    failing the switch.
+    ``guard`` is the CALLER's precondition on the row, checked atomically with the reservation (together with the
+    generation the caller read) AND again with the closing write (together with ``last_seq == the reserved seq``). It
+    must not name ``last_seq``. Callers hold ``session_lifecycle_lock``; this function never takes it.
 
-    ``guard`` is the CALLER's precondition on the row (for example the idle
-    route: ``{"turn_status": ["idle"], "parked_status": [None]}``; a turn's
-    checkpoint: ``{"parked_status": [None]}``; the pool ending a session whose
-    park columns are still set: ``{"status": ["ended"]}``), checked atomically
-    with the reservation (together with ``last_seq == row.last_seq``, the
-    generation the caller read) AND again with the closing write (together with
-    ``last_seq == the reserved seq``). It must not name ``last_seq``. Callers
-    hold ``session_lifecycle_lock``; this function never takes it.
+    Returns the row as written, or ``None`` when the switch was NOT applied: the reservation was rejected (the row
+    changed since it was read; NOTHING was written) or the closing write was (the row changed after the reservation, and
+    the marker stays in the log unapplied). A park committed by another process does that. The in-process whole-row
+    write that also used to do it is fixed: it is now a field-scoped ``patch_if`` of ``pending_binding_switch`` alone
+    under the lifecycle lock, so it can no longer put ``last_seq`` back below the marker.
 
-    Returns the row as written, or ``None`` when the switch was NOT applied:
-    the reservation was rejected (the row changed since it was read; NOTHING
-    was written) or the closing write was (the row changed after the
-    reservation, and the marker stays in the log unapplied). A park committed
-    by another process does that. The in-process whole-row write that also used
-    to do it (the busy-queue branch of ``switch_session_binding`` writing the
-    WHOLE row outside the lock from a pre-read snapshot) is fixed: it is now a
-    field-scoped ``patch_if`` of ``pending_binding_switch`` alone under the
-    lifecycle lock, so it can no longer put ``last_seq`` back below the marker;
-    it is pinned in ``tests/api/test_session_binding_reservation.py``.
+    An ADVISORY record that reserves its seq between this reservation and the closing write moves ``last_seq`` past the
+    reserved seq, so the closing write's ``last_seq == the reserved seq`` term rejects: a new cause of the same "marker
+    stays in the log unapplied" outcome.
 
-    An ADVISORY record that reserves its seq between this reservation and the closing write (a ``PAUSE_SUPERSEDED`` record of
-    ``wake_session`` or the pending-steer cap, a failed release's marker: ``reserve_next_seq``, ticket 01a11cd8) moves ``last_seq``
-    past the reserved seq, so the closing write's ``last_seq == the reserved seq`` term rejects: a new cause of the same
-    "marker stays in the log unapplied" outcome.
-
-    Declared, pre-existing: the closing write sets ``next_unprocessed_seq`` to
-    ``seq + 1`` unconditionally, so when a steer's USER_INPUT at ``seq - 1`` is
-    still unprocessed the drain cursor passes it. Advancing only when the cursor
-    already equals ``seq`` would stop that, but then the marker is left ahead of
-    the cursor for the slow path to classify; neither that nor the fix is traced
-    or done here.
+    Declared, pre-existing: the closing write sets ``next_unprocessed_seq`` to ``seq + 1`` unconditionally, so when a
+    steer's USER_INPUT at ``seq - 1`` is still unprocessed the drain cursor passes it.
     """
     if not request:
         return row
