@@ -463,7 +463,7 @@ class _AgentNodeMixin:
 
         An async GENERATOR, not an awaited coroutine - forwards every event the continued ``run_agent_turn`` call
         produces (``_wrap_event``-tagged with ``pending.node_id``) instead of discarding them. The final ``NodeOutput``
-        goes into ``out_holder["output"]`` instead, set once the generator is fully drained.
+        goes into ``out_holder["output"]``, set once the generator is fully drained.
         """
         node = self._resolve_node_def(pending.node_id)
         assert isinstance(node, _AgentNodeRef)

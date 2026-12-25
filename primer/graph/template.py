@@ -55,15 +55,14 @@ _FENCE_LINE_RE = re.compile(r"^\s*```")
 def _strip_fences(value: Any) -> Any:
     """``strip_fences`` template filter: extract code from markdown fences.
 
-    Local models habitually wrap code in ```lang fenced blocks (and add prose
-    around them), which breaks a downstream ``python3``/shell run when the raw
-    text is written to a file. This filter sanitises that:
+    Local models habitually wrap code in fenced blocks (and add prose around them), which breaks a downstream
+    ``python3``/shell run when the raw text is written to a file. This filter sanitises that:
 
-    * If the text contains one or more complete ```...``` blocks, return the
-      concatenated block contents (surrounding prose dropped).
-    * Otherwise, if a stray/unclosed fence marker line is present, drop those
-      marker lines so the remaining text is valid source.
-    * Otherwise (already raw), return the text unchanged — idempotent.
+    * If the text contains one or more complete fenced blocks, return the concatenated block contents (surrounding prose
+      dropped).
+    * Otherwise, if a stray/unclosed fence marker line is present, drop those marker lines so the remaining text is
+      valid source.
+    * Otherwise (already raw), return the text unchanged - idempotent.
 
     Non-string values pass through unchanged.
     """

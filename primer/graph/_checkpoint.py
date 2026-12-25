@@ -251,8 +251,6 @@ class _CheckpointMixin:
         * ``pending_ended_reason`` / ``pending_ended_detail`` - a sticky, un-suppressed node failure discovered before a
           park, so the eventual terminal outcome doesn't silently downgrade to "completed" once the park resolves.
           ``None`` when no failure has been discovered yet.
-        * ``run_id``: the executor's run identity at the park, so the park-resume rebuild binds the ORIGINAL child's
-          identity.
         """
         self._order_pending()
         ctx_payload: dict[str, Any] | None = None
