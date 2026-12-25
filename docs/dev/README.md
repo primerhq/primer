@@ -174,6 +174,8 @@ refactor plan - breaking the cycle is real work and is not recorded here):
 - [agents](subsystems/agents.md) - the runtime that drives one LLM turn end to end:
   prompt assembly, model streaming, tool dispatch, compaction, the approval gate, and
   turn persistence.
+- [compaction](subsystems/compaction.md) - keeping history inside the context window: the
+  automatic, forced and agent-driven forms, and how a compaction is persisted.
 - [graphs](subsystems/graphs.md) - the Pregel-style executor for declarative directed
   graphs of agent nodes, with templated inputs, conditional routing, map-reduce
   fan-out/fan-in, and a tool-approval checkpoint protocol.
