@@ -183,11 +183,15 @@ async def test_two_workspaces_run_files_commands_terminals_and_a_watch(machine: 
                 change = await anext(watch)
         await watch.aclose()
 
-        terminal = await a.open_pty(cmd=["/bin/sh", "-c", "tty >/dev/null && echo terminal-ran"])
+        # The shell waits: macOS may throw away what nobody has read when the last program on a terminal ends.
+        terminal = await a.open_pty(cmd=["/bin/sh", "-c", "tty >/dev/null && echo terminal-ran; read -r _"])
         text = b""
         async with asyncio.timeout(30):
             async for frame in terminal.events():
                 text += frame.data
+                if b"terminal-ran" in text:
+                    break
+        await terminal.close()
         assert b"terminal-ran" in text, text
 
 
