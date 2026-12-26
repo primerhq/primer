@@ -156,7 +156,7 @@ Tables are `id TEXT PRIMARY KEY, data TEXT` plus timestamps. `initialize` create
 
 ### Data migrations
 
-The tables are one `id` + `data` shape, so there is no DDL versioning. What is versioned is the shape of the data, by `primer/storage/migrations/`. The chain starts at `BASELINE = 49`, the version every 1.0 release ends at. An older or unversioned database is refused (`DatabaseTooOldError`) before anything changes: start it once with 1.0.x first. `primer api`, `worker` and `init` exit non-zero with that message.
+The tables are one `id` + `data` shape, so there is no DDL versioning. What is versioned is the shape of the data, by `primer/storage/migrations/`. The chain starts at `BASELINE = 49`, the version every 1.0 release ends at. An older or unversioned database is refused (`DatabaseTooOldError`) before anything changes: start it once with 1.0.3 first. `primer api`, `worker` and `init` exit non-zero with that message.
 
 `prepare_storage` runs in every boot (API, worker, `primer init`) after `initialize()` and **before** auto-bootstrap: it refuses a too-old database, ensures the content and event schemas, then runs pending steps under `migration_lock` (a Postgres advisory lock; a file lock beside the SQLite database). Steps must be:
 

@@ -171,7 +171,7 @@ class TestStartingPoint:
         with pytest.raises(DatabaseTooOldError, match=rf"schema version {version or 'none'}\)") as refused:
             await prepare_storage(sp)
 
-        assert "Start it once with primer 1.0.x" in str(refused.value)
+        assert "Start it once with primer 1.0.3" in str(refused.value)
         assert await _database_dump(sp) == before
 
     async def test_a_database_that_only_bootstrapped_is_refused(self, sp: SqliteStorageProvider) -> None:

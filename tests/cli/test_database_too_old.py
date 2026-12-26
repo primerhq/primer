@@ -80,7 +80,7 @@ def test_a_database_older_than_1_0_ends_the_command_with_the_message(
     assert "Traceback" not in result.output, result.output
     output = _flat(result.output)
     assert "older than primer 1.0 (schema version 20)" in output, output
-    assert "Start it once with primer 1.0.x" in output, output
+    assert "Start it once with primer 1.0.3" in output, output
     assert _dump(database) == before
 
 
