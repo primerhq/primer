@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 
@@ -25,11 +26,20 @@ async def test_a_timed_out_git_does_not_wedge_later_commits(tmp_path, monkeypatc
     editor.chmod(0o755)
     monkeypatch.setenv("GIT_EDITOR", str(editor))
     repo = await _repo(tmp_path)
+    started, start = [], asyncio.create_subprocess_exec
+
+    async def record(*args, **kwargs):
+        started.append(await start(*args, **kwargs))
+        return started[-1]
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", record)
     (tmp_path / ".state" / "a.txt").write_text("changed")
     with pytest.raises(SubprocessTimeoutError):
         # an explicit identity: a CI runner has no global git user, and git checks it before it opens the editor
         await repo._run_git("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", f"core.editor={editor}", "commit", "-a", "--allow-empty")
     assert not (tmp_path / ".state" / ".git" / "index.lock").exists()
+    # The editor's sleep still runs and has git's output open. Primer's end is closed all the same.
+    assert await asyncio.wait_for(started[-1].stdout.read(), 1) == b""
     monkeypatch.undo()
     await repo.commit_arbitrary(summary="next", files={"b.txt": "2"})
 

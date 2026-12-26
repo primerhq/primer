@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
 
+from primer.common.process_group import _close_the_pipes
 from primer.model.except_ import BadRequestError, SubprocessTimeoutError
 from primer.model.workspace_session import (
     AgentBinding,
@@ -724,6 +725,8 @@ class LocalStateRepo:
                 except ProcessLookupError:
                     pass
                 await proc.wait()
+            # A program git started may live on and hold them.
+            _close_the_pipes(proc)
             raise SubprocessTimeoutError(
                 f"git {' '.join(args)} timed out after "
                 f"{self._subprocess_timeout_seconds}s"

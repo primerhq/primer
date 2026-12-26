@@ -21,6 +21,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from primer.common.process_group import _close_the_pipes
 from primer.int.secret_provider import SecretProvider
 from primer.knowledge import git_forge
 from primer.knowledge.importer import slugify_segment
@@ -306,6 +307,8 @@ async def _run_git(
             except ProcessLookupError:
                 pass
         await proc.wait()
+        # A program git started may live on and hold them.
+        _close_the_pipes(proc)
         raise ProviderError(f"git {args[0]} timed out after {timeout:.0f}s")
     out: str | bytes = stdout if binary else stdout.decode("utf-8", errors="replace")
     err = stderr.decode("utf-8", errors="replace")
