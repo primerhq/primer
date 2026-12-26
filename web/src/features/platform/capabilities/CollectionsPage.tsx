@@ -42,7 +42,10 @@ import {
   useEntityPage,
 } from "../shared";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
-import { MarkdownRenderer } from "@/features/studio/session/MarkdownRenderer";
+import {
+  DocumentLinkContext,
+  MarkdownRenderer,
+} from "@/features/studio/session/MarkdownRenderer";
 
 interface Collection {
   id?: string | null;
@@ -741,15 +744,17 @@ function DocumentsTab({
             </p>
           </div>
         ) : (
-          <DocumentReader
-            key={selectedPath}
-            collectionId={collectionId}
-            path={selectedPath}
-            size={docs.find((d) => d.path === selectedPath)?.size}
-            readOnly={readOnly}
-            onRequestDelete={setDeletePath}
-            onContentSaved={() => void list.refetch()}
-          />
+          <DocumentLinkContext.Provider value={setSelectedPath}>
+            <DocumentReader
+              key={selectedPath}
+              collectionId={collectionId}
+              path={selectedPath}
+              size={docs.find((d) => d.path === selectedPath)?.size}
+              readOnly={readOnly}
+              onRequestDelete={setDeletePath}
+              onContentSaved={() => void list.refetch()}
+            />
+          </DocumentLinkContext.Provider>
         )}
       </div>
 

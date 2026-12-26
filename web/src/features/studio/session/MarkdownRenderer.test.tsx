@@ -66,6 +66,18 @@ describe("inline parsing", () => {
     ).toBe(true);
   });
 
+  it.each([
+    ["see [the tools](reference/tools#list)", "see the tools"],
+    ["[above](#above)", "above"],
+    ["[host](//x.dev/a)", "[host](//x.dev/a)"],
+    ["a[i](b, c)", "a[i](b, c)"],
+    ["![shot](img.png)", "![shot](img.png)"],
+  ])("shows %s outside a collection as %s, with no link", (source, shown) => {
+    const { container } = render(<p>{renderInline(source)}</p>);
+    expect(container.textContent).toBe(shown);
+    expect(container.querySelector("a, button")).toBeNull();
+  });
+
   it("renders bold, inline code and strikethrough", () => {
     const { container } = render(
       <p>{renderInline("**bold** `code` ~~gone~~")}</p>,

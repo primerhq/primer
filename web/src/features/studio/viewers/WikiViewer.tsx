@@ -7,9 +7,15 @@
 // views; clicking an entry scrolls to it.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { apiGet, readRefusal } from "@/api/client";
 import { Banner, Skeleton } from "@/components/ui";
-import { MarkdownBlock, splitBlocks } from "../session/MarkdownRenderer";
+import {
+  DocumentLinkContext,
+  MarkdownBlock,
+  splitBlocks,
+} from "../session/MarkdownRenderer";
+import { urlForTab } from "../tabs/TabGroupsHost";
 
 interface WikiDocResponse {
   document: { title?: string | null; path: string } | null;
@@ -43,6 +49,17 @@ export function WikiViewer({ wid, path }: WikiViewerProps) {
   );
   const toc = useMemo(() => extractToc(content), [content]);
   const bodyRef = useRef<HTMLDivElement>(null);
+
+  // A link to another page goes to that page's address, which opens its tab.
+  const navigate = useNavigate();
+  const openPage = (ref: string): void => {
+    navigate(
+      urlForTab(
+        { id: "", kind: "wiki", workspaceId: wid, ref, title: ref },
+        wid,
+      ),
+    );
+  };
 
   if (docQuery.isPending) {
     return (
@@ -83,7 +100,9 @@ export function WikiViewer({ wid, path }: WikiViewerProps) {
 
   return (
     <div className="flex h-full min-h-0">
+      {/* Keyed by page, so a followed link starts at the top. */}
       <div
+        key={path}
         ref={bodyRef}
         className="min-w-0 flex-1 overflow-auto p-6"
         data-testid="wiki-body"
@@ -91,26 +110,28 @@ export function WikiViewer({ wid, path }: WikiViewerProps) {
         <h1 className="mb-4 text-[20px] font-semibold text-text">
           {docQuery.data?.document?.title ?? path}
         </h1>
-        <div className="prose-measure">
-          {blocks.map((block, i) => {
-            const key = `wb-${i}`;
-            if (
-              block.type === "fenced-code" &&
-              block.lang === "mermaid" &&
-              hasMermaid
-            ) {
-              return <MermaidBlock key={key} code={block.text} />;
-            }
-            return (
-              <MarkdownBlock
-                key={key}
-                type={block.type}
-                text={block.text}
-                lang={block.lang}
-              />
-            );
-          })}
-        </div>
+        <DocumentLinkContext.Provider value={openPage}>
+          <div className="prose-measure">
+            {blocks.map((block, i) => {
+              const key = `wb-${i}`;
+              if (
+                block.type === "fenced-code" &&
+                block.lang === "mermaid" &&
+                hasMermaid
+              ) {
+                return <MermaidBlock key={key} code={block.text} />;
+              }
+              return (
+                <MarkdownBlock
+                  key={key}
+                  type={block.type}
+                  text={block.text}
+                  lang={block.lang}
+                />
+              );
+            })}
+          </div>
+        </DocumentLinkContext.Provider>
       </div>
       {toc.length > 0 ? (
         <nav

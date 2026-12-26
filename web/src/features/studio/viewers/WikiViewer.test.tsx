@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { WikiViewer } from "./WikiViewer";
 import { apiGet } from "@/api/client";
 
@@ -15,13 +16,20 @@ vi.mock("@/api/client", async (importOriginal) => {
 
 const mockedGet = vi.mocked(apiGet);
 
+function Where() {
+  return <p data-testid="where">{useLocation().pathname}</p>;
+}
+
 function renderViewer() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <WikiViewer wid="ws-1" path="guides/start.md" />
+      <MemoryRouter>
+        <WikiViewer wid="ws-1" path="guides/start.md" />
+        <Where />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -87,6 +95,18 @@ describe("WikiViewer", () => {
     expect(
       screen.getByRole("button", { name: "Beta detail" }),
     ).toBeInTheDocument();
+  });
+
+  it("goes to the target page when a link to it is clicked", async () => {
+    mockedGet.mockResolvedValue({
+      document: { title: "Start", path: "guides/start.md" },
+      content: "[next](reference/next#part)",
+    });
+    renderViewer();
+    await userEvent.click(await screen.findByRole("button", { name: "next" }));
+    expect(screen.getByTestId("where")).toHaveTextContent(
+      "/studio/w/ws-1/wiki/reference/next",
+    );
   });
 
   it("shows an error banner with a working Retry", async () => {
