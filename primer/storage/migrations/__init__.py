@@ -2,7 +2,7 @@
 
 Each must be idempotent: a boot can stop between rewriting rows and stamping ``schema_version``, which is stamped after
 each one; there are no downgrades. The chain starts at :data:`BASELINE`, where every 1.0 release ends: an older database
-is refused (:class:`DatabaseTooOldError`) and primer 1.0.x upgrades it.
+is refused (:class:`DatabaseTooOldError`) and primer 1.0.3 upgrades it.
 
 To add one: ``mNNN_<slug>.py`` with a :class:`Migration` class numbered ``LATEST_VERSION + 1`` (the first is 50),
 appended to :data:`MIGRATIONS`. Rows are read with :mod:`primer.storage.migrations._rows`.
@@ -29,7 +29,7 @@ class DatabaseTooOldError(ConfigError):
     def __init__(self, version: int) -> None:
         super().__init__(
             f"This database is older than primer 1.0 (schema version {version or 'none'}). "
-            "Start it once with primer 1.0.x, which upgrades it, then start this version. No data was changed."
+            "Start it once with primer 1.0.3, which upgrades it, then start this version. No data was changed."
         )
 
 
