@@ -73,7 +73,7 @@ def _assert_clean(text: str) -> None:
         assert secret not in text, f"{secret!r} was exported: {text!r}"
 
 
-# ---- the exporter ---------------------------------------------------------------------------------------------------------------------------------
+# ---- the exporter --------------------------------------------------------------------------------
 
 
 def test_every_string_a_span_carries_is_masked(pipeline) -> None:
@@ -220,7 +220,7 @@ def test_the_wrapper_passes_the_inner_exporters_result_and_lifecycle_through() -
     assert inner.shut == 1
 
 
-# ---- Default-deny headers, more query names, bytes, the original span -------------------------------------------------------
+# ---- Default-deny headers, more query names, bytes, the original span ----------------------------
 
 SAFE_HEADERS = [
     "accept", "accept_encoding", "accept_language", "cache_control", "connection", "content_encoding", "content_length", "content_type", "host",
@@ -401,7 +401,7 @@ def test_the_redaction_marker_of_a_bare_query_has_no_stray_bracket(pipeline) -> 
     assert done.attributes["url.query"] == "key=[REDACTED]"
 
 
-# ---- the original span is exported when nothing changed; a rebuilt one keeps every count and field ----------------------------------------------
+# ---- the original span is exported when nothing changed; a rebuilt one keeps every count and field ---
 
 
 class _Capturing(SpanExporter):
@@ -500,7 +500,7 @@ def test_a_rebuilt_span_serialises_masked_and_exporting_it_warns_of_nothing() ->
     provider.shutdown()
 
 
-# ---- round 3 (#703 re-review): the fragment, more credential names, ordinary names left alone, isolation per span ----------------------------------
+# ---- the fragment, more credential names, ordinary names left alone, isolation per span ----------
 
 MORE_SPAN_QUERY_SECRETS = [
     "access_token", "accessToken", "access-token", "api_token", "apiToken", "access_key", "accessKey", "oauth_token", "session_token", "sessionToken",
@@ -614,7 +614,7 @@ def test_a_span_that_cannot_be_masked_drops_only_itself(monkeypatch, caplog) -> 
     provider.shutdown()
 
 
-# ---- setup() wires it ---------------------------------------------------------------------------------------------------------------------------
+# ---- setup() wires it ----------------------------------------------------------------------------
 
 
 def test_setup_wraps_the_otlp_exporter(monkeypatch) -> None:
@@ -643,7 +643,7 @@ def test_setup_wraps_the_otlp_exporter(monkeypatch) -> None:
     _assert_clean(repr([dict(s.attributes) for s in exported]))
 
 
-# ---- the auto-instrumentors, end to end ---------------------------------------------------------------------------------------------------------
+# ---- the auto-instrumentors, end to end ----------------------------------------------------------
 
 
 @pytest.fixture
@@ -724,7 +724,7 @@ async def test_a_webhook_route_call_and_an_unhandled_route_exception_export_no_s
     assert "RuntimeError" in text, "and that an exception left a route"
 
 
-# ---- the logging instrumentor ----------------------------------------------------------------------------------------------------------------------
+# ---- the logging instrumentor --------------------------------------------------------------------
 
 
 def test_log_correlation_does_not_attach_the_otel_logging_handler(monkeypatch) -> None:

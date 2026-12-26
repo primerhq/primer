@@ -1,9 +1,4 @@
-"""S6 P5 / crosscheck C4: the carved-out chat engine is gone.
-
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 8. S1 P7 kept the
-headless engine alive only so channels kept working until the
-thread-mapped replacement landed. P3 has landed, so it goes here.
-"""
+"""The carved-out chat engine is gone."""
 
 from __future__ import annotations
 

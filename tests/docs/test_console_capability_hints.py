@@ -1,7 +1,6 @@
 """The console's provider-type -> extra map may name only live extras.
 
-S9 section 4 lists "console hints" as a swept artifact. The map is plain
-TSX, so this reads it as text rather than importing it.
+The map is plain TSX, so this reads it as text rather than importing it.
 """
 
 from __future__ import annotations

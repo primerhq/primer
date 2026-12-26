@@ -180,7 +180,7 @@ async def test_postgres_list_a_page_holding_an_undecodable_row_raises_rowdecode_
 async def test_postgres_redaction_holds_when_the_pydantic_input_is_short_enough_to_show(postgres_storage_provider: PostgresStorageProvider):
     """The long-id pg pins above (``d1-{_RUN}``) leave the pydantic input_value long enough that
     ``str(exc)`` truncates the stored value (``s3cret-stored...0``), so a message that appended
-    ``str(exc)`` would NOT show it (the #743 M9 survivor). A short row id AND a short stored value
+    ``str(exc)`` would NOT show it. A short row id AND a short stored value
     keep the input_value short enough that ``str(exc)`` shows the full value, so appending
     ``str(exc)`` leaks it: pin the redaction where the leak is visible.
     """

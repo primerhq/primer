@@ -127,7 +127,7 @@ async def sqlite_sp(tmp_path: Path) -> AsyncIterator:
         await sp.aclose()
 
 
-# ---- the id scheme ----------------------------------------------------------------------------------------------------------------
+# ---- the id scheme -------------------------------------------------------------------------------
 
 
 def test_the_id_scheme() -> None:
@@ -138,7 +138,7 @@ def test_the_id_scheme() -> None:
     assert main_session_id("primer", 2) == "sess-primer-main-2"
 
 
-# ---- create ------------------------------------------------------------------------------------------------------------------------
+# ---- create --------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -172,7 +172,7 @@ async def test_the_create_fails_cleanly_without_the_primer_agent(prime_sp) -> No
     assert await _sessions(prime_sp) == []
 
 
-# ---- return the caller's own open session instead of making another ----------------------------------------------------------------
+# ---- return the caller's own open session instead of making another ------------------------------
 
 
 @pytest.mark.asyncio
@@ -241,7 +241,7 @@ async def test_a_non_primer_open_session_is_not_returned(prime_sp) -> None:
     assert row.binding.agent_id == RESERVED_PRIMER_AGENT
 
 
-# ---- an ended or deleted main is replaced, never resurrected ------------------------------------------------------------------------
+# ---- an ended or deleted main is replaced, never resurrected -------------------------------------
 
 
 @pytest.mark.asyncio
@@ -281,7 +281,7 @@ async def test_a_deleted_main_reuses_its_number(prime_sp) -> None:
     assert created is True and again.id == "sess-prime-main-1"
 
 
-# ---- concurrency -------------------------------------------------------------------------------------------------------------------
+# ---- concurrency ---------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -307,7 +307,7 @@ async def test_concurrent_creations_yield_one_main_session(sqlite_sp) -> None:
     assert rows[0].initiated_by == caller
 
 
-# ---- the caller is its principal type and id (lead ruling 4 of the G7 fixes, audit G7-12) ------------------------------------------------
+# ---- the caller is its principal type and id ------------------------------------------------
 
 
 @pytest.mark.asyncio

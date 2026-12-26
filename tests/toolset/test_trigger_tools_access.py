@@ -58,7 +58,8 @@ async def env(tmp_path) -> AsyncIterator[Any]:
         id="s-1", workspace_id="ws-1", binding=AgentSessionBinding(agent_id="ag-1"), status=SessionStatus.RUNNING, created_at=NOW,
     ))
     shared = Access(owners=[ALICE], grants={BOB: "read", CAROL: "full"})
-    # The channel the chat trigger fires from is readable by everyone: parking on a channel trigger needs READ on its channel (access-control P3 SEC, finding 6).
+    # The channel the chat trigger fires from is readable by everyone: parking on a channel trigger needs READ on its
+    # channel.
     await sp.get_storage(Channel).create(Channel(id="ch-pub", provider_id="cp-1", provider="slack", external_id="CPUB", access=Access(public=True)))
     await sp.get_storage(Trigger).create(Trigger(
         id=TID, slug="nightly", name="n", created_at=NOW, owner=_ref(ALICE), config=WebhookTriggerConfig(token="a" * 32), access=shared,

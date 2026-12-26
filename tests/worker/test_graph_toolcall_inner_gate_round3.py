@@ -1,4 +1,5 @@
-"""The decided gate reaches a CHILD graph, the audit record lands on the gate that was decided, and what cannot be shown to be that gate stays parked.
+"""The decided gate reaches a CHILD graph, the audit record lands on the gate that was decided, and what cannot be shown
+to be that gate stays parked.
 
 ToolCall siblings inside a CHILD graph ran on ONE approval: the decided gate never reached
 ``resume_invoke_graph``. The wake's gate is read RAW now and carried down the walk to the child's
@@ -116,7 +117,7 @@ def _pending(pool: Any) -> list[str]:
     return [e["node_id"] for e in pool.repark_calls[0].graph_checkpoint["pending_toolcalls"]] if pool.repark_calls else []
 
 
-# ---- B1-r2a: ToolCall siblings inside a CHILD graph, resumed by the REAL walk of an agent session -------------------------------------------------------------------------------------------
+# ---- B1-r2a: ToolCall siblings inside a CHILD graph, resumed by the REAL walk of an agent session ---
 
 
 class _ChildPool(_Pool):
@@ -200,7 +201,7 @@ async def test_an_approval_that_names_no_gate_runs_no_inner_call_of_the_siblings
     assert [e["node_id"] for e in pool.reparked.frames[-1].checkpoint["pending_toolcalls"]] == ["tool[0]", "tool[1]"]
 
 
-# ---- the plumbing the walk is built from, pinned where the walk's own test cannot see a drop -------------------------------------------------------------------------------------------
+# ---- the plumbing the walk is built from, pinned where the walk's own test cannot see a drop -----
 
 
 class _RecordingChild:
@@ -298,7 +299,7 @@ async def test_resume_graph_engine_hands_the_reply_gate_to_a_nested_continuation
     assert (pool.continuation_kwargs or {}).get("gate_id") == gate
 
 
-# ---- B1-r2b: the approval record lands on the gate that was decided (the REAL writer over SQLite) -------------------------------------------------------------------------------------------
+# ---- B1-r2b: the approval record lands on the gate that was decided (the REAL writer over SQLite) ---
 
 
 class _SqliteRecords:
@@ -396,7 +397,7 @@ async def test_a_rejection_a_timeout_and_a_cancel_that_name_no_gate_still_run_no
     assert world.provider.runs == []
 
 
-# ---- N5: the tool_wait wake-only reply selects no human gate and writes no record ------------------------------------------------------------------------------------------------------------
+# ---- N5: the tool_wait wake-only reply selects no human gate and writes no record ----------------
 
 
 @pytest.mark.asyncio

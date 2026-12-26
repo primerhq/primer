@@ -4,8 +4,8 @@ These tests PIN the exact failure modes the prior approach missed:
 
 - No-lease-while-parked: after a park release on the IN-MEMORY engine,
   claim_due returns nothing for that session.  The no-loop guarantee comes
-  from the dropped lease; the engine's eligibility twin (``is_eligible``,
-  ticket 01a16e79) would also refuse a lease left on the parked row.
+  from the dropped lease; the engine's eligibility twin (``is_eligible``)
+  would also refuse a lease left on the parked row.
 
 - Re-arm bridge: after the listener-style flip + engine.mark_resumable,
   claim_due returns the session.
@@ -14,7 +14,7 @@ These tests PIN the exact failure modes the prior approach missed:
   lease, not duplicates.
 
 Postgres-engine parity for park/resume is covered by the distributed lane
-(SMK-DST-06, Task 8) and is intentionally omitted here.  The in-memory
+(SMK-DST-06), not here. The in-memory
 engine is the required core for this unit lane.
 """
 
@@ -195,8 +195,8 @@ async def test_mark_resumable_idempotent_inmemory() -> None:
     [lease] = await engine.claim_due("wrk-1", max_count=5)
     await engine.release(lease, outcome=_make_park_outcome())
 
-    # The resume event flips the row first (a still-parked session is not claimable, on either engine
-    # since ticket 01a16e79), then re-arms.
+    # The resume event flips the row first (a still-parked session is not claimable, on either
+    # engine), then re-arms.
     row = await storage.get(_SID)
     await storage.update(row.model_copy(update={"parked_status": "resumable"}))
 

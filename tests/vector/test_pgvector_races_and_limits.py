@@ -74,7 +74,7 @@ def _winner(dimensions=384, distance="cosine"):
     return {"table_name": "t_winner", "index_name": "i_winner", "dimensions": dimensions, "distance": distance, "vector_type": "vector"}
 
 
-# --- -----------------------------------------------------------------------------------------------------------------------------------
+# --- ----------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("error", [
     asyncpg.UniqueViolationError('duplicate key value violates unique constraint "primer_collections_pkey"'),
@@ -101,7 +101,7 @@ async def test_a_violation_with_no_row_behind_it_is_still_a_failure():
         await _store(conn).create_collection("notes", dimensions=384)
 
 
-# --- -----------------------------------------------------------------------------------------------------------------------------------
+# --- ----------------------------------------------------------------------------------------------
 
 def _with_collection(conn, **cfg):
     store = _store(conn, **cfg)
@@ -129,7 +129,8 @@ async def test_a_search_within_ef_search_issues_no_extra_statement():
 
 
 async def test_the_pool_applies_the_guc_on_every_acquire_and_initialize_recycles_earlier_connections(monkeypatch):
-    # asyncpg's release RESET ALLs a used connection, so the GUC is the pool's ``setup`` hook (every acquire), not only ``init`` (review 3.2).
+    # asyncpg's release RESET ALLs a used connection, so the GUC is the pool's ``setup`` hook (every acquire), not only
+    # ``init``.
     events: list[str] = []
     captured: dict = {}
 
@@ -235,7 +236,7 @@ async def test_recreating_with_a_different_metric_conflicts_naming_both_metrics(
         await store.create_collection("notes", dimensions=384)
 
 
-# --- -----------------------------------------------------------------------------------------------------------------------------------
+# --- ----------------------------------------------------------------------------------------------
 
 def test_the_hnsw_bounds_are_pgvectors():
     assert hnsw_bound_violation(_cfg()) is None

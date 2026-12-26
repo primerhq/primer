@@ -150,7 +150,7 @@ async def test_a_subscriber_whose_send_fails_is_dropped() -> None:
 
 
 # ---------------------------------------------------------------------------
-# GI-7: exec output pushes back on the command instead of piling up
+# Exec output pushes back on the command instead of piling up
 # ---------------------------------------------------------------------------
 
 
@@ -170,7 +170,7 @@ async def test_a_slow_consumer_holds_at_most_256_exec_events(tmp_path: Path, mon
 
 
 # ---------------------------------------------------------------------------
-# GI-9: a watch is built off the loop and stays inside the workspace
+# A watch is built off the loop and stays inside the workspace
 # ---------------------------------------------------------------------------
 
 
@@ -240,7 +240,7 @@ async def test_a_watch_whose_setup_fails_sends_watch_error(tmp_path: Path, monke
 
 
 # ---------------------------------------------------------------------------
-# GI-12: one stalled lifecycle subscriber holds up nobody
+# One stalled lifecycle subscriber holds up nobody
 # ---------------------------------------------------------------------------
 
 
@@ -307,7 +307,7 @@ async def test_a_subscriber_that_falls_behind_loses_events_counted_and_logged(ca
 
 
 # ---------------------------------------------------------------------------
-# GI-13: the client's archive() raises on the runtime's refusal
+# The client's archive() raises on the runtime's refusal
 # ---------------------------------------------------------------------------
 
 

@@ -84,7 +84,7 @@ def _round_run(tmp_path: Path, **kw: Any) -> tuple[_Run, _Recorder]:
     return run, rec
 
 
-# ---- one gated call, in every position ---------------------------------------------------------------------------------------------------------------------------
+# ---- one gated call, in every position -----------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -157,7 +157,7 @@ async def test_a_call_after_the_gate_that_fails_is_an_error_result_the_round_sti
     assert _ran(rec) == ["call-g"]
 
 
-# ---- a second gated call in the same round: two sequential parks --------------------------------------------------------------------------------------------------
+# ---- a second gated call in the same round: two sequential parks ---------------------------------
 
 
 @pytest.mark.asyncio
@@ -239,7 +239,7 @@ async def test_a_new_round_that_parks_gets_its_own_scoped_ids_even_when_its_raw_
     assert second["remaining_scoped_call_ids"] == {"call-1": new_row} and new_row != old_scoped
 
 
-# ---- a later call that pauses (ask_user), and an approved call that pauses ----------------------------------------------------------------------------------------
+# ---- a later call that pauses (ask_user), and an approved call that pauses -----------------------
 
 
 @pytest.mark.asyncio
@@ -315,8 +315,9 @@ async def test_an_approved_call_that_pauses_keeps_the_rest_of_its_round(tmp_path
 async def test_a_call_tool_inner_gate_in_a_round_re_runs_its_inner_tool_with_the_role_checked_and_the_round_completes(
     tmp_path: Path, sp: Any, pr: Any, resumed_as: str,  # noqa: F811 - the re-exported fixtures
 ) -> None:
-    """The gated call is ``system__call_tool``'s inner tool, an admin one: the approval re-runs it through ``dispatch_inner_tool`` as the resumed node
-    (the re-run of PRs #787 and #800), its role checked again, so a park made for an admin-initiated run and resumed by a user's run is refused
+    """The gated call is ``system__call_tool``'s inner tool, an admin one: the approval re-runs it through
+    ``dispatch_inner_tool`` as the resumed node, its role checked again, so a park made for an admin-initiated run and
+    resumed by a user's run is refused
     (``forbidden``); either way the calls around it in the round are answered."""
     rec = _Recorder({"admin_x": "admin", "user_a": "user", "user_b": "user"})
     registry = _Registry(pr, {"rec": rec})
@@ -344,7 +345,7 @@ async def test_a_call_tool_inner_gate_in_a_round_re_runs_its_inner_tool_with_the
         assert _ran(rec) == ["call-a", "call-b"]
 
 
-# ---- a park written before the round was carried -----------------------------------------------------------------------------------------------------------------
+# ---- a park written before the round was carried -------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -411,7 +412,7 @@ async def test_the_checkpoint_round_trips_the_round_and_an_entry_from_before_res
     assert (old.completed_results, old.remaining_calls, old.remaining_scoped_call_ids) == ([], [], {})
 
 
-# ---- the real engine, and a child graph --------------------------------------------------------------------------------------------------------------------------
+# ---- the real engine, and a child graph ----------------------------------------------------------
 
 
 @pytest.mark.asyncio

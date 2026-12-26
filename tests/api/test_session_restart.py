@@ -142,7 +142,7 @@ async def test_restart_409_when_active(active_session_client):
 async def test_reopen_clears_the_stale_ended_detail_and_agent_phase(
     client, app, fake_storage_provider,
 ):
-    """#718 carry-over: a reopen that leaves ended_detail or the agent_phase*
+    """A reopen that leaves ended_detail or the agent_phase*
     fields behind labels the session's NEXT end with the previous turn's
     detail (the row is the one truth about how a session ended, and a reader
     that serves ended_detail shows the stale value the moment the next turn
@@ -194,7 +194,7 @@ async def test_reopen_clears_the_stale_ended_detail_and_agent_phase(
 
 
 async def test_a_persons_restart_reopens_a_session_an_operator_cancelled(client, app, fake_storage_provider):
-    """Lead ruling 1 of the G7 fixes: no wake but a person's reopens a cancelled session, and the REST Restart is a person's. (The restart tool, an
+    """No wake but a person's reopens a cancelled session, and the REST Restart is a person's. (The restart tool, an
     agent's or an MCP client's, is refused: ``tests/toolset/test_restart_tool_peer_guards.py``.)"""
     from primer.model.workspace_session import SessionStatus
 

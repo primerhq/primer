@@ -1,4 +1,4 @@
-"""A symlink into the reserved trees does not get past the reserved-tree rule on a sandbox workspace (review of workspaces, W55d).
+"""A symlink into the reserved trees does not get past the reserved-tree rule on a sandbox workspace.
 
 ``SandboxWorkspace.reserved_tree_of`` classified the path STRING while the runtime follows symlinks: after ``ln -s .state x`` (an exec in the
 workspace) a REST read, write or delete of ``x/...`` reached the state tree past the A-22 rule. The path is now also resolved on the runtime side (its

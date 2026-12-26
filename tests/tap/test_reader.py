@@ -404,7 +404,7 @@ class TestReadBatch:
 
     @pytest.mark.asyncio
     async def test_visits_sessions_newest_first_and_stops_reading_at_the_limit(self) -> None:
-        # review 2026-11-23, I2, M-4: the drain fills its limit from the
+        # The drain fills its limit from the
         # most recently active sessions and stops reading logs once the
         # limit is filled - sessions older than the filled events cannot
         # contribute to this drain, so their logs are never read.

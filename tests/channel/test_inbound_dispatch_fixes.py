@@ -1,16 +1,16 @@
 """The inbound channel dispatcher.
 
 Characterization tests pin how single messages route today; the W-named tests are the fixes:
-- W6: two quick messages in one new conversation start ONE session; the second is steered into it. The get-or-create
+- two quick messages in one new conversation start ONE session; the second is steered into it. The get-or-create
   of a conversation's session is a conditional insert on the (channel_id, anchor) key, so a second process waits for
   the first one's session instead of starting its own.
-- W9: the first message of a new conversation lands its attachments in the workspace the fire starts a session in.
-- W33: a redelivered event (same provider, room and event id) is routed once.
-- W40: the correlation index DDL runs once per database, not once per store.
-- W56b: two attachments with one name both land.
-- W56g: a voice message is transcribed through the app's STT registry.
-- W56h: clearing an answered gate never blanks a newer gate.
-- W56i: the trigger scan reads only the event's provider's triggers.
+- the first message of a new conversation lands its attachments in the workspace the fire starts a session in.
+- a redelivered event (same provider, room and event id) is routed once.
+- the correlation index DDL runs once per database, not once per store.
+- two attachments with one name both land.
+- a voice message is transcribed through the app's STT registry.
+- clearing an answered gate never blanks a newer gate.
+- the trigger scan reads only the event's provider's triggers.
 """
 
 from __future__ import annotations
@@ -236,9 +236,6 @@ async def test_clear_gate_blanks_the_open_gate_and_keeps_the_mapping():
     assert (row.session_id, row.tool_call_id, row.gate_id) == ("s1", None, None)
 
 
-# --------------------------------------------------------------------------- W40
-
-
 async def test_W40_the_index_ddl_runs_once_for_two_stores(tmp_path: Path, monkeypatch):
     import aiosqlite
 
@@ -273,9 +270,6 @@ async def test_W40_a_second_database_still_gets_its_index(tmp_path: Path):
             await sp.aclose()
 
 
-# --------------------------------------------------------------------------- W56h
-
-
 async def test_W56h_clearing_an_answered_gate_keeps_a_newer_gate():
     sp = _FakeStorageProvider()
     store = CorrelationStore(sp)
@@ -301,9 +295,6 @@ async def test_W56h_clear_gate_writes_only_the_gate_fields(tmp_path: Path):
         await sp.aclose()
 
 
-# --------------------------------------------------------------------------- W56i
-
-
 async def test_W56i_the_trigger_scan_reads_only_the_events_provider():
     sp = _FakeStorageProvider()
     await _seed(sp, triggers=[("t-mine", "cp-1", None)] + [(f"t-x{i}", "cp-2", None) for i in range(250)])
@@ -323,9 +314,6 @@ async def test_W56i_the_trigger_scan_reads_only_the_events_provider():
     assert decoded["rows"] == 1
 
 
-# --------------------------------------------------------------------------- W56b
-
-
 async def test_W56b_two_attachments_with_one_name_both_land():
     from primer.channel.media_in import land_media_in_workspace
 
@@ -336,9 +324,6 @@ async def test_W56b_two_attachments_with_one_name_both_land():
     )
     assert paths == ["media/f1/image.png", "media/f1/1-image.png", "media/f1/c.png"]
     assert ws.files == {"media/f1/image.png": b"A", "media/f1/1-image.png": b"B", "media/f1/c.png": b"C"}
-
-
-# --------------------------------------------------------------------------- W33
 
 
 async def test_W33_a_redelivered_event_is_routed_once():
@@ -385,9 +370,6 @@ def test_W33_the_seen_set_is_bounded(monkeypatch):
     for i in range(500):
         ed._first_delivery(("cp-1", "777", "message.posted", f"m{i}"))
     assert len(ed._SEEN_EVENTS) <= 50
-
-
-# --------------------------------------------------------------------------- W6
 
 
 async def test_W6_two_quick_messages_in_a_new_conversation_start_one_session(steers):
@@ -511,9 +493,6 @@ def test_claim_rows_are_correlation_rows_with_no_session():
     assert (row.kind, row.session_id, row.tool_call_id) == ("session", None, None)
 
 
-# --------------------------------------------------------------------------- W9
-
-
 async def test_W9_a_fresh_conversation_lands_its_attachments_before_the_fire():
     sp = _FakeStorageProvider()
     await _seed(sp, workspace_id="w-target")
@@ -542,9 +521,6 @@ async def test_W9_attachments_land_in_every_workspace_a_fire_starts_a_session_in
     assert {w: ws.files for w, ws in registry.workspaces.items()} == {
         "w-a": {"media/m8/x.png": b"X"}, "w-b": {"media/m8/x.png": b"X"},
     }
-
-
-# --------------------------------------------------------------------------- W56g
 
 
 async def test_W56g_a_voice_message_is_transcribed_through_the_apps_stt_registry(steers, monkeypatch):

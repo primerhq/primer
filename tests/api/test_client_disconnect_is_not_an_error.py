@@ -1,6 +1,7 @@
 """A client that disconnects from a stream before its first chunk is not an unhandled exception.
 
-Every closed workspace-tap connection logged ``unhandled exception in API request`` at ERROR. The middlewares now turn "no response" into an empty 499 when the client really is gone.
+Every closed workspace-tap connection logged ``unhandled exception in API request`` at ERROR. The middlewares now turn
+"no response" into an empty 499 when the client really is gone.
 """
 
 from __future__ import annotations

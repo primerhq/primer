@@ -1,6 +1,6 @@
 """The wiki build: table of contents, section listings, links, the hash.
 
-Pivot P1 task 9. Each test builds its own source tree under ``tmp_path``; the sweep at
+Each test builds its own source tree under ``tmp_path``; the sweep at
 the end builds over every tool of the built-in toolsets.
 """
 from __future__ import annotations

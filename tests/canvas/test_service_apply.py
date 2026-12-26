@@ -88,7 +88,7 @@ class _InTurn:
         reset_delegation_sink(self.token)
 
 
-# ---- the first apply ---------------------------------------------------------------------------------------------------------------
+# ---- the first apply -----------------------------------------------------------------------------
 
 
 async def test_the_first_apply_creates_rev_1_and_announces_it():
@@ -117,7 +117,7 @@ async def test_the_outcome_says_what_changed_and_the_row_holds_who_wrote_it_when
 
 
 async def test_canvas_updated_names_who_and_what_without_the_canvas_itself():
-    """The event's actor is the acting person's standard label (``user:<id>``, review finding 6); ``by`` stays the display name."""
+    """The event's actor is the acting person's standard label (``user:<id>``); ``by`` stays the display name."""
     from primer.access.acting import acting_as
     from primer.access.person import Person
 
@@ -145,7 +145,7 @@ async def test_a_second_apply_is_one_fenced_patch_and_never_a_whole_row_write():
     [one] = writes.patches
     assert set(one["patch"]) == {"rev", "elements", "values", "value_set_by", "updated_at"}
     assert one["patch"]["rev"] == 2
-    # The S6 decision on audit G8-04: fenced on rev and value_seq, not event_seq, so an event that set no value never fails a batch
+    # Fenced on rev and value_seq, not event_seq, so an event that set no value never fails a batch
     # (tests below), while one that set a value makes it read again.
     assert one["where"] == {"rev": [1], "value_seq": [0]}
 
@@ -166,7 +166,7 @@ async def test_rev_counts_the_accepted_batches():
     assert revs == [1, 2, 3, 4, 5] and (await w.canvas("s1")).rev == 5
 
 
-# ---- a refused batch ---------------------------------------------------------------------------------------------------------------
+# ---- a refused batch -----------------------------------------------------------------------------
 
 
 async def test_a_refused_batch_writes_nothing():
@@ -210,7 +210,7 @@ async def test_op_errors_say_op_n():
     assert exc.value.errors[0].render().startswith("op 2: Select needs options as a list (Select(label, options, value?, multiple?, wake?))")
 
 
-# ---- base_rev ----------------------------------------------------------------------------------------------------------------------
+# ---- base_rev ------------------------------------------------------------------------------------
 
 
 async def test_a_stale_base_rev_is_refused_with_the_user_changes():   # Review Focus 2
@@ -280,7 +280,7 @@ async def test_the_warning_for_a_reset_value_reaches_the_outcome_and_the_row_dro
     assert (row.values, row.value_set_by) == ({}, {})
 
 
-# ---- a concurrent writer -----------------------------------------------------------------------------------------------------------
+# ---- a concurrent writer -------------------------------------------------------------------------
 
 
 async def test_a_concurrent_write_is_retried_on_the_fresh_row(caplog):
@@ -318,7 +318,7 @@ async def test_a_retry_that_keeps_losing_gives_up_and_writes_nothing():
         calls["n"] += 1
         fresh = await store.get(id)
         # Somebody always sets a value first (an audio event's play state: value_seq moves, rev does not). An event that sets NO value
-        # does not fail a batch any more (the S6 decision on G8-04), so that is no longer what contends.
+        # does not fail a batch any more, so that is no longer what contends.
         await real(id, {"value_seq": fresh.value_seq + 1}, where={"value_seq": [fresh.value_seq]})
         return await real(id, patch, where=where, set_paths=set_paths, conn=conn)
 
@@ -331,8 +331,8 @@ async def test_a_retry_that_keeps_losing_gives_up_and_writes_nothing():
     assert len(await w.events("canvas.updated")) == 1
 
 
-#: Events that set no value: a click, a link open, an Html emit, and values set to what they already are (the looping ``setValue(1)`` of
-#: audit G8-04 after its first call). (element, kind, extra fields).
+#: Events that set no value: a click, a link open, an Html emit, and values set to what they already are (a looping
+#``setValue(1)`` : after its first call). (element, kind, extra fields).
 _PURE_EVENTS = {
     "a click": ("play", "click", {}),
     "a link open": ("more", "open", {}),
@@ -344,7 +344,7 @@ _PURE_EVENTS = {
 
 @pytest.mark.parametrize("which", list(_PURE_EVENTS))
 async def test_an_event_that_sets_no_value_never_fails_a_batch(which):
-    """The S6 decision on audit G8-04: such an event lands between the batch's read and its write before EVERY attempt the batch could
+    """Such an event lands between the batch's read and its write before EVERY attempt the batch could
     make, and the batch still lands at its first write. Before the decision each one failed an attempt, and five of them in a row
     failed the agent's batch with "the canvas changed too often"."""
     element, kind, extra = _PURE_EVENTS[which]
@@ -437,7 +437,7 @@ async def test_the_other_side_of_the_race_is_a_deleted_session_canvas():
     assert out.rev == 1 and set((await w.canvas("s1")).elements) == {"root", "a"}
 
 
-# ---- the record --------------------------------------------------------------------------------------------------------------------
+# ---- the record ----------------------------------------------------------------------------------
 
 
 async def test_inside_a_turn_the_record_goes_through_the_turns_writer():
@@ -589,7 +589,7 @@ async def test_clear_is_an_operator_batch_that_empties_the_canvas():
     assert (await w.events("canvas.updated"))[-1].payload["source"] == "operator"
 
 
-# ---- the settings and the checks ---------------------------------------------------------------------------------------------------
+# ---- the settings and the checks -----------------------------------------------------------------
 
 
 async def test_limits_come_from_the_settings():
@@ -621,7 +621,7 @@ async def test_the_script_check_is_the_real_one_by_default():
     assert CanvasService(_FakeStorageProvider())._script_check is check_html_scripts
     w = make_world()
     await seed_session(w)
-    # The problem is a warning, never a refusal (ruling G8-06): the batch applies and carries the warning.
+    # The problem is a warning, never a refusal: the batch applies and carries the warning.
     out = await _apply(w, 'root = Column([v])\nv = Html("<script>var b = ;</script>")')
     assert out.rev == 1 and len(out.warnings) == 1 and out.warnings[0].startswith("v: script 1 does not parse")
     assert (await _apply(w, 'root = Column([v])\nv = Html("<script>var b = 1;</script>")')).rev == 2
@@ -741,7 +741,7 @@ async def test_an_unmoved_row_is_judged_once(monkeypatch):
     assert judged == [1]
 
 
-# ---- reading -----------------------------------------------------------------------------------------------------------------------
+# ---- reading -------------------------------------------------------------------------------------
 
 
 async def test_a_session_without_a_canvas_has_an_empty_unsaved_snapshot():
@@ -764,7 +764,7 @@ async def test_the_snapshot_is_the_stored_row_and_state_of_copies_it():
     assert snap.elements["genre"]["props"]["label"] == "Genre" and snap.values == {}, "state_of hands out copies"
 
 
-# ---- the record rule, pinned in the data ----------------------------------------------------------------------------------------------
+# ---- the record rule, pinned in the data ---------------------------------------------------------
 
 
 async def test_a_turn_that_starts_between_the_read_and_the_reservation_gets_no_record(caplog):
@@ -844,7 +844,7 @@ async def test_two_batches_at_once_both_land():
     assert [e.payload["rev"] for e in await w.events("canvas.updated")] == [1, *sorted([one.rev, two.rev])]
 
 
-# ---- the canvas row names its workspace ----------------------------------------------------------------------------------------------
+# ---- the canvas row names its workspace ----------------------------------------------------------
 
 
 async def test_an_existing_canvas_speaks_in_its_own_workspace_never_the_callers():

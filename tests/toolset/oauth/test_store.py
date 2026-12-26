@@ -1,7 +1,7 @@
 """The OAuth store: ciphertext only at rest, a compare-and-set token row, single-use pending sign-ins.
 
-Every test runs twice: over the in-memory fake, and over a real SQLite database, whose ``patch_if`` is the production SQL.
-The Postgres race twin is ``tests/storage/test_mcp_oauth_store_live.py``.
+Every test runs twice: over the in-memory fake, and over a real SQLite database, whose ``patch_if`` is the production
+SQL. The Postgres race twin is ``tests/storage/test_mcp_oauth_store_live.py``.
 """
 
 from __future__ import annotations
@@ -88,7 +88,7 @@ def pending_row(store: McpOAuthStore, state: str = "state-1", toolset_id: str = 
     return McpOAuthPendingSignIn(**base)
 
 
-# ---- sealing ----------------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- sealing -------------------------------------------------------------------------------------
 
 
 async def test_seal_and_unseal_round_trip_and_hide_the_ciphertext(store):
@@ -143,7 +143,7 @@ async def test_the_database_holds_no_plaintext_in_any_of_the_three_tables(store,
         assert plain not in raw
 
 
-# ---- plaintext never reaches storage ----------------------------------------------------------------------------------------------------------------------------------------
+# ---- plaintext never reaches storage -------------------------------------------------------------
 
 
 async def test_a_token_row_with_plaintext_is_refused_before_it_is_written(store, provider):
@@ -185,7 +185,7 @@ async def test_a_signed_out_row_and_a_patch_that_clears_a_token_are_not_plaintex
     assert patched is not None
 
 
-# ---- the token row ----------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- the token row -------------------------------------------------------------------------------
 
 
 async def test_get_tokens_of_nothing_is_none(store):
@@ -310,7 +310,7 @@ async def test_delete_tokens_is_idempotent(store):
     assert await store.get_tokens("kb") is None
 
 
-# ---- the registered client --------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- the registered client -----------------------------------------------------------------------
 
 
 async def test_put_client_replaces_the_registration(store):
@@ -325,7 +325,7 @@ async def test_put_client_replaces_the_registration(store):
     assert (got.client_id, got.redirect_uri) == ("c2", "https://q.example/cb") and store.unseal(got.client_secret_enc) == "shh"
 
 
-# ---- pending sign-ins -------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- pending sign-ins ----------------------------------------------------------------------------
 
 
 async def test_take_pending_is_single_use(store):

@@ -88,7 +88,7 @@ async def _echo(node, arguments, bypass_approval=False):
     return ToolResultPart(id="x", output=node.id)
 
 
-# ---- AG-M11: subgraph recursion depth --------------------------------------------------------------------------------
+# ---- subgraph recursion depth --------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -121,7 +121,7 @@ async def test_a_self_referencing_subgraph_fails_at_the_depth_guard(tmp_path: Pa
     assert any(f"would exceed max {MAX_INVOCATION_DEPTH}" in e for e in errors), errors
 
 
-# ---- AG-M24: fan-out width cap and tasks alive -------------------------------------------------------------------
+# ---- fan-out width cap and tasks alive -------------------------------------------------------------------
 
 
 def _broadcast_graph(count: int) -> Graph:
@@ -196,7 +196,7 @@ async def test_a_wide_superstep_never_has_more_node_tasks_alive_than_the_bound()
     assert max(alive["t"]) - baseline <= 2, (baseline, max(alive["t"]))
 
 
-# ---- AG-L11a: turn-log records of resumed nodes ----------------------------------------------------------------------
+# ---- AG-L11a: turn-log records of resumed nodes --------------------------------------------------
 
 
 def _gated_graph() -> Graph:
@@ -261,7 +261,7 @@ async def test_a_resumed_node_that_fails_gets_its_failed_record():
     assert events[1].error.extensions == {"ended_detail": "tool_execution_failed"}
 
 
-# ---- AG-L11b / AG-L11c: closing and cancelling a run -----------------------------------------------------------------
+# ---- AG-L11b / AG-L11c: closing and cancelling a run ---------------------------------------------
 
 
 class _BlockingLLM:
@@ -370,7 +370,7 @@ async def test_a_cancelled_run_is_saved_ended_cancelled():
     assert (t.status, t.ended_reason) == (SessionStatus.ENDED, "cancelled")
 
 
-# ---- AG-L11d: input-template errors ----------------------------------------------------------------------------------
+# ---- AG-L11d: input-template errors --------------------------------------------------------------
 
 
 @pytest.mark.asyncio

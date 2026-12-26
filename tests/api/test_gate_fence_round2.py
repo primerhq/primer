@@ -1,4 +1,4 @@
-"""The gate fence, round 2: the order of its checks and the places it reaches.
+"""The gate fence: the order of its checks and the places it reaches.
 
 * A stale card is refused (409 ``approval_stale``) BEFORE the approver check (403).
 * The cancel route takes the optional ``expected_tool_name`` of the yield the card was drawn from.
@@ -38,7 +38,7 @@ def _yield_session(*, session_id: str, tool_name: str, tool_call_id: str = "call
     )
 
 
-# ---- the order of the checks: 409 before 403, and a token is not a bypass --------------------------------------------------------------------------
+# ---- the order of the checks: 409 before 403, and a token is not a bypass ------------------------
 
 
 @pytest.mark.asyncio
@@ -101,7 +101,7 @@ async def test_a_matching_token_does_not_bypass_the_approver_check_on_the_cancel
     assert _count("approval", "matched") == 0
 
 
-# ---- expected_tool_name: a Skip for one kind of yield cannot cancel another ----------------------------------------------------------------------
+# ---- expected_tool_name: a Skip for one kind of yield cannot cancel another ----------------------
 
 
 @pytest.mark.asyncio
@@ -207,7 +207,7 @@ async def test_a_cancel_naming_a_gate_that_no_entry_holds_still_says_replaced(ap
     assert "replaced" in resp.json()["detail"] and "queued" not in resp.json()["detail"]
 
 
-# ---- the graph ask_user branches of the respond route --------------------------------------------------------------------------------------------
+# ---- the graph ask_user branches of the respond route --------------------------------------------
 
 
 def _graph_ask_user_session(*, session_id: str, via: str) -> WorkspaceSession:

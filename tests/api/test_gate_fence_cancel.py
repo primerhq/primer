@@ -1,6 +1,7 @@
 """Cancelling a yield names the gate it cancels too.
 
-The body now takes the optional ``gate_id`` the pending response served: a cancel naming a gate that is no longer the pending one is a 409 ``approval_stale`` that publishes nothing.
+The body now takes the optional ``gate_id`` the pending response served: a cancel naming a gate that is no longer the
+pending one is a 409 ``approval_stale`` that publishes nothing.
 """
 
 from __future__ import annotations

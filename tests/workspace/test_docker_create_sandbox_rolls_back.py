@@ -406,7 +406,7 @@ async def test_a_container_request_that_dropped_the_connection_is_still_removed(
     assert _nothing_left(docker)
 
 
-# ---- the G5 audit, G5-07: a size the daemon refuses is a 422, and the rollback still runs ---------------------------------------------
+# ---- a size the daemon refuses is a 422, and the rollback still runs ---------------------------------------------
 
 
 async def _create_sized(adapter: DockerRuntimeAdapter, resources: ResourceLimits):
@@ -455,7 +455,7 @@ async def test_a_size_the_daemon_refuses_is_a_422_naming_the_field_and_the_rollb
     (400, "invalid mount config for type \"bind\": bind source path does not exist", ResourceLimits(cpu_cores=64)),
     (400, _TOO_MANY_CPUS, ResourceLimits()),                 # the create set no CPU, so the refusal is not that size's
     (500, _TOO_MANY_CPUS, ResourceLimits(cpu_cores=64)),     # a server error is not a refusal of the request
-    # The review of #869, F3: a refusal that only MENTIONS a CPU or memory word is not a size refusal.
+    # A refusal that only MENTIONS a CPU or memory word is not a size refusal.
     (404, "No such image: acme/memory-profiler:1", ResourceLimits(memory_bytes=2**30)),
     (400, 'invalid mount config for type "bind": bind source path does not exist: /sys/fs/cgroup/cpu', ResourceLimits(cpu_cores=2)),
     (409, 'Conflict. The container name "/workspace-cpu-lab" is already in use by container "abc"', ResourceLimits(cpu_cores=2)),

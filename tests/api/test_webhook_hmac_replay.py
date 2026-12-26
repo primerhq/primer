@@ -123,7 +123,7 @@ async def test_a_body_only_signature_is_still_accepted_as_legacy(client, fake_st
 
 
 # ---------------------------------------------------------------------------
-# The verifier itself (unit level, like the W46 tests)
+# The verifier itself (unit level)
 # ---------------------------------------------------------------------------
 
 
@@ -183,17 +183,12 @@ def test_the_verifier_still_accepts_body_only_and_refuses_when_legacy_is_off():
     )
     assert ok is False and code == "timestamp_required"
 
-    # A non-ASCII signature is a mismatch, never an error (W46, kept).
+    # A non-ASCII signature is a mismatch, never an error.
     ok, code = webhooks._verify_webhook_signature(
         "s3cret", b"{}", "sha256=" + "\xff" * 4, None,
         trigger_id="tr-f", legacy_body_only=True,
     )
     assert ok is False and code == "hmac_mismatch"
-
-
-# ---------------------------------------------------------------------------
-# Round 1: C1, I1, I2, M4
-# ---------------------------------------------------------------------------
 
 
 def test_the_third_and_fourth_submissions_of_a_capture_are_refused_too():

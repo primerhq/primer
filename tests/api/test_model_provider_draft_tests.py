@@ -1,6 +1,7 @@
 """Draft ``_test`` of embedding and cross-encoder providers.
 
-``POST /v1/embedding_providers/_test`` and ``POST /v1/cross_encoder_providers/_test`` answer whether a provider the console has not saved yet would work. Every upstream is mocked with ``respx``.
+``POST /v1/embedding_providers/_test`` and ``POST /v1/cross_encoder_providers/_test`` answer whether a provider the
+console has not saved yet would work. Every upstream is mocked with ``respx``.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ def _openai_draft(url: str = EMB_URL, **config) -> dict:
     return {"provider": "openai", "config": {"url": url, **config}}
 
 
-# ---- the routes exist and answer a draft that is not finished ---------------------------------------------------------------------------------------------------
+# ---- the routes exist and answer a draft that is not finished ------------------------------------
 
 
 @pytest.mark.asyncio
@@ -70,7 +71,7 @@ async def test_the_literal_test_path_does_not_change_how_an_id_is_read(client) -
     assert (await client.get("/v1/cross_encoder_providers/_test")).status_code == 404
 
 
-# ---- openai ------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- openai --------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -147,7 +148,7 @@ async def test_a_refusing_server_is_a_not_ok_answer_with_its_status(client) -> N
     assert KEY not in r.text
 
 
-# ---- gemini ------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- gemini --------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -203,7 +204,7 @@ async def test_a_refused_gemini_key_is_a_not_ok_answer_without_the_key(client) -
     assert "AIza-test-KEY-9876" not in r.text
 
 
-# ---- huggingface (embedding) --------------------------------------------------------------------------------------------------------------------------------------
+# ---- huggingface (embedding) ---------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -277,7 +278,7 @@ async def test_a_huggingface_draft_of_more_than_fifty_models_is_invalid(client) 
         assert respx.calls.call_count == 0
 
 
-# ---- huggingface (cross encoder) ----------------------------------------------------------------------------------------------------------------------------------
+# ---- huggingface (cross encoder) -----------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -311,7 +312,7 @@ async def test_cross_encoder_draft_without_models_is_invalid(client) -> None:
     assert r.json() == {"ok": False, "error": "invalid draft: models: give at least one model name to check"}
 
 
-# ---- a draft that does not validate: the class that would hold it says why ----------------------------------------------------------------------------------------------
+# ---- a draft that does not validate: the class that would hold it says why -----------------------
 
 
 @pytest.mark.asyncio
@@ -382,7 +383,7 @@ async def test_a_draft_that_does_not_validate_does_not_print_the_token_it_was_gi
     assert r.json()["ok"] is False and long_token not in r.text and "0123456789abcdef" not in r.text
 
 
-# ---- nothing is stored ----------------------------------------------------------------------------------------------------------------------------------------
+# ---- nothing is stored ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -403,7 +404,7 @@ async def test_a_test_stores_nothing(client) -> None:
     assert after == before
 
 
-# ---- who may ask ----------------------------------------------------------------------------------------------------------------------------------------------
+# ---- who may ask ---------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

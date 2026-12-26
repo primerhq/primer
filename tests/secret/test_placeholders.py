@@ -198,7 +198,7 @@ def test_mask_values_skips_an_empty_value_in_the_window() -> None:
         assert mask_values("hello v1 world") == "hello *** world"
 
 
-# ---- resolve_arguments (the tool manager's listed fields, spec 2.4) --------
+# ---- resolve_arguments (the tool manager's listed fields) --------
 
 
 @pytest.mark.asyncio
@@ -240,7 +240,7 @@ async def test_resolve_arguments_is_a_noop_without_placeholders() -> None:
     assert provider.calls == []
 
 
-# ---- resolve_row (provider credentials, spec 2.4) -----------------------------
+# ---- resolve_row (provider credentials) -----------------------------
 
 
 class _NestedCreds(BaseModel):

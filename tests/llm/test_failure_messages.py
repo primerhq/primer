@@ -1,10 +1,11 @@
 """A failed model call says which provider failed and what the provider said.
 
-Every llm adapter turned an SDK exception into a fixed label that dropped the provider's own message. The MESSAGE now names the provider by its
-configured id and kind, carries the provider's own text capped, and has credentials masked out of it.
+Every llm adapter turned an SDK exception into a fixed label that dropped the provider's own message. The MESSAGE now
+names the provider by its configured id and kind, carries the provider's own text capped, and has credentials masked out
+of it.
 
-The SDK exceptions here are the real ones: the openai and anthropic clients run over an in-process transport, and gemini and ollama exceptions are
-built with their real constructors.
+The SDK exceptions here are the real ones: the openai and anthropic clients run over an in-process transport, and gemini
+and ollama exceptions are built with their real constructors.
 """
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ UPSTREAM = "upstream exploded"
 MESSAGES = [Message(role="user", parts=[TextPart(text="hi")])]
 
 
-# ---- real SDK exceptions ---------------------------------------------------------------------------------------------------------------------
+# ---- real SDK exceptions -------------------------------------------------------------------------
 
 
 async def _openai_sdk_error(status: int, payload: Any) -> openai.APIStatusError:
@@ -83,7 +84,7 @@ async def _anthropic_sdk_error(status: int, payload: Any) -> anthropic.APIStatus
     return raised.value
 
 
-# ---- the six adapters, each failing its first call with a 500 carrying ``text`` --------------------------------------------------------------
+# ---- the six adapters, each failing its first call with a 500 carrying ``text`` ------------------
 
 
 @dataclass
@@ -249,7 +250,7 @@ async def test_a_base_url_password_echoed_by_the_provider_is_masked(adapter, sit
     assert "lmstudio.local" in message, message
 
 
-# ---- a hostile body, through the real adapters ---------------------------------------------------------------------------------------------------
+# ---- a hostile body, through the real adapters ---------------------------------------------------
 
 
 def _nested(depth: int) -> dict:

@@ -133,8 +133,7 @@ async def test_the_seeded_session_is_attributed_to_the_caller(
     """The seeded session runs as whoever created the workspace. With no
     attribution the worker used to rank it as the system principal, which
     clears every role floor, so a ``role=user`` account's new workspace
-    came with a session that could call admin-only tools (security review
-    A-20)."""
+    came with a session that could call admin-only tools."""
     from primer.model.user import User
 
     await _seed_default_agent(app)

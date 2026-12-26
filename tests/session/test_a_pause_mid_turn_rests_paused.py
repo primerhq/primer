@@ -283,7 +283,8 @@ async def test_after_a_mid_turn_pause_a_machine_message_is_held_and_a_persons_me
 
 @PROCESSES
 async def test_the_workspace_session_tools_serve_a_session_paused_mid_turn_as_paused(two_processes, tmp_path, fake_event_bus):
-    """The session tools serve the on-disk slot overlaid with the row (``primer.session.slot_view``). The slot still says
+    """The session tools serve the on-disk slot overlaid with the row (``primer.session.slot_view``). The slot still
+    says
     RUNNING after a clean turn and is never told of a pause, so the overlay takes a PAUSED row's status."""
     async with asyncio.timeout(BOUND_S):
         api, worker, row, closers = await _world(tmp_path, two_processes=two_processes, turn_no=1)

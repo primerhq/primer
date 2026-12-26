@@ -1,4 +1,4 @@
-"""Vector table names are collision-free and deterministic (review of knowledge, finding 10).
+"""Vector table names are collision-free and deterministic.
 
 ``team-notes`` and ``team_notes`` used to map to the same table: on pgvector the second collection reused the first's table (its search returned the
 other's chunks across owners), on Lance it could never be indexed; an id with a dot (``v1.2-docs``, valid) was refused by both. The name is now

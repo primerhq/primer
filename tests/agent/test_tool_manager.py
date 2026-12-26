@@ -543,8 +543,7 @@ class TestInvokerRoleFloor:
 
     @pytest.mark.asyncio
     async def test_role_less_trigger_invoker_denied_admin_tool(self) -> None:
-        """A trigger-type invoker is NOT waved through the floor (security
-        review A-20): a fired run runs as its owner, and a trigger-typed ref
+        """A trigger-type invoker is NOT waved through the floor: a fired run runs as its owner, and a trigger-typed ref
         carrying no ``role`` fails closed even for an admin tool."""
         provider = self._provider()
         mgr = self._mgr(

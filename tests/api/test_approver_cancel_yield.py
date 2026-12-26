@@ -1,4 +1,4 @@
-"""Cancelling a yield cannot reject a gate the caller may not decide (follow-up of #536).
+"""Cancelling a yield cannot reject a gate the caller may not decide.
 
 ``POST /v1/sessions/{id}/yields/{tcid}/cancel`` publishes a cancel payload to ANY park's event key, including an ``_approval`` gate, where
 ``classify_approval_payload`` turns it into a REJECTION. So any user could reject a gate routed to alice, whatever the policy said. The route
@@ -104,7 +104,7 @@ async def test_cancelling_a_yield_that_is_not_an_approval_is_unchanged(client, a
     assert accepted.status_code == 202, accepted.text
 
 
-# ---- a graph park is judged by the gate that was parked, not by its top-level projection (follow-up of #540 review) -------------------
+# ---- a graph park is judged by the gate that was parked, not by its top-level projection -------------------
 
 
 def _graph_park_with_a_keyless_projection(session_id: str, *, tool_call_id: str, approvers: dict | None, in_checkpoint: bool = True) -> WorkspaceSession:

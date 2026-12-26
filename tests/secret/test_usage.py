@@ -1,6 +1,6 @@
 """The shared "rows that reference a secret" scan.
 
-``rows_referencing`` walks every spec section 2 row kind's ``SecretStr`` credential fields and names
+``rows_referencing`` walks every row kind's ``SecretStr`` credential fields and names
 the rows that carry a ``${secret:NAME}`` placeholder - whole-value or mixed. With a person it is scoped
 to the rows that person may see (the same visibility the row's own list serves); with ``None`` (the
 invalidation caller) it scans every row.
@@ -75,7 +75,7 @@ async def _add_template(sp, row_id: str, env: dict, access: Access) -> None:
 
 async def _add_workspace(sp, row_id: str, env: dict, access: Access, snapshot_env: dict | None = None) -> None:
     # The runtime token is a live credential on the row on purpose: the scan must
-    # not count it (it is a connection coordinate, not a spec section 2 field).
+    # not count it (it is a connection coordinate, not a credential field).
     snapshot = None
     if snapshot_env is not None:
         snapshot = WorkspaceTemplate(
@@ -181,7 +181,7 @@ async def test_a_workspace_override_env_reference_is_named_with_its_env_key(fake
     await _add_workspace(sp, "ws-1", {"API_KEY": "${secret:WS_KEY}"}, Access(owners=["u1"]))
     usages = await rows_referencing("WS_KEY", storage_provider=sp, person=None)
     assert [(u.kind, u.id, u.field) for u in usages] == [("workspaces", "ws-1", "env.API_KEY")]
-    # The runtime token carries a placeholder on purpose: it is not a spec section 2
+    # The runtime token carries a placeholder on purpose: it is not a
     # credential field, so it is never counted.
     assert await rows_referencing("RT_TOKEN", storage_provider=sp, person=None) == []
 

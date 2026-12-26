@@ -127,8 +127,7 @@ async def test_session_a_resumed_continuation_is_claimed_again_at_once(sp, engin
 
 async def test_session_boot_recovery_over_a_due_parked_session_runs_no_turn_over_the_park(sp, engine):
     """A parked RUNNING session whose ``parked_until`` is already due is armed
-    by boot recovery (the timer's auto-resume, review 2026-11-23 finding 1.8),
-    and the ORIGINAL guarantee these tests pinned still holds: with the lease
+    by boot recovery (the timer's auto-resume), and with the lease
     ARMED, the claim path still runs no turn over the park, because the
     eligibility predicate admits no ``parked`` row.
     The resume event flips the row to "resumable" and re-arms the lease
@@ -192,9 +191,9 @@ async def _noop(*_args, **_kwargs) -> None:
 # TRIGGER: eligible while enabled, time-based and next_fire_at <= now
 # ---------------------------------------------------------------------------
 #
-# The production release (``run_engine_trigger`` after #915) requeues the lease to the next tick or drops it, and
-# ``tests/trigger/test_trigger_claim_release.py`` pins that on SQLite. The probe below is the release WITHOUT that requeue, the one main
-# shipped before #915: the adapter advances ``next_fire_at`` past now, so Postgres would not claim it until then.
+# The production release (``run_engine_trigger``) requeues the lease to the next tick or drops it, and
+# ``tests/trigger/test_trigger_claim_release.py`` pins that on SQLite. The probe below is the release WITHOUT that
+# requeue: the adapter advances ``next_fire_at`` past now, so Postgres would not claim it until then.
 
 
 async def test_trigger_a_release_without_a_requeue_is_not_claimed_before_its_next_tick(sp, engine):
@@ -438,7 +437,7 @@ async def test_engine_does_not_claim_a_row_dropped_while_its_entity_was_read():
 
 
 # ---------------------------------------------------------------------------
-# Review of #928, round 2: an unreadable row is logged once and counted; a bug in an adapter propagates
+# An unreadable row is logged once and counted; a bug in an adapter propagates
 # ---------------------------------------------------------------------------
 
 
@@ -538,7 +537,7 @@ async def test_a_type_error_raised_by_an_adapters_own_logic_propagates():
 
 
 # ---------------------------------------------------------------------------
-# Review of #928, round 2: a decision read before a write to the row is not acted on
+# A decision read before a write to the row is not acted on
 # ---------------------------------------------------------------------------
 
 
@@ -617,7 +616,7 @@ async def test_a_claim_does_not_act_on_a_read_the_row_was_rearmed_during(write):
 
 async def test_the_lease_stamps_are_read_from_the_clock_when_they_are_written():
     """The due and eligibility decision is made at the claim's start; ``claimed_at`` and ``expires_at`` are the clock's time when
-    the claim is stamped, after the entity read (the review: a slow read made a lease expire early by the time it took)."""
+    the claim is stamped, after the entity read (a slow read made a lease expire early by the time it took)."""
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
     clock = {"now": start}
 
@@ -639,7 +638,7 @@ async def test_the_lease_stamps_are_read_from_the_clock_when_they_are_written():
 
 
 # ---------------------------------------------------------------------------
-# Review of #928, round 2: boot recovery through the REAL claim loop
+# Boot recovery through the REAL claim loop
 # ---------------------------------------------------------------------------
 
 

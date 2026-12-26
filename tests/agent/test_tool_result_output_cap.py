@@ -364,7 +364,7 @@ async def test_exec_fatal_stderr_stays_visible() -> None:
 
 
 def test_single_giant_line_preview_is_byte_bounded() -> None:
-    """5.4: a single 5 MiB line must not become the preview. Round 1: each
+    """A single 5 MiB line must not become the preview: each
     preview slices its own window off the output first (no whole-output
     splitlines), so head and tail each stay at or under the byte budget."""
     line = "Z" * 5_000_000
@@ -380,9 +380,7 @@ def test_single_giant_line_preview_is_byte_bounded() -> None:
 @pytest.mark.asyncio
 async def test_single_giant_line_result_capped() -> None:
     """The exec-cat-bundle.min.js scenario, end to end through the cap.
-    Round 1: head and tail are each byte-bounded (the tail used to degrade
-    to nothing for a single over-budget line, so only the head was
-    asserted); together they stay within twice the budget plus the note."""
+    Head and tail are each byte-bounded; together they stay within twice the budget plus the note."""
     line = "Z" * 5_000_000
     session = _session()
     result = await _run_toolset(_toolset_manager(line, session=session))

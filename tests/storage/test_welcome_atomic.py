@@ -1,4 +1,4 @@
-"""W3 concurrency parity on real SQLite and CI-owned Postgres connections.
+"""Concurrency parity on real SQLite and CI-owned Postgres connections.
 
 Admin role/disabled edits deliberately do NOT bump the authentication epoch.
 The same interleavings must preserve role eligibility and other-role state.

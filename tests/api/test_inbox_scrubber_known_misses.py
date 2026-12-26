@@ -25,7 +25,7 @@ def _assert_hidden(got: str, secret: str) -> None:
     assert not leaked, f"{leaked} of {secret!r} still show in {got!r}"
 
 
-# --- names that are credentials without a secret word ---------------------------------------------------------------------------
+# --- names that are credentials without a secret word ---------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -76,7 +76,7 @@ def test_an_argument_with_pass_inside_a_longer_word_is_shown(key: str) -> None:
     assert f"{key}=ok" in _preview({key: "ok"})["arguments"]
 
 
-# --- mysql -pSECRET ---------------------------------------------------------------------------------------------------------------
+# --- mysql -pSECRET -------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -112,7 +112,7 @@ def test_other_attached_p_flags_are_left_alone(command: str) -> None:
     assert _scrub_text(command) == command
 
 
-# --- curl -u user:password --------------------------------------------------------------------------------------------------------
+# --- curl -u user:password ------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -148,7 +148,7 @@ def test_other_uses_of_u_are_left_alone(command: str) -> None:
     assert _scrub_text(command) == command
 
 
-# --- review of the first version: the rules leaked through shapes they claimed to cover -------------------------------------------------
+# --- shapes the rules must cover -------------------------------------------------
 
 
 def test_a_capital_p_port_flag_does_not_eat_the_anchor_of_the_password_that_follows() -> None:

@@ -69,7 +69,7 @@ def _row(approvers: ApproverSpec | None) -> ToolApprovalPolicy:
     "routing-cannot-open-admin-only", "roles-narrow", "users-narrow", "disjoint-roles-is-admin-only",
 ])
 def test_effective_approvers_is_the_stricter_of_the_row_and_the_verdict(row, routed, effective) -> None:
-    """The lead's ruling on #860 (R2-4): a verdict may narrow who decides a call, never widen it. It used to replace the row's spec, so a
+    """A verdict may narrow who decides a call, never widen it. It used to replace the row's spec, so a
     Rego policy or an LLM judge answering ``anyone`` opened a gate the operator had restricted."""
     assert effective_approvers(_row(row), ApprovalVerdict(required=True, approvers=routed)) == effective
 

@@ -234,8 +234,8 @@ async def test_graph_resume_leaf_completed(monkeypatch):
     assert rig["checkpoint"] is frame.checkpoint
     assert rig["payload"] == {"p": 9}
     assert rig["resumed_tcid"] == "node-tc"
-    # The leaf's own event key rides down (#683 review, S-B): it is what tells two siblings of the child that share the raw id apart, for the child
-    # executor and for the agent-result builder alike.
+    # The leaf's own event key rides down: it is what tells two siblings of the child that share the raw id apart, for
+    # the child executor and for the agent-result builder alike.
     assert rig["resumed_event_key"] == _Leaf().event_key
     assert rec["agent_tool_result_event_key"] == _Leaf().event_key
     assert rig["agent_tool_result"] == "ATR"

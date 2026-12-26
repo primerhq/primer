@@ -87,7 +87,7 @@ async def _resume_engine(monkeypatch, make, fired_key: str, payload: dict):
     return pool, outcome
 
 
-# ---- the engine ----------------------------------------------------------------------------------------------------------------------------------
+# ---- the engine ----------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -152,7 +152,7 @@ async def test_the_singular_resume_path_carries_the_fired_key_too(monkeypatch) -
     assert pool.agent_tool_result_event_keys == [ASK_B], "the singular path also carries the fired key now"
 
 
-# ---- the executor ------------------------------------------------------------------------------------------------------------------------------
+# ---- the executor --------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -182,7 +182,7 @@ async def test_the_executor_falls_back_to_the_raw_id_when_the_fired_key_names_no
 @pytest.mark.asyncio
 async def test_the_executor_without_a_fired_key_resumes_only_the_first_entry_with_the_raw_id(monkeypatch) -> None:
     """A raw id with no key cannot say which sibling it answers: only the first entry that carries it (the primary the park projects) is resumed, the other
-    stays pending. It used to resume every entry with the raw id, so one reply drained both (#683 review, S-B)."""
+    stays pending."""
     checkpoint, _first = await _two_parked_siblings(monkeypatch, _approval)
     ex = await _mk_parallel_executor()
     answer = Message(role="tool", parts=[ToolResultPart(id=RAW, output="approved")])
@@ -194,7 +194,7 @@ async def test_the_executor_without_a_fired_key_resumes_only_the_first_entry_wit
     assert _pending_nodes(repark.value) == ["B"]
 
 
-# ---- the gate and the audit record ------------------------------------------------------------------------------------------------------
+# ---- the gate and the audit record ---------------------------------------------------------------
 
 
 def _entry(node: str, gid: str) -> dict:
@@ -238,7 +238,7 @@ async def test_the_resume_time_audit_record_is_written_for_the_gate_that_was_dec
     assert keys == [f"{APPROVAL_B}@{GB}"], keys      # the event key of the decided gate, suffixed with its gate id
 
 
-# ---- ask_user inside a graph node is scoped by the node, as an approval is --------------------------------------------------------------------
+# ---- ask_user inside a graph node is scoped by the node, as an approval is -----------------------
 
 
 @pytest.mark.asyncio

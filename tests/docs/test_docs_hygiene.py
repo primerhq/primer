@@ -5,9 +5,6 @@ caught at PR time. They are also the pass/fail gate for the one-shot
 consolidation verifier (scripts/docs_verifier.py), which runs this
 suite then performs the side-effects (deferred-from-specs roll-up
 and _work/ removal).
-
-Spec: docs/superpowers/specs/2026-06-05-dev-docs-consolidation-design.md
-section 5.4 (verifier checks) and section 11 (maintenance model).
 """
 
 from __future__ import annotations
@@ -148,8 +145,8 @@ def _strip_code(content: str) -> str:
 
 def test_all_expected_docs_exist():
     """24 tracked files in docs/dev/ (after consolidation
-    finalises). When the synthesis tree has not yet been populated (we
-    are between Phase 0 and Phase 4), the test is skipped."""
+    finalises). When the synthesis tree has not been populated, the
+    test is skipped."""
     if not (DOCS_DEV / "architecture").exists() or not (
         DOCS_DEV / "subsystems"
     ).exists():
@@ -365,9 +362,7 @@ def test_channels_doc_drops_the_deleted_plumbing(stale):
 def test_registries_cover_the_whole_tree() -> None:
     """The registries are the doc set, not a subset of it.
 
-    Before this, a subsystem doc could be added (or a deleted subsystem's
-    doc could be left behind) without any test noticing. S9 section 6
-    makes the registry pass exact.
+    A subsystem doc that is added, or left behind by a deleted subsystem, fails here.
     """
     on_disk_arch = {p.stem for p in (DOCS_DEV / "architecture").glob("*.md")}
     on_disk_subsys = {p.stem for p in (DOCS_DEV / "subsystems").glob("*.md")}

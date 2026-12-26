@@ -1,7 +1,6 @@
 """AGENTS.md's Definition of Done tracks the v2 subsystem set.
 
-S9 section 5: the primectl completeness track is removed and the UI track
-re-points at the fresh shell.
+It has no primectl track, and its UI track points at the app shell.
 """
 
 from __future__ import annotations

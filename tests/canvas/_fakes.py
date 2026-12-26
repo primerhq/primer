@@ -1,4 +1,4 @@
-"""An in-memory world for the canvas service tests (pivot P5, task 6 on).
+"""An in-memory world for the canvas service tests.
 
 One world is enough to drive the real ``CanvasService`` end to end: the storage is the suite's ``_FakeStorageProvider`` (its
 ``patch_if`` is the pure-Python statement of the real one, so a fenced write is fenced here too), the workspace is a recorder (the

@@ -1,4 +1,4 @@
-"""The row's ``max_retries`` is the only retry policy for ASR and TTS (Part 2 T50, W50).
+"""The row's ``max_retries`` is the only retry policy for ASR and TTS.
 
 Both clients were built with the SDK default of 2 retries: ASR ignored the row (``max_retries: 0`` still sent three
 requests) and TTS multiplied it (its own loop of ``max_retries + 1`` around the SDK's three, so 2 meant nine).

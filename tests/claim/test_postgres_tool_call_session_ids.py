@@ -1,4 +1,4 @@
-"""Two sessions' identically-shaped batches coexist in the real tables (Phase 3 stage 7a, slice S1b; CI Postgres lane).
+"""Two sessions' identically-shaped batches coexist in the real tables (Postgres lane).
 
 `ToolCallTask.id` is the PRIMARY KEY of the `toolcalltask` table and `(kind, entity_id)` the key of `leases`. The scoped
 call id of every agent session's first call of turn 0 is the same string, so unqualified ids made the second session's

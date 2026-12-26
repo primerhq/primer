@@ -6,8 +6,6 @@ base URL. The stream tests intercept at the SDK's own HTTP transport
 assert on the actual request that would hit the wire, with no network
 IO. respx is only used for ``_discover_openrouter_models``, which talks
 to plain ``httpx`` directly and not through the SDK.
-
-Spec: docs/superpowers/specs/2026-06-04-openrouter-llm-provider-design.md
 """
 
 from __future__ import annotations

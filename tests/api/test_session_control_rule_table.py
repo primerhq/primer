@@ -1,6 +1,7 @@
 """The rule table's rows for the paths that act on a session without putting input into it.
 
-The TOOL rows: the run's person acts, and must hold the level the tool needs on the workspace it names. The REST rows follow the workspace access the session inherits instead.
+The TOOL rows: the run's person acts, and must hold the level the tool needs on the workspace it names. The REST rows
+follow the workspace access the session inherits instead.
 
 The next section holds the rows of the tools that name a WORKSPACE rather than a session.
 
@@ -144,8 +145,9 @@ def _ws_row(wid: str, access: Access) -> Workspace:
     )
 
 
-#: The access every ordinary caller of these worlds holds on a seeded trigger (access-control P3: a trigger is owned, and the doors ask its level before the
-#: reach of its subscriptions): every ordinary caller owns it, so a delete (an owner act) is held back only by the reach rule these tests pin.
+#: The access every ordinary caller of these worlds holds on a seeded trigger (a trigger is owned, and the doors ask its
+#level before the : reach of its subscriptions): every ordinary caller owns it, so a delete (an owner act) is held back
+#only by the reach rule these tests pin.
 TRIGGER_FULL = Access(owners=["u-ada", "u-user", "u-mcp", "u-root"], rev=1)
 
 
@@ -372,7 +374,7 @@ async def test_the_rest_routes_obey_the_rule_table(app, client, fake_storage_pro
         await _check(env, path, scenario)
 
 
-# ---- create_workspace_session ------------------------------------------------------------------------------------------------------
+# ---- create_workspace_session --------------------------------------------------------------------
 
 
 async def _create(sp, workspace: str, ctx: ToolContext | None):
@@ -432,7 +434,7 @@ async def test_cancel_resume_pause_and_interrupt_from_a_session_act_whatever_the
     assert await _delivered(env, path), (verb, body)
 
 
-# ---- pause and Stop follow the rank rule, person by person ------------------------------------------------------------
+# ---- pause and Stop follow the rank rule, person by person ---------------------------------------
 #
 # A pause stops a run at its creator's rank and a Stop (interrupt) cuts its turn short, so both follow the cancel's rule on every surface: the REST
 # routes (over HTTP, through the auth middleware, as a logged-in account or with an API token, which ranks as its owner), the tools over MCP (no
@@ -491,7 +493,7 @@ async def test_a_persons_pause_or_stop_over_rest_follows_the_workspace_access(ap
     assert moved(await sessions.get("ses-p")), f"{who}'s {verb} did not land"
 
 
-# ---- DELETE follows the cancel's access gate, person by person ---------------------------------------------------------------
+# ---- DELETE follows the cancel's access gate, person by person -----------------------------------
 #
 # ``DELETE /v1/workspaces/{wid}/sessions/{sid}`` ends a CREATED, WAITING or PAUSED session on the spot and, with ``?force=true``, flags a RUNNING one
 # cancelled and publishes ``session:{sid}:cancel`` before the row goes: a cancel, so it follows the cancel's gate, decided before anything else as
@@ -666,7 +668,7 @@ TOOL_CALLERS: dict[str, tuple[PrincipalRef, Principal | PrincipalRef, str]] = {
     ),
     "a run holding full": (ADMIN, ADA_REF, D),
     "a run with no level": (ADMIN, PrincipalRef(type="user", id="u-mcp", display="mcp", role="user", source="local"), N),
-    # the review of #904: the session's OWN run acts on itself (the level on the workspace decides, not the recorded creator)
+    # The session's OWN run acts on itself (the level on the workspace decides, not the recorded creator)
     SELF: (ADA_THEN, ADA_REF, D),
 }
 
@@ -715,10 +717,10 @@ async def test_the_pause_and_interrupt_tools_act_when_the_person_holds_full_on_t
         assert world.bus.published == [], f"a refused {verb} reached the event bus"
 
 
-# ---- The workspace tools ----------------------------------------------------------------------------------------------
+# ---- The workspace tools -------------------------------------------------------------------------
 #
 # The tools that name a WORKSPACE: deleting it, reading its row, draining its tap, reading its log and its files, writing and deleting a file. The
-# access-control P2 T6 conversion: the run's person acts, and must hold the level the tool needs on the named workspace (owner for the delete,
+# run's person acts, and must hold the level the tool needs on the named workspace (owner for the delete,
 # full for the writes, read for the reads); a workspace it holds no level on answers as one that does not exist. Every in-session row goes through
 # the real tool manager twice: the tool by its own scoped name (an agent that lists the workspaces toolset), and ``system__call_tool`` (the door
 # every agent has). The no-session row is the MCP endpoint's own call (``invoke_one`` with the request's actor on ``current_actor``), whose user
@@ -888,7 +890,7 @@ def _args(tool: str, target: str) -> dict:
 #: The calling session in each workspace (``_ws_world`` stores them).
 CALLERS = {"ws-1": "ses-a", "ws-2": "ses-o", "ws-prime": "ses-p"}
 #: The MCP endpoint's own call (``invoke_one``, no context): the token's user (u-ada, who holds the levels the ``no session`` rows act with; the rule
-#: table's own ``_tool`` asks the doors as a token with no user behind it, which holds none - access-control P2 T6).
+#: table's own ``_tool`` asks the doors as a token with no user behind it, which holds none).
 MCP_USER = Principal(type="user", id="u-mcp", display="mcp", role="user", source="local", user_id="u-ada")
 #: The person each in-session caller acts as: u-user's home is ws-1; the other callers act as u-ada, who holds full on
 #: ws-2 and ws-prime.
@@ -1022,7 +1024,7 @@ async def test_list_workspaces_lists_only_what_the_person_holds_a_level_on(own, 
 
 # ---- The follow-ups --------------------------------------------------------------------
 #
-# The doors the review of #870 found still open from a session outside prime. Every row goes through the real tool manager (the tool by its scoped
+# The doors a session outside prime can reach. Every row goes through the real tool manager (the tool by its scoped
 # name, and ``system__call_tool``) or as the MCP endpoint calls it; the fire rows go through the worker's trigger handler
 # (``primer.worker.engine_handlers.run_engine_trigger``), which runs ``fire_trigger`` and the real subscription dispatchers.
 
@@ -1031,7 +1033,7 @@ def _rows(doors) -> list[tuple]:
     return [(d, who, door) for d in doors for who in WS_CALLERS if who != "no session" for door in DOORS] + [(d, "no session", "MCP") for d in doors]
 
 
-# -- the reply-binding tools -------------------------------------------------------------------------------------------------------------
+# -- the reply-binding tools -----------------------------------------------------------------------
 
 REPLY_DOORS = {
     "set_reply_binding": {"workspace_id": W, "channel_id": "ch-1"},
@@ -1088,7 +1090,7 @@ async def test_set_reply_binding_out_of_reach_answers_as_an_unknown_workspace_wh
     assert await world.snapshot() == before
 
 
-# -- trigger subscriptions and channel bindings ------------------------------------------------------------------------------------------
+# -- trigger subscriptions and channel bindings ----------------------------------------------------
 
 TRIGGER, CHANNEL_TRIGGER = "tr-1", "tr-ch"
 _WS_TARGET, _SES_TARGET = ("ws-2", "ws-nope"), ("ses-t", "ses-nobody")
@@ -1115,7 +1117,8 @@ SUB_DOORS: dict[str, tuple[str, str, Callable[[str], dict], tuple[str, str]]] = 
         lambda t: {"trigger_id": CHANNEL_TRIGGER, "config": {"kind": "session_append", "session_id": t}}, _SES_TARGET,
     ),
 }
-#: Who calls -> the reach recorded on what it saves: none of them records one any more (access-control P2 T6: the owner's level on the target decides).
+#: Who calls -> the reach recorded on what it saves: none of them records one any more (the owner's level on the target
+#decides).
 RECORDED = {"own workspace": None, P: None, "no session": None}
 
 
@@ -1169,7 +1172,8 @@ async def _seed_world_for_subscriptions() -> WsWorld:
 async def test_an_update_of_a_subscription_from_a_session_reaches_only_a_target_it_reaches(who, door):
     """F1, access version: updating a subscription saves it as the caller (its owner, and now its reach): the caller's person must hold
     full on the target, and a subscription whose target is outside the caller's reach answers exactly as a subscription id that does not exist
-    (``subscription_not_found``; review of #874, C1) and changes nothing. A save the person holds full on goes on and records the caller's reach."""
+    (``subscription_not_found``) and changes nothing. A save the person holds full on goes on and records the caller's
+    reach."""
     world = await _seed_world_for_subscriptions()
     store = world.sp.get_storage(Subscription)
     await store.create(Subscription(
@@ -1195,7 +1199,7 @@ async def test_an_update_of_a_subscription_from_a_session_reaches_only_a_target_
     assert json.dumps(body).replace("sb-p", "<id>") == json.dumps(unknown).replace("sb-nope", "<id>"), (body, unknown)
 
 
-# -- the fire ---------------------------------------------------------------------------------------------------------------------------------
+# -- the fire --------------------------------------------------------------------------------------
 
 
 class _FireWorkspace(FakeWorkspace):
@@ -1309,9 +1313,9 @@ async def test_a_fire_never_starts_or_feeds_a_session_the_owner_holds_no_full_on
     assert [o.success for o in released] == [False], "a refused fire is a failed delivery, not a clean run"
 
 
-# -- delete_workspace and the owner rule --------------------------------------------------------------------------------------------------
+# -- delete_workspace and the owner rule -----------------------------------------------------------
 #
-# The tool's delete and the REST delete need owner on the workspace (access-control P2, where the cancel's rank rule and the scan of the
+# The tool's delete and the REST delete need owner on the workspace (where the cancel's rank rule and the scan of the
 # workspace's open sessions lived for them).
 
 
@@ -1368,8 +1372,9 @@ async def test_delete_workspace_goes_on_when_the_person_holds_owner(case, own, d
 
 @pytest.mark.usefixtures("keep_destroyed_sessions")
 async def test_the_rest_delete_of_a_workspace_is_decided_by_its_access(app, client, fake_storage_provider):
-    """F3 over REST, access edition: the gate is the workspace's OWNER access, not a rank scan of its open sessions. The owner
-    deletes even while an admin's session is open in it (the destroy ends that session, as it always has); a stranger to the workspace gets
+    """F3 over REST, access edition: the gate is the workspace's OWNER access, not a rank scan of its open sessions. The
+    owner deletes even while an admin's session is open in it (the destroy ends that session, as it always has); a
+    stranger to the workspace gets
     its missing-row 404 and nothing is torn down; an admin bypasses the gate."""
     world = await _ws_world()
     backend = world.backend
@@ -1466,7 +1471,7 @@ async def test_create_workspace_from_prime_or_with_no_session_creates_it(own, do
     assert (await world.sp.get_storage(Workspace).get("ws-new")) is not None and "ws-new" in world.backend.live
 
 
-# -- a graph session with no holder slot -------------------------------------------------------------------------------------------------
+# -- a graph session with no holder slot -----------------------------------------------------------
 
 
 class _HolderlessHost:
@@ -1499,7 +1504,7 @@ async def test_the_tools_of_a_graph_session_with_no_holder_slot_act_as_the_run_s
     run's person: a person with no level on ws-2 (u-user) is told it does not exist wherever the graph session sits, and its owner (u-ada)
     deletes it from either."""
     world = await _ws_world()
-    # The run's person holds full on the graph session's own workspace, or the turn would not run at all (access-control P2: the worker
+    # The run's person holds full on the graph session's own workspace, or the turn would not run at all (the worker
     # re-checks it at build); what is pinned here is the level the node's tools ask on ws-2.
     own_row = await world.sp.get_storage(Workspace).get(own)
     await world.sp.get_storage(Workspace).update(own_row.model_copy(update={
@@ -1546,7 +1551,8 @@ async def test_the_tools_of_a_graph_session_with_no_holder_slot_act_as_the_run_s
         assert await world.sp.get_storage(Workspace).get("ws-2") is None
 
 
-# -- the trigger-level tools (review of #874, B1) ---------------------------------------------------------------------------------------------
+# -- the trigger-level tools
+# ---------------------------------------------------------------------------------------------
 #
 # A trigger is not in a workspace, but its subscriptions are: updating (re-enabling, re-timing), firing or deleting it acts on every one of them. From
 # a session outside prime, ``trigger::update``, ``trigger::fire_now`` and ``trigger::delete`` are refused, exactly as an unknown trigger, when any
@@ -1624,7 +1630,7 @@ async def test_a_trigger_whose_subscriptions_are_all_in_reach_is_acted_on_from_o
 
 
 async def test_fire_now_from_outside_prime_does_not_wake_a_session_parked_in_another_workspace():
-    """Probe A of the #874 review: ``ses-pk`` (ws-2) subscribed itself (reach ws-2), and a session in ws-1 fired the trigger: the park was woken."""
+    """``ses-pk`` (ws-2) subscribed itself (reach ws-2), and a session in ws-1 fired the trigger: the park was woken."""
     world = await _fire_world()
     await world.sp.get_storage(Subscription).create(Subscription(
         id="sb-fire", trigger_id="tr-fire", config=ParkedSessionSubConfig(session_id="ses-pk", tool_call_id="tc-1", parked_at=NOW),
@@ -1648,7 +1654,7 @@ async def test_fire_now_from_outside_prime_does_not_wake_a_session_parked_in_ano
     pytest.param(SessionAppendSubConfig(session_id="ses-t"), id="a steer of a session in ws-2"),
 ])
 async def test_update_from_outside_prime_cannot_re_enable_a_trigger_that_starts_or_feeds_a_session_out_of_reach(subscription):
-    """Probe B of the #874 review: a person's disabled trigger whose subscription starts a session in prime. A session in ws-1 re-enabled it and set
+    """A person's disabled trigger whose subscription starts a session in prime. A session in ws-1 re-enabled it and set
     it due, and the worker's next fire started a session in prime. Refused now, so the fire finds the trigger disabled."""
     world = await _fire_world()
     await world.sp.get_storage(Trigger).create(Trigger(access=TRIGGER_FULL, 
@@ -1682,14 +1688,16 @@ async def test_update_from_outside_prime_cannot_re_enable_a_trigger_that_starts_
     assert (await world.sessions.get("ses-t")).model_dump(mode="json") == before
 
 
-# -- who may fire a trigger now ---------------------------------------------------------------------------------------
+# -- who may fire a trigger now --------------------------------------------------------------------
 #
-# A manual fire (``POST /v1/triggers/{id}/fire_now`` and ``trigger__fire_now``, one service path since #915) drives the trigger owner's automation.
-# Access-control P3 replaced the rank rule with levels on the trigger: the caller's person (the REST principal, the MCP person, or the calling run's
-# person) must hold full on the trigger, and the subscription owner must hold full on each target workspace. A trigger the caller cannot read answers
-# as an unknown one (``trigger_not_found``, 404 over REST), and nothing fires: no ``trigger.fired`` event, no subscription dispatched, the trigger's
-# ``last_fired_*`` as they were. An admin holds every level; a trigger with no owner (saved before owners were recorded, or a system trigger) is the
-# admin's alone. The clock (a scheduled or delayed fire) has no caller. ``tests/trigger/test_trigger_access.py`` pins the levels themselves.
+# A manual fire (``POST /v1/triggers/{id}/fire_now`` and ``trigger__fire_now``, one service path) drives the trigger
+# owner's automation. The rule is a level on the trigger: the caller's person (the REST principal, the MCP person, or
+# the calling run's person) must hold full on the trigger, and the subscription owner must hold full on each target
+# workspace. A trigger the caller cannot read answers as an unknown one (``trigger_not_found``, 404 over REST), and
+# nothing fires: no ``trigger.fired`` event, no subscription dispatched, the trigger's ``last_fired_*`` as they were. An
+# admin holds every level; a trigger with no owner (saved before owners were recorded, or a system trigger) is the
+# admin's alone. The clock (a scheduled or delayed fire) has no caller. ``tests/trigger/test_trigger_access.py`` pins
+# the levels themselves.
 
 FIRE_TRIGGER = "tr-r"
 _UNKNOWN_TRIGGER = ("trigger_not_found", {"type": "trigger_not_found", "message": FIRE_TRIGGER})
@@ -1928,7 +1936,8 @@ async def test_the_rest_fire_now_fires_a_trigger_only_when_the_caller_holds_full
     assert [res["subscription_id"] for res in r.json()["results"]] == ["sb-r"], r.json()
 
 
-# -- round 2 of #927: the real MCP endpoint, the approval resume, a delegated run, and the owner read by the fire ---------------------------------
+# -- the real MCP endpoint, the approval resume, a delegated run, and the owner read by the fire
+# ---------------------------------
 
 #: who -> (the trigger's owner, who asks over the REAL ``POST /v1/mcp`` (a cookie, or a token with the ``mcp`` scope), whether it may fire).
 MCP_FIRERS: dict[str, tuple[str | None, str, bool]] = {
@@ -2080,7 +2089,7 @@ def _tool_result_of(llm: _FireOnceLLM) -> dict:
     pytest.param(MCP_USER, id="under a user's MCP request"),
 ])
 async def test_a_subagent_started_over_mcp_is_ranked_as_its_run_not_as_the_mcp_person(actor):
-    """Lead ruling on the review of #927: ``system__invoke_agent`` over MCP (no tool context) runs its subagent as an unattributed user
+    """``system__invoke_agent`` over MCP (no tool context) runs its subagent as an unattributed user
     (``PrincipalRef.unattributed()``), and the subagent's tool calls carry no context either. Inside that delegated run (``_RUN_ID`` set) the
     fire is ranked by the run's principal with no owner rule, never as the MCP person whose actor is still on ``current_actor``: the subagent is
     refused an admin's trigger even under an admin's request, in a run's words, and nothing fires. Driven through the real ``run_subagent``."""
@@ -2112,7 +2121,7 @@ async def test_a_subagent_started_over_mcp_is_ranked_as_its_run_not_as_the_mcp_p
 # the trigger's access.
 
 
-# -- who may change or delete a trigger --------------------------------------------------------------------------------------
+# -- who may change or delete a trigger ------------------------------------------------------------
 #
 # A save re-arms the trigger's claim under the saver's timing, and a delete ends it: both act on every subscription the trigger drives. Under access
 # control P3 an update needs full on the trigger and a delete needs owner; a caller who cannot read the trigger gets the unknown-trigger answer
@@ -2275,7 +2284,7 @@ def test_the_update_and_delete_descriptors_say_the_level_and_what_a_refusal_answ
     assert "records you as the trigger's ``owner``" in flat, flat
 
 
-# -- the subscription reads and the single-subscription deletes -------------------------------------------------------------
+# -- the subscription reads and the single-subscription deletes ------------------------------------
 #
 # A subscription is in the workspace of its target: the workspace a fresh session starts in, or the workspace of the session it steers or wakes.
 # From a session outside prime the tools that read subscriptions serve only those whose target is in reach, and the tools that delete one answer an
@@ -2351,7 +2360,7 @@ _ONE_ROWS = [(d, who, door, name) for d, who, door in _rows(ONE_DOORS) for name 
 
 @pytest.mark.parametrize(("door_name", "who", "door", "name"), _ONE_ROWS)
 async def test_get_and_delete_of_one_subscription_reach_only_what_the_caller_reaches(door_name, who, door, name):
-    """Rulings 1 and 2: the subscription targets ws-2. From ws-1, get and delete answer exactly as an unknown subscription id
+    """The subscription targets ws-2. From ws-1, get and delete answer exactly as an unknown subscription id
     (``subscription_not_found``, the id) and nothing is deleted; from ws-2, from prime and with no session the tool acts."""
     world = await _subscription_world()
     toolset, tool, trigger_id = ONE_DOORS[door_name]
@@ -2468,14 +2477,14 @@ async def test_the_rest_subscription_routes_leave_out_what_the_caller_does_not_r
     assert sorted(item["id"] for item in admin_listed.json()["items"]) == sorted(_sid(TRIGGER, n) for n in ("fresh-ws1", "fresh-ws2", "fresh-prime"))
 
 
-# -- a delete is fenced against a session started meanwhile ---------------------------------------------------------------
+# -- a delete is fenced against a session started meanwhile ----------------------------------------
 #
 # Once ``destroy`` marks the workspace as being destroyed, and before anything is torn down, a session start refuses the workspace. (The rank
-# scan that used to run in that window is gone: the delete needs owner on the workspace, access-control P2.)
+# scan that used to run in that window is gone: the delete needs owner on the workspace.)
 
 
 async def test_a_session_started_while_a_delete_runs_is_refused():
-    """Probe D of the #874 review: a session start that lands once the workspace is marked as being destroyed is refused (as a workspace that
+    """A session start that lands once the workspace is marked as being destroyed is refused (as a workspace that
     does not exist), so the delete ends no session started under it."""
     from primer.workspace.session_factory import SessionFactoryDeps, start_workspace_session
 
@@ -2505,14 +2514,15 @@ async def test_a_session_started_while_a_delete_runs_is_refused():
     assert [s.id for s in sessions if s.initiated_by == ADMIN] == [], "the delete ended an admin's session it never scanned"
 
 
-# -- the open-session scan fails loud (review of #874, E1) -------------------------------------------------------------------------------------
+# -- the open-session scan fails loud
+# -------------------------------------------------------------------------------------
 #
-# ``open_sessions_on`` was the delete's rank scan; the delete no longer scans (owner decides, access-control P2), and the reader keeps its rule: a
-# scan that cannot see every session fails loud.
+# ``open_sessions_on`` was the delete's rank scan; the delete no longer scans (owner decides), and the reader keeps its
+# rule: a scan that cannot see every session fails loud.
 
 
 async def test_open_sessions_on_raises_on_a_repeated_cursor():
-    """Probe E of the #874 review: a storage that hands back a cursor it already gave ends the scan as if it were complete, so the session on the
+    """A storage that hands back a cursor it already gave ends the scan as if it were complete, so the session on the
     page it never read is never seen: the scan fails loud instead."""
     from primer.model.except_ import PrimerError
     from primer.workspace.session_reconcile import open_sessions_on
@@ -2532,11 +2542,11 @@ async def test_open_sessions_on_raises_on_a_repeated_cursor():
     assert seen == ["s1", "s2"] and asked == [None, "c1"]
 
 
-# -- one scope for every identity a holder-less manager builds ----------------------------------------------------------
+# -- one scope for every identity a holder-less manager builds -------------------------------------
 
 
 async def test_a_holder_less_graph_manager_names_its_session_on_events_approvals_and_its_scope(monkeypatch, tmp_path):
-    """Probe G of the #874 review: the run_scope of a graph session with no holder slot reached ``context_for`` only; the ``tool.called`` and
+    """The run_scope of a graph session with no holder slot reached ``context_for`` only; the ``tool.called`` and
     ``llm.called`` events and the approval gate's park still named no session (an approval parked under ``tool_approval:unknown:...``). One scope
     now feeds them all. Built through the worker's own ``WorkerPool._build_executor``."""
     import primer.worker.executor_builders as builders

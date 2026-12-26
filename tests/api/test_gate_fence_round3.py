@@ -1,4 +1,4 @@
-"""The gate fence, round 3: what the OpenAPI text of the cancel body says about a gate id.
+"""The gate fence: what the OpenAPI text of the cancel body says about a gate id.
 
 A yield that is not a human gate (sleep, watch_files) has no gate id, so a cancel that NAMES one is a mismatch and is refused 409 ``approval_stale``.
 The field's text said such a yield "ignores" the id, which sent clients to omit a check that the server enforces (R19).

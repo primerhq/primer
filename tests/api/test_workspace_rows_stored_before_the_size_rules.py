@@ -1,6 +1,7 @@
 """A workspace whose stored template snapshot predates the size rules is still served.
 
-The REST list and get built their answer from ``row.model_dump()``, which validated the snapshot again WITHOUT that context: one such row made ``GET /v1/workspaces`` answer 500 for every caller.
+The REST list and get built their answer from ``row.model_dump()``, which validated the snapshot again WITHOUT that
+context: one such row made ``GET /v1/workspaces`` answer 500 for every caller.
 """
 
 from __future__ import annotations
@@ -91,7 +92,7 @@ async def test_the_rest_list_and_get_serve_a_workspace_whose_snapshot_predates_t
 async def test_the_workspaces_tools_read_a_workspace_whose_snapshot_predates_the_rules(world, legacy):
     sp, _, toolset = world
     await _store_a_legacy_workspace(sp, legacy)
-    # The caller's session is in prime (the default workspace), which reaches every workspace (#870's reach rule): a session in another
+    # The caller's session is in prime (the default workspace), which reaches every workspace: a session in another
     # workspace is answered "does not exist" for w-old, which this test does not test.
     await sp.set_default_workspace_id(caller("admin").workspace_id)
 

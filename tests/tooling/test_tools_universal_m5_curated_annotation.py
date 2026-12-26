@@ -62,19 +62,9 @@ def _metadata_by_method_path(app) -> dict[tuple[str, str], object]:
 
 
 def test_every_manifest_curated_operation_is_annotated(built_app, manifest_rows) -> None:
-    """All 138 curated rows resolve to curated metadata with the reviewed ids."""
+    """Every curated row resolves to curated metadata with the reviewed ids."""
     metadata_by = _metadata_by_method_path(built_app)
     curated = [row for row in manifest_rows if row["state"] == "curated"]
-    # 134: 136 after the services removal, 133 after the memory removal (the
-    # three curated memory routes: approve, archive, list), 128 after the
-    # harnesses removal (the five standalone curated harness routes), 130
-    # after the git-collection sync and push routes (each curated by its
-    # system tool), 134 after the four secrets CRUD verbs, 137 after the
-    # three self-repair routes curated onto the diagnostics tools, 138 after
-    # PATCH /v1/workspaces/{workspace_id} became curated onto
-    # workspaces__update_workspace (workspaces-as-pets design, Task 1), 139
-    # after the remote-machine status route became curated onto
-    # workspaces__get_remote_machine (remote workspace provider, Task 9).
     assert len(curated) == 139
     for row in curated:
         metadata = metadata_by.get((row["method"], row["path"]))

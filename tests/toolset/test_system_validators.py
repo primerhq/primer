@@ -1,6 +1,8 @@
 """The system CRUD tools run the pre-create / pre-update validators the REST routers run.
 
-Each validator is now ONE shared function over ``(entity, storage_provider)`` that raises a domain error; the tool maps it to a typed error: ``conflict`` for a uniqueness clash, ``validation-error`` (naming the field) for a body that is well formed but semantically refused.
+Each validator is now ONE shared function over ``(entity, storage_provider)`` that raises a domain error; the tool maps
+it to a typed error: ``conflict`` for a uniqueness clash, ``validation-error`` (naming the field) for a body that is
+well formed but semantically refused.
 """
 
 from __future__ import annotations
@@ -315,7 +317,7 @@ class TestToolset:
     @pytest.mark.asyncio
     async def test_an_http_mcp_toolset_is_created_without_a_reachability_probe(self, world) -> None:
         # The REST route probes an http/sse MCP endpoint (an 8 s outbound call) and refuses an unreachable one unless
-        # ?allow_unreachable. The tool deliberately does NOT (lead's ruling: an outbound call inside an agent turn); pinned so
+        # ?allow_unreachable. The tool deliberately does NOT (an outbound call inside an agent turn); pinned so
         # the difference is on the record. Port 9 (discard) refuses the connection, so a probe WOULD have refused this.
         sp, toolset, _ = world
         body = {

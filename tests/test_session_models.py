@@ -28,9 +28,7 @@ class TestSessionStatus:
         assert SessionStatus.ENDED.value == "ended"
 
     def test_member_count(self) -> None:
-        # CREATED is the pre-execution state introduced when sessions
-        # became background-executed (see
-        # docs/superpowers/specs/2026-05-10-background-execution-scheduler-design.md).
+        # CREATED is the state before the first turn.
         assert {s.value for s in SessionStatus} == {
             "created",
             "running",
@@ -372,9 +370,9 @@ class TestSessionMessageKind:
             # Structural rewind marker: the replay walk drops visible
             # rows past its to_seq, keeping the log append-only.
             "rewind_marker",
-            # Delivery frame for a notifying tool call (S3).
+            # Delivery frame for a notifying tool call.
             "client_action",
-            # One record per model call at the agent-loop seam (S7).
+            # One record per model call at the agent-loop seam.
             "llm_call",
             # A compaction that could not reduce the prompt and wrote no marker.
             "compaction_note",

@@ -1,6 +1,7 @@
 """The 1 MB body limit was checked only AFTER reading the body.
 
-The route's own 1 MB check now happens before the read: a declared ``Content-Length`` over 1 MB is refused without reading a single byte.
+The route's own 1 MB check now happens before the read: a declared ``Content-Length`` over 1 MB is refused without
+reading a single byte.
 """
 
 from __future__ import annotations

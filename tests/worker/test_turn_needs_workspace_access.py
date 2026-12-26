@@ -1,4 +1,4 @@
-"""A turn runs only while its person still holds full on the session's workspace (access-control P2 gap 2; Review Focus 1).
+"""A turn runs only while its person still holds full on the session's workspace.
 
 A grant revoked after a peer's steer was queued must stop the turn that steer starts: the worker re-checks the turn
 person's level on the session's workspace when it builds the executor, and refuses the run (``WorkspaceAccessRevoked``,

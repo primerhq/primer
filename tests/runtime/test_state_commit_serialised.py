@@ -181,7 +181,7 @@ async def test_a_fresh_index_lock_fails_the_commit(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# GI-5: concurrent commits queue behind each other inside the runtime
+# Concurrent commits queue behind each other inside the runtime
 # ---------------------------------------------------------------------------
 
 
@@ -224,7 +224,7 @@ async def test_two_connections_committing_at_once_never_mix_or_fail(runtime) -> 
 
 
 # ---------------------------------------------------------------------------
-# GI-6: a git timeout does not leave index.lock behind
+# A git timeout does not leave index.lock behind
 # ---------------------------------------------------------------------------
 
 
@@ -261,7 +261,7 @@ async def test_an_index_lock_older_than_the_timeout_is_removed_and_the_commit_re
 
 
 # ---------------------------------------------------------------------------
-# GI-10: HEALTH never waits behind a single-shot op on the same connection
+# HEALTH never waits behind a single-shot op on the same connection
 # ---------------------------------------------------------------------------
 
 

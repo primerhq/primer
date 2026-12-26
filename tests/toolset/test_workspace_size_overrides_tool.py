@@ -50,7 +50,7 @@ class _RecordingBackend(_StubBackend):
 class _Calls(list):
     """What the backends were asked to ``create`` (the list itself), plus ``built``: the provider ids the registry's factory was
     asked to build a backend for. A refused create must reach neither, because every check of ``WorkspaceRegistry.materialise``
-    runs before ``get_backend`` (review of #789, nit 1): ``create`` alone would stay empty even if a check moved after the backend
+    runs before ``get_backend``: ``create`` alone would stay empty even if a check moved after the backend
     had been built."""
 
     def __init__(self) -> None:
@@ -150,7 +150,7 @@ def _page():
     return OffsetPage(offset=0, length=10)
 
 
-# ---- lead ruling 17 of plan 08 (from the review of #782) ---------------------------------------------------------------------
+# ---- absurd sizes and bad env names ---------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("field, absurd", [("cpu_cores", 1e308), ("memory_bytes", 10**30), ("disk_bytes", 10**30)])
@@ -186,7 +186,7 @@ async def test_a_template_with_an_absurd_memory_answers_validation_error_naming_
     _assert_nothing_built(calls)
 
 
-#: What an ``invalid_env_name`` refusal says (lead ruling 17 of plan 08, FINAL from the review of #789).
+#: What an ``invalid_env_name`` refusal says.
 _INVALID_ENV_NAME = "An environment variable name is 1 to 256 characters of ASCII letters, digits, '_', '-' and '.'. It does not start with a digit or with '..', and it is not '.'. Rename or remove it."
 
 #: Names Kubernetes accepts that the first (POSIX-only) version of the rule refused, one that starts with an underscore, dots that

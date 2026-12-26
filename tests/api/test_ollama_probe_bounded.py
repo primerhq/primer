@@ -1,4 +1,4 @@
-"""GS-4: a silent Ollama server answers a timeout error instead of holding the probe for ever."""
+"""A silent Ollama server answers a timeout error instead of holding the probe for ever."""
 
 from __future__ import annotations
 

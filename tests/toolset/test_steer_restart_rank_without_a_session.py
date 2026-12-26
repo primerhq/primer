@@ -1,6 +1,8 @@
 """The steer, restart, cancel and resume tools called with no calling session obey the person's ACCESS rule.
 
-With no calling session the caller is a person or an API client. The caller's person must hold FULL on the named workspace: a workspace it holds no level on answers ``type=not-found``, and nothing is written. Calls go through ``dispatch_inner_tool``, as ``system__call_tool`` reaches the tools.
+With no calling session the caller is a person or an API client. The caller's person must hold FULL on the named
+workspace: a workspace it holds no level on answers ``type=not-found``, and nothing is written. Calls go through
+``dispatch_inner_tool``, as ``system__call_tool`` reaches the tools.
 """
 
 from __future__ import annotations
@@ -106,7 +108,7 @@ async def test_an_unknown_session_is_not_found_before_the_access_rule(tool):
     assert result.is_error and body["type"] == "not-found"
 
 
-# ---- the acting person is the run's, not the session's creator's (where the #853 own-session rule lived) ----------------------------------
+# ---- the acting person is the run's, not the session's creator's ----------------------------------
 
 
 ADA_THEN = PrincipalRef(type="user", id="u-ada", display="ada", role="admin", source="local")

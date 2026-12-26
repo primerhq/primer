@@ -149,7 +149,7 @@ def _loopback_server() -> tuple[http.server.HTTPServer, int, threading.Thread]:
 
 
 # ProxyHandler({}): the probe hits the port directly; the host's system
-# proxy or PAC must never stand in for the sandbox (review N1).
+# proxy or PAC must never stand in for the sandbox.
 _CLIENT = (
     "import sys, urllib.request\n"
     "print(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(sys.argv[1], timeout=5).read().decode())\n"
@@ -166,8 +166,7 @@ async def test_a_confined_command_writes_its_workspace(live) -> None:
     assert result.metadata["exit_code"] == 0
     assert "hi" in result.output
     assert (env.root / "note.txt").read_text() == "hi\n"
-    # The per-workspace HOME exists before the command runs (the mkdir
-    # a command that writes to $HOME succeeds.
+    # The per-workspace HOME exists before the command runs, so a command that writes to $HOME succeeds.
     home_write = await _exec(env, 'echo home-ok > "$HOME/probe" && cat "$HOME/probe"')
     assert home_write.metadata["exit_code"] == 0, home_write.output
     assert "home-ok" in home_write.output
@@ -204,7 +203,7 @@ async def test_a_confined_command_reaches_a_loopback_server(live) -> None:
 @pytest.mark.asyncio
 async def test_the_terminal_shell_gets_the_workspace_home(live) -> None:
     """The confined shell's HOME is the per-workspace home, not the real
-    one (Review Focus 2: ``confined_env`` rides last)."""
+    one (``confined_env`` rides last)."""
     env, _ = live
     assert str(env.root / ".tmp" / "home") in await run_in_terminal(env.root, "echo $HOME", template=_template())
 
@@ -292,7 +291,7 @@ async def test_a_command_stops_what_it_started_and_nothing_else(live) -> None:
         outside.wait()
 
 
-# ---- the environment-read gap ------------------------------------------------------------------
+# ---- other programs' environments stay unread --------------------------------------------------
 
 
 # A throwaway probe: reads a target pid's argv and environment through the
@@ -414,12 +413,12 @@ async def test_linux_the_proc_environ_attempt_finds_nothing(live) -> None:
         target.wait(timeout=5)
 
 
-# ---- Review Focus 3: the timeout kills the whole sandboxed tree -------------------
+# ---- the timeout kills the whole sandboxed tree -------------------
 
 
 @pytest.mark.asyncio
 async def test_linux_timeout_kills_the_sandboxed_tree(live) -> None:
-    """Review Focus 3: on Linux the exec timeout kills the whole sandboxed
+    """On Linux the exec timeout kills the whole sandboxed
     tree (``--die-with-parent``), no orphan keeps running."""
     if sys.platform != "linux":
         pytest.skip("the tree-kill pin rides the bwrap line")

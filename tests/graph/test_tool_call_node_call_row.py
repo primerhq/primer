@@ -193,7 +193,7 @@ async def test_a_call_that_parks_on_approval_has_its_call_row_and_no_result_row_
     assert [r for r in records if r["kind"] == "tool_result"] == []
 
 
-# ---- review of #712, round 1 -------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- the call row of a subgraph node -------------------------------------------------------------
 
 
 def _wrapper(graph_id: str, inner_id: str) -> Graph:
@@ -230,7 +230,8 @@ async def _nested(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, depth: int) -
 
 
 async def test_a_tool_call_node_inside_subgraph_nodes_stamps_its_run_with_its_own_node_not_the_outer_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, depth: int) -> None:
-    """B1 of round 1: the parent's ``_stream_node`` publishes the subgraph node's id for the whole child run, and ``run_subagent`` preferred it over the ToolCall node's own, so the run was stamped ``sub``
+    """The parent's ``_stream_node`` publishes the subgraph node's id for the whole child run, and ``run_subagent``
+    preferred it over the ToolCall node's own, so the run was stamped ``sub``
     while its call row is under ``tool`` (the innermost node, which is where ``translate_stream_event`` files it): the run nested under nothing in both readers."""
     records, manager = await _nested(tmp_path, monkeypatch, depth)
     (call,) = _tool_calls(records)

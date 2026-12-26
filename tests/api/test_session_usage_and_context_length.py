@@ -156,7 +156,7 @@ async def test_context_length_null_when_profile_deleted(
 async def test_context_length_null_for_the_legacy_seeded_value(
     client: httpx.AsyncClient, app, fake_storage_provider,
 ):
-    """Dogfood round 2: a profile whose stored context_length is exactly
+    """A profile whose stored context_length is exactly
     the old discovery-seeded default (providers.py's now-removed
     _DEFAULT_LLM_CONTEXT_LENGTH) is indistinguishable from "an operator
     genuinely typed 32000" - the honest move is to treat it as unknown

@@ -53,7 +53,7 @@ async def test_the_mcp_door_classifies_the_m2_call_tool_envelope() -> None:
     # the inner {"type", "message"} error result, nested in tool_failed
     assert await classify(_tool_failed({"type": "not-found", "message": "Agent does not exist"})) == MISSING
     assert await classify(_tool_failed({"type": "forbidden", "message": "Agent is not yours to edit"})) == DENIED
-    # the trigger get tool's own not-found word (access spec 9: no access answers like missing)
+    # the trigger get tool's own not-found word (no access answers like missing)
     assert await classify(_tool_failed({"type": "trigger_not_found", "message": "Trigger 'x' does not exist"})) == MISSING
     # an RFC7807-shaped inner result carries a numeric status instead of a type
     assert await classify(_tool_failed({"status": 404, "title": "Not Found", "detail": "no such row"})) == MISSING

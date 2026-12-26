@@ -1,10 +1,10 @@
 """Container workspace lifecycle: a destroy that finds no running container, and closing the backend.
 
-* W19: when ``get_sandbox`` could not hand the container out (it is not running, its token is missing, its runtime does not
+* when ``get_sandbox`` could not hand the container out (it is not running, its token is missing, its runtime does not
   answer), ``destroy`` raised ``NotFoundError`` and the registry deleted the row, leaving ``workspace-<id>`` and its
   ``-data`` volume behind; a same-id create then reused the volume and the old data came back. Both are now removed by
   name, and ``NotFoundError`` means neither existed.
-* W20: closing the backend (every provider edit invalidates it) released each cached workspace's handle but never its
+* closing the backend (every provider edit invalidates it) released each cached workspace's handle but never its
   runtime connection, whose receive, heartbeat and reconnect tasks then ran for ever.
 """
 
@@ -47,7 +47,7 @@ class _NotHandedOutAdapter(_FakeAdapter):
         return existed
 
 
-# ---- -----------------------------------------------------------------------------------------------------------------------
+# ---- ---------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(("container", "volume"), [(True, True), (True, False), (False, True)])
@@ -83,7 +83,7 @@ async def test_a_removal_that_fails_is_not_reported_as_not_found(tmp_path) -> No
         await backend.destroy("proj")
 
 
-# ---- -----------------------------------------------------------------------------------------------------------------------
+# ---- ---------------------------------------------------------------------------------------------
 
 
 async def test_closing_the_backend_closes_the_runtime_connection_of_every_cached_workspace(tmp_path) -> None:

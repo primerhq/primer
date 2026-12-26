@@ -1,4 +1,4 @@
-"""Unit tests for the ``src`` session claim (Layer 2 task 5)."""
+"""Unit tests for the ``src`` session claim."""
 
 from __future__ import annotations
 

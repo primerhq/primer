@@ -95,7 +95,8 @@ def test_the_default_provider_id_is_one_constant():
 
 
 def test_the_filesystem_config_describes_a_shared_absolute_root() -> None:
-    """Review of #890, item 10: the schema an agent or an API client reads said "v1 stub" and "Directory under which artifact bytes are written"."""
+    """The schema an agent or an API client reads said "v1 stub" and "Directory under which artifact bytes are
+    written"."""
     from primer.model.providers.artifact import FilesystemArtifactConfig
 
     description = FilesystemArtifactConfig.model_fields["root"].description

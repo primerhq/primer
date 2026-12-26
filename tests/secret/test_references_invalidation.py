@@ -1,12 +1,11 @@
 """A secret change refreshes every build that references it.
 
-On a secret update, delete, access change (and rename: the old and the new name) the cached builds of
-every row whose credential field names the secret are dropped, so the next build resolves again and
-fails closed when the secret is gone or no longer usable (Review Focus 1). The channel-provider and
-artifact-storage kinds drop through their own registries the same way. A referrer user who is
-disabled, deleted or demoted drops the builds that recorded them as ``secret_referrer``, including a user delete that fails after the
-disable write. A renamed secret leaves its references to the old name failing closed with the old
-name in the message (Review Focus 5).
+On a secret update, delete, access change (and rename: the old and the new name) the cached builds of every row whose
+credential field names the secret are dropped, so the next build resolves again and fails closed when the secret is gone
+or no longer usable. The channel-provider and artifact-storage kinds drop through their own registries
+the same way. A referrer user who is disabled, deleted or demoted drops the builds that recorded them as
+``secret_referrer``, including a user delete that fails after the disable write. A renamed secret leaves its references
+to the old name failing closed with the old name in the message.
 """
 
 from __future__ import annotations
@@ -371,7 +370,7 @@ class TestASecretChangeDropsTheCachedBuilds:
 
     @pytest.mark.asyncio
     async def test_a_rename_makes_references_to_the_old_name_fail_closed(self, client) -> None:
-        # Review Focus 5: the name is the identity; the references keep the old name.
+        # The name is the identity; the references keep the old name.
         sp = client.sp
         sid = await _secret_id(sp)
         await client.provider_registry.get_toolset("ts1")

@@ -1,6 +1,7 @@
 """Shipped config examples must parse into supported runtime settings.
 
-Every top-level key a shipped config emits must be a field ``AppConfig`` actually reads. A key that vanishes with no runtime effect is a contract violation.
+Every top-level key a shipped config emits must be a field ``AppConfig`` actually reads. A key that vanishes with no
+runtime effect is a contract violation.
 """
 
 from __future__ import annotations

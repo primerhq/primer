@@ -80,7 +80,7 @@ def test_the_refusal_names_the_two_new_kinds_of_field():
     assert "host mounts" in message and "secret file sources" in message
 
 
-# ---- lead ruling 15 (from the #782 review): a user may use only the default GPU resource name ------------------------------
+# ---- a user may use only the default GPU resource name ------------------------------
 
 _GPU_NAME = "backend.gpu.resource_name"
 

@@ -1,6 +1,6 @@
 """A graph node's output_schema verdicts and messages, pinned before the validation was bounded whole.
 
-Characterization: each fixture schema and instance answers exactly the violation text (or ``None``) it did before GS-17.
+Characterization: each fixture schema and instance answers exactly its violation text (or ``None``).
 """
 
 from __future__ import annotations

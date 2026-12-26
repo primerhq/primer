@@ -123,7 +123,8 @@ def test_preserve_masked_secrets_keeps_a_real_new_value() -> None:
 
 def test_preserve_masked_secrets_never_held_before_is_refused() -> None:
     """A field with no prior stored secret has nothing to restore against. It used to store the incoming mask-shaped string as a literal
-    secret (documented as accepted); a served mask is not a secret anybody typed, so it is REFUSED now (#711 review N1: the mask of a row
+    secret (documented as accepted); a served mask is not a secret anybody typed, so it is REFUSED now (the mask of a
+    row
     the client read, sent for a field that row did not hold, is a copy-a-row mistake, not a key)."""
     existing = _Outer(api_key=SecretStr("abcd"), public_id="p", nested=None)
     incoming = _Outer(
@@ -202,7 +203,7 @@ def test_preserve_masked_secrets_optional_blank_still_nulls() -> None:
 def test_preserve_masked_secrets_mismatched_types_restore_nothing() -> None:
     """Mismatched entity classes (the provider type changed under the same id) have nothing to restore from. An incoming row with real values is
     left exactly as it is and nothing is partially mutated; one that carries a served mask is refused, because the literal mask would otherwise
-    be stored as the secret (#711 review N1)."""
+    be stored as the secret."""
     existing = _Inner(secret=SecretStr("s"))
     real = _Outer(api_key=SecretStr("a-real-key"), public_id="p")
     preserve_masked_secrets(real, existing)  # must not raise

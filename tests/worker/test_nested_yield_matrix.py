@@ -232,7 +232,7 @@ class _ProviderRow:
 
 class _Users:
     """The accounts behind the two run principals below, each still holding the role it was recorded with: a run is ranked by its creator's
-    CURRENT role (lead ruling 2 of the G7 fixes, G6-6), so the creator must exist (``resolve_run_principal`` refuses a run of a deleted one)."""
+    CURRENT role, so the creator must exist (``resolve_run_principal`` refuses a run of a deleted one)."""
 
     async def get(self, user_id: str) -> Any:
         from primer.model.user import User
@@ -1193,7 +1193,7 @@ async def test_a_principal_string_stored_in_a_park_is_never_what_a_resumed_subag
 
 
 # ===========================================================================
-# Scenario 7: a call_tool gate inside a subagent (pivot P2's agent kit)
+# Scenario 7: a call_tool gate inside a subagent
 # ===========================================================================
 
 
@@ -1275,16 +1275,18 @@ async def test_subagent_call_tool_gate_approve_reruns_the_inner_tool_and_deliver
         assert result.error is True and json.loads(result.output)["type"] == "forbidden", result.output
 
 
-# ---- Scenario 7, continued: the approved inner tool PAUSES inside the subagent ----------------------------------------------------------------
+# ---- Scenario 7, continued: the approved inner tool PAUSES inside the subagent -------------------
 
 
 async def _call_tool_gate_whose_inner_tool_pauses(monkeypatch, *, inner_tool: str) -> SimpleNamespace:
     """FULL session loop, in two phases. A user's session called invoke_agent; the subagent asked ``system__call_tool`` for the gated
     ``system.<inner_tool>``, the real handler parked it, and the session PARKED with ``frames=[AgentFrame]`` on the handler's ``_approval`` leaf.
 
-    ``ask_user``: the inner tool is the real ``ask_user``. ``invoke_agent``: it is the real ``invoke_agent``, and the child agent it starts asks
-    the user, so the pause carries the child's frame. The first phase delivers the APPROVE and the second the user's answer to the question the park then
-    waits on. Asserts nothing: it returns what each phase left (``approved``: the session row and what the session was handed after the first phase)."""
+    ``ask_user``: the inner tool is the real ``ask_user``. ``invoke_agent``: it is the real ``invoke_agent``, and the
+    child agent it starts asks the user, so the pause carries the child's frame. The first phase delivers the APPROVE
+    and the second the user's answer to the question the park then waits on. Asserts nothing: it returns what each phase
+    left (``approved``: the session row and what the session was
+    handed after the first phase)."""
     delegates = inner_tool == "invoke_agent"
     sid = f"sess-sub-call-tool-pause-{inner_tool}"
     invoke_tcid = "invoke-tc-pause"

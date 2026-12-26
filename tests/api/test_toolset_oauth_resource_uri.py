@@ -47,7 +47,8 @@ async def test_a_create_with_a_resource_uri_on_another_origin_is_refused_at_the_
 
 
 async def test_the_servers_url_or_a_parent_of_it_is_kept(raw_client, app) -> None:
-    """Review L6 of #852: the server's own URL (any equivalent spelling) or a parent of it on its origin; a sibling path is another server."""
+    """The server's own URL (any equivalent spelling) or a parent of it on its origin; a sibling path is another
+    server."""
     await _admin(raw_client, app)
     for same, url in (("https://MCP.example:443/", "https://mcp.example/mcp"), ("https://mcp.example/mcp", "https://user:pw@mcp.example/mcp"),
                       ("https://mcp.example/a", "https://mcp.example/a/mcp"), ("HTTPS://mcp.example/a/mcp/", "https://mcp.example/a/mcp")):

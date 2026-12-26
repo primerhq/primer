@@ -1,4 +1,4 @@
-"""A ``document`` file source is read as the person who creates the workspace or saves the template (access-control P3 SEC, finding 4).
+"""A ``document`` file source is read as the person who creates the workspace or saves the template.
 
 Ports of the reviewer's probes: a workspace create (template mount or override) used to read ANY document, whatever the creator could read, and the
 resolver's error named the collection the document really lives in.

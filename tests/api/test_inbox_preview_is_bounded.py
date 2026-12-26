@@ -89,7 +89,7 @@ _HOSTILE = {
     "mysql commands": "mysql " * 6600,
     "mysql with a bare -p": "mysql -p " * 4400,
     "mysql with attached -p": "mysql -pa " * 4000,
-    # the quoted form of the mysql rule (a second pass since the review of #636, round 3)
+    # the quoted form of the mysql rule
     "mysql with a quoted attached -p": "mysql '-pa " * 4000,
     "mysql with a quoted -p and no closing quote": "mysql '-p" + "a " * 20000,
     "mysql with a quoted bare -p": "mysql '-p' " * 3600,
@@ -98,7 +98,7 @@ _HOSTILE = {
     "user flags": "-u a:" * 10000,
     "user flags with values": "--user a:b " * 3600,
     "user flags without a colon": "-u ab " * 6600,
-    # the shapes the review of the first version found: '=' in the user part, quotes, attached values, a long mysql window
+    # '=' in the user part, quotes, attached values, a long mysql window
     "user flags with equals": "-u=" * 20000,
     "long user flags with equals": "--user=" * 8000,
     "a quote opener per user flag": '-u"' * 13000,
@@ -167,7 +167,7 @@ def test_the_ask_prompt_is_cut_before_it_is_scrubbed() -> None:
     assert len(w._attention_prompt("q" * 1000)) <= 240
 
 
-# --- the route -----------------------------------------------------------------------------------------------------------------
+# --- the route ------------------------------------------------------------------------------------
 
 
 def _nested(depth: int) -> dict:
@@ -222,7 +222,7 @@ async def test_deeply_nested_arguments_answer_200_through_the_route(client, sp) 
     assert row["approval"]["truncated"] is True and "leaf" not in row["approval"]["arguments"]
 
 
-# --- credentials used as names -------------------------------------------------------------------------------------------------
+# --- credentials used as names --------------------------------------------------------------------
 
 
 def _preview(arguments: Any) -> dict:
@@ -257,7 +257,7 @@ def test_ordinary_names_are_shown_as_they_are() -> None:
     assert got["arguments"] == "path=p, Content-Type=json, workspace_id=w1"
 
 
-# --- a cut container says so ---------------------------------------------------------------------------------------------------
+# --- a cut container says so ----------------------------------------------------------------------
 
 
 def test_a_mapping_cut_at_the_member_cap_says_how_many_it_left_out() -> None:
@@ -329,7 +329,7 @@ def test_a_string_is_cut_to_its_cap_before_the_scrubber_is_given_it(monkeypatch)
     assert seen == [w._REDACT_MAX_TEXT] or max(seen) <= w._REDACT_MAX_TEXT
 
 
-# --- a cut never leaves half a secret --------------------------------------------------------------------------------------------
+# --- a cut never leaves half a secret -------------------------------------------------------------
 
 _DIGEST = "0123456789abcdef" * 4
 # Nine 100-character tokens (each becomes "<redacted> " and shrinks the text a lot), then padding, then a 64-character digest that the cut

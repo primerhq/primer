@@ -1,7 +1,4 @@
-"""The relay posts into the thread the session is mapped to.
-
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 5 (outbound).
-"""
+"""The relay posts into the thread the session is mapped to."""
 
 from __future__ import annotations
 

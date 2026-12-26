@@ -97,7 +97,7 @@ async def test_every_reader_gives_the_same_answer_on_a_log_the_real_writers_rota
 
 
 async def test_a_rotation_between_two_reads_of_a_warm_cache(tmp_path):
-    """Review Focus 2: the cache is warm, the log rotates (and compacts), the next view equals a fresh parse of the joined segments."""
+    """The cache is warm, the log rotates (and compacts), the next view equals a fresh parse of the joined segments."""
     set_segment_bytes_default(512)
     backend, workspace, session = await open_session(tmp_path)
     try:

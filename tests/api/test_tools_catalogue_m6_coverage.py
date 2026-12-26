@@ -132,7 +132,6 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine/leftovers/{workspace_id}"),
     }
     # 400 operations: 239 generated from the OpenAPI spec, 139 curated,
-    # 22 skipped (the routes a non-admin picker never sees, listed above).
     assert body["coverage_counts"] == {"operations": 400, "generated": 239, "curated": 139, "skip": 22}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"

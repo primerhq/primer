@@ -155,7 +155,8 @@ async def test_recent_serves_only_readable_workspaces(world, who, role, expected
 
 
 async def test_recent_is_filtered_before_the_window(world):
-    """Review Focus 4: alice's session is older than 200 newer sessions of bob's workspace; the scan window must be filled from alice's own rows."""
+    """Alice's session is older than 200 newer sessions of bob's workspace; the scan window must be filled from alice's
+    own rows."""
     sp, client = world
     for i in range(210):
         await _session(sp, f"bob-{i}", "ws-b", age=1000 + i)

@@ -106,7 +106,7 @@ def test_the_srcdoc_is_written_once_from_htmlSrcdoc():
 
 
 def test_the_renderer_writes_one_policy_and_it_is_the_narrowing_one():
-    """Ruling 2 on S7: the only ``http-equiv`` in the frame's code is the Html frame's narrowing media policy, in ``CV.htmlSrcdoc``."""
+    """The only ``http-equiv`` in the frame's code is the Html frame's narrowing media policy, in ``CV.htmlSrcdoc``."""
     code = _code(RENDERER)
     assert code.count("http-equiv") == 1
     assert '<meta http-equiv="Content-Security-Policy" content="\' + csp + \'">\'' in code
@@ -149,11 +149,11 @@ def renderer():
     ({"media_policy": "unknown", "media_allowlist": ["a.example.com"]}, None),
 ])
 def test_the_html_frames_policy_only_narrows_the_headers(renderer, settings, own):
-    """Ruling 2 on S7: CV.htmlSrcdoc never sets a weaker policy than the shell's."""
+    """CV.htmlSrcdoc never sets a weaker policy than the shell's."""
     meta = json.loads(renderer.eval(f"JSON.stringify(CV.metaCsp({json.dumps(settings)}, {json.dumps(own or '')}))"))
     header = _directives(frame_csp(own_origin=own))
     narrowing = _directives(meta)
-    assert narrowing.pop("webrtc") == ["'block'"], "every Html frame refuses WebRTC (the lead's ruling on #925); the header allows it"
+    assert narrowing.pop("webrtc") == ["'block'"], "every Html frame refuses WebRTC; the header allows it"
     if settings["media_policy"] == "any-https":
         assert narrowing == {}, "under any-https the header's media rule holds"
     else:

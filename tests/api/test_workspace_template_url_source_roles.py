@@ -1,6 +1,7 @@
 """What a role=user caller may do with a template's masked url file source, and how the files are matched.
 
-A NON-ADMIN caller gets the stored password back only when the WHOLE URL is unchanged. The files are matched by their PATH, not by their position.
+A NON-ADMIN caller gets the stored password back only when the WHOLE URL is unchanged. The files are matched by their
+PATH, not by their position.
 """
 
 from __future__ import annotations
@@ -73,7 +74,7 @@ async def _share_full(app, admin) -> None:
     assert r.status_code == 200, r.text
 
 
-# ---- a role=user caller: the whole URL unchanged, or a 422 -----------------------------------------------------------------------------------------------------------------
+# ---- a role=user caller: the whole URL unchanged, or a 422 ---------------------------------------
 
 
 @pytest.mark.asyncio
@@ -137,7 +138,7 @@ async def test_an_admin_keeps_the_origin_rule_and_may_change_the_path(app, admin
     assert _urls(await _stored(app)) == {"seed.txt": "https://reader:s3cr3t@files.example.com/other-path.txt"}
 
 
-# ---- the 403 comes before any restore -------------------------------------------------------------------------------------------------------------------------------------
+# ---- the 403 comes before any restore ------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -156,7 +157,7 @@ async def test_a_user_who_moves_a_mask_on_a_template_that_holds_an_admin_only_se
     assert _urls(await _stored(app)) == {"seed.txt": URL}
 
 
-# ---- the files are matched by path ----------------------------------------------------------------------------------------------------------------------------------------
+# ---- the files are matched by path ---------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -208,7 +209,7 @@ async def test_a_mask_under_a_renamed_path_is_a_422(app, admin) -> None:
     assert _urls(await _stored(app)) == {"a.txt": URL}
 
 
-# ---- env ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- env -----------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

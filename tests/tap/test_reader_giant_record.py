@@ -1,4 +1,4 @@
-"""Review round 1 (I2, M-1/M-2): a newest record that alone exceeds the backfill cap does not make the session
+"""A newest record that alone exceeds the backfill cap does not make the session
 disappear, and the tail ``covers`` check parses only the window's first line."""
 
 from __future__ import annotations

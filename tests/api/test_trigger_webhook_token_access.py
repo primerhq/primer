@@ -1,6 +1,7 @@
 """A webhook trigger's token is served and changed only by its owner or an admin.
 
-The token is the webhook's only credential. Before this, any ``role=user`` account could read an admin's token and inject a payload into an admin-ranked run.
+The token is the webhook's only credential. Before this, any ``role=user`` account could read an admin's token and
+inject a payload into an admin-ranked run.
 """
 
 from __future__ import annotations
@@ -187,11 +188,6 @@ async def test_the_owner_re_saving_keeps_the_token_and_the_mask_in_a_body_keeps_
 
     assert renamed.status_code == 200 and masked.status_code == 200, (renamed.text, masked.text)
     assert (await _stored(app, tid)).config.token == token
-
-
-# ---------------------------------------------------------------------------
-# Lead review of #491, round 3
-# ---------------------------------------------------------------------------
 
 
 async def test_an_admin_put_that_echoes_the_stored_token_still_gets_a_new_token(client, app):

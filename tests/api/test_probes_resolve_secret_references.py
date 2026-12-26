@@ -1,6 +1,7 @@
 """Model probes resolve ${secret:NAME} credentials before they reach the upstream.
 
-A provider credential field may hold ``${secret:NAME}``. The model-probe endpoints of the provider router skipped the registry and sent the placeholder literally as the bearer.
+A provider credential field may hold ``${secret:NAME}``. The model-probe endpoints of the provider router skipped the
+registry and sent the placeholder literally as the bearer.
 """
 
 from __future__ import annotations
@@ -157,7 +158,7 @@ def _models_stub() -> "respx.Route":
     )
 
 
-# ---- the saved LLM probe ----------------------------------------------------------------------------------------------
+# ---- the saved LLM probe -------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -220,7 +221,7 @@ async def test_saved_llm_probe_a_disabled_referrer_fails_closed_naming_the_secre
     assert row.last_probe_ok is False and "GW_KEY" in row.last_error
 
 
-# ---- the draft LLM probe ----------------------------------------------------------------------------------------------
+# ---- the draft LLM probe -------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -257,7 +258,7 @@ async def test_draft_llm_probe_a_refused_reference_names_the_secret_and_sends_no
     assert route.call_count == 0, "a refused reference never reaches the upstream"
 
 
-# ---- the draft embedding probe ----------------------------------------------------------------------------------------
+# ---- the draft embedding probe -------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -315,7 +316,7 @@ async def test_draft_embedding_discover_models_resolves_with_the_caller(probe_ap
     assert KEY not in r.text
 
 
-# ---- the draft cross-encoder probe (the Hub check's token is a real upstream send) --------------------------------------
+# ---- the draft cross-encoder probe (the Hub check's token is a real upstream send) ---------------
 
 
 @pytest.mark.asyncio

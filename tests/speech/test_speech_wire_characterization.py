@@ -1,4 +1,4 @@
-"""ASR and TTS through the real openai SDK with an in-process transport (Part 2 T50, W50).
+"""ASR and TTS through the real openai SDK with an in-process transport.
 
 Characterization: what a successful call sends and returns, and the HTTP attempts the default policy (``max_retries: 3``)
 makes for a transient status that recovers, a status that does not, and a rejection. These hold before and after the SDK's

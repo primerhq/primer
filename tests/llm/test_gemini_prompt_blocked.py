@@ -1,4 +1,4 @@
-"""A Gemini prompt blocked by safety ends with a Done (Part 2 T51, AG-M20).
+"""A Gemini prompt blocked by safety ends with a Done.
 
 A chunk with no candidates and a ``prompt_feedback.block_reason`` produced no Done and no error: the turn ended with no
 reply and an interactive session went ENDED/completed instead of resting with ``content_filter``.

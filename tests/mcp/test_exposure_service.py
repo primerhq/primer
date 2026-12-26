@@ -1,4 +1,4 @@
-"""McpExposure model + service -- Spec §6."""
+"""McpExposure model + service."""
 
 from __future__ import annotations
 
@@ -140,12 +140,12 @@ async def test_list_available_tools_shape(
     expected_keys = {
         "scoped_id", "toolset_id", "description",
         "exposable", "reason", "currently_allowed",
-        # Platform wave P2 (#28): the y/w/r/n capability badges every
+        # The y/w/r/n capability badges every
         # other "list tools" route already re-adds via
         # Tool.catalogue_flags() -- this was the one catalogue consumer
         # that omitted them.
         "yields", "requires_workspace", "tool_class", "required_role",
-        # Stop slice B1: whether a Stop may CANCEL a running call of the tool (False for the file/document mutators).
+        # Whether a Stop may CANCEL a running call of the tool (False for the file/document mutators).
         "interruptible",
     }
     for r in rows:

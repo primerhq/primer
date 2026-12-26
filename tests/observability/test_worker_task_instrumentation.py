@@ -94,10 +94,7 @@ async def test_kind_label_is_bounded_to_claim_kinds(pool):
     async def _handler(_lease):
         return None
 
-    # Iterate the enum, never a hand-written member list: S6 P5 deletes
-    # the CHAT lane (S1 P7's C4 carve-out) before S7 runs, and a literal
-    # {"session", "chat", "trigger"} would go red the moment it
-    # does. The claim is "kind is bounded BY ClaimKind", which is the
+    # Iterate the enum, never a hand-written member list. The claim is "kind is bounded BY ClaimKind", which is the
     # cardinality property the allowlist guard cares about.
     for kind in ClaimKind:
         await pool._run_engine(_lease(kind), _handler)

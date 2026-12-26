@@ -24,7 +24,7 @@ KEY = "service-test-key-0123456789"
 OTHER_KEY = "another-service-key-0123456789"
 #: Nothing listens there: a test reads the provider's redirect and finishes the sign-in itself.
 REDIRECT = "http://127.0.0.1:9/v1/toolsets/kb/oauth/callback"
-#: The nonce of the browser that starts a sign-in (the route's cookie, audit G4-01); the callback must present it.
+#: The nonce of the browser that starts a sign-in (the route's cookie); the callback must present it.
 BINDING = "the-browser-that-started-the-sign-in-0123456789"
 INITIALIZE = {
     "jsonrpc": "2.0",
@@ -115,7 +115,7 @@ async def connect(
     svc: ToolsetOAuthService, toolset: Toolset, *, redirect_uri: str = REDIRECT, person: Person = SYSTEM, started_by: str | None = None,
 ) -> ToolsetAuthStatus:
     """A whole browser sign-in of ``person``: start, the provider's consent, the callback (from the browser that started it). The callback writes
-    a person's row only for a user who exists, is enabled and full (access-control P5 Decision 5), so ``person``'s user is stored when missing."""
+    a person's row only for a user who exists, is enabled and full, so ``person``'s user is stored when missing."""
     if person.user_id is not None:
         users = svc._sp.get_storage(User)  # noqa: SLF001
         if await users.get(person.user_id) is None:

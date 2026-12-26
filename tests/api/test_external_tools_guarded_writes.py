@@ -1,6 +1,7 @@
 """The routes that write an ``ExternalToolCall`` status cannot overwrite a terminal row.
 
-Each used to write the whole row from a snapshot it had read, so losing a race to a steer result overwrote ``completed``. Each race holds the LOSER at its write.
+Each used to write the whole row from a snapshot it had read, so losing a race to a steer result overwrote
+``completed``. Each race holds the LOSER at its write.
 """
 
 from __future__ import annotations
@@ -79,7 +80,7 @@ async def _steer_result(client, wid: str):
 async def test_the_first_of_a_cancel_and_a_steer_result_decides_the_call_and_every_record_agrees(
     app, client, wsr, sp, monkeypatch, first: str,
 ) -> None:
-    """GS-6 ruling. A single-event external park on ``tc-1``, its row ``pending``; the yields-cancel route (R_c) and the
+    """A single-event external park on ``tc-1``, its row ``pending``; the yields-cancel route (R_c) and the
     steer carrying the result (R_s) race. The first to take the park decides, and the park and the call's row agree.
 
     * cancel first: R_c's park flip lands and R_c is held at its ``cancelled`` row write while R_s runs. R_s answers
@@ -133,7 +134,7 @@ async def test_the_first_of_a_cancel_and_a_steer_result_decides_the_call_and_eve
 async def test_a_sweep_that_took_the_park_first_times_the_call_out_and_the_steer_result_gets_409(
     app, client, wsr, sp, monkeypatch, listing: str,
 ) -> None:
-    """N53c under the GS-6 ruling (first decision wins). A GET list sweeps a ``pending`` row whose ``timeout_at`` passed, on a park
+    """The first decision wins. A GET list sweeps a ``pending`` row whose ``timeout_at`` passed, on a park
     whose deadline passed too: the park takes the timeout first, and the sweep is held at its ``timed_out`` row write while the
     steer carrying the result arrives. The steer is the loser: it answers 409 ``already_decided`` and writes nothing. Released,
     the sweep times the row out and the GET reports it as stored: the global list says ``timed_out``, and the session's pending
@@ -175,7 +176,7 @@ async def test_a_sweep_that_took_the_park_first_times_the_call_out_and_the_steer
 
 
 async def test_a_sweep_after_a_result_took_the_park_leaves_the_row_to_the_result(app, client, wsr, sp, monkeypatch) -> None:
-    """GS-6 ruling. The steer carrying the result takes the park and is held at its ``completed`` row write; a GET list
+    """The steer carrying the result takes the park and is held at its ``completed`` row write; a GET list
     then sweeps the row, whose ``timeout_at`` has passed. The park holds the result, so the timeout did not win: the sweep
     must not time the row out, and released, the result completes it."""
     app.state.event_bus = _RecordingBus()
@@ -205,7 +206,7 @@ async def test_a_sweep_after_a_result_took_the_park_leaves_the_row_to_the_result
 async def test_a_result_that_took_the_park_replaces_a_timeout_the_sweep_wrote_after_the_park_moved_on(
     app, client, wsr, sp, monkeypatch,
 ) -> None:
-    """GS-6 ruling, the last window. The steer carrying the result takes the park and is held at its ``completed`` row write; the
+    """The last window. The steer carrying the result takes the park and is held at its ``completed`` row write; the
     worker resumes the session meanwhile, so no park waits on the call any more, and a GET list sweeps the expired row: with nobody
     left to decide the call, the sweep times it out. Released, the result's row write must still land, because its park step won:
     a row write whose park step won replaces a ``timed_out`` as well as a ``pending``."""
@@ -241,7 +242,7 @@ async def test_a_result_that_took_the_park_replaces_a_timeout_the_sweep_wrote_af
 async def test_a_sweep_times_out_a_pending_row_past_its_deadline(app, client, wsr, sp) -> None:
     """The lazy timeout itself, through the guarded write: a ``pending`` row whose ``timeout_at`` passed is stored
     and reported ``timed_out``, and drops out of the session's pending list. The park's own deadline has passed too, so
-    its timeout transition lands first (GS-6)."""
+    its timeout transition lands first."""
     app.state.event_bus = _RecordingBus()
     await _parked_external_session(client, wsr, sp, due=True)
     calls = sp.get_storage(ExternalToolCall)
@@ -306,7 +307,8 @@ async def test_the_sweep_moves_on_past_a_rejected_row_that_is_gone_before_its_re
 async def test_the_first_of_an_instruction_cancel_and_a_steer_result_decides_the_call_and_every_record_agrees(
     app, client, wsr, sp, monkeypatch, first: str,
 ) -> None:
-    """An instruction steer cancels the pending call while a steer carrying its result races it. Whoever takes the park first decides."""
+    """An instruction steer cancels the pending call while a steer carrying its result races it. Whoever takes the park
+    first decides."""
     bus = _RecordingBus()
     app.state.event_bus = bus
     wid = await _parked_external_session(client, wsr, sp)
@@ -425,8 +427,9 @@ async def test_an_instruction_steer_wakes_only_the_calls_it_cancelled(app, clien
 
 
 async def test_an_instruction_steer_that_cancels_both_calls_of_a_graph_park_keeps_both_cancelled_leaves(app, client, wsr, sp) -> None:
-    """#707 review N2. The instruction cancels BOTH pending calls of one graph park and wakes each with the cancelled payload. Each wake is its own
-    ``resume_event_payloads`` leaf, and the flip writes ``parked_state`` whole, so the second wake must start from the row the first one wrote: from
+    """The instruction cancels BOTH pending calls of one graph park and wakes each with the cancelled payload. Each wake
+    is its own ``resume_event_payloads`` leaf, and the flip writes ``parked_state`` whole, so the second wake must start
+    from the row the first one wrote: from
     the steer's one snapshot it dropped the first call's leaf while both rows say ``cancelled`` (that node waits for its deadline)."""
     bus = _RecordingBus()
     app.state.event_bus = bus
@@ -517,7 +520,8 @@ async def _seed_external_park(sp, wid: str, waits: list[tuple[str, str, str]], *
 
 
 async def test_an_instruction_steer_that_cancels_three_calls_of_a_graph_park_keeps_three_cancelled_leaves(app, client, wsr, sp) -> None:
-    """THREE pending calls: each further cancel wake re-reads the row, so the third keeps the second's leaf as the second kept
+    """THREE pending calls: each further cancel wake re-reads the row, so the third keeps the second's leaf as the
+    second kept
     the first's, and every cancel names the park the route read."""
     bus = _RecordingBus()
     app.state.event_bus = bus

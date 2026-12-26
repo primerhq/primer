@@ -1,8 +1,8 @@
 """An approval policy gates a tool whichever spelling of its toolset id a call uses.
 
-Four built-in toolsets lost an underscore prefix and the registry still resolves the old id to the same provider. ``call_tool``
-looked the approval policy up under the id it was SPELLED with: a policy on the current id could be bypassed by calling under
-the retired id.
+Four built-in toolsets lost an underscore prefix and the registry still resolves the old id to the same provider.
+``call_tool`` looked the approval policy up under the id it was SPELLED with: a policy on the current id could be
+bypassed by calling under the retired id.
 """
 
 from __future__ import annotations
@@ -97,7 +97,7 @@ def test_every_alias_has_a_tool_here():
     assert set(TOOL) == set(TOOLSET_ID_ALIASES.values())
 
 
-# ---- the reviewer's repro --------------------------------------------------------------------------------------------------------------------------
+# ---- the reviewer's repro ------------------------------------------------------------------------
 
 
 async def test_a_policy_on_system_list_llm_providers_gates_the_underscore_spelling_too(system_toolset, sp):
@@ -108,7 +108,7 @@ async def test_a_policy_on_system_list_llm_providers_gates_the_underscore_spelli
         assert parked.resume_metadata["policy_id"] == "tap-1", spelling
 
 
-# ---- call_tool, every alias, the policy and the call spelled either way ---------------------------------------------------------------------------
+# ---- call_tool, every alias, the policy and the call spelled either way --------------------------
 
 
 @pytest.mark.parametrize(("alias", "current"), ALIASES)
@@ -170,7 +170,7 @@ async def test_a_gated_call_with_no_session_fails_closed_under_either_spelling(s
     assert result.is_error and json.loads(result.output)["type"] == "approval-required"
 
 
-# ---- the tool manager: an agent whose tools name the toolset by either id ------------------------------------------------------------------------------
+# ---- the tool manager: an agent whose tools name the toolset by either id ------------------------
 
 
 async def _manager(registry, resolver, key: str, current: str) -> tuple[ToolExecutionManager, str]:

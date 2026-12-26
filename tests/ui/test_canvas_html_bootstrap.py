@@ -1,11 +1,11 @@
 """Html elements: the bootstrap, the narrowing media policy and the srcdoc.
 
-The bootstrap (``ui/canvas/html-bootstrap.js``) runs first inside each Html element's own opaque frame and gives the agent's code
-``window.primer``. Its checks are advisory (audit G8-05: the agent's code shares its realm); the renderer's gate is the control and is
-pinned in ``tests/ui/test_canvas_renderer_dom.py``. What is pinned here: the bootstrap's pure checks, that it takes the renderer's port
-only from its parent in the exact shape (the lead's ruling 4 on S7, the Html frame's direction), that it queues until then, the media
-policy an Html frame adds (``CV.metaCsp``) and the order of the srcdoc (``CV.htmlSrcdoc``: nothing from the agent before the policy and
-the bootstrap), and that the frame shell carries the bootstrap as a string, never as code.
+The bootstrap (``ui/canvas/html-bootstrap.js``) runs first inside each Html element's own opaque frame and gives the
+agent's code ``window.primer``. Its checks are advisory (the agent's code shares its realm); the renderer's gate is the
+control and is pinned in ``tests/ui/test_canvas_renderer_dom.py``. What is pinned here: the bootstrap's pure checks,
+that it takes the renderer's port only from its parent in the exact shape, that it queues until then, the media policy
+an Html frame adds (``CV.metaCsp``) and the order of the srcdoc (``CV.htmlSrcdoc``: nothing from the agent before the
+policy and the bootstrap), and that the frame shell carries the bootstrap as a string, never as code.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def js(ctx, expr: str):
     return json.loads(ctx.eval("JSON.stringify(" + expr + ")"))
 
 
-# --- the bootstrap's pure checks ------------------------------------------------------------------------------------------------------
+# --- the bootstrap's pure checks ------------------------------------------------------------------
 
 
 def test_emit_needs_user_activation(ctx):                                   # Review Focus 4
@@ -79,7 +79,7 @@ def test_open_link_takes_http_or_https_only(ctx):
 
 
 def test_the_port_is_taken_only_from_the_parent_in_the_exact_shape(ctx):
-    """The lead's ruling 4 on S7, the Html frame's side of the handshake."""
+    """The Html frame's side of the handshake."""
     ctx.eval("var P = {}, SELF = {}, OTHER = {}, PORT = {};")
     ok = '{type: "primer.html.connect", element: "widget"}'
     assert js(ctx, f"PB_acceptsConnect({ok}, P, P, SELF, [PORT])") is True
@@ -99,7 +99,7 @@ def test_the_renderers_messages_are_checked(ctx):
         assert js(ctx, f"PB_validateHostMessage({bad})") is None, bad
 
 
-# --- the bootstrap's wiring, on a fake window -----------------------------------------------------------------------------------------
+# --- the bootstrap's wiring, on a fake window -----------------------------------------------------
 
 FAKE_FRAME = r"""
 var RENDERER_WINDOW = {name: "renderer"};
@@ -164,7 +164,7 @@ def test_emit_copy_and_open_link_throw_without_a_click(frame):
 
 
 def test_the_bootstrap_removes_webrtc_before_the_agents_code(frame):
-    """The lead's WebRTC ruling on #925: defence in depth only (the policy's ``webrtc 'block'`` is the rule where a browser knows it)."""
+    """WebRTC: defence in depth only (the policy's ``webrtc 'block'`` is the rule where a browser knows it)."""
     assert js(frame, "[typeof window.RTCPeerConnection, typeof window.webkitRTCPeerConnection, typeof window.RTCDataChannel]") == [
         "undefined", "undefined", "undefined"]
     frame.eval("window.RTCPeerConnection = function () {};")
@@ -172,7 +172,7 @@ def test_the_bootstrap_removes_webrtc_before_the_agents_code(frame):
 
 
 def test_a_dropped_call_is_heard_in_the_page(frame):
-    """The review of #925: the renderer answers a call its gate dropped with ``{type: "error"}``; the page gets a warning and a
+    """The renderer answers a call its gate dropped with ``{type: "error"}``; the page gets a warning and a
     ``primer:error`` event."""
     frame.eval('var B = new Port(); deliver({type: "primer.html.connect", element: "w"}, RENDERER_WINDOW, [B]);'
                'B.onmessage({data: {type: "error", message: "primer.emit was not sent"}}); B.onmessage({data: {type: "error", message: 5}});')
@@ -189,7 +189,7 @@ def test_the_renderers_value_and_theme_reach_the_page(frame):
     assert js(frame, "styleProps") == {"--cv-fg": "#123"}
 
 
-# --- the media policy of an Html frame and its srcdoc ----------------------------------------------------------------------------------
+# --- the media policy of an Html frame and its srcdoc ---------------------------------------------
 
 
 def test_media_policy_none_restricts_html_media(renderer_ctx):             # Review Focus 4
@@ -200,7 +200,7 @@ def test_media_policy_none_restricts_html_media(renderer_ctx):             # Rev
 
 
 def test_any_https_adds_no_media_policy_only_webrtc_block(renderer_ctx):
-    """The plan's "any-https adds no meta policy", amended by the lead's WebRTC ruling on #925: under any-https the header's media rule
+    """Under any-https the header's media rule
     holds and the Html frame's policy carries only ``webrtc 'block'``."""
     assert js(renderer_ctx, 'CV.metaCsp({media_policy: "any-https", media_allowlist: []}, "http://h:9000")') == "webrtc 'block'"
     doc = js(renderer_ctx, 'CV.htmlSrcdoc("<p>hi</p>", {settings: {media_policy: "any-https", media_allowlist: []}, ownOrigin: "", theme: {}, bootstrap: "B"})')
@@ -211,7 +211,7 @@ def test_any_https_adds_no_media_policy_only_webrtc_block(renderer_ctx):
 
 @pytest.mark.parametrize("policy", ["any-https", "allowlist", "none", "strange"])
 def test_every_html_frame_blocks_webrtc(renderer_ctx, policy):
-    """The lead's WebRTC ruling on #925: ``webrtc 'block'`` under every media policy (a browser that does not know it ignores it)."""
+    """``webrtc 'block'`` under every media policy (a browser that does not know it ignores it)."""
     csp = js(renderer_ctx, f'CV.metaCsp({{media_policy: "{policy}", media_allowlist: ["a.example.com"]}}, "")')
     assert csp.split("; ")[-1] == "webrtc 'block'" and csp.count("webrtc") == 1
 
@@ -260,7 +260,7 @@ def test_the_bootstrap_never_names_what_would_end_its_script():
     assert "</script" not in source and "<!--" not in source
 
 
-# --- the shell carries the bootstrap as a string --------------------------------------------------------------------------------------
+# --- the shell carries the bootstrap as a string --------------------------------------------------
 
 
 def test_the_shell_inlines_the_bootstrap():

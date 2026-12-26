@@ -1,4 +1,4 @@
-"""An MCP task-mode tool parks the turn, so the provider says it yields (AG-M22).
+"""An MCP task-mode tool parks the turn, so the provider says it yields.
 
 ``McpToolsetProvider.is_yielding`` and the tool descriptor's ``yields`` flag are True for a tool that advertises
 task support (the provider routes it through the yielding path), and stay False for every other tool. The MCP

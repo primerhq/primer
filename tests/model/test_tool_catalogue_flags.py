@@ -1,4 +1,4 @@
-"""tool_catalogue_flags() -- platform wave P2 (#28).
+"""tool_catalogue_flags().
 
 The y/w/r/n picker badges (yields, requires_workspace, tool_class,
 required_role) are declared exclude=True on Tool itself so they never

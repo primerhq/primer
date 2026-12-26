@@ -1,4 +1,4 @@
-"""Unit tests for primer.diagnostics.github (self-repair Task 5).
+"""Unit tests for primer.diagnostics.github.
 
 The fakes: a fake ``gh`` and a wrapping fake ``git`` on a controlled PATH
 (the wrapper logs each argv and rewrites github.com URLs to a local test

@@ -426,7 +426,7 @@ async def test_grep_falls_back_to_the_legacy_walk_when_search_is_unsupported(
 
 
 # ---------------------------------------------------------------------------
-# Fix round 1: FakeSandbox.walk matches the runtime's order and caps
+# FakeSandbox.walk matches the runtime's order and caps
 # ---------------------------------------------------------------------------
 
 

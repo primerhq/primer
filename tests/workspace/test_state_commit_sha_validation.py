@@ -1,4 +1,4 @@
-"""A revision that reaches git is a hex object name, never an option (review of workspaces, W13).
+"""A revision that reaches git is a hex object name, never an option.
 
 ``GET /workspaces/{id}/commit/{sha}`` handed the sha straight to ``git show``: ``--output=x`` made git write a file at the ``.state`` root for a
 read-only user. The repo refuses anything that is not 4 to 64 hex digits before any git process starts, the route's pattern answers 422, and the

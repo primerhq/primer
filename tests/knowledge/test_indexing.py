@@ -50,7 +50,7 @@ def _body_store(text: str | None = None, content: str | None = None):
 
 class _NullContentStore:
     """Content store with no rows: every ``get`` returns None, so the
-    document has no body at all (S2: the content store is the only body
+    document has no body at all (the content store is the only body
     location)."""
 
     async def get(self, document_id, *, conn=None):

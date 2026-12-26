@@ -1,5 +1,6 @@
-"""The routes that read a session's log answer on a segmented log (``messages.jsonl``, ``messages.0001.jsonl`` ...) exactly as on the
-single file: the transcript page, the turn timeline, the usage totals, the manual compaction and the rewind (design sections 5.2, 6 and 8.3).
+"""The routes that read a session's log answer on a segmented log (``messages.jsonl``, ``messages.0001.jsonl`` ...)
+exactly as on the single file: the transcript page, the turn timeline, the usage totals, the manual compaction and the
+rewind (design sections 5.2, 6 and 8.3).
 
 Each test serves the same log twice from one fake workspace, once as one file and once cut into segments, and compares what the route answers.
 """
@@ -112,7 +113,7 @@ async def _one_and_split(app, fake_storage_provider, raw: bytes, plan: str, **ov
     return ws
 
 
-# --- the transcript page ------------------------------------------------------------------------------------------------------------------------
+# --- the transcript page --------------------------------------------------------------------------
 
 _QUERIES = [
     "", "?limit=3", "?limit=3&offset=4", "?after_seq=9", "?after_seq=5&limit=2&offset=1", "?tail=true&limit=4", "?tail=true&limit=4&offset=4",
@@ -158,7 +159,7 @@ async def test_segmented_unreadable_workspace_still_503s_not_empty(client: httpx
             assert r.json()["type"] == "/errors/workspace-unreachable"
 
 
-# --- the turn timeline --------------------------------------------------------------------------------------------------------------------------
+# --- the turn timeline ----------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -181,7 +182,7 @@ async def test_segmented_timeline_equals_single_file(client: httpx.AsyncClient, 
 
 @pytest.mark.asyncio
 async def test_segmented_timeline_cache_key_changes_on_rotation(client: httpx.AsyncClient, app, fake_storage_provider) -> None:
-    """A rotation keeps segment 0's size and time: the key must see the new segment, or the next turn is a stale 404 (Review Focus 2)."""
+    """A rotation keeps segment 0's size and time: the key must see the new segment, or the next turn is a stale 404."""
     from primer.api.routers import sessions as sessions_router
 
     sessions_router.TIMELINE_CACHE._entries.clear()
@@ -200,7 +201,7 @@ async def test_segmented_timeline_cache_key_changes_on_rotation(client: httpx.As
     assert r.json()["terminal_seq"] == 4
 
 
-# --- the usage totals ---------------------------------------------------------------------------------------------------------------------------
+# --- the usage totals -----------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -247,7 +248,7 @@ async def test_segmented_usage_totals_see_a_rotation(client: httpx.AsyncClient, 
     assert after["turns"] == 5 and after["total_input_tokens"] == 50
 
 
-# --- the manual compaction ----------------------------------------------------------------------------------------------------------------------
+# --- the manual compaction ------------------------------------------------------------------------
 
 
 def _compacted_log() -> list[bytes]:
@@ -292,7 +293,7 @@ async def test_compaction_route_reads_from_the_last_marker_segment(client: httpx
     assert ws.log("j-1").startswith(b"".join(parts)) and b"compaction_marker" in ws._files[f"{ws.slot('j-1')}/{segment_name(2)}"]
 
 
-# --- the rewind ---------------------------------------------------------------------------------------------------------------------------------
+# --- the rewind -----------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

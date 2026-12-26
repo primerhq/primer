@@ -76,7 +76,7 @@ def _via(tool_name: str = "user_x") -> dict[str, str]:
     return {"toolset_id": "rec", "tool_name": tool_name}
 
 
-# ---- the context -------------------------------------------------------------------------------------------------------------------------------------
+# ---- the context ---------------------------------------------------------------------------------
 
 
 async def test_the_approved_rerun_passes_the_resumed_runs_context():
@@ -126,7 +126,7 @@ async def test_the_rerun_hands_the_resumed_runs_principal_string_to_the_context(
     assert manager.context_requests == [("call-outer", "alice")]
 
 
-# ---- the principal ------------------------------------------------------------------------------------------------------------------------------------
+# ---- the principal -------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("real_manager", [False, True], ids=["stand-in-manager", "real-manager"])
@@ -149,7 +149,7 @@ async def test_a_legacy_park_principal_is_not_forwarded(real_manager: bool):
         assert manager.context_requests == [("call-outer", None)]
 
 
-# ---- the role -----------------------------------------------------------------------------------------------------------------------------------------
+# ---- the role ------------------------------------------------------------------------------------
 
 
 async def test_the_approved_rerun_rechecks_the_inner_role():
@@ -169,7 +169,7 @@ async def test_the_approved_rerun_still_runs_an_admin_tool_for_an_admin_run():
     assert part.error is False and [c[0] for c in rec.calls] == ["user_x"]
 
 
-# ---- a pause and a failure ------------------------------------------------------------------------------------------------------------------------------
+# ---- a pause and a failure -----------------------------------------------------------------------
 
 
 async def test_an_approved_inner_tool_that_pauses_parks_again():
@@ -256,7 +256,7 @@ async def test_a_rerun_with_no_registry_or_toolset_fails_closed():
         assert part.error is True and "call_tool resume" in json.loads(part.output)["reason"]
 
 
-# ---- the park the handler writes is the park the re-run reads -------------------------------------------------------------------------------------------
+# ---- the park the handler writes is the park the re-run reads ------------------------------------
 
 
 @pytest.fixture(autouse=True)
@@ -324,7 +324,7 @@ async def test_a_park_made_for_an_admin_run_is_not_run_by_a_user_run_that_resume
     assert recorder.calls == []
 
 
-# ---- inside a subagent: a nested frame's approval goes through apply_leaf ---------------------------------------------------------------------------
+# ---- inside a subagent: a nested frame's approval goes through apply_leaf ------------------------
 
 APPROVED = {"decision": "approved"}
 
@@ -358,7 +358,7 @@ def _call_tool_leaf(toolset_id: str, tool_name: str, **via: Any) -> Yielded:
 
 
 async def test_an_approved_call_tool_gate_inside_a_subagent_runs_the_inner_tool_as_the_subagent(system_toolset, recorder, sp, pr):  # noqa: F811
-    """The bug (case S2 of the #787 review): the park the real ``call_tool`` handler wrote, approved in a SUBAGENT's frame. ``apply_leaf`` sent the
+    """The park the real ``call_tool`` handler wrote, approved in a SUBAGENT's frame. ``apply_leaf`` sent the
     bare inner name to the subagent's manager, which raised ``UnsupportedContentError: unknown tool 'user_x'``, and nothing ran."""
     blob = await _park_through_call_tool(system_toolset, sp, "user_x", USER)
 
@@ -457,7 +457,7 @@ async def test_an_approved_inner_tool_whose_child_run_pauses_inside_a_subagent_p
 
 
 async def test_the_walk_delivers_the_inner_result_to_the_subagent_and_the_subagents_answer_to_the_session(system_toolset, recorder, sp, pr):  # noqa: F811
-    """The whole nested walk (case S2b of the #787 review): the leaf is answered with the inner tool's result, the subagent's turn resumes with it as
+    """The whole nested walk: the leaf is answered with the inner tool's result, the subagent's turn resumes with it as
     the result of its call_tool call, and the session's call gets the subagent's answer. The walk used to raise before the subagent resumed."""
     blob = await _park_through_call_tool(system_toolset, sp, "user_x", USER)
     resumed: list[dict[str, Any]] = []

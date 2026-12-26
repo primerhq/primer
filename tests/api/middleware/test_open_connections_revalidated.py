@@ -211,7 +211,7 @@ async def _bearer_for(app, username: str) -> tuple[str, ApiToken]:
     return plaintext, token
 
 
-# --- the generic mechanism, on a probe stream -------------------------------------------------------------------------------------------
+# --- the generic mechanism, on a probe stream -----------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -418,7 +418,8 @@ async def _happens(event: asyncio.Event, what: str, seconds: float = WITHIN) -> 
 async def test_cancelling_the_request_cancels_the_app_beneath_the_watcher(probed) -> None:
     """The watcher runs the app in a task of its own; a cancellation must reach it.
 
-    Event-driven, not timed: the test cancels the request only after the handler is running and the watcher has re-read the account.
+    Event-driven, not timed: the test cancels the request only after the handler is running and the watcher has re-read
+    the account.
     """
     _, other_cookie = await _cookies(probed)
     users = probed.state.storage_provider.get_storage(User)
@@ -471,7 +472,7 @@ async def test_an_app_that_raises_still_raises_through_the_watcher(probed) -> No
         assert conn.status == 500, "an exception in a slow handler is still a 500, not swallowed by the watcher"
 
 
-# --- follow-up: role direction, cookie lifetime, the cancel grace, writes in flight ---------------------------------------------------------
+# --- follow-up: role direction, cookie lifetime, the cancel grace, writes in flight ---------------
 
 
 @pytest.mark.asyncio
@@ -651,7 +652,7 @@ async def test_a_write_in_flight_IS_cancelled_when_its_account_is_disabled(probe
         assert await conn.ended_within()
 
 
-# --- the real terminal WebSocket --------------------------------------------------------------------------------------------------------
+# --- the real terminal WebSocket ------------------------------------------------------------------
 
 
 def _drain_until_closed(ws) -> int | None:
@@ -769,7 +770,7 @@ def fake_provider_registry_t(fake_storage_provider):
     )
 
 
-# --- the real tap SSE stream ------------------------------------------------------------------------------------------------------------
+# --- the real tap SSE stream ----------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -812,7 +813,7 @@ async def test_the_tap_stream_ends_when_the_session_epoch_moves(probed, workspac
         await bus.aclose()
 
 
-# --- auth disabled: no users to watch ---------------------------------------------------------------------------------------------------
+# --- auth disabled: no users to watch -------------------------------------------------------------
 
 
 @pytest.mark.asyncio

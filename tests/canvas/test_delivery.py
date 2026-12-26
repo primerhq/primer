@@ -1,4 +1,4 @@
-"""Delivering a canvas event by the state of its session (pivot P5, Task 12; plan Decision 7, Review Focus 1).
+"""Delivering a canvas event by the state of its session.
 
 A waking event (a Button click, an Html emit) on an idle session wakes it with the ``<canvas_event>`` block as its next instruction; on a
 session with a turn open, or parked on anything but a ``canvas_wait`` the event matches (an ``ask_user``, an approval, a wait on other
@@ -6,7 +6,7 @@ elements), it is queued as a steer and the park is untouched: a click never answ
 (the event dispatcher resumes the wait). A silent event (a Select change) is only recorded, and reaches the agent in the next digest.
 
 What the user entered (a value, an emit's data) is in the block's TEXT only: the queued steer's attribution, the USER_INPUT's
-``payload.canvas_event`` and every ``canvas_event`` record carry the event without its ``value`` and ``data`` (the lead's ruling 1 on S5).
+``payload.canvas_event`` and every ``canvas_event`` record carry the event without its ``value`` and ``data``.
 
 The world is the canvas suite's in-memory one (``tests/canvas/_fakes.py``): the real ``CanvasService``, ``wake_session``,
 ``store_pending_steer`` and record writer, over the fake storage, workspace and bus; the scheduler and the claim engine note their calls.
@@ -153,7 +153,7 @@ def _keys(blob: Any) -> set[str]:
     return set()
 
 
-# ---- the table -----------------------------------------------------------------------------------------------------------------------
+# ---- the table -----------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(("row_state", "event", "outcome"), [
@@ -209,7 +209,7 @@ async def test_delivery_table(row_state: str, event: str, outcome: str) -> None:
 
 
 async def test_a_queued_click_never_answers_the_gate_it_waits_behind() -> None:
-    """Review Focus 1: the park of an ask_user stays exactly as it was, and nothing is published for its key."""
+    """The park of an ask_user stays exactly as it was, and nothing is published for its key."""
     w = await _world("parked-ask-user")
     before = await w.sessions.get("s1")
     assert await _deliver(w, await _record(w, "click play")) == DELIVERY_QUEUED
@@ -453,7 +453,7 @@ async def test_a_wake_the_session_refuses_is_recorded(monkeypatch, error: Except
     assert _pending(w) == []
 
 
-# ---- the input stays in the session's own input text (the lead's ruling 1 on S5) ------------------------------------------------------
+# ---- the input stays in the session's own input text ------------------------------------------------------
 
 
 def test_the_attribution_names_the_event_without_its_input() -> None:
@@ -501,7 +501,7 @@ async def test_every_structured_copy_carries_the_event_without_its_input(row_sta
         assert entered in text, "the session's own input text carries what the user entered"
 
 
-# ---- a queued click, realized ---------------------------------------------------------------------------------------------------------
+# ---- a queued click, realized --------------------------------------------------------------------
 
 
 def _wake_deps(w: World) -> SessionWakeDeps:
@@ -663,7 +663,7 @@ async def test_a_queued_steer_without_a_canvas_event_is_realized_as_before() -> 
     assert user_input["payload"]["text"] == "typed" and CANVAS_EVENT_PAYLOAD_KEY not in user_input["payload"]
 
 
-# ---- a click reaches the agent once (the lead's ruling 2 on #892 round 2) --------------------------------------------------------------
+# ---- a click reaches the agent once --------------------------------------------------------------
 
 
 def _times_the_agent_got(w: World, event_id: str) -> int:
@@ -765,7 +765,7 @@ async def test_a_resumable_wait_of_another_kind_does_not_take_the_click() -> Non
     assert await _deliver(w, e1) == DELIVERY_QUEUED
 
 
-# ---- a dropped click is recorded as a summary (the lead's ruling 3 on #892 round 2) ----------------------------------------------------
+# ---- a dropped click is recorded as a summary ----------------------------------------------------
 
 
 def _dropped(w: World) -> list[dict[str, Any]]:
@@ -812,7 +812,7 @@ async def test_a_queued_click_the_session_refuses_is_recorded_as_a_summary() -> 
     assert [e.id for e in (await w.canvas("s1")).unseen_events()] == ["e1"]
 
 
-# ---- a click never reopens an ended session (the lead's ruling 4 on #892 round 2; design d.8) ------------------------------------------
+# ---- a click never reopens an ended session ------------------------------------------
 
 
 async def _cancel(w: World) -> None:
@@ -838,8 +838,9 @@ async def test_a_queued_click_realized_after_a_cancel_is_dropped_and_the_session
 
 
 async def test_a_person_s_steer_queued_behind_a_dropped_click_still_reopens() -> None:
-    """The dropped click does not use up the boundary: the person's typed steer queued behind it is realized and reopens the session, as
-    the ruling on ticket 01a1120e has it for a person's steer; the click is not part of that turn."""
+    """The dropped click does not use up the boundary: the person's typed steer queued behind it is realized and reopens
+    the session;
+    the click is not part of that turn."""
     from primer.session.pending_messages import store_pending_steer
 
     w = await _world("running")

@@ -1,4 +1,4 @@
-"""The background last-used touch writes ``last_used_at`` and nothing else, so it can never undo a revoke (core review finding 4).
+"""The background last-used touch writes ``last_used_at`` and nothing else, so it can never undo a revoke.
 
 It used to write the whole token row read at authentication; a revoke landing between that read and the touch was put back to "not revoked".
 """
@@ -56,7 +56,7 @@ async def test_touching_a_deleted_token_does_not_recreate_it(tmp_path):
     await sp.aclose()
 
 
-# -- the other whole-row writers of a token row: revoke and rename write their own field only -------------------------------------------------
+# -- the other whole-row writers of a token row: revoke and rename write their own field only ------
 
 
 async def test_a_revoke_from_a_stale_snapshot_keeps_a_rename_that_landed_since(tmp_path):

@@ -75,7 +75,7 @@ class _Storage:
         return e
 
     async def patch_if(self, id, patch=None, *, where, set_paths=None, conn=None):
-        # The storage contract's guarded field write (a wake arms its turn with one: audit G7-03), with the reference semantics.
+        # The storage contract's guarded field write (a wake arms its turn with one), with the reference semantics.
         from tests.storage._patch_reference import patch_model
 
         current = self._data.get(id)
@@ -1324,7 +1324,7 @@ class TestCreateWorkspaceSession:
     async def test_create_agent_session_with_base_prompt_persists_it(
         self, session_toolset, seeded, sp
     ) -> None:
-        """Wiki First W4: the launch-time base prompt arg lands on the row, and the
+        """The launch-time base prompt arg lands on the row, and the
         tool answer (the row) serves it back."""
         from primer.model.workspace_session import WorkspaceSession
 
@@ -2219,7 +2219,7 @@ class TestReconcileSessionInfo:
 
 
 # ===========================================================================
-# find_sessions tool (pivot P2: sessions across every workspace)
+# find_sessions tool (sessions across every workspace)
 # ===========================================================================
 
 

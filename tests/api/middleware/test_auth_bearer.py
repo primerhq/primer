@@ -204,7 +204,7 @@ async def test_bearer_updates_last_used_at(client, fake_storage_provider):
 
 @pytest.mark.asyncio
 async def test_bearer_last_used_at_write_is_throttled(client, fake_storage_provider, monkeypatch):
-    """Review 4.6: a fresh last_used_at stamp (written within the interval)
+    """A fresh last_used_at stamp (written within the interval)
     is NOT rewritten by the next bearer request; a stale one (older than
     the interval) is. N requests a second must not cause N UPDATEs a second
     on the same row."""
@@ -270,7 +270,7 @@ async def test_bearer_last_used_at_write_is_throttled(client, fake_storage_provi
 
 @pytest.mark.asyncio
 async def test_touch_last_used_error_is_logged(client, fake_storage_provider, monkeypatch, caplog):
-    """Review 4.6: a failed last_used_at write is logged at warning (with
+    """A failed last_used_at write is logged at warning (with
     the traceback), not swallowed at debug."""
     import logging
 
@@ -343,7 +343,7 @@ async def _bearer_agent_request(client, plaintext: str):
 async def test_bearer_slow_store_starts_one_write(
     client, fake_storage_provider, monkeypatch
 ):
-    """Review 4.6 round 2: while one last_used_at write is in flight on a
+    """While one last_used_at write is in flight on a
     slow store, concurrent bearer requests start NO further write (the
     in-flight record holds the window)."""
     user = await _seeded_user(fake_storage_provider)
@@ -404,7 +404,7 @@ async def test_bearer_slow_store_starts_one_write(
 async def test_bearer_failing_store_logs_one_warning_per_window(
     client, fake_storage_provider, monkeypatch, caplog
 ):
-    """Review 4.6 round 2: a failing store answers EVERY request, so the
+    """A failing store answers EVERY request, so the
     touch failure must log at most one WARNING + traceback per token per
     window (the in-window attempts log at debug)."""
     import logging

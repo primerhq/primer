@@ -72,7 +72,7 @@ def test_system_actor_always_allowed() -> None:
 )
 def test_trigger_actor_is_ranked_by_its_role(role, need, allowed) -> None:
     """A ``trigger``-typed actor is NOT internal automation that clears every
-    floor (security review A-20): a fired run runs as the people who set the
+    floor: a fired run runs as the people who set the
     trigger up, so a trigger-typed ref (a legacy ownerless row) is ranked by
     the role it carries like any other actor, and a role-less one fails
     closed."""
@@ -109,7 +109,7 @@ def test_role_rank_ordering() -> None:
     assert _ROLE_RANK["restricted"] < _ROLE_RANK["user"] < _ROLE_RANK["admin"]
 
 
-# ---- principal_rank: how far a run reaches when it steers another session (pivot P3) ---------------------------------------------
+# ---- principal_rank: how far a run reaches when it steers another session ------------------------
 
 
 def _ref(role, type_="user"):
@@ -131,7 +131,7 @@ def test_system_ranks_above_every_role():
 
 
 def test_a_run_nobody_can_name_ranks_as_an_ordinary_user():
-    """No recorded initiator is the unattributed stand-in: a user, never the system (security review A-20)."""
+    """No recorded initiator is the unattributed stand-in: a user, never the system."""
     assert principal_rank(None) == principal_rank(PrincipalRef.unattributed()) == _ROLE_RANK["user"]
 
 
@@ -159,7 +159,7 @@ def test_the_trigger_steer_rank_goes_through_the_shared_rule(monkeypatch):
 
 
 def test_may_drive_is_the_rank_rule_of_every_path_that_drives_a_session():
-    """Lead rulings 2 and 3 of the G7 fixes: a person's or a token's steer and restart, a message from another session and a trigger's fire all
+    """A person's or a token's steer and restart, a message from another session and a trigger's fire all
     ask ``may_drive``: the actor ranks at least as high as the session's creator. ``None`` ranks as an ordinary user on either side."""
     from primer.authz import may_drive
 
@@ -174,8 +174,8 @@ def test_may_drive_is_the_rank_rule_of_every_path_that_drives_a_session():
 
 
 def test_the_own_session_rule_is_offered_only_where_asked_and_never_to_nobody():
-    """Review of #853, N1: a live request may act on a session its own account or token started; a run (a peer message) no longer ranks the
-    sender against the target's creator, it asks the sender's person's level on the target's workspace (access-control P2 T6)."""
+    """A live request may act on a session its own account or token started; a run (a peer message) no longer ranks the
+    sender against the target's creator, it asks the sender's person's level on the target's workspace."""
     from primer.access.person import person_from_ref
     from primer.access.policy import level_of
     from primer.authz import may_drive, same_principal
@@ -196,7 +196,7 @@ def test_the_own_session_rule_is_offered_only_where_asked_and_never_to_nobody():
 
 
 def test_an_admin_acts_on_a_session_recorded_as_system_and_a_user_does_not():
-    """Review of #853, round 2: sessions created while auth was disabled, and fires whose trigger and subscription owners are both system, are
+    """Sessions created while auth was disabled, and fires whose trigger and subscription owners are both system, are
     recorded as ``system``. An admin clears every role floor, so ``may_drive`` ranks it with the system principal; a user stays below."""
     from primer.authz import may_drive
 

@@ -282,7 +282,7 @@ async def test_a_source_at_exactly_the_cap_still_validates(client) -> None:
 
 @pytest.mark.asyncio
 async def test_the_parse_runs_off_the_event_loop(client, app, monkeypatch) -> None:
-    """Review 4.2: the registrar's ast.parse must not hold the event loop;
+    """The registrar's ast.parse must not hold the event loop;
     a parse of a large source answers from a worker thread while the loop
     stays free."""
     import threading

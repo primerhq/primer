@@ -201,12 +201,12 @@ def test_artifact_storage_row_serves_the_reference_through_the_config_union() ->
 
 
 # ---------------------------------------------------------------------------
-# The whole-value gate (review minor). Only an exact reference is served
+# The whole-value gate. Only an exact reference is served
 # unmasked; every near-miss keeps the mask. A whole-value reference is
 # byte-exact, so any deviation keeps the mask.
 # ---------------------------------------------------------------------------
 
-#: The six near-miss values that must stay masked (review focus 1).
+#: The six near-miss values that must stay masked.
 _ADVERSARIAL = [
     ("a trailing space", REF + " "),
     ("two placeholders", "${secret:A}${secret:B}"),
@@ -246,7 +246,7 @@ def test_only_an_exact_reference_is_served_unmasked() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Round trip (review focus 3): a reference sent back is kept as the
+# Round trip: a reference sent back is kept as the
 # reference, and a mask still keeps the stored literal
 # ---------------------------------------------------------------------------
 

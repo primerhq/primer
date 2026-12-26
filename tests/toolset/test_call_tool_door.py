@@ -1,8 +1,9 @@
 """``system__call_tool`` is the door to every platform tool for a user-role run, and it is not an escalation path.
 
-``call_tool`` is role ``user``, so the handler checks the INNER tool's ``required_role`` against the run's principal itself
-(``primer.agent.inner_dispatch``), BEFORE the approval gate. The escalation paths each have a test here: a user-role run
-reaching an admin tool through ``call_tool``, borrowing another identity through ``principal``, and a call made with no context.
+``call_tool`` is role ``user``, so the handler checks the INNER tool's ``required_role`` against the run's principal
+itself (``primer.agent.inner_dispatch``), BEFORE the approval gate. The escalation paths each have a test here: a
+user-role run reaching an admin tool through ``call_tool``, borrowing another identity through ``principal``, and a call
+made with no context.
 """
 
 from __future__ import annotations
@@ -121,7 +122,7 @@ def _forbidden(tool: str, toolset: str, need: str = "admin", have: str = "user")
     }
 
 
-# ---- the declarations ---------------------------------------------------------------------------------------------------------------------------------
+# ---- the declarations ----------------------------------------------------------------------------
 
 
 async def test_call_tool_is_role_user_and_still_pauses(system_toolset):
@@ -215,7 +216,7 @@ async def test_a_user_run_cannot_widen_wait_for_event_through_call_tool(system_t
     assert r.is_error and json.loads(r.output)["type"] == "forbidden"
 
 
-# ---- escalation: a user-role run reaching an admin tool through call_tool ----------------------------------------------------------------------------------
+# ---- escalation: a user-role run reaching an admin tool through call_tool ------------------------
 
 
 async def test_a_user_run_cannot_reach_an_admin_tool_through_call_tool(system_toolset):
@@ -282,7 +283,7 @@ async def test_a_user_run_passes_the_outer_floor_through_the_tool_manager(system
     assert name == "user_x" and (ctx.tool_call_id, ctx.session_id, ctx.workspace_id, ctx.initiated_by) == ("c1", "s-1", "ws-1", USER)
 
 
-# ---- escalation: a call made with no context ----------------------------------------------------------------------------------------------------------
+# ---- escalation: a call made with no context -----------------------------------------------------
 
 
 async def test_a_call_with_no_context_ranks_as_an_ordinary_user(system_toolset, recorder):
@@ -310,7 +311,7 @@ async def test_a_bare_manager_has_no_context_to_give_so_its_call_tool_ranks_as_a
     assert part.error is True and json.loads(part.output) == _forbidden("admin_x", "rec") and recorder.calls == []
 
 
-# ---- escalation: a model-chosen principal ---------------------------------------------------------------------------------------------------------------
+# ---- escalation: a model-chosen principal --------------------------------------------------------
 
 
 async def test_a_principal_argument_is_never_forwarded(system_toolset, recorder):
@@ -332,7 +333,7 @@ async def test_list_toolset_tools_never_forwards_a_model_chosen_principal(system
     assert recorder.listed_as == [None, "alice"], "only the run's own principal (from the dispatch layer) may reach the provider"
 
 
-# ---- the context and the approval park ----------------------------------------------------------------------------------------------------------------
+# ---- the context and the approval park -----------------------------------------------------------
 
 
 async def test_the_inner_tool_receives_the_callers_context(system_toolset, recorder):
@@ -366,7 +367,7 @@ async def test_the_gate_reads_the_inner_tools_own_key_and_no_other(system_toolse
     assert [name for name, *_ in recorder.calls] == ["user_x"]
 
 
-# ---- the gate's context: the run's agent ---------------------------------------------------------------------------------------------------
+# ---- the gate's context: the run's agent ---------------------------------------------------------
 
 _BUILDER_ONLY = (
     "package primer.tool_approval\n"
@@ -418,7 +419,7 @@ def test_the_context_carries_the_bound_sessions_agent():
     assert bare.context_for("c1") is None
 
 
-# ---- the inner tool is looked up in its toolset's listing first ---------------------------------------------------------------------------
+# ---- the inner tool is looked up in its toolset's listing first ----------------------------------
 
 
 @pytest.mark.parametrize("principal_ref", [USER, ADMIN], ids=["user", "admin"])
@@ -505,7 +506,7 @@ def test_the_lookup_waits_as_long_as_a_turn_waits_for_the_same_listing():
     assert tool_listing.TURN_TOOLSET_LIST_TIMEOUT_S > LIST_TIMEOUT_S
 
 
-# ---- the lookup's listing is kept per toolset and principal ------------------------------------------------------------------------------
+# ---- the lookup's listing is kept per toolset and principal --------------------------------------
 
 
 async def _call(toolset, principal: str | None, tool_name: str = "user_x"):

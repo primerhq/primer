@@ -1,6 +1,8 @@
 """A decision's wake names the gate it decided, so a wake delivered again cannot decide a later gate.
 
-The wake of a human decision is delivered by event key alone and at least once. Every human-decision wake now carries ``__yield_gate_id__``, and ``durably_mark_session_resumable`` refuses a wake whose id is set and is not the pending gate's.
+The wake of a human decision is delivered by event key alone and at least once. Every human-decision wake now carries
+``__yield_gate_id__``, and ``durably_mark_session_resumable`` refuses a wake whose id is set and is not the pending
+gate's.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ async def _redeliver(app, wake) -> None:
     await EventDispatcher(storage_provider=app.state.storage_provider, claim_engine=None)._deliver_flip(wake)
 
 
-# ---- the replay probe ------------------------------------------------------------------------------------------------------------------------
+# ---- the replay probe ----------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -93,7 +95,7 @@ async def test_a_wake_written_before_this_release_still_applies(app, client):
     assert (await storage.get("r-old")).parked_status == "resumable"
 
 
-# ---- every human-decision wake names its gate ------------------------------------------------------------------------------------------------
+# ---- every human-decision wake names its gate ----------------------------------------------------
 
 
 @pytest.mark.asyncio

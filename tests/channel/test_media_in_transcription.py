@@ -1,8 +1,6 @@
 """A voice note transcribes when an STT provider is configured.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 6. The active-STT
-resolution is S4's; this suite injects a stub so
-the fork is pinned independently of S4's shipping state.
+A stub stands in for the active speech-to-text provider.
 """
 
 from __future__ import annotations

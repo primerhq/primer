@@ -1,9 +1,8 @@
-"""Round 2 of #859 (B1): every real entry point refuses the review's bypass patterns before the engine compiles them.
+"""Every real entry point refuses a pattern that blows up before the engine compiles them.
 
-Each pattern is cheap to compile under stdlib ``re`` (0.2 ms) but the ``regex`` engine unrolls its counted repeats: with
-round 1's scanner fooled by a comment group, verbose whitespace or an inline flag, ``regex.compile`` ran for minutes holding
-the GIL, or raised ``MemoryError``. Every check below runs in a child process with a hard timeout and a memory cap, so a
-regression fails the test instead of hanging the lane.
+Each pattern is cheap to compile under stdlib ``re`` (0.2 ms) but the ``regex`` engine unrolls its counted repeats,
+which can take minutes with the GIL held. Every check below runs in a child process with a hard timeout and a memory
+cap, so a regression fails the test instead of hanging the lane.
 """
 
 from __future__ import annotations

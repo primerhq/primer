@@ -1,4 +1,4 @@
-"""Every door that changes the workspace's files wakes a ``watch_files`` park (review of workspaces, W55h).
+"""Every door that changes the workspace's files wakes a ``watch_files`` park.
 
 ``PUT /files`` called ``wake_watch_files_on_write``; the REST delete, move and mkdir routes and the MCP ``write_workspace_file`` / ``delete_workspace_file``
 tools did not, so a session parked on a watched path stayed asleep until the inotify backstop noticed (or forever, on a backend with none). Each
@@ -133,7 +133,7 @@ async def test_a_wake_failure_never_fails_the_mutation():
     assert resp.status_code == 204
 
 
-# ---- the MCP tools ------------------------------------------------------------------------------------------------------------------------------
+# ---- the MCP tools -------------------------------------------------------------------------------
 
 
 async def _tool(name: str, arguments: dict, sched, bus):

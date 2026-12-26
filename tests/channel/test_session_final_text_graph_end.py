@@ -152,7 +152,7 @@ def test_a_passthrough_parent_over_two_nested_levels_writes_the_top_level_result
 
 
 def test_a_legacy_nested_end_without_a_top_level_record_remains_the_result_fallback() -> None:
-    """Logs written before 01a10b4e may have suppressed the identical parent End."""
+    """Older logs may have suppressed the identical parent End."""
     state = _CoalesceState()
     records = [
         USER, *_node(state, "worker", "raw"),

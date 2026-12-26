@@ -1,4 +1,4 @@
-"""VectorStore.replace_document (review 2026-11-23 X2.3, the M3 residual): a shrinking re-index must
+"""VectorStore.replace_document: a shrinking re-index must
 not leave a window in which the document is unsearchable.
 
 The default implementation keeps the 3.11 ordering (the destructive step only when the new set is

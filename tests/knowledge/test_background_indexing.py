@@ -71,7 +71,7 @@ async def test_enable_returns_at_once_in_indexing_and_later_reads_ready(sp):
 
 
 async def test_second_enable_during_the_run_starts_no_second_task(sp):
-    """Review Focus 1: two enables race, exactly one backfill runs."""
+    """Two enables race, exactly one backfill runs."""
     await _docs(sp, "alpha")
     store = _Store()
     emb = _SlowEmb(delay=0.5)
@@ -107,7 +107,7 @@ async def test_different_config_during_the_run_answers_409(sp):
 
 
 async def test_failing_embedder_ends_in_error_and_is_logged(sp, caplog):
-    """Review Focus 3: the failure is logged and written, never lost silently."""
+    """The failure is logged and written, never lost silently."""
     await _docs(sp, "alpha")
     store = _Store()
     emb = _Emb(fail_on="alpha")
@@ -124,7 +124,7 @@ async def test_failing_embedder_ends_in_error_and_is_logged(sp, caplog):
 
 
 async def test_shutdown_midrun_ends_in_the_interrupted_error(sp):
-    """Review Focus 2: aclose cancels, awaits the task AND its shielded write, so the row is settled when it returns."""
+    """aclose cancels, awaits the task AND its shielded write, so the row is settled when it returns."""
     await _docs(sp, "alpha")
     store = _Store()
     emb = _SlowEmb(delay=5.0)
@@ -164,7 +164,7 @@ async def test_reenable_after_an_interrupted_run_resumes(sp):
 
 
 async def test_disable_during_a_backfill_ends_disabled(sp):
-    """Review Focus 4: the backfill stops and the state ends disabled, not ready and not a late error."""
+    """The backfill stops and the state ends disabled, not ready and not a late error."""
     await _docs(sp, "alpha", "beta")
     store = _Store()
     gate = asyncio.Event()

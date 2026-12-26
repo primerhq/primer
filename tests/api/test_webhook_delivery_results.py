@@ -1,7 +1,4 @@
-"""Deliveries carry the fire result so the poll endpoint can serve it.
-
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 4.
-"""
+"""Deliveries carry the fire result so the poll endpoint can serve it."""
 
 from __future__ import annotations
 

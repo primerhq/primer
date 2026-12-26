@@ -1,7 +1,6 @@
 """Characterization: what primer's MCP server exposes and answers, for a catalogue of reserved and user toolsets.
 
-Pins the exposed list, the input pre-check, the refusals (with their reason) and the admin listing, so W10
-(walk only the reserved toolsets on tools/list and tools/call) can be shown to change none of them.
+Pins the exposed list, the input pre-check, the refusals (with their reason) and the admin listing.
 """
 
 from __future__ import annotations
@@ -102,7 +101,7 @@ async def test_invoke_answers(system_actor) -> None:
         "misc__yield": "yielding_unsupported",
         "workspaces__read_file": "needs_workspace",
         "ext__hello": "not_system_toolset",
-        # A user toolset whose id holds "__" is refused too; its reason is not pinned (see Task 78's report).
+        # A user toolset whose id holds "__" is refused too; its reason is not pinned.
         "acme__ts__hi": reasons["acme__ts__hi"],
         "gone__tool": "provider_missing",
         "misc__missing": "tool_missing",

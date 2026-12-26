@@ -1,4 +1,4 @@
-"""REST: a full grantee cannot choose a webhook trigger's token or HMAC secret (access-control P3 SEC, finding 3); the owner can."""
+"""REST: a full grantee cannot choose a webhook trigger's token or HMAC secret; the owner can."""
 
 from __future__ import annotations
 

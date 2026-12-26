@@ -427,7 +427,7 @@ def test_claim_query_for_none_returns_the_prebuilt_all_kinds_query():
 
 
 def test_claim_query_for_kinds_scopes_to_the_subset_and_caches():
-    """Phase 3 stage 7a pool-class separation: the pool loop
+    """Pool-class separation: the pool loop
     calls claim_due twice per iteration with different kind subsets -
     each subset's compiled query must only contain THAT subset's CTEs,
     and a repeated call for the same subset must hit the cache rather
@@ -1387,7 +1387,7 @@ async def test_postgres_has_lease_counts_armed_claimed_and_expired_rows(
 
 
 # ---------------------------------------------------------------------------
-# lease_exists and prune_dead_leases (Phase 3 stage 7a, slice S1-B)
+# lease_exists and prune_dead_leases
 # ---------------------------------------------------------------------------
 
 

@@ -1,6 +1,8 @@
 """A cancel landing inside ``create_workspace`` / ``delete_workspace`` must not leave a half-done workspace.
 
-Both tools are declared ``interruptible=False``, so a Stop does not cancel them, but a hard Cancel of the turn cancels every call, whatever it declares. ``create_workspace`` rolls the live instance back on ``BaseException``; ``delete_workspace`` carries its teardown to its end behind a shield.
+Both tools are declared ``interruptible=False``, so a Stop does not cancel them, but a hard Cancel of the turn cancels
+every call, whatever it declares. ``create_workspace`` rolls the live instance back on ``BaseException``;
+``delete_workspace`` carries its teardown to its end behind a shield.
 """
 
 from __future__ import annotations

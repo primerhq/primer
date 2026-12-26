@@ -489,7 +489,8 @@ async def test_a_park_that_carries_no_subscription_id_is_delivered_into_as_befor
 
 
 async def test_the_sink_judges_only_the_entries_that_wait_on_its_own_key(sp):
-    """#707 review N5. A graph park: the entry on the sink's key names no subscription (a wait parked by an older build), and a sibling on ANOTHER
+    """A graph park: the entry on the sink's key names no subscription (a wait parked by an older build), and a sibling
+    on ANOTHER
     key names one. Only the sink's own key decides, so the wait is delivered into, not collected as an orphan."""
     from datetime import datetime, timedelta, timezone
 

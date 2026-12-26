@@ -1,6 +1,5 @@
 """Adapters send exactly what their wire's catalogue names.
 
-Spec: docs/superpowers/specs/2026-11-26-profile-model-settings-design.md,
 The catalogue names the accepted keys per wire; this
 pins that every adapter accepts exactly those keys (dropping the rest with a
 WARNING that names them) and places each key on the wire where its

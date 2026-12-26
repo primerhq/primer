@@ -1,15 +1,13 @@
 """Rewind folding in the shared history reader.
 
-Spec: docs/superpowers/ux-revamp/02-s1-design.md section 5.
-
-messages.jsonl interleaves seqless role/parts Message lines (the LLM
+``messages.jsonl`` interleaves seqless role/parts Message lines (the LLM
 history) with seq-bearing event records. A rewind marker names a seq,
 so folding Messages is necessarily POSITIONAL: a Message belongs to the
 rewound span when the last seq seen before it was written exceeds the
 marker's to_seq. That mirrors how compaction already folds by physical
 position.
 
-The fixtures use the order production writes (AG-M2): a user's Message line
+The fixtures use the order production writes: a user's Message line
 lands just before its user_input record, and a turn's own Message lines land
 after the records the turn's writer numbered (the persist flushes the writer
 first), so they are tagged past the turn's user_input seq.

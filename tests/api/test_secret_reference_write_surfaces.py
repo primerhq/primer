@@ -1,6 +1,8 @@
 """The write-time reference check at every REST write surface.
 
-One minimal app mounts the real router of every row kind. The admin-tier rows are pinned on the EXISTENCE half of the check: an unknown name is refused 422 ``secret_not_usable``. The owned rows any user writes are pinned on the ACCESS half.
+One minimal app mounts the real router of every row kind. The admin-tier rows are pinned on the EXISTENCE half of the
+check: an unknown name is refused 422 ``secret_not_usable``. The owned rows any user writes are pinned on the ACCESS
+half.
 """
 
 from __future__ import annotations
@@ -238,7 +240,7 @@ async def test_a_workspace_provider_naming_an_unknown_secret_is_refused(client) 
     await _not_stored(client, "workspace_providers", "wp2")
 
 
-# ---- the owned rows: another user's private secret is refused (Review Focus 2) -----------------------
+# ---- the owned rows: another user's private secret is refused -----------------------
 
 
 @pytest.mark.asyncio

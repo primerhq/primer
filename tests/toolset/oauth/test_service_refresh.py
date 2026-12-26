@@ -1,7 +1,7 @@
 """Token use and refresh that is safe across server processes.
 
-Many authorization servers rotate refresh tokens: a refresh token works ONCE. The service refreshes under a lease taken by
-compare-and-set on the token row, so one process exchanges while the others wait for its answer. The Postgres twin is
+Many authorization servers rotate refresh tokens: a refresh token works ONCE. The service refreshes under a lease taken
+by compare-and-set on the token row, so one process exchanges while the others wait for its answer. The Postgres twin is
 ``tests/storage/test_mcp_oauth_refresh_race_live.py``.
 """
 
@@ -118,7 +118,7 @@ async def _hold_lease(store: McpOAuthStore, owner: str, until) -> None:
     assert held is not None
 
 
-# ---- using the token -----------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- using the token -----------------------------------------------------------------------------
 
 
 async def test_a_fresh_token_is_returned_without_a_request(svc, kb, target, store, mock_oauth_mcp):
@@ -152,7 +152,8 @@ async def test_a_token_near_expiry_is_refreshed(svc, kb, target, store, mock_oau
 
 
 async def test_two_pods_refreshing_at_once_make_one_exchange(services, kb, target, store, mock_oauth_mcp, clock):
-    """Review Focus 1: one exchange, every caller gets the new access token, the stored refresh token is the rotated one, the toolset stays Connected."""
+    """One exchange, every caller gets the new access token, the stored refresh token is the rotated one, the toolset
+    stays Connected."""
     a, b = services("pod-a"), services("pod-b")
     await connect(a, kb)
     old_access, old_refresh = await _tokens(store)
@@ -259,7 +260,7 @@ async def test_a_browser_token_without_a_refresh_token_serves_until_it_expires(s
     assert mock_oauth_mcp.state.token_requests[-1]["grant_type"] == "authorization_code", "no refresh was attempted"
 
 
-# ---- failures ------------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- failures ------------------------------------------------------------------------------------
 
 
 async def test_a_refused_refresh_signs_the_toolset_out(svc, kb, target, store, mock_oauth_mcp, clock):
@@ -281,7 +282,8 @@ async def test_a_refused_refresh_signs_the_toolset_out(svc, kb, target, store, m
 
 
 async def test_a_token_endpoint_outage_keeps_the_refresh_token(svc, kb, target, store, mock_oauth_mcp, clock):
-    """Review Focus 4: the refresh token is kept, the status is Error with the reason, the call fails with a temporary error, and the next call after
+    """The refresh token is kept, the status is Error with the reason, the call fails with a temporary error, and the
+    next call after
     the recovery works without a reconnect."""
     await connect(svc, kb)
     old_access, old_refresh = await _tokens(store)
@@ -349,7 +351,7 @@ def _says_the_key_differs(caplog, toolset_id: str = "kb") -> bool:
 
 
 async def test_a_process_that_cannot_read_the_sign_in_fails_only_its_own_call(services, kb, target, store, caplog):
-    """Lead ruling on audit G4-10 (this replaces the test that pinned the old design, which wiped the shared tokens): a process whose key cannot open
+    """A process whose key cannot open
     the token row fails its own call (needs sign-in, KEY_CHANGED) and logs an ERROR that names the toolset and the key. The row is left as it is, so
     the processes that can open it keep using it; only an admin Disconnect or Reconnect replaces it."""
     pod_a = services("pod-a", secret_box=SecretBox.from_key_material(OTHER_KEY))
@@ -388,7 +390,7 @@ async def test_a_refresh_that_cannot_read_the_refresh_token_keeps_the_shared_tok
     assert len(mock_oauth_mcp.state.token_requests) == requests, "a refresh was attempted without a readable refresh token"
 
 
-# ---- after a 401 ---------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- after a 401 ---------------------------------------------------------------------------------
 
 
 async def test_refresh_after_401_returns_a_token_another_pod_stored(services, kb, target, store, mock_oauth_mcp, clock):
@@ -435,7 +437,7 @@ async def test_a_rejected_refreshed_token_signs_out_the_version_that_holds_it(sv
 
 
 async def test_a_rejected_client_credentials_token_marks_error_and_keeps_the_sign_in(svc, store, mock_oauth_mcp):
-    """Review L1 of #852: client credentials can recover without a person, so the row is marked error and only the access token goes."""
+    """Client credentials can recover without a person, so the row is marked error and only the access token goes."""
     cc = make_toolset(mock_oauth_mcp.mcp_url, oauth=CC)
     await svc.connect_client_credentials(target_of(cc), connected_by="admin")
     before = await store.get_tokens("kb")
@@ -469,7 +471,7 @@ async def test_a_rejected_token_of_a_reconnected_toolset_with_new_settings_is_le
     assert (await store.get_tokens("kb")).model_dump() == before.model_dump()
 
 
-# ---- client credentials --------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- client credentials --------------------------------------------------------------------------
 
 
 async def test_client_credentials_tokens_are_fetched_again_on_expiry(svc, store, mock_oauth_mcp, clock):
@@ -502,7 +504,7 @@ async def test_refused_client_credentials_are_an_error_that_a_new_secret_recover
     assert row.state == "connected" and store.unseal(row.access_token_enc) == token
 
 
-# ---- a refresh meets a cancellation, a disconnect or a reconnect ---------------------------------------------------------------------------------------------------------
+# ---- a refresh meets a cancellation, a disconnect or a reconnect ---------------------------------
 
 
 async def test_a_cancelled_refresh_still_stores_the_rotated_token(svc, kb, target, store, mock_oauth_mcp, clock):
@@ -555,7 +557,7 @@ async def test_a_reconnect_during_a_refresh_wins(svc, kb, target, store, mock_oa
     assert (store.unseal(row.access_token_enc), store.unseal(row.refresh_token_enc), row.version) == ("at-reconnected", "rt-reconnected", 2)
 
 
-# ---- nothing secret reaches the log --------------------------------------------------------------------------------------------------------------------------------------
+# ---- nothing secret reaches the log --------------------------------------------------------------
 
 
 async def test_refresh_paths_never_log_a_token(caplog, svc, kb, target, store, mock_oauth_mcp, clock):

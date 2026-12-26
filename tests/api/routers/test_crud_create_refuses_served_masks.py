@@ -1,4 +1,5 @@
-"""``make_crud_router`` refuses a create whose body carries a mask a GET serves, on the plain route and on the scoped one.
+"""``make_crud_router`` refuses a create whose body carries a mask a GET serves, on the plain route and on the scoped
+one.
 
 A create has nothing stored to restore a mask from, so the literal mask would be stored as the value: the copy-a-row move (GET a row, POST it under a new id) stored the URL's ``**********`` password and the
 key's ``**********abcd``. Both ``POST`` variants of the router call ``refuse_served_masks`` before the create hooks; the providers are pinned over a real SQLite store in

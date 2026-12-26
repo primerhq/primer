@@ -1,9 +1,6 @@
 """Unit tests for the new YieldEventListener (storage + engine path).
 
-Spec: ``docs/superpowers/specs/2026-06-07-f10c-session-yield-park-resume-design.md``.
-
-The listener now re-points at (bus, session_storage, engine) instead of
-(bus, scheduler).  For each event it finds sessions parked on the
+For each event it finds sessions parked on the
 event_key, flips them parked -> resumable (stamping resume_event_payload),
 then calls engine.mark_resumable so the claim loop picks them up.
 """

@@ -1,9 +1,10 @@
-"""The S3 store under the real ``ArtifactStorageRegistry`` and its routing store (``get_default()``), on moto (slice D round 2, the review of #899).
+"""The S3 store under the real ``ArtifactStorageRegistry`` and its routing store (``get_default()``), on moto.
 
-An edit of a provider evicts its cached store, and a reconnect of the invalidation bus flushes them all. Before the lease rule, an eviction closed
-the cached S3 store under the calls using it: a put whose row was moved meanwhile could not remove its object (the #890 rule), and an edit that
-moved nothing failed an in-flight get or put. A flush dropped every cached store without closing it, so their clients leaked. Every call now
-holds a lease on its store for the whole call; an eviction or a flush retires a leased store, and it is closed when its last lease returns.
+An edit of a provider evicts its cached store, and a reconnect of the invalidation bus flushes them all. Before the
+lease rule, an eviction closed the cached S3 store under the calls using it: a put whose row was moved meanwhile could
+not remove its object, and an edit that moved nothing failed an in-flight get or put. A flush dropped every cached store
+without closing it, so their clients leaked. Every call now holds a lease on its store for the whole call; an eviction
+or a flush retires a leased store, and it is closed when its last lease returns.
 """
 
 from __future__ import annotations

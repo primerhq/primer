@@ -1,6 +1,7 @@
 """The system default agent cannot be deleted while it is the default.
 
-Deleting that agent still answered 204, and every binding-less session create then failed at its first turn. The delete is now refused with 409 ``in_use_by`` while the agent is the default, with ONE exception: the seeded ``operator``.
+Deleting that agent still answered 204, and every binding-less session create then failed at its first turn. The delete
+is now refused with 409 ``in_use_by`` while the agent is the default, with ONE exception: the seeded ``operator``.
 """
 
 from __future__ import annotations

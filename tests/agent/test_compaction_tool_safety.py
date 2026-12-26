@@ -1,10 +1,10 @@
-"""The tool-enabled compaction summariser: no fabricated summary, no yielding tool (AG-M5, AG-M22).
+"""The tool-enabled compaction summariser: no fabricated summary, no yielding tool.
 
-AG-M5: a summariser round with no text and no executed tool call must fail like the text-only summariser
+A summariser round with no text and no executed tool call must fail like the text-only summariser
 (``ServerError("compaction produced empty summary text")``) instead of folding the head into the
 "delegated the detail to tools" placeholder. A round that did execute tools still gets the placeholder.
 
-AG-M22: a yielding tool acts before it parks (an external tool writes a pending ``ExternalToolCall`` row, an MCP
+A yielding tool acts before it parks (an external tool writes a pending ``ExternalToolCall`` row, an MCP
 task starts on the server); compaction runs outside the park machinery, so the summariser is not offered those
 tools and a call to one is answered with an error result without being dispatched.
 """
@@ -159,7 +159,7 @@ async def test_a_call_to_an_unlisted_tool_is_still_dispatched() -> None:
     assert _summary(out).endswith("done")
 
 
-# --- red: AG-M5 ------------------------------------------------------------------------------------------------
+# --- a round with no text and no tool call --------------------------------------------------------
 
 
 async def test_empty_first_round_with_tools_raises_and_keeps_the_head() -> None:
@@ -174,7 +174,7 @@ async def test_rounds_that_only_call_withheld_tools_do_not_get_the_placeholder()
     assert tm.executed == []
 
 
-# --- red: AG-M22 -----------------------------------------------------------------------------------------------
+# --- a yielding tool -----------------------------------------------------------------------------------------------
 
 
 def _manager(**kw) -> ToolExecutionManager:

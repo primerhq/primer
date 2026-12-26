@@ -1,4 +1,4 @@
-"""binding_epoch fences terminal writes (S1 P3 T20, amendment M15).
+"""binding_epoch fences terminal writes.
 
 A switch bumps the epoch. A turn that started under the old one is
 describing work for a binding the session has left, so its terminal

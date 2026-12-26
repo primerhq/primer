@@ -1,4 +1,4 @@
-"""GS-3: /v1/health answers with a null capacity when the scheduler's database read hangs."""
+"""/v1/health answers with a null capacity when the scheduler's database read hangs."""
 
 from __future__ import annotations
 

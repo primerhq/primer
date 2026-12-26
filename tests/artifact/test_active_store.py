@@ -75,7 +75,7 @@ async def test_set_refuses_an_unknown_provider(world) -> None:
     assert caught.value.field == "provider_id"
 
 
-# ---- the G5 audit, G5-06: the probe takes time, and the world can change during it ------------------------------------------------------------
+# ---- the probe takes time, and the world can change during it ------------------------------------
 
 
 async def test_a_provider_deleted_during_the_probe_is_not_selected(world) -> None:

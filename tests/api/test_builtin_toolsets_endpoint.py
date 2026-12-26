@@ -7,7 +7,9 @@ import pytest
 from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS
 from primer.api.routers import providers
 
-# The built-in toolsets an agent can bind by default, in catalogue order. The canvas toolset is on by default now that the canvas panel ships, and the diagnostics toolset (self-repair) joins it; an operator can switch off the canvas tools via CanvasSettings.agent_tools_enabled.
+# The built-in toolsets an agent can bind by default, in catalogue order. The canvas toolset is on by default now that
+# the canvas panel ships, and the diagnostics toolset (self-repair) joins it; an operator can switch off the canvas
+# tools via CanvasSettings.agent_tools_enabled.
 BUILTIN_IDS = ["system", "workspaces", "collections", "misc", "web", "trigger", "workspace_ext", "crud", "canvas", "diagnostics"]
 
 

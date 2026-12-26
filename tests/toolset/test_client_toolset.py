@@ -18,7 +18,7 @@ _SYSTEM = PrincipalRef(type="system", id="test", display="test", source="local")
 class _FakeAgentSession:
     """Bare-minimum AgentSession stand-in (pinned decision 12).
 
-    chat_id is retired by S1 P7 and ToolExecutionManager has no session_id
+    chat_id is gone and ToolExecutionManager has no session_id
     parameter, so managers in this suite carry a workspace_session.
     """
 

@@ -76,11 +76,12 @@ async def test_a_second_401_after_refresh_records_sign_in() -> None:
         response = await client.get("https://mcp.example/mcp")
     assert response.status_code == 401
     assert auth.sign_in_required == "the MCP server kb needs the person this run acts for to sign in (Toolsets > kb > Connect in the console)"
-    assert service.sign_outs == ["tok-2"], "the refreshed token the server also rejected signs the toolset out (audit G4-11)"
+    assert service.sign_outs == ["tok-2"], "the refreshed token the server also rejected signs the toolset out"
 
 
 async def test_a_second_401_of_a_client_credentials_toolset_is_a_temporary_failure() -> None:
-    """Review L1 of #852: the row is marked error, not signed out, so this call fails as a provider error and the next one exchanges again."""
+    """The row is marked error, not signed out, so this call fails as a provider error and the next one exchanges
+    again."""
     service = _Service()
     target = SimpleNamespace(toolset_id="kb", oauth=SimpleNamespace(grant="client_credentials"))
     auth = McpBearerAuth(service, target, "tok-1")

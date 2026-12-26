@@ -1,4 +1,4 @@
-"""The runtime's ``delete`` removes a symlink as a link, not its target (review of workspaces, W15).
+"""The runtime's ``delete`` removes a symlink as a link, not its target.
 
 ``delete`` resolved the path and then removed the RESOLVED target: a link to a file unlinked that file, a link to an (empty) directory ``rmdir``'d it,
 and the link was left dangling. Containment is still judged on where the entry lives; a link whose target is outside the workspace is removed as a
@@ -83,7 +83,7 @@ def test_regular_files_and_empty_directories_still_delete_and_missing_still_rais
         _delete("ghost.txt", tmp_path)
 
 
-# ---- The runtime's atomic write gives a new file the umask mode too ---------------------------------------------------------------------
+# ---- The runtime's atomic write gives a new file the umask mode too ------------------------------
 
 
 @pytest.mark.parametrize("umask, expected", [(0o022, 0o644), (0o077, 0o600)])

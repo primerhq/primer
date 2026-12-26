@@ -1,9 +1,9 @@
 """The Docker adapter starts a stopped workspace container, and removes one it could not hand out.
 
-* W21: ``get_sandbox`` answered None for an exited container (and the container had no restart policy), so after a dockerd
+* ``get_sandbox`` answered None for an exited container (and the container had no restart policy), so after a dockerd
   restart or a host reboot every container workspace went ``failed`` for good, while the backend's comment said the adapter
   starts it. An exited or created container is now started, then reconnected.
-* W19: ``remove_by_name`` removes the container and its volume by name whatever state the container is in, for the destroy
+* ``remove_by_name`` removes the container and its volume by name whatever state the container is in, for the destroy
   of a workspace ``get_sandbox`` could not hand out; it reports whether either existed.
 
 No Docker daemon: the aiodocker client and the reconnect helper are fakes.
@@ -54,7 +54,7 @@ def _recording_reconnect(monkeypatch, container: MagicMock) -> list[tuple[str, i
     return made
 
 
-# ---- characterization ------------------------------------------------------------------------------------------------------------
+# ---- characterization ----------------------------------------------------------------------------
 
 
 async def test_a_running_container_is_reconnected_without_a_start(monkeypatch) -> None:
@@ -75,7 +75,7 @@ async def test_a_container_in_a_state_a_start_cannot_fix_is_not_handed_out(monke
     container.start.assert_not_awaited()
 
 
-# ---- A stopped container is started, then reconnected ----------------------------------------------------------------------
+# ---- A stopped container is started, then reconnected --------------------------------------------
 
 
 @pytest.mark.parametrize("state", ["exited", "created"])
@@ -102,7 +102,7 @@ async def test_a_stopped_container_without_a_token_is_not_started(monkeypatch) -
     container.start.assert_not_awaited()
 
 
-# ---- Remove by name ---------------------------------------------------------------------------------------------------------
+# ---- Remove by name ------------------------------------------------------------------------------
 
 
 def _docker_for_removal(*, container_error: Exception | None = None, volume: bool = True,

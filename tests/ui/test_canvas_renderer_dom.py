@@ -1,6 +1,6 @@
 """The canvas renderer's DOM side, ``CV.boot``, on the fake DOM of ``tests/ui/_canvas_dom.py`` in MiniRacer.
 
-What the lead's rulings on S7 pin here, through the real wiring rather than the pure helpers:
+What is pinned here, through the real wiring rather than the pure helpers:
 
 1. an Html emit, copy or open_link passes only while the RENDERER's ``navigator.userActivation.isActive`` holds, the element's
    frame is the renderer's ``activeElement`` and the page is visible, at most 3 per activation (a stubbed ``userActivation``);
@@ -11,8 +11,7 @@ What the lead's rulings on S7 pin here, through the real wiring rather than the 
 6. everything the renderer puts in the DOM is a text node, a tag and an attribute from short lists, or a theme value the validators
    passed.
 
-The browser journeys are
-lead-scheduled.
+The browser journeys are lead-scheduled.
 """
 
 from __future__ import annotations
@@ -56,7 +55,7 @@ def errors(ctx):
     return [m["message"] for m in js(ctx, "FD.sent()") if m["type"] == "error"]
 
 
-# --- Who may speak ---------------------------------------------------------------------------------------------------------
+# --- Who may speak --------------------------------------------------------------------------------
 
 
 def test_the_handshake_is_taken_only_from_the_parent_and_the_first_wins(ctx):
@@ -90,7 +89,7 @@ def test_a_malformed_console_message_is_dropped(ctx):
     assert js(ctx, "FD.root.childNodes.length") == 0 and events(ctx) == []
 
 
-# --- drawing; ruling 6 ---------------------------------------------------------------------------------------------------------------
+# --- drawing; ruling 6 ----------------------------------------------------------------------------
 
 
 EVERYTHING = els(
@@ -174,7 +173,7 @@ def test_select_changes_send_the_chosen_value(ctx):
     assert js(ctx, "FD.find('one', 'select').selectedIndex") == 2, "a refetch that does not hold the change yet keeps the person's choice"
 
 
-# --- Media keyed on the file path --------------------------------------------------------------------------------------------
+# --- Media keyed on the file path -----------------------------------------------------------------
 
 
 def test_a_playing_audio_never_restarts_on_a_new_file_url(ctx):
@@ -239,7 +238,7 @@ def test_the_media_policy_draws_its_placeholders(ctx):
     assert js(ctx, "FD.byId('s').textContent") == "Media from b.example.org is blocked by this install's canvas policy"
 
 
-# --- links -------------------------------------------------------------------------------------------------------------------------
+# --- links ----------------------------------------------------------------------------------------
 
 
 def test_links_open_through_the_console_with_their_host_shown(ctx):
@@ -252,11 +251,11 @@ def test_links_open_through_the_console_with_their_host_shown(ctx):
     assert events(ctx) == [{"type": "open_link", "element": "ok", "url": "https://docs.example/a?b=1"}]
 
 
-# --- Inert Html and Run ---------------------------------------------------------------------------------------------------
+# --- Inert Html and Run ---------------------------------------------------------------------------
 
 
 def test_html_is_inert_until_run_unless_the_console_says_this_viewer_may_run_it(ctx):
-    """The lead's ruling 5 on S7: ``run_html`` (S8 sets it for the session's creator only) decides; absent is inert."""
+    """``run_html`` (set for the session's creator only) decides; absent is inert."""
     ctx.eval("FD.connect();")
     widget = els(w={"type": "Html", "props": {"html": "<button>hi</button>"}})
     state(ctx, widget, run_html=None)
@@ -293,7 +292,7 @@ def test_html_frames_are_keyed_on_their_content_not_the_rev(ctx):
     assert js(ctx, "FD.find('w', 'iframe') === frame") is False
 
 
-# --- The click gate lives in the renderer ----------------------------------------------------------------------------------
+# --- The click gate lives in the renderer ---------------------------------------------------------
 
 
 def _html_ready(ctx, *ids: str):
@@ -430,7 +429,7 @@ def test_outgoing_messages_are_capped_at_twenty_a_second(ctx):
     assert len(events(ctx)) == 20
 
 
-# --- the review of #925: an activation is not every frame's --------------------------------------------------------------------------
+# --- an activation is not every frame's --------------------------------------------------------------------------
 
 
 def test_the_renderer_listens_for_its_own_input_in_the_capture_phase(ctx):
@@ -474,7 +473,7 @@ def test_a_frame_that_focuses_itself_with_no_input_gets_no_emit(ctx):
 
 
 def test_a_dropped_call_is_answered_in_the_frame_and_counted_for_the_console(ctx):
-    """The review of #925: a call the gate dropped is not silent."""
+    """A call the gate dropped is not silent."""
     _html_ready(ctx, "w")
     ctx.eval("port_w.other.sent.length = 0; frame_w.focus();"
              "port_w.postMessage({type: 'emit', name: 'x'}); port_w.postMessage({type: 'copy', text: 'y'});"

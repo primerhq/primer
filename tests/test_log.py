@@ -76,7 +76,7 @@ class TestConfigureLogging:
         assert logging.getLogger().level == logging.DEBUG
 
     def test_botocore_is_kept_at_info_even_at_debug(self):
-        """Review of #899, item 4: botocore's DEBUG lines carry every S3 request's signature, the access key id (SigV4 ``Credential=``) and
+        """botocore's DEBUG lines carry every S3 request's signature, the access key id (SigV4 ``Credential=``) and
         the metadata headers (an artifact's filename). Like httpx, botocore and aiobotocore stay at INFO whatever the application level."""
         names = ("botocore", "aiobotocore")
         saved = [logging.getLogger(n).level for n in names]
@@ -388,9 +388,9 @@ class TestUrlSecretRedaction:
         assert "s3cr3t-pw" not in out
         assert out == f"failed {scheme}://[REDACTED]@db.example:5432/app"
 
-    # The redactor runs on EVERY log record, including uvicorn.access, which logs the request path of an unauthenticated request. A pattern that is
-    # quadratic on a run of scheme characters ("a.a.a." makes each letter a new word start) let one GET stall the event loop (#580 review, B1): 100k
-    # characters took 24 s against 0.4 ms before the userinfo pattern.
+    # The redactor runs on EVERY log record, including uvicorn.access, which logs the request path of an unauthenticated
+    # request. A pattern that is quadratic on a run of scheme characters ("a.a.a." makes each letter a new word start)
+    # let one GET stall the event loop: 100k characters took 24 s against 0.4 ms before the userinfo pattern.
     _HOSTILE = [
         ("letters and dots", "a." * 20_000),
         ("letters and plus signs", "a+" * 20_000),
@@ -400,17 +400,17 @@ class TestUrlSecretRedaction:
         ("many schemes", "a://" * 10_000),
         ("a request path", "GET /" + "a." * 20_000 + " HTTP/1.1"),
         # The substring test ("@" and "://" both present) skips every input above, so the regex's own class is only exercised by text that holds BOTH
-        # (the #580 review r2): without these, putting "+ . -" back in the scheme class stays green.
+        #: without these, putting "+ . -" back in the scheme class stays green.
         ("an @ then a scheme-like run ending in ://", "@" + "a." * 20_000 + "://"),
         ("a path with @ and :// then a run", "/x@y://" + "a." * 20_000),
         ("a request path with @ and ://", "GET /x@y://" + "a." * 20_000 + " HTTP/1.1"),
         ("plus signs with @ and ://", "x@y://" + "a+" * 20_000),
         ("dashes with @ and ://", "x@y://" + "a-" * 20_000),
-        # The MCP OAuth callback rule (audit G4-13) runs only on text that holds its path.
+        # The MCP OAuth callback rule runs only on text that holds its path.
         ("many callback queries", "/oauth/callback?" * 10_000),
         ("a callback query of many parameters", "/oauth/callback?" + "code=a&state=b&" * 10_000),
         ("a callback query of ampersands", "/oauth/callback?code=" + "&" * 40_000),
-        # The canvas file token rule (pivot P5 S6) runs on every record; its token class holds "." and its end is a lookahead.
+        # The canvas file token rule runs on every record; its token class holds "." and its end is a lookahead.
         ("a canvas file token of dots", "/canvas/sessions/s1/files/" + "a." * 20_000),
         ("many canvas file paths", "/canvas/sessions/s1/files/" * 10_000),
         ("a canvas file path with a long session id", "/canvas/sessions/" + "s" * 40_000 + "/files/abcd"),
@@ -532,8 +532,8 @@ class TestUrlSecretRedaction:
         assert "202" in out
 
     def test_uvicorn_access_line_masks_the_canvas_file_token(self):
-        """A canvas file URL (pivot P5 S6) is its own credential, so its token is masked like a webhook's: the last 4 characters stay
-        for correlation, and the dots between the token's parts do not end the mask (review of #908, round 2)."""
+        """A canvas file URL is its own credential, so its token is masked like a webhook's: the last 4 characters stay
+        for correlation, and the dots between the token's parts do not end the mask."""
         from uvicorn.logging import AccessFormatter
 
         from primer.canvas.files import mint_file_url
@@ -574,7 +574,8 @@ class TestUrlSecretRedaction:
         assert redact_url_secrets("/canvas/frame?v=0123456789abcdef") == "/canvas/frame?v=0123456789abcdef"
 
     def test_uvicorn_access_line_masks_the_oauth_callback_code_and_state(self):
-        """Audit G4-13: the access line of an MCP OAuth callback carries the authorization code and the state; both are masked there, and a
+        """The access line of an MCP OAuth callback carries the authorization code and the state; both are masked there,
+        and a
         ``code`` or ``state`` parameter on any other path is left alone."""
         from uvicorn.logging import AccessFormatter
 

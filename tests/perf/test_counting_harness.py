@@ -1,4 +1,4 @@
-"""The counting wrappers are transparent and count what they should (Task 0 of the perf plan)."""
+"""The counting wrappers are transparent and count what they should."""
 from __future__ import annotations
 
 from datetime import UTC, datetime

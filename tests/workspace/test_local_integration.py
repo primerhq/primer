@@ -1,8 +1,6 @@
 """End-to-end integration test for the local workspace backend.
 
-Walks the "End-to-end user flow" described in
-``docs/superpowers/specs/2026-05-02-workspace-design.md`` step-by-step:
-materialise a workspace, drive multiple sessions through their full
+Step by step: materialise a workspace, drive multiple sessions through their full
 lifecycle, exercise the seven workspace tools, append instructions
 mid-run, traverse all four SessionStatus states, end the session, and
 start a fresh session on the same workspace.
@@ -224,7 +222,7 @@ async def test_end_to_end_user_flow(tmp_path: Path) -> None:
         for m in pending
     )
 
-    # 7. The slot goes PAUSED and back (a pause itself is written on the session row, not the slot: ).
+    # 7. The slot goes PAUSED and back (a pause itself is written on the session row, not the slot).
     await session.set_status(SessionStatus.PAUSED)
     assert await session.status() == SessionStatus.PAUSED
 

@@ -43,7 +43,7 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     # waits post_cancel_wait mutator), 110 after PATCH
     # /v1/workspaces/{workspace_id} became curated onto
     # workspaces__update_workspace (the generated rename_workspace mutator
-    # left the generated set; workspaces-as-pets design, Task 1).
+    # left the generated set).
     assert len(generated_mutators - {parked_priority}) == 110
     assert {("auth", "acknowledge_welcome"), ("auth", "reopen_welcome")} <= generated_mutators
     # 32: 29 after the console-only skips, 28 after the services removal (the
@@ -82,7 +82,7 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     # 141 after the waits routes (the generated waits post_cancel_wait
     # mutator), 140 after PATCH /v1/workspaces/{workspace_id} became curated
     # onto workspaces__update_workspace (the generated rename_workspace
-    # mutator left the generated set; workspaces-as-pets design, Task 1).
+    # mutator left the generated set).
     assert len(DEFAULT_GATED_TOOLS) == len(set(created)) == 140
     for (toolset_id, tool_name), shipped in ADMIN_GATES.items():
         row = await store.get(default_policy_id(toolset_id, tool_name))

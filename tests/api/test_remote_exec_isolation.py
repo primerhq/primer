@@ -1,6 +1,7 @@
 """``exec_isolation`` of a workspace that lives on a remote machine.
 
-A workspace of a remote provider is built by the machine, so the level its commands achieve is the level the MACHINE's runner reported, never the level this server achieves.
+A workspace of a remote provider is built by the machine, so the level its commands achieve is the level the MACHINE's
+runner reported, never the level this server achieves.
 """
 
 from __future__ import annotations

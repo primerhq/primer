@@ -54,7 +54,7 @@ async def _parking_handler(
 class _FakeAgentSession:
     """Bare-minimum AgentSession stand-in (tests/agent/test_tool_manager.py:262).
 
-    Pinned decision 12: chat_id is retired by S1 P7, and
+    chat_id is gone and
     ToolExecutionManager has no session_id parameter, so the session shape
     is a workspace_session object. It is what builds the ToolContext the
     parking fixtures below assert on.

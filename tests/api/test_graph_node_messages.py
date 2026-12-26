@@ -6,8 +6,7 @@ The route serves workspace runs only. It reads the
 node's model-facing thread (``messages.jsonl``) and its soft-compaction
 edits (``context_edits.json``) from the run workspace's state. A node id
 reaches a file path, so anything outside the node-id grammar (plus an
-optional fan-out instance suffix) is refused before a path is built
-(Review Focus 2).
+optional fan-out instance suffix) is refused before a path is built.
 """
 
 from __future__ import annotations

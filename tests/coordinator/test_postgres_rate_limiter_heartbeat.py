@@ -163,7 +163,7 @@ async def test_release_deletes_the_replacement_row_a_cancelled_reacquire_inserte
 @pytest.mark.asyncio
 async def test_a_reacquire_that_raises_after_its_insert_cleans_up_the_row(monkeypatch):
     """A DB error after the insert committed must not leave the row to sit out its TTL unowned: the
-    stale pending id is cleared and the row is removed best-effort (review 2026-11-23, G)."""
+    stale pending id is cleared and the row is removed best-effort."""
     pool = _FakePool()
     real_fetchval = pool.fetchval
 

@@ -892,7 +892,7 @@ async def test_the_engine_version_is_asked_with_a_deadline(tmp_path: Path) -> No
 
 
 # ---------------------------------------------------------------------------
-# the nine review fixes (leader's read of b5b317ebd)
+# edge cases of create, destroy and connect
 # ---------------------------------------------------------------------------
 
 

@@ -1,7 +1,7 @@
 """A run started by an ADMIN meets the approval gates too.
 
-Two groups of writes had no gate at all: the tool approval policy writes, and ``system::create_toolset`` / ``update_toolset`` whose
-body is a python or stdio toolset. The table below is every such tool.
+Two groups of writes had no gate at all: the tool approval policy writes, and ``system::create_toolset`` /
+``update_toolset`` whose body is a python or stdio toolset. The table below is every such tool.
 """
 
 from __future__ import annotations
@@ -173,7 +173,7 @@ async def test_an_admin_run_parks_on_the_seeded_gate_before_anything_is_written(
 
 @pytest.mark.parametrize("toolset_id, tool_name, arguments", [(t, n, a) for _, t, n, a, _ in GATED], ids=[c for c, *_ in GATED])
 async def test_only_an_admin_may_decide_an_admin_tier_gate(tmp_path, toolset_id, tool_name, arguments):
-    """The lead's ruling on #860 (R860-6): the shipped admin-tier gates carry the admin-only approver spec, so a user cannot approve one over
+    """The shipped admin-tier gates carry the admin-only approver spec, so a user cannot approve one over
     REST and a chat-platform user primer cannot identify cannot answer one from a channel; an admin can."""
     import asyncio
     from types import SimpleNamespace
@@ -250,7 +250,7 @@ async def test_a_toolset_write_that_runs_no_code_on_the_host_is_not_gated(tmp_pa
 @pytest.mark.parametrize("door", _DOORS["system"])
 @pytest.mark.parametrize("case", ["stdio-to-http-update", "internal-create"])
 async def test_a_body_that_stops_or_runs_no_code_runs_ungated_end_to_end(tmp_path, case, door):
-    """Review of #860, R860-9: the gate reads the body, so an update that turns a stdio toolset into an http one (it starts nothing) and an
+    """The gate reads the body, so an update that turns a stdio toolset into an http one (it starts nothing) and an
     internal toolset run without an approval card, through every door, and are stored."""
     sp, registry, toolsets, resolver = await _world(tmp_path)
     try:
@@ -317,7 +317,7 @@ async def test_a_fresh_install_seeds_every_admin_run_gate_at_its_own_id(tmp_path
     assert {p.id for p in rows} == {default_policy_id(t, n) for t, n in DEFAULT_GATED_TOOLS}
 
 
-# ---- the toolset gate cannot be walked around by spelling the body differently ---------------------------------------------------------------------
+# ---- the toolset gate cannot be walked around by spelling the body differently -------------------
 
 
 # Bodies a model could send. For each, the handler's own parse (``Toolset.model_validate``) decides whether it runs code on the host; the shipped gate
@@ -391,7 +391,7 @@ async def test_no_spelling_of_a_body_that_runs_code_gets_past_the_shipped_gate(t
         await sp.aclose()
 
 
-# ---- over MCP: no park surface, so a gated call is refused --------------------------------------------------------------------------------------------
+# ---- over MCP: no park surface, so a gated call is refused ---------------------------------------
 
 
 @pytest.mark.parametrize("toolset_id, tool_name, arguments", [(t, n, a) for _, t, n, a, _ in GATED], ids=[c for c, *_ in GATED])
@@ -414,12 +414,12 @@ async def test_over_mcp_every_gated_write_is_refused_as_approval_required(tmp_pa
         await sp.aclose()
 
 
-# ---- the approval card -------------------------------------------------------------------------------------------------------------------------------------
+# ---- the approval card ---------------------------------------------------------------------------
 
 
 async def test_every_gated_tool_declares_a_card_that_names_the_row_and_the_code_and_withholds_secrets():
     """A card with nothing on it cannot be decided: each gated tool declares what its card may show and what it draws
-    first. It shows the code a person approves (a Rego source, a stdio command; review of #860, R860-4 and R860-5) and never the free text that
+    first. It shows the code a person approves (a Rego source, a stdio command) and never the free text that
     holds a pasted secret (a judge prompt, a stdio env, a URL or headers) or a python source (drawn as its fingerprint)."""
     from primer.toolset.admin_gates import PREVIEW_ARGS, PREVIEW_LEAD
     from tests.docs._live_toolsets import built_in_providers
@@ -542,12 +542,12 @@ async def test_a_neutralised_rego_under_the_shipped_header_reads_as_a_change(tmp
     assert "entity.approval.policy" not in relaxed["hidden_keys"]
 
 
-# ---- the doors with no park surface: call_tool with no context, and the MCP endpoint ------------------------------------------------------------------
+# ---- the doors with no park surface: call_tool with no context, and the MCP endpoint -------------
 
 
 @pytest.mark.parametrize("body, runs", [(SSE, True), ({**HTTP, "id": "ts-http-3"}, True), (STDIO, False), (PYTHON, False)], ids=["sse", "http", "stdio", "python"])
 async def test_call_tool_with_no_context_evaluates_the_gate_like_the_direct_door(tmp_path, body, runs):
-    """Review of #860, R860-3: with no session to park on (``invoke_one`` passes no context, as an out-of-loop dispatch does), ``call_tool``
+    """With no session to park on (``invoke_one`` passes no context, as an out-of-loop dispatch does), ``call_tool``
     refused ANY enabled policy without evaluating it, so ``call_tool(system, create_toolset, <sse body>)`` was refused while
     ``system__create_toolset`` with the same body ran. It now evaluates the gate as the MCP endpoint does and refuses only when it says so."""
     import json

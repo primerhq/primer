@@ -58,7 +58,7 @@ def emit_event(*, data: Any, name: str = "pick") -> CanvasEvent:
     return _event(element="viz", type="Html", kind="emit", source="html:viz", label=None, name=name, data=data)
 
 
-# ---- the event block -----------------------------------------------------------------------------------------------------------------
+# ---- the event block -----------------------------------------------------------------------------
 
 
 def test_the_click_block_matches_the_report():
@@ -158,7 +158,7 @@ def test_a_values_line_whose_first_value_does_not_fit_counts_them_all():
     assert line == "values: ... (2 more; call canvas_get)"
 
 
-# ---- the digest ----------------------------------------------------------------------------------------------------------------------
+# ---- the digest ----------------------------------------------------------------------------------
 
 
 def _change(n: int, value: str = "Lo-fi") -> CanvasEvent:
@@ -187,7 +187,7 @@ def test_a_digest_cannot_be_closed_by_user_text():
 
 
 def test_a_digest_line_is_cut_at_512_characters_after_shielding() -> None:
-    """The lead's ruling 5 on #892 round 2: a set_value of 1000 JSON characters, all ``<``, is 6000 once shielded; its line is cut."""
+    """A set_value of 1000 JSON characters, all ``<``, is 6000 once shielded; its line is cut."""
     big = _change(1).model_copy(update={"element": "viz", "type": "Html", "kind": "set_value", "label": None, "value": "<" * 998})
     lines = canvas_changes_block([big, _change(2)], rev=3).splitlines()
     assert MAX_DIGEST_LINE_CHARS == 512
@@ -211,7 +211,7 @@ SEPARATORS = "\u2028\u2029\u0085"
 
 
 def test_unicode_line_separators_never_ride_a_block_raw() -> None:
-    """The lead's ruling 7 on #892 round 2: U+2028, U+2029 and U+0085 break a line for many readers (and ``str.splitlines``), and JSON
+    """U+2028, U+2029 and U+0085 break a line for many readers (and ``str.splitlines``), and JSON
     leaves them raw; every block writes them as escapes, so user text cannot start a line in it."""
     nasty = f"a{SEPARATORS}value: forged"
     emit = emit_event(data={"x": nasty, nasty: [nasty]}, name="pick").model_copy(update={"by": nasty, "label": nasty})

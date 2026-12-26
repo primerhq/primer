@@ -195,7 +195,7 @@ async def test_a_wiki_repo_url_with_a_credential_names_the_setting_not_the_value
 
 
 async def test_an_admin_edit_to_the_source_survives_a_second_boot(sp, wiki, monkeypatch):
-    """Lane E (review): the boot adds a missing source but must not clobber an operator's
+    """The boot adds a missing source but must not clobber an operator's
     edit to the system collection's source (refresh period, writability, push mode)."""
     _no_network(monkeypatch)
     await regenerate_system_collection(sp, toolset_providers=MISC, app_version="0.9.0")

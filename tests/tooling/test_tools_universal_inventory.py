@@ -48,26 +48,8 @@ def test_generated_and_skip_sets_are_exactly_reviewed(current_inventory) -> None
     skips = [row for row in rows if row["state"] == "skip"]
 
     assert gaps == []
-    # 239: 258 after the console-only skips, 247 after the services removal,
-    # 241 after the memory removal, 231 after the harnesses removal, 235
-    # after the secrets addition (the four generated secrets route tools),
-    # 240 after the self-repair routes (five generated route tools), 235 after
-    # the self-repair routes became curated and console-only (the five
-    # generated self_repair route tools left the catalogue), 236 after the
-    # graph node thread read (session audit view, Task 1), 238 after the
-    # egress policy routes (two generated egress route tools; the two
-    # curated system tools are not generated, so they are not counted here),
-    # 240 after the waits routes (two generated waits route tools; the two
-    # curated system tools are not generated, so they are not counted here),
-    # 239 after the kept-workspaces change (workspaces-as-pets design, Task 1:
-    # PATCH /v1/workspaces/{workspace_id} becomes curated onto
-    # workspaces__update_workspace, so its one generated route tool leaves
-    # the catalogue).
+    # A new generated route tool moves this count; a curated system tool or a console-only route does not.
     assert len(generated) == 239
-    # 18: 19 after the per-secret references read became a console-only skip
-    # (secret references, Task 5); 21 after the two remote-machine admin routes
-    # became console-only skips (remote workspace provider, Task 9); 22 after the
-    # leftover delete became one.
     assert len(skips) == 22
     assert inventory._digest_identities(gaps) == manifest["reviewed_gap_sha256"]
     assert inventory._digest_identities(skips) == manifest["reviewed_skip_sha256"]

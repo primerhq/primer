@@ -214,7 +214,7 @@ async def test_wid_cache_is_bounded_lru(fake_storage_provider) -> None:
 
 
 async def test_an_unknown_session_is_looked_up_once_then_remembered_briefly(fake_storage_provider):
-    """Perf plan Task 13: a tick for a session with no row used to cost a storage read on EVERY tick."""
+    """A tick for a session with no row used to cost a storage read on EVERY tick."""
     from tests.perf.counting import CountingStorageProvider
 
     clock = {"now": 100.0}

@@ -478,7 +478,7 @@ async def test_fire_now_disabled_trigger_keeps_the_row(client):
     # fire that refetches the row away is trigger_not_found (a trigger deleted
     # behind the list's back), not a disabled fire. Pin the row-survives half so
     # a change that deletes or 404s a disabled trigger on fire is caught (the
-    # #739 r1 nit: the instruction shorthand "disabled fire -> row disappears"
+    # The instruction shorthand "disabled fire -> row disappears"
     # does not match the real server).
     r = await client.post(
         "/v1/triggers",

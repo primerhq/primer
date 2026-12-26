@@ -171,7 +171,7 @@ async def test_revert_of_a_reverted_patch_is_409_not_live(client, store) -> None
 async def test_stored_agent_text_leaves_the_routes_masked(
     client, store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The manifest's verification and the restart reason are free-form agent text: masked on the way out (review A, Minor 1)."""
+    """The manifest's verification and the restart reason are free-form agent text: masked on the way out."""
     token = "secret-token-0123456789"
     record = store.apply(
         DIFF,

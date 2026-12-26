@@ -1,4 +1,4 @@
-"""The real lifespan wires the url-source guard from the config (lead review of #473, round 2).
+"""The real lifespan wires the url-source guard from the config.
 
 ``configure_allow_private_destinations(config.workspace_allow_private_url_sources)`` is the only thing that sets the
 process-wide switch. Nothing else checked it: a lifespan that passed ``True`` would turn the guard off on every

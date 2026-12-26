@@ -1,4 +1,5 @@
-"""L7 / W56k: attachments download concurrently over one client, a declared oversize is never downloaded, Pillow runs off the loop."""
+"""Attachments download concurrently over one client, a declared oversize is never downloaded, Pillow runs off the
+loop."""
 
 from __future__ import annotations
 

@@ -55,7 +55,7 @@ def _session(initiated_by: PrincipalRef | None, **fields: Any) -> WorkspaceSessi
     )
 
 
-# ---- the rule --------------------------------------------------------------------------------------------------------------------------
+# ---- the rule ------------------------------------------------------------------------------------
 
 
 async def test_a_demoted_admins_session_runs_at_the_role_they_hold_now():
@@ -124,7 +124,7 @@ async def test_a_principal_that_names_no_account_is_kept_as_recorded(ref):
     assert resolved == (ref or PrincipalRef.unattributed())
 
 
-# ---- the real executor build, and the real approval resume -----------------------------------------------------------------------------
+# ---- the real executor build, and the real approval resume ---------------------------------------
 
 
 class _AgentSession:
@@ -294,8 +294,8 @@ async def test_an_admin_tool_call_approved_while_the_admin_still_is_one_runs(mon
 
 async def test_an_admin_tool_call_approved_after_the_user_was_disabled_is_refused(monkeypatch, caplog):
     """A disabled creator's run is refused outright: the call does not run at any rank, nothing is injected, and the session ends failed instead of
-    staying parked with no lease. The transcript and the row say why in fixed words, and the log has a warning, not a traceback (review of #853,
-    N5)."""
+    staying parked with no lease. The transcript and the row say why in fixed words, and the log has a warning, not a
+    traceback."""
     from primer.authz import RUN_REFUSED_MESSAGE
 
     sp = _FakeStorageProvider()
@@ -331,7 +331,7 @@ async def test_an_admin_tool_call_approved_after_the_user_was_disabled_is_refuse
 
 
 async def test_a_graph_resume_whose_creator_is_gone_ends_with_the_same_record(monkeypatch, caplog):
-    """The graph resume ends its graph through ``end_graph`` (its end record) and says why in the same fixed words (review of #853, N5)."""
+    """The graph resume ends its graph through ``end_graph`` (its end record) and says why in the same fixed words."""
     from primer.authz import RUN_REFUSED_MESSAGE, RunRefused
     from primer.model.workspace_session import GraphSessionBinding
     from primer.worker.graph_resume_coordinator import resume_graph_engine

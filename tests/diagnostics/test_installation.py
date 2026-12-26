@@ -1,4 +1,4 @@
-"""Tests for installation facts, the data directory rule and copy_installation (self-repair plan, Task 2)."""
+"""Tests for installation facts, the data directory rule and copy_installation."""
 
 from __future__ import annotations
 

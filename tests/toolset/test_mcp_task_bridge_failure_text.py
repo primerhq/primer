@@ -1,6 +1,8 @@
 """The MCP task bridge publishes no credential in an upstream task's failure text.
 
-The bridge turns a terminal upstream task into a ``session.wake`` payload, persisted in the platform event log and served by ``GET /v1/events``. The bridge masks the text where it builds the payload (URL credentials, Bearer and Basic tokens).
+The bridge turns a terminal upstream task into a ``session.wake`` payload, persisted in the platform event log and
+served by ``GET /v1/events``. The bridge masks the text where it builds the payload (URL credentials, Bearer and Basic
+tokens).
 """
 
 from __future__ import annotations

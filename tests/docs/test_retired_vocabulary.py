@@ -1,7 +1,7 @@
 """Fail when a repo doc still describes something v2 no longer has.
 
 Mirrors primerhq.github.io/tests/test_retired_vocabulary.py, applied to
-this repo's doc set. S9 section 6: verify no doc still describes chats,
+this repo's doc set. No doc still describes chats,
 mounting, docling, or the old shells.
 """
 
@@ -19,17 +19,15 @@ REPO = Path(__file__).resolve().parents[2]
 # spells both cases out. `docling` really does appear as "Docling" in
 # README prose today, and `studio2` as "studioV2" in the studio docs.
 #
-# `switch_to_agent` is NOT here, though the plan listed it. The tool was
-# not renamed: S1 added switch_binding beside it, and S9 Task 11 ported
-# switch_to_agent onto the same seam rather than retiring it, because the
-# capability it names survives. A doc describing it describes something
+# `switch_to_agent` is NOT here: the tool was not renamed, and the
+# capability it names survives beside switch_binding. A doc describing it describes something
 # the product HAS.
 RETIRED: dict[str, str] = {
     r"\bchat_id\b": "chats were removed in S1; sessions carry the workstream",
     r"\bPOST /v1/chats\b": "the chats router was deleted in S1",
     r"\bchats\.jsx\b": "the chat page was deleted in S1",
     r"\b[Mm]ount(ed|ing)? (a )?collection\b":
-        "collection mounting was removed by S1 P5",
+        "collection mounting was removed",
     r"\b[Dd]ocling\b": "the docling ingestion path was removed in S2",
     r"\b[Ss]tudio2\b|\bstudioV2\b":
         "the studio2 trial was deleted at the S8 flag day",
@@ -132,7 +130,7 @@ _CHAT_OK = re.compile(
     r"|chat Part-union"
     r"|claim fields were removed"          # the straight-cutover note
     r"|Plain chat and the"          # the README transition banner
-    r"|outlives a chat"            # the 1.0 pillar name (docs revamp spec 3)
+    r"|outlives a chat"            # the 1.0 pillar name
     r"|messaging platform"
 )
 

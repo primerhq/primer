@@ -322,7 +322,7 @@ async def test_a_user_cannot_change_an_admin_only_field_an_admin_set(app, admin,
 @pytest.mark.asyncio
 @pytest.mark.parametrize("field", sorted(_GATED_BODIES))
 async def test_a_user_cannot_update_a_template_that_holds_admin_only_settings(app, admin, user, field) -> None:  # noqa: F811
-    """Lead review of #473: the admin-set value stays, but the user swaps what runs with it (image, entrypoint, user,
+    """The admin-set value stays, but the user swaps what runs with it (image, entrypoint, user,
     init_commands). A template that holds any admin-only value is not user-editable at all."""
     body = _GATED_BODIES[field]
     assert (await admin.post("/v1/workspace_templates", json=body)).status_code == 201
@@ -387,7 +387,7 @@ async def test_an_admin_free_template_stays_fully_user_editable(app, admin, user
 @pytest.mark.asyncio
 @pytest.mark.parametrize("field", sorted(_GATED_BODIES))
 async def test_a_user_cannot_delete_a_template_that_holds_admin_only_settings(app, admin, user, field) -> None:  # noqa: F811
-    """Lead re-review of #473: deleting an admin-held template is admin-only too."""
+    """Deleting an admin-held template is admin-only too."""
     body = _GATED_BODIES[field]
     assert (await admin.post("/v1/workspace_templates", json=body)).status_code == 201
     await _share(admin, body["id"], owner=True)

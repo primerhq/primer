@@ -38,9 +38,6 @@ def test_valid_signatures_are_accepted_and_wrong_ones_refused():
     ) == (False, "hmac_mismatch")
 
 
-# --------------------------------------------------------------------------- W46
-
-
 def test_W46_a_non_ascii_signature_is_a_mismatch():
     assert webhooks._verify_webhook_signature(
         "s3cret", b"{}", "sha256=" + "\xff" * 4, None,

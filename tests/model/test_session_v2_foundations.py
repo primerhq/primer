@@ -1,6 +1,4 @@
-"""S1 P1 foundations: mutable bindings, epochs, new record kinds.
-
-Spec: docs/superpowers/ux-revamp/02-s1-design.md sections 3 and 4.
+"""Session foundations: mutable bindings, epochs, new record kinds.
 
 A session is an agent-independent workstream: its binding is a mutable
 pointer carrying an epoch, and its history gains the record kinds chat
@@ -91,7 +89,7 @@ class TestGraphBindingProfileOverride:
 
 
 class TestPendingSessionMessage:
-    """Seq-less follow-ups (spec sections 3 and 4).
+    """Seq-less follow-ups.
 
     The row deliberately carries no seq: assigning one at receipt is
     what collided with the in-flight turn's assistant_token seqs on the

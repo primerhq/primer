@@ -1,8 +1,9 @@
 """One approval gate per operation, whatever the door.
 
-The seeded approval policies gated the ``crud`` tools only, but the same writes have other doors: the system toolset's agent and
-graph tools, the trigger toolset's create / update, and deletes that have no crud tool at all. The table below is every tool that
-creates, updates or deletes an agent, a graph or a trigger; every call must park on the enabled policy of its own key before anything is written.
+The seeded approval policies gated the ``crud`` tools only, but the same writes have other doors: the system toolset's
+agent and graph tools, the trigger toolset's create / update, and deletes that have no crud tool at all. The table below
+is every tool that creates, updates or deletes an agent, a graph or a trigger; every call must park on the enabled
+policy of its own key before anything is written.
 """
 
 from __future__ import annotations

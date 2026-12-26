@@ -1,4 +1,4 @@
-"""The TOOL_CALL claim query, executed against a real Postgres (Phase 3 stage 7a, slice S1-D).
+"""The TOOL_CALL claim query, executed against a real Postgres.
 
 `ToolCallClaimAdapter.eligibility_sql` is a SQL fragment joined into the claim CTE; the unit test of its
 text cannot tell whether it selects the right ROWS. The in-memory engine applies its Python twin

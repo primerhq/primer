@@ -1,4 +1,4 @@
-"""Review 2026-11-23 4.5 / 6.5: a tap's first tick and the events backfill read the END of a session log, not all of it from byte 0."""
+"""A tap's first tick and the events backfill read the END of a session log, not all of it from byte 0."""
 
 from __future__ import annotations
 

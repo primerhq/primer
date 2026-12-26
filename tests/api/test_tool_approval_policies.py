@@ -203,7 +203,7 @@ class TestLlmJudgeModelValidation:
         assert r.status_code == 422, r.text
 
 
-# ---- the write-time toolset_id check (pivot P1 follow-ups 2) ------------------------------------------------------
+# ---- the write-time toolset_id check ------------------------------------------------------
 
 
 _PY_SRC = (

@@ -420,9 +420,11 @@ async def test_rejected_yielding_tool_short_circuits_clean_error(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_gated_ask_user_through_call_tool_reparks_and_the_answer_lands_on_the_call_tool_call(monkeypatch):
-    """The whole round trip, through the real pieces: a USER-role run asks ``system__call_tool`` for the gated ``ask_user``; the gate parks (the first phase, written by the real handler); the
-    approval runs the inner tool as the resumed run, which pauses the turn for the user's answer, and the session re-parks on that question (the second phase, under the ``call_tool`` call's
-    id, naming ``ask_user``); the answer is then delivered to the ``call_tool`` call. Before pivot P1 the approved re-run had no context, so ``ask_user`` could not even start."""
+    """The whole round trip, through the real pieces: a USER-role run asks ``system__call_tool`` for the gated
+    ``ask_user``; the gate parks (the first phase, written by the real handler); the approval runs the inner tool as the
+    resumed run, which pauses the turn for the user's answer, and the session re-parks on that question (the second
+    phase, under the ``call_tool`` call's
+    id, naming ``ask_user``); the answer is then delivered to the ``call_tool`` call."""
     sid = "sess-call-tool-ask"
     tool_call_id = "tc-call-tool"              # the id of the model's system__call_tool call
     arguments = {"tool": "system__ask_user", "arguments": {"prompt": "Proceed?"}}
@@ -493,7 +495,7 @@ async def test_a_gated_ask_user_through_call_tool_reparks_and_the_answer_lands_o
     assert done is not None and done.parked_status is None and done.status != SessionStatus.ENDED
 
 
-# ---- an approved tool whose CHILD run pauses --------------------------------------------------------------------------------------------------------
+# ---- an approved tool whose CHILD run pauses -----------------------------------------------------
 
 
 class _DelegatesAndPauses(ToolsetProvider):

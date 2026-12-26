@@ -1,4 +1,4 @@
-"""Which key seals the MCP OAuth tokens: ``PRIMER_ENCRYPTION_KEY``, else the session secret with a warning (plan 07, Task 4; design 12.6).
+"""Which key seals the MCP OAuth tokens: ``PRIMER_ENCRYPTION_KEY``, else the session secret with a warning.
 
 A deployment key is the real protection: the session secret lives in the same database as the sealed tokens, so a key derived from it only obfuscates them.
 The fallback exists so a deployment that has not set a key yet still works, and it says so, once per process start. A key that is too short is refused at boot,

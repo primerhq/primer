@@ -1,4 +1,4 @@
-"""GS-5: the LLM provider and model profile deletes enforce the references their save doors enforce."""
+"""The LLM provider and model profile deletes enforce the references their save doors enforce."""
 
 from __future__ import annotations
 

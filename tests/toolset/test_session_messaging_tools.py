@@ -61,7 +61,7 @@ async def _call(world, tool: str, arguments: dict, *, ctx: ToolContext | None = 
 
 async def _world(*, with_bus: bool = True):
     """A world with the caller ``ses-a``: an agent session of ``ws-1`` that rests (so it is not ``running`` for the state filter), started by a
-    user who owns the workspace (access-control P2 T6: the sender's person's level on the target's workspace is the rule)."""
+    user who owns the workspace (the sender's person's level on the target's workspace is the rule)."""
     world = make_world(with_bus=with_bus)
     await seed_workspace(world, "ws-1", owners=["u1"])
     await seed_session(world, sid="ses-a", binding=AgentSessionBinding(agent_id="planner"), initiated_by=USER, created_at=T0)
@@ -76,7 +76,7 @@ async def _pending(world) -> list[PendingSessionMessage]:
     return list((await world.sp.get_storage(PendingSessionMessage).find(None, OffsetPage(offset=0, length=200))).items)
 
 
-# ---- list_my_sessions ------------------------------------------------------------------------------------------------------------
+# ---- list_my_sessions ----------------------------------------------------------------------------
 
 
 async def test_list_my_sessions_lists_only_the_callers_workspace():
@@ -174,7 +174,7 @@ async def test_list_my_sessions_rejects_a_bad_argument(arguments, field):
     assert result.is_error and body["type"] == "validation-error" and field in body["message"]
 
 
-# ---- both tools: only inside a workspace session ----------------------------------------------------------------------------------
+# ---- both tools: only inside a workspace session -------------------------------------------------
 
 
 _TOOL_ARGUMENTS = {"list_my_sessions": {}, "message_session": {"session_id": "ses-b", "text": "hello"}}
@@ -200,7 +200,7 @@ async def test_the_messaging_tools_are_refused_outside_a_workspace_session(tool,
     assert records(world, "ses-b") == [] and world.scheduler.enqueued == []
 
 
-# ---- message_session ---------------------------------------------------------------------------------------------------------------
+# ---- message_session -----------------------------------------------------------------------------
 
 
 async def test_message_session_delivers_and_answers_with_the_result():
@@ -374,7 +374,7 @@ async def test_message_session_to_a_parked_gate_queues_and_answers_nothing():
     assert "user_input" not in [r["kind"] for r in records(world, "ses-b")]
 
 
-# ---- the declaration ---------------------------------------------------------------------------------------------------------------
+# ---- the declaration -----------------------------------------------------------------------------
 
 
 async def test_the_messaging_tools_are_workspace_only_and_not_mcp_exposable():

@@ -1,6 +1,7 @@
 """The path-addressed document surface un-indexes on delete and rewrites chunk paths on move.
 
-``DocumentService`` took an ``indexer`` but no unindexer and no path rewriter. The service now takes the same best-effort unindexer and path rewriter.
+``DocumentService`` took an ``indexer`` but no unindexer and no path rewriter. The service now takes the same
+best-effort unindexer and path rewriter.
 """
 
 from __future__ import annotations

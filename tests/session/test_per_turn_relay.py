@@ -1,8 +1,7 @@
-"""S6 P3 / crosscheck M4: a thread-mapped interactive session relays every turn.
+"""A thread-mapped interactive session relays every turn.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 4. The hook is the
-drain checkpoint: a turn that finishes cleanly but leaves the session
-WAITING must still post its answer into the thread.
+The hook is the drain checkpoint: a turn that finishes cleanly but
+leaves the session WAITING must still post its answer into the thread.
 """
 
 from __future__ import annotations

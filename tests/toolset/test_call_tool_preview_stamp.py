@@ -1,7 +1,7 @@
 """``call_tool`` stamps the INNER tool's allowlist on its approval park.
 
-``system::call_tool`` runs any tool of any toolset by id. Two parks involve it: a policy on the INNER tool, and a policy on
-``call_tool`` itself.
+``system::call_tool`` runs any tool of any toolset by id. Two parks involve it: a policy on the INNER tool, and a policy
+on ``call_tool`` itself.
 """
 
 from __future__ import annotations
@@ -104,7 +104,7 @@ async def _park_inner(providers: dict[str, _Provider], policy: ToolApprovalPolic
     return parked.value.yielded.resume_metadata
 
 
-# ---- 1. a policy on the inner tool: the handler parks -----------------------------------------------------------------------------------------------------
+# ---- 1. a policy on the inner tool: the handler parks --------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -156,7 +156,8 @@ async def test_a_toolset_that_fails_to_list_is_refused_before_the_gate_and_draws
 
 @pytest.mark.asyncio
 async def test_an_unknown_inner_toolset_is_refused_before_the_gate_and_draws_no_card() -> None:
-    """Pivot P1: the handler resolves the inner provider first (the role check needs it), so an unknown toolset is ``not-found`` and nothing parks;
+    """The handler resolves the inner provider first (the role check needs it), so an unknown toolset is ``not-found``
+    and nothing parks;
     before, the gate ran first and parked a card, with every argument withheld, for a call that could not run."""
     _, (_, handler) = _call_tool_tool(_Registry({}), _Resolver(_policy("pv", "inner")))  # type: ignore[arg-type]
     ctx = ToolContext(tool_call_id="call-1", session_id="sess-1", workspace_id="ws-1", chat_id=None)
@@ -166,7 +167,7 @@ async def test_an_unknown_inner_toolset_is_refused_before_the_gate_and_draws_no_
     assert result.is_error and json.loads(result.output)["type"] == "not-found"
 
 
-# ---- the declaration of call_tool itself ------------------------------------------------------------------------------------------------------------------
+# ---- the declaration of call_tool itself ---------------------------------------------------------
 
 
 def test_call_tool_declares_the_scoped_name_it_runs() -> None:
@@ -175,7 +176,7 @@ def test_call_tool_declares_the_scoped_name_it_runs() -> None:
     assert tool.preview_args == ("tool",), "the inner arguments are not named: they are filtered by the inner tool's list or withheld"
 
 
-# ---- 2. a policy on call_tool itself: the tool manager gates it -------------------------------------------------------------------------------------------
+# ---- 2. a policy on call_tool itself: the tool manager gates it ----------------------------------
 
 
 class _PoliciesOnly(ApprovalResolver):

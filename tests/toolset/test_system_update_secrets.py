@@ -171,7 +171,7 @@ _CHANNEL_CHANGE = {"slack": {"signing_secret": "rotated-signing-1234"}, "telegra
 class TestAModelThatValidatesItsTokensKeepsThemThroughTheMask:
     """A channel token must match its platform's shape (Slack ``xapp-`` / ``xoxb-``, Telegram ``123456:...``, Discord 30+ characters),
     and the served mask matches none. The validators let the exact mask through, the update handler restores the stored token,
-    and the restored value is then checked (audit G2-01; the REST route does the same). Before, the mask was refused before any
+    and the restored value is then checked (the REST route does the same). Before, the mask was refused before any
     restore, so a read-then-write of a channel provider always failed."""
 
     @pytest.mark.asyncio

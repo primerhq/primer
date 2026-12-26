@@ -1,4 +1,4 @@
-"""A non-admin's save of an MCP URL whose NAME resolves to an internal address is refused (W25 follow-up).
+"""A non-admin's save of an MCP URL whose NAME resolves to an internal address is refused.
 
 ``toolset_admin_reason`` refuses an internal address written out in the URL. A FULL grantee of an ADMIN-owned toolset could still repoint it at a hostname
 that resolves internal: the toolset's author is an admin, so ``author_is_trusted`` trusts it and neither the literal rule nor the connect-time guard
@@ -120,7 +120,7 @@ async def test_stdio_python_and_literal_ip_urls_are_not_resolved(monkeypatch):
     assert calls == []
 
 
-# ---- the system tools: a FULL grantee of an admin-owned toolset ---------------------------------------------------------------------------
+# ---- the system tools: a FULL grantee of an admin-owned toolset ----------------------------------
 
 
 async def test_the_update_tool_refuses_a_grantee_repointing_an_admin_toolset_at_an_internal_name(monkeypatch):

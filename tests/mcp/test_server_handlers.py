@@ -1,9 +1,9 @@
-"""``list_exposed_tools`` + ``invoke_exposed`` contract — Spec §8.
+"""``list_exposed_tools`` + ``invoke_exposed`` contract.
 
 These are the two service functions the MCP ``tools/list`` and
 ``tools/call`` handlers delegate to. The lowlevel SDK plumbing
 (``Server.list_tools`` / ``Server.call_tool``) is exercised via the
-in-memory transport in the Phase 7 e2e test; this file pins down the
+in-memory transport in the e2e test; this file pins down the
 business-logic contract that those handlers depend on.
 """
 
@@ -738,7 +738,7 @@ async def test_input_validation_error_none_when_schema_itself_is_malformed(
 async def test_input_validation_error_marker_for_an_overdeep_arguments(
     fake_storage_provider, fake_provider_registry_with_tools,
 ) -> None:
-    """A caller payload too deep to validate (review 7.1b) answers the
+    """A caller payload too deep to validate answers the
     fixed 'arguments' marker, bounded and off the loop, instead of
     stalling the event loop or crashing the handler.
 
@@ -1063,7 +1063,7 @@ async def test_context_vars_default_to_none() -> None:
     assert current_api_token_scopes.get() is None
 
 
-# ---- audit/event identity + stable denial reason (seam spec §3) ------------
+# ---- audit/event identity + stable denial reason ------------
 #
 # One identity per tools/call: the inner scoped_id for call_tool, the meta
 # name otherwise; one stable denial reason shared by the audit record and

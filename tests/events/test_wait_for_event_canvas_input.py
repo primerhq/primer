@@ -88,8 +88,8 @@ async def sp(tmp_path: Path) -> AsyncIterator[SqliteStorageProvider]:
     await provider.initialize()
     await provider.get_event_store().ensure_schema()
     # The shared workspace of this suite, as a row the access layer can judge:
-    # u-1 (the non-admin waiter) holds read, u-admin owns it (Phase 2, Task 7:
-    # a non-admin wait pins a readable workspace, and the dispatcher re-checks
+    # u-1 (the non-admin waiter) holds read, u-admin owns it (a
+    # non-admin wait pins a readable workspace, and the dispatcher re-checks
     # the park's person on the event's workspace at delivery).
     await provider.get_storage(Workspace).create(Workspace(
         id=WORKSPACE, template_id="t", provider_id="p",
@@ -221,7 +221,7 @@ SESSION_SCOPE = {"path": "session_id", "op": "eq", "value": WAITER}
 OWNER_SCOPE = {"path": "session_id", "op": "eq", "value": OTHER}
 
 
-# ---- what the wake and the wait_for_event result carry ------------------------------------------------------------------------------
+# ---- what the wake and the wait_for_event result carry -------------------------------------------
 
 
 @pytest.mark.parametrize("interaction", list(INTERACTIONS), ids=list(INTERACTIONS))
@@ -288,7 +288,7 @@ async def test_a_wake_of_any_other_kind_is_delivered_whole(sp) -> None:
         assert envelope["payload"] == payload
 
 
-# ---- the waiting row, read by the workspace's readers ------------------------------------------------------------------------------------------------
+# ---- the waiting row, read by the workspace's readers --------------------------------------------
 
 
 @pytest.mark.parametrize("interaction", list(INTERACTIONS), ids=list(INTERACTIONS))
@@ -337,7 +337,7 @@ async def test_the_row_of_an_admin_wait_holds_no_input_after_the_wake(sp, other_
         assert ENTERED_TEXT[interaction] not in text
 
 
-# ---- canvas_wait: the session's own input, restored from its own canvas ------------------------------------------------------------
+# ---- canvas_wait: the session's own input, restored from its own canvas --------------------------
 
 
 @pytest.mark.parametrize("interaction", list(INTERACTIONS), ids=list(INTERACTIONS))
@@ -381,7 +381,7 @@ async def test_an_event_the_ring_evicted_before_the_resume_comes_back_without_it
         assert body["values"] == {"genre": "Classical"}, "the canvas's current values are beside it"
 
 
-# ---- the resume hook removes the input again (defence in depth) ---------------------------------------------------------------------
+# ---- the resume hook removes the input again (defence in depth) ----------------------------------
 
 
 def test_the_wait_for_event_resume_hook_removes_the_input_again() -> None:
@@ -399,7 +399,7 @@ def test_the_wait_for_event_resume_hook_removes_the_input_again() -> None:
     assert kept["payload"] == {"value": "v", "data": {"k": 1}, "api_key": MASK}
 
 
-# ---- a non-admin canvas wait may not match on the input --------------------------------------------------------------------------------
+# ---- a non-admin canvas wait may not match on the input ------------------------------------------
 
 # Every way a matcher path reaches what a user entered: the input keys through the payload, through the payload fallback (an envelope
 # path that is not found is looked up in the payload, primer.events.filters._lookup_path), a key under them, and the whole payload

@@ -1,4 +1,4 @@
-"""The S3 artifact store (plan 09, Task 9; design section 15.2).
+"""The S3 artifact store.
 
 Each artifact is one object at ``<prefix><artifact id>``: the bytes as the body, the MIME type as the ``Content-Type`` and the filename, percent-encoded
 because S3 user metadata is ASCII only, as the ``filename`` metadata. The store talks to S3 through aiobotocore (the ``s3`` extra), imported only when a
@@ -7,7 +7,7 @@ store is initialized.
 The tests that talk to S3 use moto's threaded server on 127.0.0.1 (``tests/artifact/conftest.py``), never a real AWS endpoint, and every one of them
 runs in an environment with no AWS credentials, profile or region of the machine's own (``isolated_aws_env``).
 
-The lead rulings of slice D pinned here: the serves rule compares bucket, prefix, endpoint and region; a half pair of keys is refused,
+Pinned here: the serves rule compares bucket, prefix, endpoint and region; a half pair of keys is refused,
 never completed from the ambient credentials; the secret is never logged; aiobotocore is imported by nothing but ``initialize``.
 """
 
@@ -74,7 +74,7 @@ def extra_installed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("primer.common.optional._find_spec", lambda name: object())
 
 
-# ---- the client settings ------------------------------------------------------------------------------------------------------------------------
+# ---- the client settings -------------------------------------------------------------------------
 
 
 def test_auto_addressing_is_path_style_with_an_endpoint_and_botocore_default_on_aws() -> None:
@@ -168,7 +168,7 @@ def test_the_s3_module_and_a_build_import_no_aiobotocore() -> None:
     assert result.returncode == 0, result.stderr[-2000:]
 
 
-# ---- the filename metadata fits S3's 2 KB user-metadata limit ---------------------------------------------------------
+# ---- the filename metadata fits S3's 2 KB user-metadata limit ------------------------------------
 
 
 def _well_formed_escapes(encoded: str) -> bool:
@@ -222,7 +222,7 @@ async def test_a_long_non_ascii_filename_is_stored_cut_and_reads_back_with_its_e
     assert blob.data == b"%PDF" and blob.filename.endswith(".pdf") and filename.startswith(blob.filename.removesuffix(".pdf"))
 
 
-# ---- serves: the location a store was built for --------------------------------------------------------------------------------------
+# ---- serves: the location a store was built for --------------------------------------------------
 
 
 _BUILT_FOR = {"prefix": "media/", "endpoint_url": "http://minio:9000", "region": "eu-west-1", "access_key": ACCESS_KEY, "secret_key": SECRET}
@@ -271,7 +271,7 @@ def test_key_for_is_the_prefix_and_the_id_and_refuses_anything_else() -> None:
             store.key_for(bad)
 
 
-# ---- against the S3 server ----------------------------------------------------------------------------------------------------------------------
+# ---- against the S3 server -----------------------------------------------------------------------
 
 
 async def test_objects_are_stored_under_prefix_plus_id(store: S3ArtifactStorage, s3_admin, s3_prefix: str) -> None:
@@ -322,7 +322,7 @@ def _intercept_requests(store: S3ArtifactStorage) -> list[str]:
 async def test_a_configured_endpoint_never_redirects_a_row_without_one(
     s3_endpoint: str, s3_prefix: str, isolated_aws_env: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, s3_admin, source: str,
 ) -> None:
-    """Review of #899, item 5: the row is the only source of the connection. botocore reads ``AWS_ENDPOINT_URL_S3`` and a profile's
+    """The row is the only source of the connection. botocore reads ``AWS_ENDPOINT_URL_S3`` and a profile's
     ``endpoint_url``; a row that names no endpoint (AWS) must not sign its own keys against that server."""
     if source == "environment":
         monkeypatch.setenv("AWS_ENDPOINT_URL_S3", s3_endpoint)
@@ -500,7 +500,7 @@ async def test_a_bucket_that_refuses_every_read_still_fails_the_probe(store: S3A
 
 
 async def test_a_cancelled_put_leaves_no_object(store: S3ArtifactStorage, s3_admin, s3_prefix: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The #890 round-2 rule for S3: a put cancelled while its request is in flight (a client that went away) never hands its id to
+    """A put cancelled while its request is in flight (a client that went away) never hands its id to
     anyone, and the request may still complete on the server: once it does, the object is removed."""
     entered, release = asyncio.Event(), asyncio.Event()
     real = store._client.put_object
@@ -552,7 +552,7 @@ async def test_a_put_that_times_out_after_the_server_stored_it_leaves_no_object(
 async def test_a_put_whose_retry_ends_in_a_client_error_after_the_first_attempt_stored_leaves_no_object(
     store: S3ArtifactStorage, s3_admin, s3_prefix: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Review of #899, item 3: botocore retries a timed-out attempt, and the retry can end in a ``ClientError`` even though the first attempt
+    """botocore retries a timed-out attempt, and the retry can end in a ``ClientError`` even though the first attempt
     stored the object. A ``ClientError`` is therefore no proof that nothing was stored: the object is removed in the background."""
     from botocore.exceptions import ClientError
 
@@ -721,7 +721,7 @@ def primer_logging_to(tmp_path: Path):
 async def test_primer_at_debug_writes_no_signature_key_id_or_filename_header(
     primer_logging_to: Path, s3_endpoint: str, s3_prefix: str, isolated_aws_env: None,
 ) -> None:
-    """Review of #899, item 4: with the application logging at DEBUG, a put and a get write no SigV4 signature, no access key id and no
+    """With the application logging at DEBUG, a put and a get write no SigV4 signature, no access key id and no
     ``x-amz-meta-filename`` header (botocore's per-request DEBUG lines), and no secret."""
     s3 = S3ArtifactStorage(_config(s3_endpoint, s3_prefix, access_key=ACCESS_KEY, secret_key=SECRET))
     try:
@@ -739,7 +739,7 @@ async def test_primer_at_debug_writes_no_signature_key_id_or_filename_header(
         assert leaked not in text, leaked
 
 
-# ---- through the routing store (the #869 rules hold for S3) ------------------------------------------------------------------------------------
+# ---- through the routing store ------------------------------------------------------------------------------------
 
 
 async def _routing_on(sp, store: S3ArtifactStorage, row: ArtifactStorageProvider) -> RoutingArtifactStorage:

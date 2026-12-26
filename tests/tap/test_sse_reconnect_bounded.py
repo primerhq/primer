@@ -1,4 +1,4 @@
-"""Review round 1 (I2-2, M-3): the replay after a reconnect is bounded to the stream's lifetime, not repeated on every reconnect."""
+"""The replay after a reconnect is bounded to the stream's lifetime, not repeated on every reconnect."""
 
 from __future__ import annotations
 

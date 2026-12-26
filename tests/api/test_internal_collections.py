@@ -677,7 +677,7 @@ def test_no_production_module_imports_the_removed_subsystem() -> None:
 class TestSearchToolset:
     @pytest.mark.asyncio
     async def test_search_toolset_id_no_longer_resolves(self, client, pr, sp) -> None:
-        """S2 P5 deleted the search toolset: collections.semantic_search is
+        """The search toolset is gone: collections.semantic_search is
         the live path, so the reserved id is simply unknown now."""
         from primer.model.except_ import NotFoundError
 

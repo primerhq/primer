@@ -1,4 +1,4 @@
-"""Capability URLs for the workspace files a canvas shows (pivot P5, Task 14; plan Decision 12): the token, its expiry, what is referenced."""
+"""Capability URLs for the workspace files a canvas shows: the token, its expiry, what is referenced."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def _at(monkeypatch, second: float) -> None:
 
 
 def test_a_token_lives_fifteen_minutes_from_its_window(monkeypatch):
-    """Review of #908, round 2: the token's time is the start of its 5-minute window, and it is honoured 900 s from there, so a URL lives
+    """The token's time is the start of its 5-minute window, and it is honoured 900 s from there, so a URL lives
     600 to 900 s after it is minted."""
     assert (FILE_TOKEN_SALT, FILE_URL_TTL_S, FILE_URL_WINDOW_S) == ("primer.canvas.file.v1", 900, 300)
     _at(monkeypatch, W + 299)

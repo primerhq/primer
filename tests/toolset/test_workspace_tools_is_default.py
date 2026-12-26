@@ -1,4 +1,4 @@
-"""The ``list_workspaces`` and ``get_workspace`` tools carry ``is_default`` on every row (lead ruling 5 of the G7 fixes, audit G7-09).
+"""The ``list_workspaces`` and ``get_workspace`` tools carry ``is_default`` on every row.
 
 ``docs/agents/workspaces.md`` told agents to find the default workspace (prime) "by that name". But prime can be renamed, any workspace may be
 called ``prime``, and no tool returned the default id: only the REST rows carried the response-only ``is_default``. The tool rows now carry the same

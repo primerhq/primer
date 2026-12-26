@@ -67,7 +67,7 @@ async def test_a_template_with_a_real_env_is_created(toolset, sp) -> None:
     assert (await sp.get_storage(WorkspaceTemplate).get("tpl-copy")).env["API_TOKEN"].get_secret_value() == "a-real-value"
 
 
-# ---- create_workspace: the overrides are stored on the workspace row and served masked (round 3 of #711, nit N2) ----
+# ---- create_workspace: the overrides are stored on the workspace row and served masked ----
 
 
 @pytest.mark.asyncio

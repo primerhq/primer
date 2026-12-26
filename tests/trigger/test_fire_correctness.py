@@ -47,7 +47,7 @@ async def sp(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# W3: the parallelism skip gate
+# The parallelism skip gate
 # ---------------------------------------------------------------------------
 
 
@@ -102,7 +102,7 @@ async def test_gate_reads_every_live_session_past_one_page(sp) -> None:
 
 
 # ---------------------------------------------------------------------------
-# W44: the trigger row's last_fire_error
+# The trigger row's last_fire_error
 # ---------------------------------------------------------------------------
 
 
@@ -138,7 +138,7 @@ async def test_last_fire_error_is_scrubbed_on_the_trigger_row(fake_storage_provi
 
 
 # ---------------------------------------------------------------------------
-# W47: a tick that passes during the fire
+# A tick that passes during the fire
 # ---------------------------------------------------------------------------
 
 
@@ -196,7 +196,7 @@ async def test_a_tick_that_passes_during_the_fire_is_fired_by_the_next_claim(sp,
 
 
 # ---------------------------------------------------------------------------
-# W48: a delayed trigger whose fire raised
+# A delayed trigger whose fire raised
 # ---------------------------------------------------------------------------
 
 
@@ -258,7 +258,7 @@ async def test_a_delayed_fire_that_raised_before_dispatch_stays_armed_and_fires_
 
 
 # ---------------------------------------------------------------------------
-# W49: update and rotate against a concurrent fire
+# Update and rotate against a concurrent fire
 # ---------------------------------------------------------------------------
 
 _FIRE_FIELDS = {"last_fired_at": TICK, "last_fired_id": "fire-concurrent", "last_fire_error": '{"code": "c"}'}

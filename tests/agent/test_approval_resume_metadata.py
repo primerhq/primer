@@ -38,7 +38,7 @@ def test_the_metadata_carries_the_gate_the_call_and_who_may_decide():
 
 
 def test_the_stamp_is_the_stricter_of_the_policys_and_the_verdicts_routing_and_none_is_stamped_explicitly():
-    """A verdict narrows who decides, never widens it (review of #860, R2-4): a row open to anyone takes the verdict's routing to carol; a row
+    """A verdict narrows who decides, never widens it: a row open to anyone takes the verdict's routing to carol; a row
     routed to alice and a verdict routed to carol leave nobody both admit, so only an admin decides."""
     carol = ApproverSpec(kind="users", users=["carol"])
 

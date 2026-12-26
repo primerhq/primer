@@ -103,9 +103,8 @@ async def _call_tool(session, tool_id: str, args: dict):
     return await tool.execute(validated, ctx)
 
 
-# The lock-ordering tests below prove "A does not block B" by holding A open on a handshake and showing B completes meanwhile, NOT by
-# racing two wall-clock sleeps (the old shape: ``sleep 0.5`` exec vs a write after ``asyncio.sleep(0.15)`` and ``order ==
-# ["write", "exec"]``, which failed in CI when a loaded runner's fsync took more than the ~340 ms margin. Every wait
+# The lock-ordering tests below prove "A does not block B" by holding A open on a handshake and showing B completes
+# meanwhile, NOT by racing two sleeps: a loaded runner's fsync can take longer than any margin between them. Every wait
 # in the handshake is bounded, so a broken lock FAILS within seconds and never hangs the lane.
 _STARTED_BOUND_S = 10.0       # the held exec must start (a shell spawn on a loaded runner can take a while)
 _WRITE_BOUND_S = 3.0          # a write that is NOT blocked takes milliseconds (measured: p95 under 60 ms, max about 230 ms under load)
@@ -1762,7 +1761,7 @@ class TestLocalWriteLocking:
 
         assert (root / "b" / "y.txt").read_text() == "Y"
 
-    # ---- the handshake's own guarantees (it must never be the thing that hangs or leaks) -------------------------------------
+    # ---- the handshake's own guarantees (it must never be the thing that hangs or leaks) ---------
 
     @pytest.mark.skipif(
         sys.platform == "win32", reason="POSIX shell (until/sleep) required"

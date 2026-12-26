@@ -1,4 +1,4 @@
-"""Dead workspaces no longer drag the health probe through N consecutive timeouts (review 5.7).
+"""Dead workspaces no longer drag the health probe through N consecutive timeouts.
 
 The probe pinged workspaces one after another, so a page of N unreachable workspaces paid the full per-ping bound N
 times over and one tick could outlast its own interval. The pings of one page now run concurrently under a small

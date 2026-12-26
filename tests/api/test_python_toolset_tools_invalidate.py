@@ -1,6 +1,7 @@
 """A python toolset's source edited through the ``crud`` tools is seen by the warm toolset.
 
-The registry caches a toolset adapter by id, built from the row at first use. ``update_python_toolset_source`` wrote the row and never dropped the cache entry, so a builder that edited a tool's code kept serving the OLD code until a restart.
+The registry caches a toolset adapter by id, built from the row at first use. ``update_python_toolset_source`` wrote the
+row and never dropped the cache entry, so a builder that edited a tool's code kept serving the OLD code until a restart.
 """
 
 from __future__ import annotations

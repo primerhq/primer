@@ -1,6 +1,7 @@
 """The waits routes: list a session's waits and cancel one.
 
-``GET /v1/sessions/{session_id}/waits`` lists the session's waits oldest first; ``POST .../cancel`` ends one waiting wait. Both apply the access rule of the yields cancel route.
+``GET /v1/sessions/{session_id}/waits`` lists the session's waits oldest first; ``POST .../cancel`` ends one waiting
+wait. Both apply the access rule of the yields cancel route.
 """
 
 from __future__ import annotations

@@ -5,7 +5,7 @@ unchanged references keep the recorded person), and every build site resolves th
 placeholders as that person's LIVE user row: an admin's rights hold, a user's ``read`` is
 checked as of now, and a disabled or deleted referrer fails the build closed naming the
 secret and the reason. A row without a referrer (written before this change) keeps today's
-behaviour (Review Focus 4).
+behaviour.
 """
 
 from __future__ import annotations
@@ -676,7 +676,7 @@ def _ctx_as(uid: str, role: str) -> ToolContext:
 
 
 def _system_toolset(sp) -> object:
-    """The system toolset on the fake storage, with a real secret provider (the Task 1 harness)."""
+    """The system toolset on the fake storage, with a real secret provider."""
     registry = ProviderRegistry(
         sp, llm_factory=lambda p: object(), embedder_factory=lambda p: object(),
         cross_encoder_factory=lambda p: object(), toolset_factory=lambda p: object(),

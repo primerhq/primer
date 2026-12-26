@@ -1,4 +1,4 @@
-"""Gemini thought signatures survive a tool round (Part 2 T51, AG-M21).
+"""Gemini thought signatures survive a tool round.
 
 Google documents the ``thought_signature`` on a Gemini 3 function call as mandatory on the next request of the tool round
 (the API can answer 400 without it). The adapter dropped it on read and sent the ``FunctionCall`` back without one. It now

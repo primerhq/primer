@@ -1,4 +1,4 @@
-"""The profile the public seeded agents run on is made public by the seed (access-control P4 Task 3, plan Decision 3).
+"""The profile the public seeded agents run on is made public by the seed.
 
 A new profile is private; the seeded operator and builder are public agents bound to the default profile, so the ensure pass publishes that
 profile and the LLM provider it resolves to. Only rows no admin ever shared (rev 0) are touched, so a re-run never undoes a choice.
@@ -86,7 +86,7 @@ async def test_a_row_an_admin_already_shared_is_left_alone(fake_storage_provider
 
 
 async def test_a_later_boot_publishes_no_profile(tmp_path):
-    """Security review finding 1: only the install's setup publishes. Once the seeded agents exist, a boot or a ``/setup/seed`` re-run
+    """Only the install's setup publishes. Once the seeded agents exist, a boot or a ``/setup/seed`` re-run
     publishes nothing, not even a newer private profile that lists first (by id) and its private provider."""
     from primer.model.provider import SqliteConfig
     from primer.storage.sqlite import SqliteStorageProvider
@@ -104,7 +104,7 @@ async def test_a_later_boot_publishes_no_profile(tmp_path):
         await sp.get_storage(ModelProfile).create(
             ModelProfile(id="a-opus", description="d", provider_id="a-gpu", model_name="m", context_length=1000)
         )
-        assert await default_profile_id(sp) == "prof"  # a-opus lists first, but the seeded agents run on "prof" (GI-2)
+        assert await default_profile_id(sp) == "prof"  # a-opus lists first, but the seeded agents run on "prof"
 
         await ensure_seeded_agents(sp)  # a later boot
 

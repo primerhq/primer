@@ -1,4 +1,4 @@
-"""The OpenAI-family classifier maps every 4xx (Part 2 T51, AG-M19).
+"""The OpenAI-family classifier maps every 4xx.
 
 402, 403 and 404 stayed a bare ``ProviderError``, which an aggregated pool does not fail over on, while the Anthropic,
 Google and Ollama classifiers already map them. A 403 is now an authentication failure and any other 4xx a bad request.

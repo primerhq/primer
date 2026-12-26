@@ -104,7 +104,7 @@ def test_factory_postgres_engine_has_all_four_adapters():
 
 
 # ---------------------------------------------------------------------------
-# 01a068ea: activation — the factory-constructed SESSION adapter must
+# The factory-constructed SESSION adapter must
 # actually WRITE a terminal error record, not just have workspace_registry/
 # event_bus threaded through as unused params. Drives the same construction
 # path production startup uses (ClaimEngineFactory.create), then exercises
@@ -190,7 +190,7 @@ async def test_factory_wired_session_adapter_writes_terminal_error_record():
 
 
 # ---------------------------------------------------------------------------
-# 01a0518b review, required test: ClaimEngineFactory.create's
+# ClaimEngineFactory.create's
 # bind_post_release_hook wiring is the ONLY production binding of the
 # mixed-park wake seam's post-commit hook - every existing wake test
 # (test_release_fence.py, test_tool_wait_seam_e2e.py) hand-wires its OWN

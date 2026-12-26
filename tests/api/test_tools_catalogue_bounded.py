@@ -1,6 +1,7 @@
 """The /v1/tools catalogue must survive a toolset that never answers.
 
-An MCP server whose process is wedged still accepts the TCP connection and then never replies. The request blocks forever, taking the Toolsets and Tools pages with it.
+An MCP server whose process is wedged still accepts the TCP connection and then never replies. The request blocks
+forever, taking the Toolsets and Tools pages with it.
 """
 
 from __future__ import annotations

@@ -56,7 +56,7 @@ async def world_with_playlist() -> World:
     return await _world()
 
 
-# ---- what an event does to the canvas ------------------------------------------------------------------------------------------------
+# ---- what an event does to the canvas ------------------------------------------------------------
 
 
 async def test_a_select_change_records_the_value_and_bumps_rev(world_with_playlist):
@@ -87,7 +87,7 @@ async def test_the_platform_event_carries_the_event_and_names_who_did_it(world_w
     with acting_as(Person("u-bob", "user")):
         ev = await _event(w, "genre", "change", value="Lo-fi", by="bob")
     [logged] = await w.events("canvas.event")
-    assert (logged.actor, logged.workspace_id, logged.session_id) == ("user:u-bob", "ws-1", "s1"), "the standard actor label (review finding 6)"
+    assert (logged.actor, logged.workspace_id, logged.session_id) == ("user:u-bob", "ws-1", "s1"), "the standard actor label"
     assert logged.payload == ev.public() and logged.payload["id"] == "e1" and logged.payload["rev"] == 2
 
 
@@ -151,7 +151,7 @@ async def test_link_and_audio_events_are_silent_and_take_their_label_from_the_el
     assert (await w.canvas("s1")).wake_times == []
 
 
-# ---- audio: the state contract of the decompiler ------------------------------------------------------------------------------------
+# ---- audio: the state contract of the decompiler -------------------------------------------------
 
 
 async def test_audio_events_store_the_players_state_without_moving_rev(world_with_playlist):
@@ -183,7 +183,7 @@ async def test_the_decompiler_reads_the_audio_state_the_service_stores(world_wit
     assert "# user: ended" in decompile(w.service.state_of(await w.canvas("s1")))
 
 
-# ---- an Html element's events --------------------------------------------------------------------------------------------------------
+# ---- an Html element's events --------------------------------------------------------------------
 
 
 async def test_an_html_emit_wakes_and_marks_its_source(world_with_playlist):
@@ -215,7 +215,7 @@ async def test_fields_a_kind_does_not_use_are_not_stored(world_with_playlist):
     assert (ev.value, ev.name, ev.data, ev.position) == (None, None, None, None)
 
 
-# ---- refusals ------------------------------------------------------------------------------------------------------------------------
+# ---- refusals ------------------------------------------------------------------------------------
 
 _NAME_RULE = "an emit name is 1 to 64 letters, digits, _ . : or -, and does not start with /"
 
@@ -267,8 +267,8 @@ def _options_of(lengths: list[int]) -> list[str]:
 
 
 async def test_a_select_choice_is_capped_at_a_thousand_characters_of_json():
-    """A choice goes into the ring and out in the platform event, so its JSON is held to the limit of every event value (#790 review:
-    the cap on a Select ``change`` was not pinned). A multiple Select of 200-character options can reach it."""
+    """A choice goes into the ring and out in the platform event, so its JSON is held to the limit of every event value
+    (the cap on a Select ``change`` was not pinned). A multiple Select of 200-character options can reach it."""
     fits, over = _options_of([197, 197, 197, 197, 196]), _options_of([197, 197, 197, 197, 197])
     compact = {"separators": (",", ":"), "ensure_ascii": False}
     assert len(json.dumps(fits, **compact)) == 1000 and len(json.dumps(over, **compact)) == 1001
@@ -324,7 +324,7 @@ async def test_a_disabled_or_hidden_element_does_not_take_events():
 
 
 async def test_a_disabled_container_takes_the_controls_inside_it_out_of_reach():
-    """GU-22 (decision D20, which reverses the #790 ruling that ``disabled`` is only a flag on its own element): a disabled Card or Row
+    """A disabled Card or Row
     disables what is in it, as a hidden one hides it; the server refuses the event the renderer no longer lets the person send."""
     w = make_world()
     await seed_session(w)
@@ -362,7 +362,7 @@ async def test_the_eleventh_waking_event_in_a_minute_is_refused(world_with_playl
 
 
 async def test_the_silent_events_of_a_minute_are_capped():
-    """The lead's ruling 3 on S6: an event that does not wake the agent is capped at MAX_SILENT_EVENTS_PER_MINUTE a
+    """An event that does not wake the agent is capped at MAX_SILENT_EVENTS_PER_MINUTE a
     session; the next is refused with its own code and nothing is written, announced or framed."""
     now = [NOW]
     w = await _world(clock=lambda: now[0])
@@ -432,7 +432,7 @@ async def test_the_budget_comes_back_after_a_minute():
     assert len(row.wake_times) == 10 and row.wake_times[-1] == NOW + timedelta(seconds=61), "the ring keeps the last ten"
 
 
-# ---- retries and the ring ------------------------------------------------------------------------------------------------------------
+# ---- retries and the ring ------------------------------------------------------------------------
 
 
 async def test_a_retried_post_returns_the_same_event(world_with_playlist):
@@ -464,7 +464,7 @@ async def test_the_client_event_id_stays_out_of_what_others_see(world_with_playl
 
 
 async def test_a_retry_key_outlives_the_event_ring():
-    """Review of #908, round 2: a retried POST is recognised by its key among the canvas's last MAX_CLIENT_EVENT_IDS, even once a short
+    """A retried POST is recognised by its key among the canvas's last MAX_CLIENT_EVENT_IDS, even once a short
     ring (max_events) has dropped its event: it records nothing and answers the event's seq, without the event."""
     now = [NOW]
     w = await _world(clock=lambda: now[0])
@@ -520,7 +520,7 @@ async def test_the_wake_ring_keeps_the_last_ones(world_with_playlist):
     assert len((await w.canvas("s1")).wake_times) == 3
 
 
-# ---- the writes ----------------------------------------------------------------------------------------------------------------------
+# ---- the writes ----------------------------------------------------------------------------------
 
 
 async def test_an_event_is_one_fenced_patch_of_only_what_it_changed(world_with_playlist):
@@ -530,8 +530,8 @@ async def test_an_event_is_one_fenced_patch_of_only_what_it_changed(world_with_p
     await _event(w, "play", "click")
     await _event(w, "player", "play", position=1)
     change, click, audio = spy.patches
-    # A value written moves value_seq (what a batch is fenced on, the S6 decision on G8-04); a silent event joins silent_times (the
-    # cap of the lead's ruling 3 on S6), a waking one wake_times.
+    # A value written moves value_seq (what a batch is fenced on); a silent event joins silent_times (for the
+    # cap), a waking one wake_times.
     assert set(change["patch"]) == {"events", "event_seq", "updated_at", "values", "value_set_by", "value_seq", "rev", "silent_times"}
     assert set(click["patch"]) == {"events", "event_seq", "updated_at", "wake_times"}
     assert set(audio["patch"]) == {"events", "event_seq", "updated_at", "values", "value_set_by", "value_seq", "silent_times"}
@@ -643,7 +643,7 @@ async def test_the_announcements_are_best_effort(world_with_playlist):
     assert ev.id == "e1" and (await w.canvas("s1")).values == {"genre": "Lo-fi"}
 
 
-# ---- what the agent reads ------------------------------------------------------------------------------------------------------------
+# ---- what the agent reads ------------------------------------------------------------------------
 
 
 async def test_a_user_change_is_listed_when_the_agent_edits_from_an_old_read(world_with_playlist):   # Review Focus 2
@@ -680,7 +680,8 @@ async def test_unseen_and_mark_seen(world_with_playlist):
 
 
 async def test_mark_seen_is_one_fenced_patch_of_its_own_fields(world_with_playlist):
-    """The read marks are two fields since G8-07 (the pointer and the events read ahead of it), so the patch writes both and moves the
+    """The read marks are two fields (the pointer and the events read ahead of it), so the patch writes both and moves
+    the
     seen_version it is fenced on; nothing else on the row is written."""
     w = world_with_playlist
     await _event(w, "play", "click")
@@ -808,7 +809,7 @@ async def test_a_canvas_deleted_under_an_event_refuses_it(world_with_playlist):
     assert exc.value.code == "unknown_element" and await w.events("canvas.event") == []
 
 
-# ---- the canvas row names its workspace ----------------------------------------------------------------------------------------------
+# ---- the canvas row names its workspace ----------------------------------------------------------
 
 
 async def test_an_event_is_announced_in_the_workspace_the_canvas_names_never_the_callers(world_with_playlist):
@@ -821,7 +822,7 @@ async def test_an_event_is_announced_in_the_workspace_the_canvas_names_never_the
     assert (await w.canvas("s1")).workspace_id == "ws-1"
 
 
-# ---- a stored row from before the read marks had seen_ahead and seen_version (review N6 on #856) -------------------------------------
+# ---- a stored row from before the read marks had seen_ahead and seen_version -------------------------------------
 
 
 @pytest_asyncio.fixture
@@ -838,7 +839,7 @@ async def sqlite_sp(tmp_path):
 
 
 async def test_marks_on_a_real_backend_row_that_lacks_the_new_keys(sqlite_sp):
-    """A canvas stored before G8-07 has no ``seen_ahead`` or ``seen_version`` key. The model reads their defaults, and the
+    """An older stored canvas has no ``seen_ahead`` or ``seen_version`` key. The model reads their defaults, and the
     seen_version guard that names the default 0 must match the document that lacks the key, or no mark would ever land."""
     from primer.canvas.service import CanvasService
     from primer.model.canvas import CanvasEvent

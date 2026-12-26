@@ -1,4 +1,5 @@
-"""Missing, ill-typed and null arguments to an internal tool are answered as a tool error, never raised past the handler (AG-M14).
+"""Missing, ill-typed and null arguments to an internal tool are answered as a tool error, never raised past the
+handler.
 
 The python-toolset tools built their args model with ``_Args(**args)`` outside any ``try``: ``{}`` raised a bare ``KeyError`` or a pydantic
 ``ValidationError`` out of the provider. The loop answers only a ``PrimerError`` as a tool error, so the turn failed (on the claims path it was
@@ -156,7 +157,7 @@ async def test_a_python_toolset_tool_answers_bad_arguments_without_the_submitted
     assert "sk-python-source" not in result.output and "SECRET_SOURCE_MARKER" not in result.output
 
 
-# ---- characterization: what was already answered is answered the same --------------------------------------------------------------------
+# ---- characterization: what was already answered is answered the same ----------------------------
 
 
 async def test_characterization_python_toolset_answers_are_unchanged(sp) -> None:

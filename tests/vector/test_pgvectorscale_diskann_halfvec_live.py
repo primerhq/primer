@@ -1,8 +1,10 @@
-"""GI-30 on a live Postgres that has pgvectorscale: is ``USING diskann (vector halfvec_cosine_ops)`` an index pgvectorscale can build?
+"""On a live Postgres that has pgvectorscale: is ``USING diskann (vector halfvec_cosine_ops)`` an index pgvectorscale
+can build?
 
-The review could not tell from the code (the opclass set is version-dependent). This asks the database once. Skipped where the ``vectorscale`` extension
-is not installable (the lane's pgvector image has none). A FAILURE here confirms GI-30: refuse ``enable_diskann`` together with ``use_halfvec`` at save.
-Gated on the single Postgres test gate (``tests/pg_gate.py``); ``tests/vector`` is a ``LANE_DIRS`` directory.
+The review could not tell from the code (the opclass set is version-dependent). This asks the database once. Skipped
+where the ``vectorscale`` extension is not installable (the lane's pgvector image has none). A FAILURE here means:
+refuse ``enable_diskann`` together with ``use_halfvec`` at save. Gated on the single Postgres test gate
+(``tests/pg_gate.py``); ``tests/vector`` is a ``LANE_DIRS`` directory.
 """
 
 from __future__ import annotations
@@ -37,7 +39,7 @@ async def test_diskann_can_index_a_halfvec_column() -> None:
         try:
             await conn.execute(f'CREATE INDEX ON "{schema}".t USING diskann (vector halfvec_cosine_ops)')
         except asyncpg.UndefinedObjectError as exc:
-            pytest.fail(f"GI-30 confirmed: this pgvectorscale has no halfvec opclass for diskann ({exc}); refuse enable_diskann with use_halfvec at save")
+            pytest.fail(f"this pgvectorscale has no halfvec opclass for diskann ({exc}); refuse enable_diskann with use_halfvec at save")
     finally:
         await conn.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
         await conn.close()

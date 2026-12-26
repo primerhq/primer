@@ -111,7 +111,8 @@ async def test_a_server_that_rejects_the_refreshed_token_too_signs_the_toolset_o
 
 
 async def test_a_client_credentials_toolset_whose_fresh_token_is_rejected_recovers_without_a_person(fake_storage_provider, mock_oauth_mcp) -> None:
-    """Review L1 of #852: for client credentials a double 401 marks the row ``error`` and drops only the access token (the refresh path's rule for a
+    """For client credentials a double 401 marks the row ``error`` and drops only the access token (the refresh path's
+    rule for a
     refused client-credentials exchange), so the next call exchanges the credentials again and the toolset recovers with nobody reconnecting it."""
     service = await _service(fake_storage_provider)
     toolset = make_toolset(mock_oauth_mcp.mcp_url, oauth={"grant": "client_credentials", "static_client": {"client_id": "cc-client",

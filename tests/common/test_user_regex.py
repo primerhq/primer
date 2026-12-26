@@ -1,10 +1,9 @@
 """primer.common.user_regex: the size, compile, memory and time bounds every user regex runs under.
 
-Round 2 of #859: the size check reads the ``regex`` engine's OWN parse tree (round 1's hand scanner was fooled by comment
-groups, verbose mode and inline flags), the constructs a search box never needs are refused before parsing, the stored-pattern
-cache is bounded by the expansion it holds, and one-shot patterns never enter it. Nothing in this module compiles a blow-up
-pattern: the checks parse without compiling, and tests/common/test_user_regex_entry_points.py drives the real entry points
-in child processes.
+The size check reads the ``regex`` engine's OWN parse tree, the constructs a search box never needs are refused before
+parsing, the stored-pattern cache is bounded by the expansion it holds, and one-shot patterns never enter it. Nothing in
+this module compiles a blow-up pattern: the checks parse without compiling, and
+tests/common/test_user_regex_entry_points.py drives the real entry points in child processes.
 """
 
 from __future__ import annotations
@@ -57,7 +56,7 @@ def test_the_caps():
     assert MAX_REPEAT_EXPANSION == 10_000
 
 
-# ---- B1: the engine's parse tree, and what is refused before it --------------------------------------------------------
+# ---- the engine's parse tree, and what is refused before it ----------------------------------
 
 
 @pytest.mark.parametrize("pattern", sorted(REVIEW_SHAPES))
@@ -192,7 +191,7 @@ def test_costly_leaves_weigh_more():
     assert repeat_expansion("[a-z]") == 1
 
 
-# ---- B2: memory through the cache ---------------------------------------------------------------------------------------
+# ---- memory through the cache ----------------------------------------------------------------
 
 
 def test_one_shot_patterns_never_enter_a_cache():
@@ -229,7 +228,7 @@ def test_the_stored_cache_is_bounded_by_the_expansion_it_holds():
     assert entries <= user_regex._CACHE_MAX_ENTRIES
 
 
-# ---- time -------------------------------------------------------------------------------------------------------------
+# ---- time ----------------------------------------------------------------------------------------
 
 
 def test_a_budget_bounds_a_catastrophic_search():
@@ -346,7 +345,7 @@ def test_a_share_charges_its_parent_at_most_what_it_had_left():
     assert pool.spent == pytest.approx(0.02)
 
 
-# ---- the line scanner: exact, and only where nothing can cross a line end (round 3, R2-2) -------------------------------
+# ---- the line scanner: exact, and only where nothing can cross a line end --------
 
 
 @pytest.mark.parametrize(

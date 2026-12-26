@@ -1,7 +1,5 @@
 """Routing reports what it did, and answered gates stop shadowing
 the thread mapping.
-
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 5.
 """
 
 from __future__ import annotations

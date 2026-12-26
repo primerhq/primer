@@ -134,7 +134,7 @@ async def test_an_update_with_a_new_password_stores_it(world) -> None:
     assert await _stored_url(sp) == "https://reader:newpass@files.example.com/seed.txt"
 
 
-# ---- round 2 of #721: who may get the password back, how the files are matched, env ------------------------------------------------------------------------------------------
+# ---- who may get the password back, how the files are matched, env -------------------------------
 
 
 def _files(*files: tuple[str, str]) -> dict:

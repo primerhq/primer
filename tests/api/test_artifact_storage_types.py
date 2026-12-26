@@ -1,6 +1,7 @@
 """``GET /v1/artifact_storage_providers/_types`` serves the form metadata of the artifact-storage class.
 
-The artifact-storage router had only the CRUD routes, so the console's Register provider menu said "No kinds available." These tests hold the served shape to the pydantic models it describes.
+The artifact-storage router had only the CRUD routes, so the console's Register provider menu said "No kinds available."
+These tests hold the served shape to the pydantic models it describes.
 """
 
 from __future__ import annotations
@@ -82,7 +83,8 @@ async def test_a_row_built_from_the_served_form_is_accepted(client, tmp_path, ki
     """What the console posts: ``provider`` is the kind, ``config`` holds the REQUIRED fields it was told to ask for. If the served form asked for too little the create would come back 422, and for too much
     the model would refuse a field it does not have.
 
-    A filesystem root is a real absolute folder in ``tmp_path``: a create prepares the root, and refuses a relative one (as it should)."""
+    A filesystem root is a real absolute folder in ``tmp_path``: a create prepares the root, and refuses a relative one
+    (as it should)."""
     meta = (await _types(client))[kind]
 
     def value(field: dict[str, Any]) -> str:
@@ -105,7 +107,7 @@ async def test_the_literal_types_path_beats_the_crud_get_by_id(client) -> None:
     assert (await client.get("/v1/artifact_storage_providers/_types")).status_code == 200
     assert (await client.get("/v1/artifact_storage_providers/_nope")).status_code == 404
 
-# ---- round 2 (lead's review of #706) ---------------------------------------------------------------------------------------------------------------------------------------
+# ---- round 2 -------------------------------------------------------------------------------------
 
 
 def _row_of(kind: str):
@@ -125,8 +127,9 @@ CONFIG_FIELDS = {
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", sorted(CONFIG_OF))
 async def test_a_kind_the_factory_cannot_build_says_so_in_its_label_and_one_it_can_does_not(client, monkeypatch, kind: str) -> None:
-    """B1: the menu must not offer as working a backend that is stored and never used. ``build_artifact_storage`` builds every kind (``s3``); a kind the factory refused would
-    have to say 'not implemented yet: stored, never used' in its label (this test flips by itself when a kind loses or gains its builder).
+    """The menu must not offer as working a backend that is stored and never used. ``build_artifact_storage`` builds
+    every kind (``s3``); a kind the factory refused would have to say 'not implemented yet: stored, never used' in its
+    label (this test flips by itself when a kind loses or gains its builder).
 
     Every optional extra reads as installed here: a kind whose extra is missing (``s3`` without aiobotocore) is refused with "needs the optional 's3' extra", which the console shows as not
     installed, and is not a kind without a backend."""
@@ -152,7 +155,8 @@ async def test_the_database_kind_says_the_bytes_stay_in_primers_database(client)
 
 @pytest.mark.asyncio
 async def test_the_filesystem_label_and_help(client) -> None:
-    """The folder must be ONE shared volume mounted at the same path in every pod (Review Focus 1): the form says so where the operator types it."""
+    """The folder must be ONE shared volume mounted at the same path in every pod: the form says so where the operator
+    types it."""
     meta = (await _types(client))["filesystem"]
     root = {f["key"]: f for f in meta["config_fields"]}["root"]
 
@@ -166,7 +170,8 @@ async def test_the_filesystem_label_and_help(client) -> None:
 
 @pytest.mark.asyncio
 async def test_the_s3_label_and_help(client) -> None:
-    """The S3 store is built, and the form says how the prefix is used, when the endpoint is needed, and that the keys go together
+    """The S3 store is built, and the form says how the prefix is used, when the endpoint is needed, and that the keys
+    go together
     (a half pair is refused with ``artifact_s3_keys_incomplete``; both blank use the server's own credentials)."""
     meta = (await _types(client))["s3"]
     fields = {f["key"]: f for f in meta["config_fields"]}

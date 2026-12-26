@@ -1,11 +1,11 @@
 """The README is the repo's public face and the PyPI long description.
 
-It pins spec 4.3 and the global constraints for public copy: the
-category line and the pitch verbatim, the CI and release badges only,
-the site link, every image on an absolute raw URL (PyPI renders them)
-and the 150 line budget, because the depth lives in the docs. The six
-image files (the two story GIFs and the four pillar screenshots) live
-under docs/assets, and the image-exists test keeps them there.
+It pins the rules for public copy: the category line and the pitch
+verbatim, the CI and release badges only, the site link, every image on
+an absolute raw URL (PyPI renders them) and the 150 line budget, because
+the depth lives in the docs. The six image files (the two story GIFs and
+the four pillar screenshots) live under docs/assets, and the
+image-exists test keeps them there.
 """
 
 from __future__ import annotations

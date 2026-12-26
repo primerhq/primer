@@ -1,6 +1,8 @@
 """MCP tool calls: a failed stdio handshake is classified, structured-only results reach the model, and a call that never answers is bounded.
 
-A stdio server that answers ``initialize`` with a JSON-RPC error now raises a classified ``ProviderError`` on ``call`` too; a result with only ``structuredContent`` reaches the model as JSON; and every session gets ``McpConfig.read_timeout_seconds``, so a server that stops answering cannot hold the turn.
+A stdio server that answers ``initialize`` with a JSON-RPC error now raises a classified ``ProviderError`` on ``call``
+too; a result with only ``structuredContent`` reaches the model as JSON; and every session gets
+``McpConfig.read_timeout_seconds``, so a server that stops answering cannot hold the turn.
 """
 
 from __future__ import annotations
@@ -58,7 +60,7 @@ def _stdio(script: str, *argv: str, **config) -> McpToolsetProvider:
     return McpToolsetProvider("ts-probe", cfg)
 
 
-# ---- AG-M15 ----------------------------------------------------------------------------------------------------------------------------
+# ---- the call paths ------------------------------------------------------------------------------
 
 
 @pytest.mark.timeout(60)
@@ -107,7 +109,7 @@ async def test_a_failed_stdio_handshake_is_a_tool_error_and_not_a_failed_turn() 
     assert (result.error, result.output) == (True, "[-32603] init boom")
 
 
-# ---- AG-L3 -----------------------------------------------------------------------------------------------------------------------------
+# ---- AG-L3 ---------------------------------------------------------------------------------------
 
 
 @pytest.mark.timeout(60)
@@ -132,7 +134,7 @@ async def test_characterization_an_empty_result_with_no_structured_content_is_st
     assert (result.output, result.is_error, result.extended) == ("", True, None)
 
 
-# ---- -----------------------------------------------------------------------------------------------------------------------------
+# ---- ---------------------------------------------------------------------------------------------
 
 
 @pytest.mark.timeout(60)

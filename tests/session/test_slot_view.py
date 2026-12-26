@@ -84,7 +84,7 @@ def test_a_clean_rest_shows_through_a_slot_that_still_says_running():
 @pytest.mark.parametrize("slot_status", [SessionStatus.RUNNING, SessionStatus.WAITING])
 def test_a_pause_shows_through_a_slot_that_says_running_or_waiting(slot_status):
     """A pause is written on the row alone, and a turn a pause landed in rests PAUSED: the slot never learns either. The slot
-    says RUNNING after a clean turn, and WAITING after one whose answer ends in a question (the executor's own wait, review of #916)."""
+    says RUNNING after a clean turn, and WAITING after one whose answer ends in a question (the executor's own wait)."""
     got = overlay_row_on_info(_slot(status=slot_status), _row(status=SessionStatus.PAUSED), workspace_id="ws-1")
 
     assert got.status == SessionStatus.PAUSED
@@ -136,7 +136,7 @@ def test_durable_binding_is_served_for_every_lifecycle_state(status, binding, sl
     assert slot.binding == slot_binding  # serving a view does not rewrite the runtime slot
 
 
-# ---- reading the rows ------------------------------------------------------------------------------------------------
+# ---- reading the rows ----------------------------------------------------------------------------
 
 
 class _Storage:

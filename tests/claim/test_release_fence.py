@@ -153,7 +153,7 @@ async def test_in_memory_release_with_a_stale_claimed_at_still_runs_on_release()
 
 @pytest.mark.asyncio
 async def test_in_memory_release_fires_post_release_hook_after_mutation():
-    """01a0518b review, required test: the bound hook must fire strictly
+    """The bound hook must fire strictly
     AFTER release()'s own lease mutation is applied - "post-commit"
     degrades to "post-mutation" for the in-memory engine (no real
     transaction), per PostReleaseWake's own docstring. Proven by having
@@ -284,9 +284,7 @@ class _SpyStorageProvider:
 
 @pytest.mark.asyncio
 async def test_postgres_release_fires_post_release_hook_after_transaction_exits():
-    """01a0518b review, required test (the Postgres arm - PostReleaseWake's
-    own docstring is written specifically about this engine's hazard, and
-    it had no test at all): the bound hook must fire strictly AFTER
+    """The Postgres arm: the bound hook must fire strictly AFTER
     `async with conn.transaction()` has exited, never from inside it -
     that is the entire reason PostReleaseWake exists instead of an
     adapter calling the wake code directly from inside on_release. Proven
@@ -394,7 +392,7 @@ async def test_triggers_adapter_forwards_conn():
         sentinel, "t1", outcome=ReleaseOutcome(success=True, drop_lease=True)
     )
     assert storage.get_conns == [sentinel]
-    # A field-scoped write of the release's own fields (access-control P3 Decision 8), on the same connection.
+    # A field-scoped write of the release's own fields, on the same connection.
     assert storage.patch_conns == [sentinel] and storage.update_conns == []
 
 

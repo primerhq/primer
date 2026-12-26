@@ -1,8 +1,8 @@
-"""The filesystem artifact store (plan 09, Task 8; design section 15.2).
+"""The filesystem artifact store.
 
 A root folder holds a ``.primer-artifact-root`` marker, written when the provider is prepared (created, edited, or tested as a draft). Every process
 requires the marker before it uses the store, which is how a pod that lacks the shared volume is caught: its root is missing, or an empty folder on
-the container's own disk, and it must refuse rather than write files the API pod cannot read (Review Focus 1).
+the container's own disk, and it must refuse rather than write files the API pod cannot read.
 
 Each artifact is two files under ``root/<hex[0:2]>/<hex[2:4]>/``: the bytes at ``<id>`` and a JSON sidecar at ``<id>.json``. An id is checked against
 ``BACKEND_ARTIFACT_ID_RE`` before it touches a path, every folder below the root must be a real folder (a symlink is refused) and the two files are
@@ -52,7 +52,7 @@ def _files_under(root: Path) -> list[Path]:
     return sorted(p for p in root.rglob("*") if p.is_file() and p.name != ROOT_MARKER)
 
 
-# ---- ids ---------------------------------------------------------------------------------------------------------------------------------------
+# ---- ids -----------------------------------------------------------------------------------------
 
 
 def test_a_backend_id_is_artifact_and_32_lowercase_hex() -> None:
@@ -82,7 +82,7 @@ def test_anything_else_is_not_a_backend_id(value: object) -> None:
         assert BACKEND_ARTIFACT_ID_RE.match(value) is None
 
 
-# ---- prepare and check -------------------------------------------------------------------------------------------------------------------------
+# ---- prepare and check ---------------------------------------------------------------------------
 
 
 def test_prepare_creates_the_root_and_its_marker(tmp_path: Path) -> None:
@@ -117,7 +117,7 @@ def test_a_root_with_a_nul_character_is_refused_by_name(tmp_path: Path) -> None:
 
 
 def test_prepare_refuses_a_folder_that_already_holds_files_and_no_marker(tmp_path: Path) -> None:
-    """Review of #890, item 5: a typo guard. A root naming ``/``, ``/etc`` or an application's data folder must not be adopted as an artifact
+    """A typo guard. A root naming ``/``, ``/etc`` or an application's data folder must not be adopted as an artifact
     store: the folder holds files and was never prepared."""
     taken = tmp_path / "taken"
     taken.mkdir()
@@ -143,7 +143,7 @@ def test_prepare_takes_an_empty_folder_and_a_fresh_volume(tmp_path: Path) -> Non
 
 
 def test_the_missing_marker_message_says_the_volume_is_not_mounted(tmp_path: Path) -> None:
-    """Review of #890, item 5: it told the operator to "save the provider again", which re-created the marker on a pod WITHOUT the volume."""
+    """It must not say "save the provider again": that would make the marker on a pod WITHOUT the volume."""
     (tmp_path / "bare").mkdir()
 
     with pytest.raises(ConfigError) as info:
@@ -184,7 +184,8 @@ def test_prepare_refuses_an_unwritable_root(tmp_path: Path) -> None:
 
 
 async def test_a_pod_without_the_volume_cannot_use_the_store(tmp_path: Path) -> None:
-    """Review Focus 1: a missing root, and an existing folder that was never prepared (a pod's own disk where the shared volume should be)."""
+    """A missing root, and an existing folder that was never prepared (a pod's own disk where the shared volume should
+    be)."""
     missing = tmp_path / "missing"
     with pytest.raises(ConfigError, match="does not exist in this process") as info:
         await FilesystemArtifactStorage(str(missing)).initialize()
@@ -201,7 +202,7 @@ async def test_a_pod_without_the_volume_cannot_use_the_store(tmp_path: Path) -> 
 
 @pytest.mark.parametrize("swap", ["empty mount point", "no folder"])
 async def test_a_volume_lost_after_initialize_refuses_the_put_and_writes_nothing(tmp_path: Path, swap: str) -> None:
-    """Review of #890, item 4: ``initialize`` runs once per process and the store is cached. When the shared volume goes away afterwards, the
+    """``initialize`` runs once per process and the store is cached. When the shared volume goes away afterwards, the
     root is an empty folder on the pod's own disk (or no folder at all), and a put must refuse rather than write files no other pod can read."""
     store = await _ready(tmp_path)
     root = tmp_path / "root"
@@ -222,7 +223,7 @@ def test_building_the_store_touches_nothing(tmp_path: Path) -> None:
     assert not (tmp_path / "never").exists()
 
 
-# ---- put, get, delete --------------------------------------------------------------------------------------------------------------------------
+# ---- put, get, delete ----------------------------------------------------------------------------
 
 
 async def test_a_put_writes_a_sharded_blob_and_its_sidecar(tmp_path: Path) -> None:
@@ -295,7 +296,7 @@ async def test_delete_removes_both_files(tmp_path: Path) -> None:
     assert _files_under(tmp_path / "root") == []
 
 
-# ---- Nothing reads, writes or deletes outside the root -------------------------------------------------------------------------------
+# ---- Nothing reads, writes or deletes outside the root -------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -398,7 +399,7 @@ async def test_a_root_that_is_itself_a_link_is_allowed(tmp_path: Path) -> None:
     assert _blob_path(real, aid).read_bytes() == b"via link"
 
 
-# ---- Every file operation runs off the event loop ------------------------------------------------------------------------------------
+# ---- Every file operation runs off the event loop ------------------------------------------------
 
 
 async def test_file_io_runs_off_the_event_loop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -449,7 +450,7 @@ async def test_a_slow_disk_does_not_block_the_event_loop(tmp_path: Path, monkeyp
     assert BACKEND_ARTIFACT_ID_RE.match(await put)
 
 
-# ---- the routing rules hold for this store -----------------------------------------------------------------------------------------------------
+# ---- the routing rules hold for this store -------------------------------------------------------
 
 
 async def test_a_put_whose_provider_was_deleted_meanwhile_leaves_no_file(tmp_path: Path) -> None:
@@ -484,7 +485,8 @@ async def test_a_put_whose_provider_was_deleted_meanwhile_leaves_no_file(tmp_pat
 
 
 async def test_a_cancelled_put_leaves_no_file_and_no_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Review of #890, item 2: a put cancelled while its thread is writing (a client that went away) never hands its id to anyone, and the thread
+    """A put cancelled while its thread is writing (a client that went away) never hands its id to anyone, and the
+    thread
     cannot be stopped, so the files it goes on to write must be removed once it finishes; the routing store writes no record."""
     sp = SqliteStorageProvider(SqliteConfig(path=tmp_path / "a.sqlite"))
     await sp.initialize()
@@ -558,7 +560,7 @@ def test_a_filesystem_store_serves_only_a_filesystem_row_with_its_root(tmp_path:
 
 
 async def test_a_root_moved_while_a_put_is_in_flight_loses_nothing_silently(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Review of #890, item 3: an admin moves the store's root while an upload to it is in flight. The move check passes (no record yet), the
+    """An admin moves the store's root while an upload to it is in flight. The move check passes (no record yet), the
     cached store goes on writing under the OLD root, and the record would point at a provider whose root is now elsewhere: an id that reads as
     missing. The put sees at its re-read that its store no longer serves the row, removes its files and record, and fails with a 409."""
     from primer.api.registries.artifact_storage_registry import ArtifactStorageRegistry
@@ -608,7 +610,7 @@ async def test_a_root_moved_while_a_put_is_in_flight_loses_nothing_silently(tmp_
 
 
 async def test_a_put_syncs_the_folders_it_changes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Review of #890, item 7: a rename is durable only once its folder is synced. The shard folder is synced after the sidecar rename, and the
+    """A rename is durable only once its folder is synced. The shard folder is synced after the sidecar rename, and the
     parent of each shard folder the put creates is synced after the creation."""
     import stat as stat_
 
@@ -663,7 +665,7 @@ def test_preparing_a_root_syncs_it_after_writing_the_marker(tmp_path: Path, monk
     ids=["not-json", "not-utf8", "not-an-object", "no-mime-type", "mime-type-not-text", "no-size", "size-not-a-number"],
 )
 async def test_a_corrupt_sidecar_reads_as_missing_with_one_warning(tmp_path: Path, caplog: pytest.LogCaptureFixture, sidecar: bytes) -> None:
-    """Review of #890, item 8: a sidecar that cannot be read raised (a 500 to whoever asked for the file)."""
+    """A sidecar that cannot be read raised (a 500 to whoever asked for the file)."""
     store = await _ready(tmp_path)
     aid = await store.put(data=b"x", mime_type="text/plain")
     store.path_for(aid).with_name(aid + ".json").write_bytes(sidecar)
@@ -679,7 +681,7 @@ async def test_a_corrupt_sidecar_reads_as_missing_with_one_warning(tmp_path: Pat
 
 @pytest.mark.parametrize("stored", [b"0123", b"0123456789-and-more"], ids=["truncated", "longer"])
 async def test_bytes_whose_length_differs_from_the_sidecar_are_never_served(tmp_path: Path, caplog: pytest.LogCaptureFixture, stored: bytes) -> None:
-    """Review of #890, item 8: a truncated blob (a crash, a copy that stopped half way) was served as the file."""
+    """A truncated blob (a crash, a copy that stopped half way) was served as the file."""
     store = await _ready(tmp_path)
     aid = await store.put(data=b"0123456789", mime_type="text/plain")
     store.path_for(aid).write_bytes(stored)

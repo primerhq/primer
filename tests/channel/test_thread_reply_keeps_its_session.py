@@ -5,9 +5,9 @@ published to ``ask_user:<sid>:None``, which nothing waits on, and the thread's m
 a new session. A real answer deleted the mapping too. Now a reply with no open question goes to the router's steer path (the one a Telegram DM
 already takes), and an answer clears only the question (``clear_gate``): the thread stays mapped to its session either way.
 
-Fake platform events drive the real handlers, the real (never connected) adapters, the real inbox, router and steer delivery, on real SQLite.
-The session was started by an admin and the platform user is nobody primer knows: a channel reply is not ranked (by design, #880), and a gate
-routed to specific approvers still refuses that user.
+Fake platform events drive the real handlers, the real (never connected) adapters, the real inbox, router and steer
+delivery, on real SQLite. The session was started by an admin and the platform user is nobody primer knows: a channel
+reply is not ranked (by design), and a gate routed to specific approvers still refuses that user.
 """
 
 from __future__ import annotations

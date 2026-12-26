@@ -1,7 +1,6 @@
 """Polling a webhook delivery for its result.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 4 - same token
-capability, same rate-limit bucket.
+Same token capability, same rate-limit bucket.
 """
 
 from __future__ import annotations

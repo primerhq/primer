@@ -1,6 +1,9 @@
 """What an approval card for each DEFAULT-GATED ``crud`` tool may show.
 
-Each default-gated write tool declares the paths that name WHAT is being created or changed, and withholds the free text that can hold a pasted secret. The declarations are built into the toolset (``primer/toolset/crud.py`` ``PREVIEW_ARGS``); this file pins that every default-gated tool declares, that every declared path is real, and what a card draws for a realistic call.
+Each default-gated write tool declares the paths that name WHAT is being created or changed, and withholds the free text
+that can hold a pasted secret. The declarations are built into the toolset (``primer/toolset/crud.py``
+``PREVIEW_ARGS``); this file pins that every default-gated tool declares, that every declared path is real, and what a
+card draws for a realistic call.
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ def _card(tools, tool_id: str, arguments: dict) -> dict:
     return _approval_preview({"name": f"crud__{tool_id}", "arguments": arguments}, {"paths": list(tool.preview_args), "source": "tool"})
 
 
-# ---- every default-gated tool declares, and every path is real -----------------------------------------------------------------------------------------------
+# ---- every default-gated tool declares, and every path is real -----------------------------------
 
 
 def test_every_default_gated_crud_tool_declares_what_its_card_may_show(tools) -> None:
@@ -65,7 +68,7 @@ def test_no_declared_path_names_free_text(tools, name: str) -> None:
     assert not named, f"{name} lets its approval card draw free text: {named}"
 
 
-# ---- agents ------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- agents --------------------------------------------------------------------------------------
 
 
 AGENT = {
@@ -103,7 +106,7 @@ def test_an_agent_card_shows_whether_the_agent_reads_the_workspace_instructions(
     assert shown["entity"]["use_workspace_instructions"] is False
 
 
-# ---- graphs ------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- graphs --------------------------------------------------------------------------------------
 
 
 GRAPH = {
@@ -134,7 +137,7 @@ def test_a_graph_card_names_the_nodes_and_withholds_their_templates_and_argument
     assert '"id": "pipeline"' in card["arguments"] and '"nodes": [{"kind": "begin"' in card["arguments"], card["arguments"]
 
 
-# ---- triggers ----------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- triggers ------------------------------------------------------------------------------------
 
 
 def test_a_webhook_trigger_card_never_draws_its_token_or_hmac_secret(tools) -> None:
@@ -159,7 +162,7 @@ def test_a_schedule_trigger_card_shows_when_it_fires(tools) -> None:
     assert "0 9 * * 1-5" in card["arguments"] and "Europe/Berlin" in card["arguments"] and card["hidden_keys"] == []
 
 
-# ---- python toolsets ----------------------------------------------------------------------------------------------------------------------------------------------
+# ---- python toolsets -----------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("name", ["create_python_toolset", "update_python_toolset_source"])

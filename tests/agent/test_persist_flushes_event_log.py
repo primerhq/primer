@@ -1,4 +1,4 @@
-"""The turn persist of the workspace executor flushes the turn's event-log writer first (AG-M2).
+"""The turn persist of the workspace executor flushes the turn's event-log writer first.
 
 A Message line carries no seq: the history reader tags it with the last seq before it. The persist used to write the
 turn's lines while the writer still buffered the turn's records, so they were tagged with the turn's user_input seq
@@ -26,7 +26,7 @@ def _lines(workspace, session) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# AG-M2: the persist flushes the bound writer first
+# The persist flushes the bound writer first
 # ---------------------------------------------------------------------------
 
 

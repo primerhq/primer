@@ -1,12 +1,12 @@
 """Channel connections.
 
-* W8: an adapter held its provider's shared connection twice (the factory and the registry both called ``initialize()``),
+* an adapter held its provider's shared connection twice (the factory and the registry both called ``initialize()``),
   so ``invalidate`` never closed it and a rotated bot token was ignored until a restart; and once closed, a reopened
   connection got no handlers because the provider id stayed marked as installed.
-* W7: a worker-only process opened inbound gateways (a Telegram poller, a Discord gateway, a Slack socket) the first
+* a worker-only process opened inbound gateways (a Telegram poller, a Discord gateway, a Slack socket) the first
   time it posted. A registry that does not own inbound takes outbound-only connections and installs no handlers.
-* W37: Telegram processed every update of every chat one at a time.
-* W38: a 429 was not retried on Slack or Telegram.
+* Telegram processed every update of every chat one at a time.
+* a 429 was not retried on Slack or Telegram.
 
 Fakes only: no live Slack, Discord or Telegram.
 """
@@ -33,7 +33,7 @@ from primer.storage.sqlite import SqliteStorageProvider
 _TG_TOKEN = "123456:abcdefghijklmnopqrstuvwxyz123456"
 
 
-# ---- fakes -----------------------------------------------------------------------------------------------------------
+# ---- fakes ---------------------------------------------------------------------------------------
 
 
 class _BoltApp:
@@ -174,7 +174,7 @@ def _tg_provider(pid: str = "cp-tg") -> ChannelProvider:
                            config=TelegramChannelProviderConfig(bot_token=SecretStr(_TG_TOKEN)))
 
 
-# ---- characterization: one process owning inbound, as today ----------------------------------------------------------
+# ---- characterization: one process owning inbound, as today --------------------------------------
 
 
 async def test_an_inbound_telegram_connection_initializes_starts_and_polls_then_shuts_down(telegram):

@@ -1,4 +1,4 @@
-"""AG-M3, ruling D14: an agent's own ``response_format`` is the default for its runs.
+"""An agent's own ``response_format`` is the default for its runs.
 
 ``Agent.response_format`` says the runtime forwards it as the agent's ``invoke(response_format=...)``; nothing read it. The
 agent executor now uses it when the caller passes none (a schema the caller passes still wins), and a delegated run

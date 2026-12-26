@@ -1,6 +1,6 @@
 """Every wiki path the Primer prompt names resolves to a page in the fetched wiki.
 
-The prompt (rewrite spec 4.2) points the agent at the runbook and reference
+The prompt points the agent at the runbook and reference
 links of its last part, at the collaboration patterns, and - through the
 identity block and the knowledge part - at start-here/user,
 start-here/admin and runbooks/diagnose-and-repair. A path with no page

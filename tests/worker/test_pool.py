@@ -1020,15 +1020,10 @@ async def test_run_engine_session_survives_a_raised_terminal_write_failure(
 
 async def test_end_session_genuine_write_failure_already_propagates():
     """Unlike the vanished-row branch, _end_session's
-    write of the end (one field-scoped storage.patch_if since the review of the
-    G7-03 fix; a whole-row storage.update() before) catches only a row that is
-    gone: a real write failure (row exists, write itself errors) propagates uncaught. This
-    was true before this task and needed no code change, but was
-    UNTESTED -- pinning it now since the whole "propagate is safe" design
-    for Site B rests on this being what actually happens, not an
-    assumption. Safety is the same claim proven for Site A: this raises
-    inside run_one_session_turn's sibling caller path, which shares the
-    identical WorkerPool._run_engine_session safety net (see
+    write of the end (one field-scoped storage.patch_if) catches only a row that is gone: a real write failure (row
+    exists, write itself errors) propagates uncaught. Safety is the same claim proven for Site A: this raises inside
+    run_one_session_turn's sibling caller path, which shares the identical WorkerPool._run_engine_session safety net
+    (see
     test_run_engine_session_survives_a_raised_terminal_write_failure)."""
     from tests.conftest import _FakeStorageProvider
 

@@ -1,8 +1,8 @@
 """A run whose principal is not an admin may not put a regular expression in ``ask_user``'s ``response_schema``.
 
-``POST /v1/sessions/{id}/ask_user/respond`` validates the answer with jsonschema in the API process's event loop, where a
-catastrophic pattern would stall that loop for every user. A non-admin run is refused ``type=forbidden`` BEFORE it parks when
-``pattern`` or ``patternProperties`` appears anywhere in the schema.
+``POST /v1/sessions/{id}/ask_user/respond`` validates the answer with jsonschema in the API process's event loop, where
+a catastrophic pattern would stall that loop for every user. A non-admin run is refused ``type=forbidden`` BEFORE it
+parks when ``pattern`` or ``patternProperties`` appears anywhere in the schema.
 """
 
 from __future__ import annotations

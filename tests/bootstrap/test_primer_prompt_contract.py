@@ -17,9 +17,7 @@ guarded identity block at index 1, the prime-only manager block, the wiki
 pages the prompt names existing, the grant lists, and the seeded row
 carrying the prompt and grants.
 
-Every phrase asserted here is spec 4.2's text as it ships (the hard line
-breaks of the spec are for reading; the shipped strings wrap at paragraph
-and list breaks), checked on the lowered joined text.
+Every phrase asserted here is the text as it ships, checked on the lowered joined text.
 """
 from __future__ import annotations
 
@@ -48,7 +46,7 @@ def test_primer_prompt_has_eight_parts() -> None:
 
 def test_principles_part_follows_the_person() -> None:
     """The principles and acting parts sit right after the person, at the
-    start, where the rewrite placed critical material (principles spec 4.1)."""
+    start, where the rewrite placed critical material."""
     assert PRIMER_PROMPT[2].startswith("Principles.")
     assert PRIMER_PROMPT[3].startswith("Acting for the person.")
 
@@ -76,7 +74,7 @@ def test_validation_patterns() -> None:
         assert phrase in text, phrase
 
 
-# ---- the principles part (principles spec 4.2) ---------------------------------
+# ---- the principles part ---------------------------------
 
 
 def test_principles_root_rule() -> None:
@@ -111,7 +109,7 @@ def test_principles_four_separate_checks() -> None:
     assert "four separate checks" in _primer_text()
 
 
-# ---- the acting-for-the-person part (principles spec 4.3) ------------------------
+# ---- the acting-for-the-person part ------------------------
 
 
 def test_acting_part_rules() -> None:
@@ -136,7 +134,7 @@ def test_tools_part_reaches_every_tool() -> None:
         "system__call_tool",
         "mcp toolsets",
         "python toolsets",
-        # The waits bullet (non-blocking waits Task 6): ask_user and an approval
+        # The waits bullet: ask_user and an approval
         # gate still pause; every other wait returns at once with a wait_id and
         # its result arrives as a message.
         "returns at once with a wait_id",
@@ -160,7 +158,7 @@ def test_knowledge_part() -> None:
 
 
 def test_knowledge_pointer() -> None:
-    """The wiki-layout list is a pointer now (principles spec 4.4): the part
+    """The wiki-layout list is a pointer now: the part
     names the start-here pages the wiki layout used to list, and no longer
     carries the layout itself."""
     knowledge = PRIMER_PROMPT[5].lower()
@@ -187,7 +185,7 @@ def test_workspace_part() -> None:
 
 
 def test_workspaces_are_reused_before_created() -> None:
-    """Workspaces-as-pets spec 3.3: every Primer looks for a workspace that
+    """Every Primer looks for a workspace that
     already fits before creating one (not only in prime, since a normal
     user's Primer never runs there), and keeps a reusable workspace's
     knowledge current with the harvest runbook. Only the task-ledger check
@@ -214,7 +212,7 @@ def test_workspaces_are_reused_before_created() -> None:
 
 
 def test_runbook_pointer() -> None:
-    """The runbook list is a pointer now (principles spec 4.4): the part
+    """The runbook list is a pointer now: the part
     names the page that lists the runbooks and the base_runbook seeding, and
     the rules still end the prompt."""
     runbooks = PRIMER_PROMPT[7].lower()
@@ -303,7 +301,7 @@ def test_primer_never_asks_for_a_secret_value() -> None:
 
 
 def test_the_session_part_delegates_with_report_back() -> None:
-    """Report-back spec 3.4: handed-off work starts autonomous with report_back;
+    """Handed-off work starts autonomous with report_back;
     the session ends its turn and stays free; a report is checked against the plan."""
     text = _primer_text()
     for phrase in (
@@ -358,7 +356,7 @@ def test_primer_names_the_workspace_file_and_exec_tools() -> None:
 def test_every_branch_renders_without_fallback() -> None:
     """A stray brace in any part degrades the branch to raw template text:
     every identity times prime and non-prime renders with no Jinja markers
-    left (review focus 2)."""
+    left."""
     from primer.agent.prompt_render import render_system_prompt
     from primer.model.graph import build_execution_context
     from primer.model.principal import PrincipalRef
@@ -385,7 +383,7 @@ def test_every_branch_renders_without_fallback() -> None:
 async def test_a_user_may_call_get_datetime_through_call_tool(fake_storage_provider) -> None:
     """The principles part tells every run to read the current date with
     misc__get_datetime, so a normal user's Primer reaching it through
-    system__call_tool must be allowed (review focus 3): a result, not a
+    system__call_tool must be allowed: a result, not a
     refusal."""
     from primer.api.registries import ProviderRegistry
     from primer.model.yield_ import ToolContext
@@ -421,11 +419,7 @@ async def test_a_user_may_call_get_datetime_through_call_tool(fake_storage_provi
 def test_primer_prompt_within_budget() -> None:
     """The largest rendered branch (the admin identity in prime) is 3980 tokens
     by the code's char-fallback estimate (the branches range 3656 to 3980); the
-    budget pins it plus ten percent, rounded up to a multiple of ten (rewrite
-    spec 4.3: the implementer measures and pins the largest; principles spec
-    4.5 measured 3,751 before the workspaces-as-pets change grew
-    every branch with the reuse-first paragraph, now rendered for every
-    Primer rather than only in prime).
+    budget pins it plus ten percent, rounded up to a multiple of ten.
 
     Measured with, from the repo root:
       uv run python -c "

@@ -1,4 +1,4 @@
-"""The compaction window of the workspace executor (AG-M6).
+"""The compaction window of the workspace executor.
 
 A read that fails or is cancelled while the window opens used to leave the session "compacting" (nothing closed it),
 so the next wake's message was held in process memory; and the steers the pre-turn close drained were written to disk
@@ -22,7 +22,7 @@ from tests._support.message_text import message_text as _text
 
 
 # ---------------------------------------------------------------------------
-# AG-M6: a failed or cancelled window open leaves no compaction flag
+# A failed or cancelled window open leaves no compaction flag
 # ---------------------------------------------------------------------------
 
 
@@ -102,7 +102,7 @@ async def test_a_window_opens_and_closes_on_a_real_session(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# AG-M6: a steer the pre-turn close drained is in that turn's prompt
+# A steer the pre-turn close drained is in that turn's prompt
 # ---------------------------------------------------------------------------
 
 

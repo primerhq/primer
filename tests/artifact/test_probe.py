@@ -79,7 +79,7 @@ def test_the_failure_text_masks_the_s3_keys() -> None:
     assert "[REDACTED]" in text
 
 
-# ---- the draft Test prepares a filesystem root first (plan 09 Task 8) -------------------------------------------------------------------------
+# ---- the draft Test prepares a filesystem root first ---------------------------------------------
 
 
 def _fs_row(root: Path) -> ArtifactStorageProvider:

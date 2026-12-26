@@ -64,7 +64,7 @@ async def test_caches_instance_per_id():
 
 @pytest.mark.asyncio
 async def test_invalidate_closes_instance():
-    """Re-pinned in slice D round 2: an eviction closes a store at once only when no call holds a lease on it, so the store is released first
+    """An eviction closes a store at once only when no call holds a lease on it, so the store is released first
     (a leased store is retired and closed when its last lease returns: the lease tests below)."""
     rows = {"asp-a": object()}
     instances = []
@@ -241,7 +241,7 @@ async def test_an_invalidation_reaches_every_registry_on_the_bus():
 
 
 async def test_a_failed_subscribe_leaves_the_registry_unbound() -> None:
-    """The #784 review pin: a bind that cannot subscribe must not strand later invalidations on a bus this registry never hears."""
+    """A bind that cannot subscribe must not strand later invalidations on a bus this registry never hears."""
     reg = _registry()
     cached = await reg.get_provider("asp-a")
     await reg.release_provider(cached)
@@ -410,10 +410,11 @@ async def test_a_get_with_no_eviction_in_flight_is_cached():
     assert await task is await reg.get_provider("asp-a")
 
 
-# ---- a store built during an eviction race is closed after its use (slice D ruling 6; the #784 review note) ---------------------------------------
+# ---- a store built during an eviction race is closed after its use ---------------------------------------
 #
-# The racing get hands its caller the instance it built (the request completes) but does not cache it. Nothing else holds it, so before slice D
-# nothing ever closed it: harmless for the database and filesystem stores, a leaked aiobotocore client (and its connection pool) for S3.
+# The racing get hands its caller the instance it built (the request completes) but does not cache it. Nothing else
+# holds it, so without the close it would stay open: harmless for the database and filesystem stores, a leaked
+# aiobotocore client (and its connection pool) for S3.
 
 
 async def _raced(reg_rows=None):
@@ -525,10 +526,10 @@ async def test_the_routing_store_closes_a_raced_store_after_the_put_that_used_it
         await sp.aclose()
 
 
-# ---- leases: a store is never closed under a call in flight (slice D round 2, the lead's ruling on #899) -----------------------------------------
+# ---- leases: a store is never closed under a call in flight -----------------------------------------
 #
-# The review of #899 found an edit closing a cached S3 store under an in-flight put (whose object then could not be removed) or get, and a
-# reconnect flush dropping every cached store without ever closing it. Every ``get_provider`` now takes a lease and ``release_provider``
+# An edit must not close a cached S3 store under an in-flight put (whose object then could not be removed) or get, and a
+# reconnect flush must close what it drops. Every ``get_provider`` takes a lease and ``release_provider``
 # returns it; an eviction or a flush retires a leased store, and it is closed when its last lease returns.
 
 

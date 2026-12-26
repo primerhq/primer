@@ -169,7 +169,8 @@ async def test_a_refused_url_is_named_under_the_url_field(raw_client, app) -> No
 async def test_an_error_with_no_field_of_its_own_names_the_oauth_block(raw_client, app) -> None:
     await _create(raw_client, app, PUBLIC_STATIC, connect=False)
     served = await _served(raw_client)
-    # The body G4-04 used to send: the OAuth block's own check refuses it, at the `oauth` loc, which no single field owns.
+    # A plain-http token endpoint: the OAuth block's own check refuses it, at the `oauth` loc, which no single field
+    # owns.
     served["config"]["config"]["oauth"]["token_endpoint"] = "http://mcp.example.com/token"
 
     r = await raw_client.put("/v1/toolsets/kb", json=served)

@@ -746,9 +746,7 @@ class TestExchangeCode:
     async def test_confidential_client_sends_basic_auth(self):
         """A provider WITH a client_secret authenticates the token-exchange
         request via HTTP Basic (RFC 6749 S2.3.1) rather than relying on
-        client_id alone in the body -- deferred from Task 4 because the
-        real exercise of this path only shows up once Task 6 wires a
-        provider that actually carries a client_secret."""
+        client_id alone in the body."""
         token_url = f"https://idp-{uuid.uuid4().hex}.example.com/token"
         route = respx.post(token_url).mock(
             return_value=httpx.Response(

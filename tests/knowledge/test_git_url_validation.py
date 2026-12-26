@@ -1,4 +1,4 @@
-"""Git source url and branch validation (fix round 4: argument injection).
+"""Git source url and branch validation (argument injection).
 
 The url and branch reach a git subprocess built as one argv list. A value in
 option position (a leading ``-``, a ``<transport>::`` helper form) is

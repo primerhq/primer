@@ -1,4 +1,5 @@
-"""The Phase 0 decision rule as a script (``scripts/analyse_estimate_ratio.py``), on records built the way persistence writes them.
+"""The decision rule as a script (``scripts/analyse_estimate_ratio.py``), on records built the way persistence writes
+them.
 
 Fixtures come from ``translate_stream_event``: an ``llm_call`` record for every model call and a ``done`` record AFTER EVERY
 CALL (``tool_use`` for a tool round, ``stop`` for the last one of a turn), as the loop and ``persistence.py`` produce them. An
@@ -143,7 +144,7 @@ def test_the_trigger_is_the_compaction_strategys():
     assert rule.trigger_tokens(4_000) == int(0.9 * (4_000 - 2_000))
 
 
-# ---- the data requirement -------------------------------------------------------------------------------------------
+# ---- the data requirement ------------------------------------------------------------------------
 
 def test_an_accurate_estimator_means_do_not_build_phase_1(tmp_path):
     assert _verdict(tmp_path, [0.95 + 0.10 * (i % 11) / 10 for i in range(300)]) == DNB
@@ -188,7 +189,7 @@ def test_seven_days_of_usable_calls_in_every_material_group_is_enough(tmp_path):
     assert _run(s.write(tmp_path))["verdict"] == DNB
 
 
-# ---- rule 1: the thresholds, the percentiles, the direction of the ratio ----------------------------------------------
+# ---- rule 1: the thresholds, the percentiles, the direction of the ratio -------------------------
 
 def test_p10_just_below_the_floor_is_not_do_not_build(tmp_path):
     """40 of 300 at 0.84 (p10 is 0.84, p25 is 1.0): kills a floor of 0.80 and a p25 in place of p10."""
@@ -257,7 +258,7 @@ def test_the_near_window_gate_is_a_third_of_the_trigger(tmp_path):
     assert _run(t.write(tmp_path / "b"))["verdict"] != DNB
 
 
-# ---- rules 2 and 3 ----------------------------------------------------------------------------------------------------
+# ---- rules 2 and 3 -------------------------------------------------------------------------------
 
 def test_a_steady_undercount_means_phase_1a_only(tmp_path):
     out = _run(_singles([1.30 + 0.20 * (i % 21) / 20 for i in range(300)]).write(tmp_path))
@@ -342,7 +343,7 @@ def test_occupancy_exactly_at_three_quarters_of_the_trigger_is_not_premature(tmp
     assert _run(s.write(tmp_path))["facts"]["premature_compaction_share"] == 0.0
 
 
-# ---- the exclusions and the inputs --------------------------------------------------------------------------------------
+# ---- the exclusions and the inputs ---------------------------------------------------------------
 
 def test_guarded_calls_aggregated_profiles_and_excluded_providers_are_left_out(tmp_path):
     chunks = {
@@ -374,7 +375,7 @@ def test_overlapping_roots_are_read_once(tmp_path):
     assert len(once.calls) == len(twice.calls) == 150 and twice.files == 1
 
 
-# ---- rule 4, on turns of several calls with a done after each ---------------------------------------------------------------
+# ---- rule 4, on turns of several calls with a done after each ------------------------------------
 
 def _runs(tmp_path, *, calls_per_turn=3, turns=60, step=2_000, used=lambda k, est: est, node=None, split=False) -> rule.Group:
     s = Session()
@@ -456,7 +457,7 @@ def test_a_compaction_marker_between_two_calls_is_not_a_pure_append(tmp_path):
     assert group.pairs == 0
 
 
-# ---- delegated runs (a subagent's calls are written inline in the parent's log) ----------------------------------------------
+# ---- delegated runs (a subagent's calls are written inline in the parent's log) ------------------
 
 def test_a_delegated_run_inside_a_parent_turn_neither_splits_it_nor_pairs_with_it(tmp_path):
     """Probe of the review: ``DelegationRecorder`` writes the subagent's llm_call and done records into the parent's file with
@@ -536,7 +537,7 @@ def test_a_delegated_or_guarded_call_is_never_the_prompt_a_compaction_marker_fol
     assert _run(s.write(tmp_path))["facts"]["premature_compaction_share"] == 0.0
 
 
-# ---- the data requirement, at its edges ----------------------------------------------------------------------------------
+# ---- the data requirement, at its edges ----------------------------------------------------------
 
 def test_199_calls_are_not_enough_and_200_are(tmp_path):
     assert _verdict(tmp_path / "a", [1.0] * 199) == NO_DATA
@@ -569,7 +570,7 @@ def test_every_material_group_needs_its_own_week_not_just_the_longest(tmp_path):
     assert out["verdict"] == NO_DATA and "short" in out["reason"] and "long" not in out["reason"]
 
 
-# ---- rule 2 is about MATERIAL groups ------------------------------------------------------------------------------------------
+# ---- rule 2 is about MATERIAL groups -------------------------------------------------------------
 
 def test_a_group_below_the_material_share_cannot_turn_rule_2_into_rule_3(tmp_path):
     """The material group is a steady undercount (spread small, so rule 2 applies); beside it a 200-call group at 4.8% with a
@@ -585,7 +586,7 @@ def test_a_group_below_the_material_share_cannot_turn_rule_2_into_rule_3(tmp_pat
     assert out["verdict"] == ONLY_1A and out["reason"].startswith("rule 2"), out["reason"]
 
 
-# ---- rule 4 with skewed deltas, turns that end in other ways, and markers at the edge ------------------------------------------
+# ---- rule 4 with skewed deltas, turns that end in other ways, and markers at the edge ------------
 
 def test_rule_4_uses_the_median_delta_ratio_not_the_mean(tmp_path):
     """60% of pairs grow at 1.0 times our estimate, 40% at 3.0: the median (1.0) is in the band, the mean (1.8) is not."""
@@ -627,7 +628,7 @@ def test_a_marker_at_exactly_the_trigger_was_fired_by_the_trigger(tmp_path):
     assert facts["trigger_fired_compactions"] == 1 and facts["manual_or_forced_markers_not_counted"] == 1
 
 
-# ---- the percentile --------------------------------------------------------------------------------------------------------------
+# ---- the percentile ------------------------------------------------------------------------------
 
 def test_the_percentile_interpolates_between_ranks():
     assert rule.percentile([7.0], 0.9) == 7.0
@@ -639,7 +640,7 @@ def test_the_percentile_interpolates_between_ranks():
     assert rule.percentile([1.0, 2.0, 3.0], 0.0) == 1.0 and rule.percentile([1.0, 2.0, 3.0], 1.0) == 3.0
 
 
-# ---- rule 3's consequence, at its edges ----------------------------------------------------------------------------------------
+# ---- rule 3's consequence, at its edges ----------------------------------------------------------
 
 def _fired_markers(s: Session, *, premature: int, calm: int, premature_at=0.3, calm_at=0.9) -> Session:
     """Trigger-fired compactions, each after one call whose usage was ``*_at`` x trigger. The call's ESTIMATE is far under
@@ -720,7 +721,7 @@ def test_a_kappa_error_just_under_and_just_over_fifteen_percent_decides_rule_3(t
     assert over["groups"][0].kappa_error > 0.15 and over["verdict"] == BUILD_1B, over["reason"]
 
 
-# ---- the other exact edges ---------------------------------------------------------------------------------------------------------
+# ---- the other exact edges -----------------------------------------------------------------------
 
 def test_a_group_at_exactly_five_percent_of_the_near_window_calls_is_material(tmp_path):
     assert 210 / 4200 == rule.MATERIAL_SHARE
@@ -755,7 +756,7 @@ def test_exactly_ninety_nine_percent_of_pairs_non_decreasing_keeps_the_anchor_an
     assert (three.pairs, three.monotonic, three.anchor_allowed) == (200, 0.985, False)
 
 
-# ---- the recorder itself ---------------------------------------------------------------------------------------------------------
+# ---- the recorder itself -------------------------------------------------------------------------
 
 class _Writer:
     def __init__(self) -> None:
@@ -804,7 +805,7 @@ async def test_a_delegated_run_written_by_the_real_recorder_is_a_turn_of_its_own
     assert group.pairs == 80 and group.monotonic == 1.0 and group.anchor_allowed is True
 
 
-# ---- the command line -------------------------------------------------------------------------------------------------------
+# ---- the command line ----------------------------------------------------------------------------
 
 def test_the_cli_prints_a_verdict_json_and_warns_when_no_provider_is_excluded(tmp_path, capsys):
     _singles([1.0] * 300).write(tmp_path)

@@ -172,7 +172,7 @@ def test_rewind_before_an_edit_drops_it() -> None:
 
 
 def test_edits_apply_after_the_setting_is_turned_off() -> None:
-    # Replay applies the recorded edits whatever the agent's current setting is (Review Focus 5):
+    # Replay applies the recorded edits whatever the agent's current setting is:
     # the fold takes no configuration, it is a pure function of the log.
     lines = [
         msg_line("user", "q"),

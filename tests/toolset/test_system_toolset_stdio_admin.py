@@ -1,6 +1,9 @@
-"""The system ``create_toolset`` / ``update_toolset`` tools refuse an MCP ``stdio`` toolset unless the CALLER is an admin.
+"""The system ``create_toolset`` / ``update_toolset`` tools refuse an MCP ``stdio`` toolset unless the CALLER is an
+admin.
 
-The tools are declared ``required_role="user"`` and the tool manager's floor only compares that static role. A stdio toolset launches a command on the server host, so the handler checks the caller itself. A call that carries no identity fails closed for stdio.
+The tools are declared ``required_role="user"`` and the tool manager's floor only compares that static role. A stdio
+toolset launches a command on the server host, so the handler checks the caller itself. A call that carries no identity
+fails closed for stdio.
 """
 
 from __future__ import annotations
@@ -101,7 +104,7 @@ async def test_an_admin_or_an_internal_actor_can_create_and_change_a_stdio_tools
 
 
 async def test_a_trigger_typed_run_without_an_admin_role_cannot_create_a_stdio_toolset(toolset_and_storage):
-    """A trigger-typed identity (a legacy ownerless trigger's run) is no longer an internal actor (security review A-20)."""
+    """A trigger-typed identity (a legacy ownerless trigger's run) is no longer an internal actor."""
     toolset, storage = toolset_and_storage
 
     result = await _call(toolset, "create_toolset", {"entity": STDIO}, _ctx("user", kind="trigger"))

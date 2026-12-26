@@ -246,7 +246,7 @@ async def test_a_cancel_resumes_the_session_cancelled(world, monkeypatch, tool):
 
 @pytest.mark.parametrize("tool", list(TOOLS))
 def test_a_canvas_event_that_reaches_the_park_comes_back_without_its_input(tool):
-    """The #872 input rule: a ``canvas.event``'s ``value`` and ``data`` never ride a wake.
+    """The input rule: a ``canvas.event``'s ``value`` and ``data`` never ride a wake.
 
     A fire never carries one; an envelope that reaches the park's key from the event log is answered as ``wait_for_event`` answers one: the input
     removed (absent, not masked) and every other key kept.

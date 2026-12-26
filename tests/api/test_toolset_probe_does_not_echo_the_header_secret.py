@@ -124,7 +124,7 @@ class _ExplodingProvider:
 
 @pytest.mark.asyncio
 async def test_the_toolset_tools_route_redacts_credentials_in_a_provider_error(client, app, monkeypatch) -> None:
-    """Review 4.9: a non-Primer provider exception that quotes a
+    """A non-Primer provider exception that quotes a
     credentialed URL or a bearer token is masked in the 502 detail, the
     way the list_toolset_tools system tool already is."""
     async def _get_toolset(toolset_id):

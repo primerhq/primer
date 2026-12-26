@@ -1,8 +1,8 @@
 """Pending realization at the drain checkpoint.
 
-Spec: docs/superpowers/ux-revamp/02-s1-design.md section 4. A steer that
-arrived mid-turn was queued instead of written; the checkpoint at the
-end of the turn is where exactly one queued steer becomes a real turn.
+A steer that arrived mid-turn was queued instead of written; the
+checkpoint at the end of the turn is where exactly one queued steer
+becomes a real turn.
 """
 
 from datetime import UTC, datetime

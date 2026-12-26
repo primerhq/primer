@@ -291,7 +291,7 @@ class TestResponseFormatEmulation:
         )
 
     def test_with_tools_offered_alongside(self) -> None:
-        # Review 2026-11-23, 2.2 round 1: with real tools the synthetic tool
+        # With real tools the synthetic tool
         # is offered alongside them (tool_choice auto), not rejected.
         tool, choice = _response_format_to_emulation(_Schema, has_tools=True, has_tool_choice=False)
         assert tool["name"] == "structured_output"

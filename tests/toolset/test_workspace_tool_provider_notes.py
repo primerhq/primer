@@ -1,6 +1,8 @@
 """The workspace and template tools say which field applies to which provider.
 
-An agent that writes a template or creates a workspace reads the tool description and nothing else, so the description has to say what the server will do with each field. The numbers and names in the descriptions are the CODE'S: each assertion derives its expected text from the constant the server enforces.
+An agent that writes a template or creates a workspace reads the tool description and nothing else, so the description
+has to say what the server will do with each field. The numbers and names in the descriptions are the CODE'S: each
+assertion derives its expected text from the constant the server enforces.
 """
 
 from __future__ import annotations

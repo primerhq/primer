@@ -1,4 +1,4 @@
-"""The ``canvas`` toolset: canvas_get and canvas_apply, and the registrations that make it a built-in (pivot P5, Tasks 9 and 10; design 8.3).
+"""The ``canvas`` toolset: canvas_get and canvas_apply, and the registrations that make it a built-in.
 
 ``canvas_wait`` has its own file (``test_canvas_wait.py``); the registrations are checked here for all three tools."""
 
@@ -56,7 +56,7 @@ async def _click(world: World, element: str = "play", kind: str = "click", **kwa
     return await world.service.record_event(session_id="s1", workspace_id="ws-1", element=element, kind=kind, by="alice", **kwargs)
 
 
-# ---- the round trip ------------------------------------------------------------------------------------------------------------------
+# ---- the round trip ------------------------------------------------------------------------------
 
 
 async def test_apply_then_get_round_trips(provider, ctx):
@@ -133,7 +133,7 @@ async def test_text_in_any_language_is_not_escaped(provider, ctx):
     assert "café 日本語" in raw and "\\u00e9" not in raw
 
 
-# ---- JSON ops ------------------------------------------------------------------------------------------------------------------------
+# ---- JSON ops ------------------------------------------------------------------------------------
 
 
 OPS = [
@@ -212,7 +212,7 @@ async def test_an_empty_batch_is_a_batch(provider, ctx):
     assert not is_error and body["rev"] == 2
 
 
-# ---- the size of a batch -------------------------------------------------------------------------------------------------------------
+# ---- the size of a batch -------------------------------------------------------------------------
 
 
 async def test_a_source_past_the_cap_is_refused_without_echoing_it(provider, ctx, world):
@@ -319,7 +319,7 @@ async def test_a_batch_at_the_cap_checks_only_the_surviving_html_body(provider, 
 async def test_many_html_elements_share_one_v8_engine(provider, ctx, world, engines):
     """150 Html elements with 150 different scripts: one engine compiles all of them, and one bad script is still named.
 
-    Advisory contract (ruling G8-06): the script problem is a warning in the
+    Advisory contract: the script problem is a warning in the
     successful apply, never a refusal - the frame's CSP is the control.
     """
     ids = [f"h{i}" for i in range(150)]
@@ -335,7 +335,7 @@ async def test_many_html_elements_share_one_v8_engine(provider, ctx, world, engi
     assert not is_error and body["rev"] == 2 and body["warnings"] == [] and len(engines) == 2, "a second batch is a second engine; never one per statement"
 
 
-# ---- base_rev ------------------------------------------------------------------------------------------------------------------------
+# ---- base_rev ------------------------------------------------------------------------------------
 
 
 async def test_a_stale_base_rev_is_a_conflict(provider, ctx, world):
@@ -368,7 +368,7 @@ async def test_a_canvas_that_keeps_changing_is_a_conflict_error(provider, ctx, m
     assert is_error and body == {"type": "conflict", "message": "the canvas changed too often; try again"}
 
 
-# ---- canvas_get ----------------------------------------------------------------------------------------------------------------------
+# ---- canvas_get ----------------------------------------------------------------------------------
 
 
 async def test_get_of_a_session_without_a_canvas_is_an_empty_one_and_creates_none(provider, ctx, world):
@@ -478,7 +478,7 @@ async def test_json_get_counts_the_events_it_did_not_show(provider, ctx, world):
     assert [e["id"] for e in rest["events"]] == ["e21", "e22"] and "more_events" not in rest
 
 
-# ---- a call that has no canvas to act on ---------------------------------------------------------------------------------------------
+# ---- a call that has no canvas to act on ---------------------------------------------------------
 
 
 UNSUPPORTED = {"type": "unsupported-surface", "message": "the canvas belongs to a workspace session; this call has none"}
@@ -504,7 +504,7 @@ async def test_a_tool_acts_on_the_canvas_of_the_calling_session_only(provider, w
     assert not {"session_id", "workspace_id", "session"} & set(schema["properties"]), "no argument names another session"
 
 
-# ---- the tools as the model reads them -----------------------------------------------------------------------------------------------
+# ---- the tools as the model reads them -----------------------------------------------------------
 
 
 async def _tools(provider) -> dict[str, Any]:
@@ -578,7 +578,7 @@ def test_the_id_pattern_is_the_languages_id_rule():
     assert [bool(re.search(ID_PATTERN, word)) for word in words if "\n" not in word] == [bool(IDENT_RE.match(word)) for word in words if "\n" not in word]
 
 
-# ---- the registrations ---------------------------------------------------------------------------------------------------------------
+# ---- the registrations ---------------------------------------------------------------------------
 
 
 async def _enable_canvas_tools(storage_provider) -> None:
@@ -725,7 +725,7 @@ async def test_the_app_builds_the_toolset_the_registry_serves_when_enabled(app, 
     assert await app.state.provider_registry.get_toolset("canvas") is app.state.canvas_toolset
 
 
-def test_the_catalogue_reserved_ids_and_the_docs_registry_agree():      # pivot P4's requirement
+def test_the_catalogue_reserved_ids_and_the_docs_registry_agree():
     from primer.api.routers import providers
 
     assert "canvas" in RESERVED_TOOLSET_IDS

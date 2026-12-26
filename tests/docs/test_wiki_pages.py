@@ -8,11 +8,6 @@ must document and show, the related paths, the strings the body must say, and
 the length cap. The tests here check the helper module itself (the first
 group), every page against its spec (the parametrised group), and the wiki as
 a whole (the retired notation, the credential scan and the drift guards).
-
-While ``STRICT`` is False, a spec whose page is not written yet skips its
-page tests (``_page``); the drift guards skip with their pages. Task 23 sets
-``STRICT`` True and drops the ``PLANNED_PATHS`` allowance from the link tests,
-so every planned path must hold a page by then.
 """
 
 from __future__ import annotations
@@ -194,7 +189,7 @@ def test_a_recipe_calls_exactly_the_tools_it_lists_in_a_sound_order(path):
 
 @pytest.mark.parametrize("path", sorted(SPECS))
 def test_related_paths_resolve(path):
-    assert [r for r in SPECS[path].related if r not in PAGES] == []   # Task 23 drops the PLANNED_PATHS clause
+    assert [r for r in SPECS[path].related if r not in PAGES] == []
 
 
 @pytest.mark.parametrize("path", sorted(SPECS))

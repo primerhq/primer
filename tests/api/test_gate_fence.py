@@ -1,6 +1,8 @@
 """A decision names the gate it answers, not only the raw provider tool_call_id.
 
-A provider repeats its tool_call_id across rounds. Every approval and ask_user park now carries a ``gate_id`` minted when the gate is created; a respond naming a gate that is no longer the pending one is a 409 ``approval_stale`` that moves nothing.
+A provider repeats its tool_call_id across rounds. Every approval and ask_user park now carries a ``gate_id`` minted
+when the gate is created; a respond naming a gate that is no longer the pending one is a 409 ``approval_stale`` that
+moves nothing.
 """
 
 from __future__ import annotations
@@ -106,7 +108,7 @@ def _fresh_metrics():
     m.reset_for_test()
 
 
-# ---- approvals -------------------------------------------------------------------------------------------------------------------------
+# ---- approvals -----------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -289,7 +291,7 @@ async def test_the_session_yields_lister_serves_the_choices_fields(app, client):
     assert m["allow_other"] is False
 
 
-# ---- ask_user --------------------------------------------------------------------------------------------------------------------------
+# ---- ask_user ------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

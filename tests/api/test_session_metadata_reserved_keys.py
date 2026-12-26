@@ -1,4 +1,4 @@
-"""Session-create ``metadata`` may not set the keys the runtime trusts (security review GS-1).
+"""Session-create ``metadata`` may not set the keys the runtime trusts.
 
 ``PUT /v1/workspaces/{id}/reply_binding`` refuses a channel the caller cannot read, so ``POST /v1/workspaces/{id}/sessions`` must not
 take the same binding (or any other system key: the trigger skip gate's ``subscription_id``, the relay flag, the one-turn schema) in

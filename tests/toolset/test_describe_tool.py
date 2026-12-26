@@ -1,6 +1,7 @@
 """``system__describe_tool`` returns one tool's schema, role, live gate and a call example.
 
-An agent that carries only ``call_tool`` needs a cheap way to learn the exact arguments of one tool. This tool answers for ONE ``(toolset_id, tool_name)`` from the tool catalog.
+An agent that carries only ``call_tool`` needs a cheap way to learn the exact arguments of one tool. This tool answers
+for ONE ``(toolset_id, tool_name)`` from the tool catalog.
 """
 
 from __future__ import annotations
@@ -80,7 +81,7 @@ def _policy(policy_id: str, toolset_id: str, tool_name: str, **fields: Any) -> T
     return ToolApprovalPolicy(id=policy_id, toolset_id=toolset_id, tool_name=tool_name, approval=fields.pop("approval", RequiredApprovalConfig()), **fields)
 
 
-# ---- what it returns -----------------------------------------------------------------------------------------------------------------------------------
+# ---- what it returns -----------------------------------------------------------------------------
 
 
 async def test_describe_a_gated_crud_tool(system_toolset, sp):
@@ -168,7 +169,7 @@ async def test_a_user_made_toolset_is_described_by_its_provider(system_toolset, 
     assert rec.calls == [], "describing a tool never runs it"
 
 
-# ---- the live gate -------------------------------------------------------------------------------------------------------------------------------------
+# ---- the live gate -------------------------------------------------------------------------------
 
 
 async def test_the_gate_is_the_live_policy_not_the_shipped_default(system_toolset, sp):
@@ -211,9 +212,10 @@ async def test_with_no_resolver_wired_nothing_is_gated(sp, reserved_provider_reg
     assert out["approval"] == {"gated": False}
 
 
-# ---- one toolset, several spellings ------------------------------------------------------------------------------------------------
+# ---- one toolset, several spellings --------------------------------------------------------------
 #
-# ``_misc`` is the retired id of ``misc`` and the registry runs the same provider for both, so the gate this tool reports must not depend on the spelling.
+# ``_misc`` is the retired id of ``misc`` and the registry runs the same provider for both, so the gate this tool
+# reports must not depend on the spelling.
 
 ALIASES = sorted(TOOLSET_ID_ALIASES.items())
 TOOL = {"system": "list_agents", "workspaces": "list_workspaces", "misc": "get_datetime", "search": "find"}
@@ -250,7 +252,7 @@ async def test_the_live_gate_is_the_same_whichever_spelling_names_the_toolset(sp
     assert await _live_approval_gate(resolver, entry) == {"gated": True, "type": "required", "policy_id": "tap-1"}
 
 
-# ---- the refusals --------------------------------------------------------------------------------------------------------------------------------------
+# ---- the refusals --------------------------------------------------------------------------------
 
 
 async def test_an_unknown_tool_lists_the_toolsets_tools(system_toolset):
@@ -327,7 +329,7 @@ async def test_bad_arguments_are_a_validation_error(system_toolset, arguments):
     assert r.is_error and json.loads(r.output)["type"] == "validation-error"
 
 
-# ---- describing is not permission ----------------------------------------------------------------------------------------------------------------------------
+# ---- describing is not permission ----------------------------------------------------------------
 
 
 async def test_describing_an_admin_tool_for_a_user_run_does_not_make_it_callable(system_toolset):
@@ -342,7 +344,8 @@ async def test_describing_an_admin_tool_for_a_user_run_does_not_make_it_callable
 
 
 async def test_its_description_says_a_described_tool_may_still_be_refused_and_the_reference_page_may_be_missing(system_toolset):
-    """What the model reads. The wiki page ``reference`` names exists once the platform wiki is built (pivot P1 slices 6-7); until then the path leads nowhere. And a tool
+    """What the model reads. The wiki page ``reference`` names exists once the platform wiki is built; until then the
+    path leads nowhere. And a tool
     above the run's role is described all the same, then refused by ``call_tool`` as ``forbidden``."""
     text = (await _tool(system_toolset, "describe_tool")).description
 
@@ -350,7 +353,7 @@ async def test_its_description_says_a_described_tool_may_still_be_refused_and_th
     assert "``reference``" in text and "may be absent" in text
 
 
-# ---- what kind of tool it is ---------------------------------------------------------------------------------------------------------------------------
+# ---- what kind of tool it is ---------------------------------------------------------------------
 
 
 async def test_describe_tool_is_role_user(system_toolset):

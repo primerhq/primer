@@ -1,6 +1,7 @@
 """A failed SSO sign-in in a browser ends on the login screen, not on a raw JSON page.
 
-A request that asks for HTML now gets a ``303`` to ``/console/?sso_error=<code>``. Any other request keeps the JSON answer and its status.
+A request that asks for HTML now gets a ``303`` to ``/console/?sso_error=<code>``. Any other request keeps the JSON
+answer and its status.
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ async def _get(client, path: str, *, headers: dict | None = None, **params) -> h
     return await client.get(path, params=params, headers=headers or {}, follow_redirects=False)
 
 
-# ---- the login start -------------------------------------------------------------------------------------------------
+# ---- the login start -----------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -112,7 +113,7 @@ async def test_a_login_start_that_works_still_redirects_to_the_provider_for_a_br
     assert "primer_sso_state" in r.cookies
 
 
-# ---- the callback ----------------------------------------------------------------------------------------------------
+# ---- the callback --------------------------------------------------------------------------------
 
 
 async def _start(client, app, rsa_keypair, **provider_overrides):
@@ -230,7 +231,7 @@ async def test_a_successful_callback_still_redirects_into_the_console_for_a_brow
     assert "primer_session" in r.cookies
 
 
-# ---- link mode is not a login ----------------------------------------------------------------------------------------
+# ---- link mode is not a login --------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

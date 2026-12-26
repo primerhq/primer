@@ -879,7 +879,7 @@ async def test_a_parked_turn_carries_its_edits_through_the_resume(tmp_path) -> N
 
 
 async def test_a_damaged_park_state_is_dropped_with_a_warning(tmp_path, caplog) -> None:
-    """A damaged park blob (review N3) is dropped with one warning and the turn resumes
+    """A damaged park blob is dropped with one warning and the turn resumes
     with no restored edits (the pre-field behaviour), instead of raising at the resume
     site: the blob is platform-written, so damage is out-of-band, and failing the resume
     over it would lose the turn's already-run rounds.

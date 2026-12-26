@@ -1,6 +1,7 @@
 """The four ``system`` tools that read and set where web searches and page fetches go.
 
-They are the tool twins of the active-config routes: admin-only like the routes, and a set runs the route's own check and write. Run through the real system toolset on a real sqlite store, seeded as the lifespan seeds it.
+They are the tool twins of the active-config routes: admin-only like the routes, and a set runs the route's own check
+and write. Run through the real system toolset on a real sqlite store, seeded as the lifespan seeds it.
 """
 
 from __future__ import annotations
@@ -109,7 +110,7 @@ def test_the_five_seconds_the_descriptions_promise_is_the_services_cache_ttl() -
 
 
 @pytest.mark.parametrize("setting", ["web_search", "web_fetch"])
-async def test_get_lists_the_first_200_providers_by_id_in_order(world, setting) -> None:  # audit G3-06
+async def test_get_lists_the_first_200_providers_by_id_in_order(world, setting) -> None:
     """The get tools promise the providers a set may name as "the first 200 provider rows by id". More than 200 rows, stored in a shuffled order,
     come back as the 200 smallest ids in id order: dropping the order (the rows come back in the order they were stored) or the cap fails here."""
     sp, toolset, _ = world

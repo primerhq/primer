@@ -1,7 +1,8 @@
 """A streamed turn's delta frames go out in process when the deployment says one process serves every reader.
 
-Default (``deltas_in_process_only`` off): every frame is ``publish``ed, as before, so a split API / worker deployment still gets live tokens across
-processes. On: the delta and phase frames (the ``:delta`` key) use ``publish_local``; ticks and everything else still ``publish``.
+Default (``deltas_in_process_only`` off): every frame is ``publish``ed, as before, so a split API / worker deployment
+still gets live tokens across processes. On: the delta and phase frames (the ``:delta`` key) use ``publish_local``;
+ticks and everything else still ``publish``.
 """
 from __future__ import annotations
 

@@ -1,6 +1,7 @@
 """A size the Docker daemon itself refuses is a 422 on ``POST /v1/workspaces`` and on the ``create_workspace`` tool.
 
-The raw ``aiodocker.DockerError`` is no ``PrimerError``, so the create used to answer the generic 500 after the rollback.
+The raw ``aiodocker.DockerError`` is no ``PrimerError``, so the create used to answer the generic 500 after the
+rollback.
 """
 
 from __future__ import annotations

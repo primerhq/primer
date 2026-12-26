@@ -1,7 +1,7 @@
 """Wiki source pages: the frontmatter rules, the file-to-path mapping, the kinds.
 
-Pivot P1 task 8. These are the rules the hand-written ``docs/wiki/`` pages are
-held to ("Page format" in the plan); every test builds its own tree under
+These are the rules the hand-written ``docs/wiki/`` pages are
+held to; every test builds its own tree under
 ``tmp_path`` and none reads the repository's wiki.
 """
 from __future__ import annotations

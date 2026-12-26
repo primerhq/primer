@@ -1,6 +1,9 @@
 """Tool descriptions that said something their handlers do not do.
 
-An agent reads the description and nothing else, so each claim below is pinned against the code that decides it: the template tools' admin-only list, the error codes ``system__reset_prime_instructions`` can answer, what ``message_session``'s not-found means, which sessions ``restart_workspace_session`` accepts, and what ``get_workspace_session`` answers.
+An agent reads the description and nothing else, so each claim below is pinned against the code that decides it: the
+template tools' admin-only list, the error codes ``system__reset_prime_instructions`` can answer, what
+``message_session``'s not-found means, which sessions ``restart_workspace_session`` accepts, and what
+``get_workspace_session`` answers.
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ def _admin_only_sentence(description: str) -> str:
     return description.split("The admin-only fields", 1)[1].split("are open to every user", 1)[0]
 
 
-# ---- the template tools ----------------------------------------------------------------------------------------------------------------------
+# ---- the template tools --------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("name", _TEMPLATE_TOOLS)
@@ -47,7 +50,7 @@ def test_the_admin_only_list_names_every_field_template_privilege_gates(tools, n
         assert leaf in sentence, f"{name}: the admin-only list leaves out {field}"
 
 
-# ---- system__reset_prime_instructions ---------------------------------------------------------------------------------------------------------
+# ---- system__reset_prime_instructions ------------------------------------------------------------
 
 
 def _provider_registry(sp) -> ProviderRegistry:
@@ -106,7 +109,7 @@ async def test_a_workspace_the_deployment_refuses_is_a_conflict(system) -> None:
     assert result.is_error and json.loads(result.output)["type"] == "conflict"
 
 
-# ---- the session tools -----------------------------------------------------------------------------------------------------------------------
+# ---- the session tools ---------------------------------------------------------------------------
 
 
 def test_message_session_says_where_ids_come_from(tools) -> None:
@@ -133,7 +136,7 @@ def test_get_workspace_session_says_where_to_read_the_state_and_the_park_key(too
     assert "find_sessions" in tail and "list_my_sessions" in tail
 
 
-# ---- round 2 of #917, item 7: the workspace create and delete -----------------------------------------------------------------------------
+# ---- the workspace create and delete -----------------------------------------------------------------------------
 
 
 def test_create_workspace_says_the_row_starts_pending_and_is_usable_at_once(tools) -> None:

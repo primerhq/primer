@@ -1,4 +1,4 @@
-"""The 422 envelope never carries the INPUT of a field that did not validate (review of #645, B2).
+"""The 422 envelope never carries the INPUT of a field that did not validate.
 
 ``_validation_error_handler`` rendered ``exc.errors()`` whole, and pydantic puts the offending input in every error: a ``POST`` or ``PUT`` of an embedding provider with
 ``config.url = "http://svc:<password>@emb.local:badport/v1"`` answered ``errors[0].input`` with the password, and a ``huggingface`` row without a token answered ``input`` = the whole config

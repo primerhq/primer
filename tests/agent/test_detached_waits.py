@@ -346,7 +346,7 @@ async def test_a_call_inside_a_graph_node_still_parks(sp: _FakeStorageProvider) 
 
 @pytest.mark.asyncio
 async def test_a_gated_wait_parks_for_approval_then_detaches_after_it(sp: _FakeStorageProvider) -> None:
-    """Review Focus 5: a converted tool behind an approval gate parks for the
+    """A converted tool behind an approval gate parks for the
     approval first; after the approval the resumed call detaches (the gate
     and the bypass itself are existing machinery; what matters here is the
     resumed call's answer)."""

@@ -1,4 +1,4 @@
-"""Collision-free pgvector table names on a real pgvector (review of knowledge, finding 10; the Postgres lane runs these).
+"""Collision-free pgvector table names on a real pgvector (the Postgres lane runs these).
 
 ``team-notes`` and ``team_notes`` used to share one table (a search of one returned the other's chunks); a dotted id could not be created; and a
 collection made under the old naming must keep its stored table.

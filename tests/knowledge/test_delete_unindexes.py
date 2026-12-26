@@ -1,4 +1,4 @@
-"""Regression pins for terrain bugs 1-3 (spec section 9 required coverage)."""
+"""Regression pins for terrain bugs 1-3."""
 from __future__ import annotations
 
 from unittest.mock import AsyncMock

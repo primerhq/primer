@@ -131,7 +131,7 @@ def test_the_svg_scripts_the_review_found_were_not_judged():
     assert check_html_scripts('<svg><script href="https://evil.example/x.js"></script></svg>') == [loads]
     assert check_html_scripts('<svg><script xlink:href="https://evil.example/x.js"></script></svg>') == [loads]
     # SVG allows self-closing, but the check cannot tell an SVG script from an HTML one, where the slash is ignored and what follows
-    # runs: the URL is still judged, and the tag fails closed (review N1 on #856).
+    # runs: the URL is still judged, and the tag fails closed.
     assert check_html_scripts('<svg><script href="https://evil.example/x.js"/></svg>') == [loads, HIDDEN_ONE_OF_ONE]
 
 
@@ -338,7 +338,7 @@ def test_it_works_under_asyncio_run():
 
 
 async def test_apply_batch_with_the_check_works_inside_a_running_loop():
-    # The problem is a warning, never an error (ruling G8-06): the batch applies and carries the warning.
+    # The problem is a warning, never an error: the batch applies and carries the warning.
     warned = apply_batch(
         CanvasState.empty(), parse_program('root = Column([v])\nv = Html("<script>var = ;</script>")'), limits=Limits(), script_check=check_html_scripts
     )
@@ -492,7 +492,7 @@ def test_the_hidden_script_problem_counts_every_script_tag_in_any_case():
     '<svg><script href="https://unpkg.com/x.js"/></svg>',
 ], ids=["self-closed then bad code", "upper case", "self-closed with a src", "self-closed svg script"])
 def test_a_self_closed_script_tag_fails_closed(html):
-    """Review N1 on #856: a browser ignores the slash of ``<script/>`` in HTML and runs what follows; html.parser read it as an empty
+    """A browser ignores the slash of ``<script/>`` in HTML and runs what follows; html.parser read it as an empty
     script, so the count matched and ``<script/>bad(</script>`` passed. It is not counted as a script found now."""
     problems = check_html_scripts(html)
     assert problems and HIDDEN in problems[-1], problems
@@ -513,7 +513,7 @@ def test_well_formed_scripts_are_not_counted_as_hidden():
 
 
 def test_a_hidden_script_is_a_warning_of_its_html_element():
-    # An early warning for the agent, never a gate (the lead's ruling on audit G8-06):
+    # An early warning for the agent, never a gate:
     # the batch applies, and the frame's CSP is the control that holds the script in the browser.
     r = apply_batch(CanvasState.empty(), parse_program(f'root = Column([v])\nv = Html("""{SVG_TITLE_EXT}""")'), limits=Limits(),
                     script_check=check_html_scripts)

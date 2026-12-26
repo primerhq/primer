@@ -72,8 +72,6 @@ class _ToolWaitExecutor:
         # ToolWaitPark can only ever be raised when the flag is on (run_agent_turn's own routing gate).
         # dispatch.py's TOOL_CALL record-stash/eager-flush is gated on it, so a fake standing in for this scenario
         # must say so too.
-
-
         self._tool_calls_as_claims_enabled = True
 
     async def invoke(self, messages, **kwargs):

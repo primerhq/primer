@@ -1,8 +1,7 @@
 """Characterization: glob, grep and edit results for paths inside the root.
 
 These pin today's observable output (text, order, metadata, bytes written)
-for both backends, so the fixes for W16, W17, W18, W55e, W55f and W55g can
-be shown not to move any result a well-formed call already gets.
+for both backends: what a well-formed call gets.
 """
 
 from __future__ import annotations

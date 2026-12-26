@@ -1,4 +1,5 @@
-"""The setup gate's "LLM provider responds" predicate judges the provider the DEFAULT profile names, not whichever row the storage lists first.
+"""The setup gate's "LLM provider responds" predicate judges the provider the DEFAULT profile names, not whichever row
+the storage lists first.
 
 The probe is monkeypatched so none of these tests needs a network, a real LLM, or Postgres.
 """

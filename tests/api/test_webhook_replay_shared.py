@@ -1,6 +1,7 @@
 """The webhook replay cache is shared across replicas.
 
-The shared store is the cross-replica arbiter: an accepted timestamped signature inserts a row whose id is derived from (trigger id, canonical signature hex), so a second replica's insert of the same key is refused ``replayed``.
+The shared store is the cross-replica arbiter: an accepted timestamped signature inserts a row whose id is derived from
+(trigger id, canonical signature hex), so a second replica's insert of the same key is refused ``replayed``.
 """
 
 from __future__ import annotations

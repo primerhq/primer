@@ -33,7 +33,7 @@ async def _seed(sp) -> None:
         id="sess-busy", workspace_id="ws-1", binding=AgentSessionBinding(agent_id="ag-1"),
         status=SessionStatus.RUNNING, turn_status="running", created_at=_now(),
     ))
-    owner = PrincipalRef(type="user", id="u-adm", display="adm", role="admin", source="local")  # access-control P3: a fire runs as an owner
+    owner = PrincipalRef(type="user", id="u-adm", display="adm", role="admin", source="local")  # A fire runs as an owner
     # ... who must be a real, enabled account when the fire runs (the owner of a trigger or subscription that no longer resolves fires nothing).
     await sp.get_storage(User).create(User(id="u-adm", username="adm", role="admin", created_at=_now()))
     await sp.get_storage(Trigger).create(Trigger(

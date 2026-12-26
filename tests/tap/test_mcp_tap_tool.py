@@ -60,7 +60,7 @@ class _Provider:
         return SystemState()
 
     """Storage provider over in-memory stores, one per model class: the WorkspaceSession store the tests seed, and a
-    Workspace store holding the single public row (access-control P2 T6: the tap guard asks the caller's person's read
+    Workspace store holding the single public row (the tap guard asks the caller's person's read
     on the named workspace, so a person with no level there would answer not-found as an unknown id)."""
 
     def __init__(self) -> None:
@@ -359,8 +359,6 @@ class TestWorkspaceTapTool:
 
 
 class TestTapToolSelectorAndLongPoll:
-    """Part 2 Task 76."""
-
     @pytest.mark.asyncio
     async def test_an_unknown_selector_field_is_a_bad_request_not_a_stuck_cursor(self) -> None:
         provider = _Provider()

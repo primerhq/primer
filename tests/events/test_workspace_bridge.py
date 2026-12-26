@@ -183,7 +183,7 @@ async def test_state_bookkeeping_noise_is_dropped(sp):
 
 
 async def test_workspaces_past_the_first_page_still_stream_and_keep_their_stream(sp):
-    """Core review finding 7: the scan read one page of 200, so an opted-in workspace past it never got a stream (and one that drifted past it
+    """The scan read one page of 200, so an opted-in workspace past it never got a stream (and one that drifted past it
     had its live stream cancelled by the next scan)."""
     workspaces = sp.get_storage(Workspace)
     for i in range(205):
@@ -205,7 +205,7 @@ async def test_workspaces_past_the_first_page_still_stream_and_keep_their_stream
 
 
 async def test_an_events_config_edit_restarts_the_running_stream(sp):
-    """Review 2026-11-23 6.9: a changed ``kinds`` / ``path_prefixes`` was ignored while the stream stayed up."""
+    """A changed ``kinds`` / ``path_prefixes`` was ignored while the stream stayed up."""
     workspaces = sp.get_storage(Workspace)
     await workspaces.create(_workspace("ws-edit", WorkspaceEventsConfig(kinds=["file_changed"])))
     configs: list[WorkspaceEventsConfig] = []

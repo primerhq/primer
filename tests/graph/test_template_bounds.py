@@ -1,4 +1,4 @@
-"""Graph templates render bounded and off the event loop (AG-M23, ruling D8: 10 s, 1 MiB, a repetition bound)."""
+"""Graph templates render bounded and off the event loop (10 s, 1 MiB, a repetition bound)."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ async def test_end_output_template_error_code_is_unchanged() -> None:
     assert (res.error_code, res.error_message) == ("template_error", "'nope' is undefined")
 
 
-# --- AG-M23: the bounds ---
+# --- the bounds ---
 
 
 @pytest.mark.parametrize("template", ["{{ 'x' * 2000000 }}", "{{ ('x' * 200000000) | length }}", "{{ 10 ** 10000000 }}"])

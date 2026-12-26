@@ -100,7 +100,7 @@ async def test_unknown_kind_rejected():
 
 
 # ===========================================================================
-# 01a0518f: storage_provider-backed lookup (replaces reconstruction)
+# The lookup reads the storage provider
 # ===========================================================================
 
 
@@ -365,7 +365,7 @@ async def test_lookup_warns_and_resolves_the_first_on_a_genuine_collision(
 
 
 # ===========================================================================
-# 01a06b82: best-effort ToolApprovalRecord write on the channel path
+# Best-effort ToolApprovalRecord write on the channel path
 # ===========================================================================
 
 
@@ -500,7 +500,7 @@ async def test_tool_approval_response_writes_a_durable_record():
 
 @pytest.mark.asyncio
 async def test_respond_to_second_of_two_concurrent_graph_approvals_writes_the_right_record():
-    """THE second-of-N test for this layer (lead ruling: "the inbox path
+    """THE second-of-N test for this layer ("the inbox path
     can [test it] - test respond-to-second-of-N via handle_response +
     assert its record lands"). The primary gate (call-0) is never touched
     here - responding to call-1 must write a record scoped to call-1's
@@ -608,7 +608,7 @@ async def test_record_write_failure_does_not_block_the_publish(monkeypatch, capl
 
 @pytest.mark.asyncio
 async def test_a_session_lookup_failure_refuses_the_approval_reply_instead_of_publishing(monkeypatch):
-    """Ticket 01a11b64 (a contract change: this used to publish through a broken lookup). Admitting a reply needs the gate's stamped
+    """Admitting a reply needs the gate's stamped
     approver spec; when the session cannot be read it cannot be shown that the gate is unrestricted, so the reply is refused and
     nothing is published (the park cannot be resumed with storage down anyway, and the user can answer again)."""
     from tests.conftest import _FakeStorageProvider

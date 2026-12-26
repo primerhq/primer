@@ -1,4 +1,4 @@
-"""Review 7.5: the remote web-fetch and web-search adapters read a reply to a byte cap instead of buffering it whole."""
+"""The remote web-fetch and web-search adapters read a reply to a byte cap instead of buffering it whole."""
 from __future__ import annotations
 
 import httpx

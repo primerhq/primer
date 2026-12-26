@@ -221,7 +221,7 @@ async def _resume_release_abandoned_then_reclaimed(monkeypatch) -> dict:
         llm_messages=[assistant.model_dump(mode="json")],
     ))
     executor = _RecordingExecutor()
-    # The production shape: the workspace ACCEPTS the TOOL_RESULT record, so the helper that writes it runs to the end (#681 review, B1).
+    # The production shape: the workspace ACCEPTS the TOOL_RESULT record, so the helper that writes it runs to the end.
     monkeypatch.setattr(pool, "_load_workspace_for_persist", lambda _w: _async_return(_RecordWritingWorkspace()))
     monkeypatch.setattr(pool, "_build_agent_executor", lambda _s, _w: _async_return(executor))
 

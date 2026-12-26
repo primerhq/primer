@@ -1,6 +1,7 @@
 """The system CRUD tools carry the guards the REST routers carry.
 
-The system toolset's generic ``create_/update_/delete_<entity>`` tools re-implemented the six verbs with none of the guards. This pins the same behaviour as REST for each: reserved ids, reference blocks on delete, and cache.
+The system toolset's generic ``create_/update_/delete_<entity>`` tools re-implemented the six verbs with none of the
+guards. This pins the same behaviour as REST for each: reserved ids, reference blocks on delete, and cache.
 """
 
 from __future__ import annotations
@@ -217,7 +218,7 @@ class TestReservedIds:
 
     @pytest.mark.asyncio
     async def test_a_missing_default_artifact_provider_cannot_be_created_as_anything_but_db(self, world, tmp_path) -> None:
-        """B2 of the #708 review: with the row missing (a failed seed, a removal outside the API, a restore without it) a create got around the
+        """With the row missing (a failed seed, a removal outside the API, a restore without it) a create got around the
         update rule, and the boot seed, which only creates a missing row, never repaired it. REST answers 422."""
         from primer.api.registries.artifact_storage_registry import DEFAULT_ARTIFACT_PROVIDER_ID
         from primer.model.providers.artifact import ArtifactStorageProviderType

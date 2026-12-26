@@ -241,7 +241,7 @@ async def test_a_protocol_major_mismatch_closes_4400(runtime) -> None:
 
 
 # ---------------------------------------------------------------------------
-# GI-3: a paste into a terminal whose command does not read stdin never blocks the runtime
+# A paste into a terminal whose command does not read stdin never blocks the runtime
 # ---------------------------------------------------------------------------
 
 
@@ -322,7 +322,7 @@ async def test_a_paste_into_a_busy_terminal_never_freezes_the_runtime(tmp_path: 
 
 
 # ---------------------------------------------------------------------------
-# GI-4: the frame limit matches the platform's, and a too-big request fails alone
+# The frame limit matches the platform's, and a too-big request fails alone
 # ---------------------------------------------------------------------------
 
 
@@ -389,7 +389,7 @@ async def test_a_request_over_the_frame_limit_fails_alone(runtime, monkeypatch) 
 
 
 # ---------------------------------------------------------------------------
-# GI-8: the teardown runs however the message loop ends
+# The teardown runs however the message loop ends
 # ---------------------------------------------------------------------------
 
 
@@ -447,7 +447,7 @@ async def test_a_frame_that_is_not_an_object_is_ignored(runtime) -> None:
 
 
 # ---------------------------------------------------------------------------
-# GI-11: a peer that stops answering pings is dropped, and its terminals with it
+# A peer that stops answering pings is dropped, and its terminals with it
 # ---------------------------------------------------------------------------
 
 
@@ -477,7 +477,7 @@ async def test_a_silent_peer_is_dropped_and_its_terminal_freed(tmp_path: Path, m
 
 
 # ---------------------------------------------------------------------------
-# GI-14: pty_open's error paths answer a frame and leak nothing
+# pty_open's error paths answer a frame and leak nothing
 # ---------------------------------------------------------------------------
 
 

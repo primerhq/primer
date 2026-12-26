@@ -1,4 +1,4 @@
-"""The path-addressed document door keeps the tree row it updates and moves like the tree does (review of knowledge, finding 2).
+"""The path-addressed document door keeps the tree row it updates and moves like the tree does.
 
 ``put_document`` / ``PUT /documents?path=`` used to rebuild an existing row from scratch (parent, title and meta lost: it dropped out of the
 tree), gave a new nested path no parent, and a path move changed only ``path`` (slug and parent stale, descendants under the old prefix).

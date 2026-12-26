@@ -409,7 +409,8 @@ async def _wait_subscribed(
 ) -> None:
     """Block until the tap SSE generator has registered its workspace subscriber.
 
-    We poll the router's real subscriber registry (the authoritative signal that ``subscribe`` has run), so every publish is strictly ordered after the subscription.
+    We poll the router's real subscriber registry (the authoritative signal that ``subscribe`` has run), so every
+    publish is strictly ordered after the subscription.
     """
 
     async def _poll() -> None:

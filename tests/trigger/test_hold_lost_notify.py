@@ -107,7 +107,7 @@ async def test_a_lost_notify_is_caught_by_the_row_poll(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Round 1: I3, I4
+# Failed reads, and rows that were idle before the fire
 # ---------------------------------------------------------------------------
 
 

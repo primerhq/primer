@@ -1,7 +1,4 @@
-"""S6 P5 exit gate: chat vocabulary is gone from channel/ and trigger/.
-
-Spec: docs/superpowers/ux-revamp/10-s6-design.md sections 7 and 8.
-"""
+"""Chat vocabulary is gone from channel/ and trigger/."""
 
 from __future__ import annotations
 
@@ -12,9 +9,8 @@ import pytest
 from primer.common.optional import EXTRA_MODULES
 
 REPO = Path(__file__).resolve().parents[2]
-# [CROSSPLAN 2026-08-16, F17, F47] the CHAT claim lane's homes are in
-# scope too: Task 27 deletes it, and the pre-S6 gate could not see the
-# dangling engine_handlers -> chat_dispatcher import.
+# The homes of the removed CHAT claim lane are in scope too, for a dangling
+# engine_handlers -> chat_dispatcher import.
 TREES = [
     REPO / "primer" / "channel",
     REPO / "primer" / "trigger",

@@ -1,4 +1,4 @@
-"""The collaboration section (wiki-first W5, workstream WS-G).
+"""The collaboration section.
 
 Two topics: the dictated file-based coordinator and sub-agents pattern
 (G1, the OQ-1 file shape default: one task-assignment file plus one

@@ -1,8 +1,9 @@
 """A failed tool call's TOOL_RESULT record carries no credential.
 
-``messages.jsonl`` is served whole by ``GET /v1/sessions/{sid}/messages``. A tool's failure text is whatever its exception printed: httpx prints the
-request URL whole (userinfo and ``?api_key=`` included), a child agent's or graph's failure body is interpolated into the parent's tool result, and
-the record writer stored it all raw. The writer now redacts the text of a result that is an ERROR (URL credentials, Bearer and Basic tokens).
+``messages.jsonl`` is served whole by ``GET /v1/sessions/{sid}/messages``. A tool's failure text is whatever its
+exception printed: httpx prints the request URL whole (userinfo and ``?api_key=`` included), a child agent's or graph's
+failure body is interpolated into the parent's tool result, and the record writer stored it all raw. The writer now
+redacts the text of a result that is an ERROR (URL credentials, Bearer and Basic tokens).
 """
 
 from __future__ import annotations

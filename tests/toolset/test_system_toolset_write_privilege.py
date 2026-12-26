@@ -1,6 +1,8 @@
-"""The system ``create_toolset`` / ``update_toolset`` tools: a python toolset is admin-only, and a caller below admin cannot repoint a toolset at a new endpoint while its stored secrets ride along.
+"""The system ``create_toolset`` / ``update_toolset`` tools: a python toolset is admin-only, and a caller below admin
+cannot repoint a toolset at a new endpoint while its stored secrets ride along.
 
-A python toolset's source runs on the server host, so creating or changing one is the same class of power as a stdio MCP toolset. The stored secrets are kept only for the same origin (scheme, host, port) whoever calls.
+A python toolset's source runs on the server host, so creating or changing one is the same class of power as a stdio MCP
+toolset. The stored secrets are kept only for the same origin (scheme, host, port) whoever calls.
 """
 
 from __future__ import annotations
@@ -69,7 +71,7 @@ def _error_type(result) -> str | None:
     return json.loads(result.output).get("type") if result.is_error else None
 
 
-# ---- python toolsets (AUTHZ-01, SSRF-01) ----------------------------------------------------------------------------------------
+# ---- python toolsets (AUTHZ-01, SSRF-01) ---------------------------------------------------------
 
 
 @pytest.mark.parametrize("ctx", [_ctx("user"), None], ids=["user", "no-identity"])
@@ -124,7 +126,7 @@ async def test_an_admin_can_create_and_change_a_python_toolset(toolset_and_stora
     assert "hi" in (await storage.get("ts-py")).config.source
 
 
-# ---- repointing a toolset that holds secrets (SSRF-02, SEC-02) ------------------------------------------------------------------
+# ---- repointing a toolset that holds secrets (SSRF-02, SEC-02) -----------------------------------
 
 
 async def test_a_user_run_cannot_repoint_a_toolset_while_its_headers_ride_along_masked(toolset_and_storage):
@@ -215,7 +217,7 @@ async def test_an_admin_may_change_the_path_of_a_toolset_url_and_keep_its_masked
     assert (stored.url, stored.headers["Authorization"].get_secret_value()) == ("http://mcp.example.com/mcp-v2", SECRET)
 
 
-# ---- an admin converting an MCP toolset into a python one ----------------------------------------------------------------------
+# ---- an admin converting an MCP toolset into a python one ----------------------------------------
 
 
 async def test_an_admin_run_can_convert_an_mcp_toolset_into_a_python_one_and_it_starts_at_the_first_version(toolset_and_storage):

@@ -1,6 +1,7 @@
 """Deleting an agent or a graph that something still uses is refused with 409 ``in_use_by``.
 
-``DELETE /v1/agents/{id}`` answered 204 although a graph node, a live session and a trigger subscription named the agent.
+``DELETE /v1/agents/{id}`` answered 204 although a graph node, a live session and a trigger subscription named the
+agent.
 
 An ENDED session is history, not a user: it never blocks. A graph naming itself is not a blocker for its own delete.
 """
@@ -35,7 +36,7 @@ async def _delete(client, kind: str, entity_id: str):
     return await client.delete(f"/v1/{kind}/{entity_id}")
 
 
-# ---- an agent -------------------------------------------------------------------------------------------------------------------
+# ---- an agent ------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -122,7 +123,7 @@ async def test_a_graph_node_that_is_not_an_agent_node_never_matches(client, app)
     assert r.status_code == 204, r.text
 
 
-# ---- a graph --------------------------------------------------------------------------------------------------------------------
+# ---- a graph -------------------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("blocker", sorted(GRAPH_BLOCKERS))
@@ -170,7 +171,7 @@ async def test_rows_that_name_a_different_graph_do_not_block(client, app) -> Non
     assert r.status_code == 204, r.text
 
 
-# ---- what the existing blocks and the not-yet-existing row still do ------------------------------------------------------------
+# ---- what the existing blocks and the not-yet-existing row still do ------------------------------
 
 
 @pytest.mark.asyncio
@@ -189,7 +190,7 @@ async def test_the_blocking_row_is_not_touched_by_the_refusal(client, app) -> No
     assert session is not None and session.binding.agent_id == "ag-1" and session.status == SessionStatus.WAITING
 
 
-# ---- several blockers at once ---------------------------------------------------------------------------------------------------
+# ---- several blockers at once --------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -207,7 +208,7 @@ async def test_when_everything_blocks_the_answer_names_a_graph_first_then_a_sess
     assert "1 trigger subscription(s) reference 'ag-1' (first: 'sub-1')" in (await _delete(client, "agents", "ag-1")).json()["detail"]
 
 
-# ---- a subscription that is switched off, and a graph row that cannot be read ---------------------------------------------------
+# ---- a subscription that is switched off, and a graph row that cannot be read --------------------
 
 
 @pytest.mark.asyncio

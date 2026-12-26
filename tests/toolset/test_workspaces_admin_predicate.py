@@ -1,6 +1,8 @@
 """The workspaces toolset has ONE rule for "is the caller an admin".
 
-Two predicates had grown in ``primer/toolset/workspaces.py`` and disagreed about callers with no ToolContext. One rule: a run's ``initiated_by`` when there is a ToolContext, the MCP request's actor only when there is NO context at all, and neither means not admin.
+Two predicates had grown in ``primer/toolset/workspaces.py`` and disagreed about callers with no ToolContext. One rule:
+a run's ``initiated_by`` when there is a ToolContext, the MCP request's actor only when there is NO context at all, and
+neither means not admin.
 """
 
 from __future__ import annotations
@@ -90,7 +92,7 @@ async def _hold_an_admin_only_template(toolset) -> None:
     assert not (await _call(toolset, "create_workspace_template", ctx=_ctx("admin"), entity=_PRIVILEGED["files.secret"]))[0]
 
 
-# ---- An admin over MCP may read the runtime's own trees ------------------------------------------------------------------------------
+# ---- An admin over MCP may read the runtime's own trees ------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -157,7 +159,7 @@ async def test_a_trigger_run_of_a_user_is_refused_the_reserved_state_tree(world)
     assert is_error and answer["type"] == "forbidden", answer
 
 
-# ---- An admin over MCP updates and deletes a template that holds admin-only settings ---------------------------------------------------
+# ---- An admin over MCP updates and deletes a template that holds admin-only settings -------------
 
 
 @pytest.mark.asyncio
@@ -205,7 +207,7 @@ async def test_a_non_admin_mcp_caller_cannot_update_or_delete_a_template_that_ho
     assert stored is not None and stored.description == "d"
 
 
-# ---- a ToolContext with no initiator is an unknown caller, not the MCP request's ------------------------------------------------------------
+# ---- a ToolContext with no initiator is an unknown caller, not the MCP request's -----------------
 
 
 @pytest.mark.asyncio

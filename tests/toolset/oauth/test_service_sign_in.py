@@ -86,7 +86,7 @@ def _s256(verifier: str) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
 
 
-# ---- the target and its fingerprint --------------------------------------------------------------------------------------------------------------------------------------
+# ---- the target and its fingerprint --------------------------------------------------------------
 
 
 def test_the_target_of_a_toolset(mock_oauth_mcp):
@@ -113,7 +113,7 @@ def test_the_fingerprint_covers_the_sign_in_settings_and_not_the_secret(mock_oau
     assert config_fingerprint(target_of(make_toolset(mock_oauth_mcp.mcp_url + "/v2", oauth=base))) != fingerprint
 
 
-# ---- starting a browser sign-in ------------------------------------------------------------------------------------------------------------------------------------------
+# ---- starting a browser sign-in ------------------------------------------------------------------
 
 
 async def test_start_returns_an_authorize_url_and_stores_a_pending_sign_in(svc, target, store, mock_oauth_mcp):
@@ -225,7 +225,7 @@ async def test_start_for_a_client_credentials_toolset_is_refused(svc, mock_oauth
         await svc.start_sign_in(target_of(toolset), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
 
 
-# ---- finishing it (Review Focus 3) ---------------------------------------------------------------------------------------------------------------------------------------
+# ---- finishing it --------------------------------------------------------------------------------
 
 
 async def test_complete_stores_encrypted_tokens_and_reports_connected(svc, kb, store, mock_oauth_mcp):
@@ -400,7 +400,7 @@ async def test_reconnect_replaces_the_tokens_and_bumps_the_version(svc, kb, stor
     assert store.unseal(second.refresh_token_enc) != store.unseal(first.refresh_token_enc)
 
 
-# ---- client credentials --------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- client credentials --------------------------------------------------------------------------
 
 
 def _cc_toolset(server, **over):
@@ -441,7 +441,7 @@ async def test_client_credentials_connect_needs_a_client_credentials_toolset(svc
         await svc.connect_client_credentials(target, connected_by="admin")
 
 
-# ---- disconnect ----------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- disconnect ----------------------------------------------------------------------------------
 
 
 async def test_disconnect_revokes_and_deletes(svc, kb, store, mock_oauth_mcp):
@@ -519,7 +519,7 @@ async def test_forget_removes_everything_of_one_toolset(svc, kb, store):
     assert await store.purge_pending("kb", now=NOW + timedelta(days=1)) == 0
 
 
-# ---- the shapes the deleted tests pinned ---------------------------------------------------------------------------------------------------------------------
+# ---- the shapes the deleted tests pinned ---------------------------------------------------------
 
 
 async def test_a_legacy_server_signs_in_and_refreshes_without_a_resource(svc, kb, target, store, mock_oauth_mcp):
@@ -565,7 +565,7 @@ async def test_a_registration_that_issues_a_secret_is_sealed_and_used(svc, kb, t
     assert mock_oauth_mcp.state.revocations == [refresh], "the revocation authenticated with the registered secret"
 
 
-# ---- status --------------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- status --------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("case", ["none", "header", "no_row", "fingerprint", "key", "stored_needs_sign_in", "stored_error", "connected", "expired_no_refresh"])
@@ -627,7 +627,7 @@ def test_redirect_uri(fake_storage_provider, box):
         plain.redirect_uri("kb", request_base_url=None)
 
 
-# ---- nothing secret reaches the log --------------------------------------------------------------------------------------------------------------------------------------
+# ---- nothing secret reaches the log --------------------------------------------------------------
 
 
 async def test_no_token_code_or_verifier_reaches_the_log(caplog, svc, kb, store, mock_oauth_mcp, fake_storage_provider):

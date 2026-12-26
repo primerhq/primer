@@ -36,9 +36,6 @@ def test_rate_windows_survive_a_test_reset():
         webhooks._rate_windows.pop(token, None)
 
 
-# --------------------------------------------------------------------------- W45
-
-
 def test_W45_the_limiter_map_stays_bounded_under_bogus_tokens(monkeypatch):
     _fresh_windows(monkeypatch)
     monkeypatch.setattr(webhooks, "_RATE_LIMIT_MAX_KEYS", 100)

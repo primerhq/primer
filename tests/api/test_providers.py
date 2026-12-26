@@ -406,7 +406,8 @@ class TestToolsetSmoke:
 class TestProbeUrlStringification:
     """``config["url"]`` is typed ``HttpUrl`` on OllamaConfig / the shared ``_HttpApiKeyConfig``.
 
-    Both probes must stringify the url defensively regardless of whether the caller passes a raw request-body dict or a dict derived from a validated config model's dump.
+    Both probes must stringify the url defensively regardless of whether the caller passes a raw request-body dict or a
+    dict derived from a validated config model's dump.
     """
 
     @pytest.mark.asyncio
@@ -481,7 +482,7 @@ class TestProbeUrlStringification:
 
 
 # ===========================================================================
-# Ollama per-model context_length (dogfood round 2)
+# Ollama per-model context_length
 # ===========================================================================
 
 

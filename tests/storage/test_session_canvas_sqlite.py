@@ -1,4 +1,4 @@
-"""The canvas service over the real SQLite backend, the zero-config default (pivot P5, Tasks 6 and 7).
+"""The canvas service over the real SQLite backend, the zero-config default.
 
 The unit tests of the service run over the in-memory fake, whose ``patch_if`` is the pure-Python statement of the real one. This file
 runs the same service over a file database, so what is written (the nested JSON of the elements, the ring of events with their

@@ -631,7 +631,7 @@ async def test_a_workspace_env_value_resolved_at_attach_is_redacted_from_a_later
 ) -> None:
     # The workspace attach resolves the template env secret (config time); a
     # later exec that dumps the environment (no placeholder in the command)
-    # carries the value in its output (review C-1).
+    # carries the value in its output.
     logging.getLogger("primer.agent.tool_manager").addFilter(_URL_SECRET_FILTER)
     try:
         secret = _FakeSecretProvider({"ENV_TOKEN": ENV_VALUE})

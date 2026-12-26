@@ -41,7 +41,7 @@ def _preview(arguments, stamp, **extra):
     return _approval_preview({"name": "t", "arguments": arguments, **extra}, stamp)
 
 
-# ---- the filter: nested paths, transparent lists ------------------------------------------------------------------------------------------------------------
+# ---- the filter: nested paths, transparent lists -------------------------------------------------
 
 
 def test_an_allowed_argument_is_kept_and_every_other_is_withheld_by_name() -> None:
@@ -93,7 +93,7 @@ def test_an_empty_allowlist_withholds_every_value() -> None:
     assert filtered == {"a": "<hidden>", "b": "<hidden>"} and hidden == ["a", "b"]
 
 
-# ---- the line ---------------------------------------------------------------------------------------------------------------------------------------------
+# ---- the line ------------------------------------------------------------------------------------
 
 
 def test_the_line_names_a_withheld_argument_and_marks_the_preview_truncated() -> None:
@@ -168,7 +168,7 @@ def test_the_withheld_names_are_capped_and_scrubbed_like_every_other_name() -> N
     assert "abcdefghijklmnopqrstu" not in str(got["hidden_keys"]) + got["arguments"], "a credential used as a NAME is not drawn"
 
 
-# ---- what the heuristic cannot do: shapeless secrets under harmless names -------------------------------------------------------------------------------------
+# ---- what the heuristic cannot do: shapeless secrets under harmless names ------------------------
 
 
 def _shapeless_secrets() -> dict[str, str]:
@@ -199,7 +199,7 @@ def test_the_scrubber_alone_does_miss_these_which_is_why_the_allowlist_exists() 
     assert len(shown) >= 2, shown
 
 
-# ---- a withheld value is never read -------------------------------------------------------------------------------------------------------------------------
+# ---- a withheld value is never read --------------------------------------------------------------
 
 
 class _Forbidden:
@@ -238,7 +238,7 @@ def test_an_empty_allowlist_reads_nothing() -> None:
     assert got["arguments"] == "a=<hidden>, b=<hidden>"
 
 
-# ---- a row with no stamp takes the default rule by value type ---------------------------------------------------------------------------------------
+# ---- a row with no stamp takes the default rule by value type ------------------------------------
 
 
 def test_the_default_rule_shows_a_boolean_a_number_and_null_and_withholds_text_and_containers() -> None:
@@ -259,7 +259,7 @@ def test_a_boolean_is_shown_as_json_not_as_python() -> None:
     assert _approval_preview({"name": "t", "arguments": {"force": False}}, None)["arguments"] == "force=false"
 
 
-# ---- the stamp is read defensively ------------------------------------------------------------------------------------------------------------------------
+# ---- the stamp is read defensively ---------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -281,7 +281,7 @@ def test_a_stamp_with_more_than_the_cap_of_paths_is_no_stamp() -> None:
     assert _preview_stamp({"preview": {"paths": [f"a{i}" for i in range(65)], "source": "tool"}}) is None
 
 
-# ---- the route --------------------------------------------------------------------------------------------------------------------------------------------
+# ---- the route -----------------------------------------------------------------------------------
 
 
 async def _row(client, sp, sid: str, state: dict) -> dict:
@@ -333,7 +333,7 @@ async def test_the_whole_call_is_still_one_show_all_away_for_the_session_route(c
     assert "correct horse battery staple" in resp.text, "the workspace route returns the original_call whole"
 
 
-# ---- no caller can forget the stamp -------------------------------------------------------------------------------------------------------------------------
+# ---- no caller can forget the stamp --------------------------------------------------------------
 
 
 def test_every_call_of_approval_preview_in_the_api_passes_the_stamp() -> None:
@@ -348,7 +348,7 @@ def test_every_call_of_approval_preview_in_the_api_passes_the_stamp() -> None:
     assert not offenders, "a caller draws a card from the scrubber alone: " + ", ".join(offenders)
 
 
-# ---- review of #641, round 2: the allowlist walk is bounded, and it does not widen what the scrubber hid -----------------------------------------------------------------
+# ---- the allowlist walk is bounded, and it does not widen what the scrubber hid ------------------
 
 
 def _nested(width: int, depth: int):
@@ -439,7 +439,7 @@ def test_a_container_cut_at_fifty_members_says_so_and_marks_the_card_truncated()
     assert top["..."] == "<10 more>" and top_hidden[-1] == "<10 more>", top_hidden
 
 
-# ---- a withheld name sibling means the value beside it is a secret -------------------------------------------------------------------------------------------------
+# ---- a withheld name sibling means the value beside it is a secret -------------------------------
 
 
 def test_an_allowed_value_beside_a_withheld_pair_name_is_withheld_too() -> None:
@@ -486,7 +486,7 @@ def test_a_value_key_with_no_name_beside_it_is_judged_on_its_own() -> None:
     assert "eu-west-1" in got["arguments"], got["arguments"]
 
 
-# ---- a key that is not a path segment is never matched as a nested path -------------------------------------------------------------------------------------------
+# ---- a key that is not a path segment is never matched as a nested path --------------------------
 
 
 def test_a_top_level_key_that_contains_a_dot_does_not_match_a_nested_path() -> None:
@@ -520,7 +520,7 @@ def test_a_key_that_is_not_a_valid_segment_is_withheld_where_a_path_goes_deeper(
     assert hidden, "the card must say something was withheld"
 
 
-# ---- the default rule trusts the schema's NAMES, not the value's shape --------------------------------------------------------------------------------------------
+# ---- the default rule trusts the schema's NAMES, not the value's shape ---------------------------
 
 
 @pytest.mark.parametrize(
@@ -553,7 +553,7 @@ def test_a_declared_allowance_is_not_held_to_the_default_rule() -> None:
     assert "readable" in got["arguments"] and "a longer name than forty" in got["arguments"], got["arguments"]
 
 
-# ---- a withheld value under a secret-looking key prints the scrubber's word --------------------------------------------------------------------------------------------
+# ---- a withheld value under a secret-looking key prints the scrubber's word ----------------------
 
 
 def test_a_withheld_value_under_a_secret_looking_key_is_drawn_as_redacted() -> None:

@@ -1,8 +1,8 @@
 """The REAL problem envelopes the auth gate and the trigger router answer with, for the UI tests that read them.
 
-A FastAPI app with the real ``register_error_handlers``, the real ``require_user`` dependency and the trigger router's own ``_raise_code`` answers through
-``TestClient``, so a test never hand-builds the dict (the #572 review: a hand-built ``extensions.code`` hid that the auth gate puts its code in
-``extensions.error`` and sends no message).
+A FastAPI app with the real ``register_error_handlers``, the real ``require_user`` dependency and the trigger router's
+own ``_raise_code`` answers through ``TestClient``, so a test never hand-builds the dict (a hand-built
+``extensions.code`` hid that the auth gate puts its code in ``extensions.error`` and sends no message).
 """
 
 from __future__ import annotations
@@ -14,8 +14,9 @@ from typing import Any
 def _run(coro: Coroutine[Any, Any, Any]) -> Any:
     """Run ``coro`` to completion from sync code, whether or not this thread already runs an event loop.
 
-    The Playwright journeys call these builders from the sync Playwright API, whose thread runs a loop, and ``asyncio.run`` refuses there (round 3 of
-    #927). With a loop running the coroutine runs on a fresh loop in a worker thread; with none, here.
+    The Playwright journeys call these builders from the sync Playwright API, whose thread runs a loop, and
+    ``asyncio.run`` refuses there. With a loop running the coroutine runs on a fresh loop in a worker thread; with none,
+    here.
     """
     import asyncio
     import concurrent.futures
@@ -132,7 +133,8 @@ def real_fire_bodies() -> dict[str, dict]:
     bodies: dict[str, dict] = {}
     try:
         for name, result in results.items():
-            # The service call's real keywords (the route passes who fires and, from a session, its reach): a stale signature is a TypeError here.
+            # The service call's real keywords (the route passes who fires and, from a session, its reach): a stale
+            # signature is a TypeError here.
             async def answer(*, trigger_id, person, deps, reach=None, _result=result):
                 return _result
 

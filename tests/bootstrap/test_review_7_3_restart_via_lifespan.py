@@ -1,4 +1,4 @@
-"""Review 7.3: the real boot phase must create an extra's default rows on a RESTART.
+"""The real boot phase must create an extra's default rows on a RESTART.
 
 ``run_first_boot_bootstrap`` is what the server lifespan calls; it used to call ``run()`` only while the marker was unset, so the marked path
 of ``BootstrapRunner.run`` was never reached on a restart.

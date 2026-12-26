@@ -7,8 +7,7 @@ handler declares it, and the handler stamps
 spawns inherits the enclosing run's attribution. A caller with no threaded
 identity (the MCP endpoint hands handlers no ``ToolContext``) gets the
 fail-closed ``PrincipalRef.unattributed()`` (an ordinary ``user`` rank),
-never the system principal, which clears every role floor (security
-review A-20).
+never the system principal, which clears every role floor.
 """
 
 from __future__ import annotations

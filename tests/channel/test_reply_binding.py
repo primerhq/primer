@@ -24,7 +24,7 @@ def test_reply_binding_model_defaults_and_roundtrip():
     assert ReplyBinding(channel_id="ch-1").quiet is False
     assert ReplyBinding(channel_id="ch-1").shared_anchor is False
     dumped = ReplyBinding(channel_id="ch-1", anchor="ts-9").model_dump()
-    # shared_anchor is round 2 of #932: True for the workspace's standing binding and an explicit reply_target, whose
+    # shared_anchor is True for the workspace's standing binding and an explicit reply_target, whose
     # thread several sessions post into; False for a session-owned binding.
     assert dumped == {"channel_id": "ch-1", "anchor": "ts-9", "quiet": False, "silent": False, "shared_anchor": False}
     assert ReplyBinding.model_validate(dumped) == ReplyBinding(

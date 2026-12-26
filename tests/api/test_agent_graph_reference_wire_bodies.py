@@ -1,6 +1,7 @@
 """The 409 bodies of the agent and graph reference blocks, pinned byte for byte.
 
-This pins the WHOLE response of each refusal (status, content type and the raw RFC 7807 body, key order included).``GOLDEN`` was taken from the first green run of these exact requests.
+This pins the WHOLE response of each refusal (status, content type and the raw RFC 7807 body, key order
+included). ``GOLDEN`` was taken from the first green run of these exact requests.
 """
 
 from __future__ import annotations

@@ -326,7 +326,7 @@ class _CountingPath(Path):
 
 
 def test_file_records_reads_only_the_bounded_tail(toolset: Any, tmp_path: Path) -> None:
-    """A log file bigger than the cap costs a capped read, and the newest matching line still lands first (review A, Minor 2)."""
+    """A log file bigger than the cap costs a capped read, and the newest matching line still lands first."""
     provider, fixtures = toolset
     dtools = fixtures["tools"]
     cap = dtools._MAX_FILE_SCAN_BYTES
@@ -704,7 +704,7 @@ async def test_error_messages_are_redacted(toolset: Any) -> None:
     assert "[REDACTED]" in result.output
 
 
-# ---- Ruling (i): the primer agent reaches this toolset through system__call_tool ----------------------------------------
+# ---- Ruling (i): the primer agent reaches this toolset through system__call_tool -----------------
 # The diagnostics tools are NOT in the primer agent's own tool list; the run's principal is
 # ranked against the INNER tool's role by the call_tool dispatcher (primer.agent.inner_dispatch).
 

@@ -1,4 +1,4 @@
-"""The system tools refuse a credential field that names a secret the caller may not use (Review Focus 2).
+"""The system tools refuse a credential field that names a secret the caller may not use.
 
 The REST door is pinned in ``tests/api/test_secret_reference_write_surfaces.py``; the tool door answers
 ``type=validation-error`` with the same text (the field path first, then the field and the name) and
