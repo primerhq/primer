@@ -102,7 +102,10 @@ def test_slim_image_extras_are_a_subset_of_live_extras() -> None:
     assert not dead, f"Dockerfile slim default selects dead extras: {dead}"
 
 
-def test_full_image_is_all_extras() -> None:
-    """The -full variant is built with --all-extras, so it tracks pyproject."""
+def test_full_image_is_the_full_extra() -> None:
+    """``full`` is every extra but ``runner``, whose runtime the image's dependency step does not have."""
     compose = (REPO / "docker-compose.yml").read_text(encoding="utf-8")
-    assert "UV_SYNC_EXTRAS: ${UV_SYNC_EXTRAS:---all-extras}" in compose
+    assert "UV_SYNC_EXTRAS: ${UV_SYNC_EXTRAS:---extra full}" in compose
+    with (REPO / "pyproject.toml").open("rb") as fh:
+        (full,) = tomllib.load(fh)["project"]["optional-dependencies"]["full"]
+    assert set(full.removeprefix("primer-ai[").removesuffix("]").split(",")) == _pyproject_extras() - {"runner"}

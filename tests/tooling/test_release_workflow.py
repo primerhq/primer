@@ -57,6 +57,20 @@ def test_publish_release_job_waits_on_pypi_and_images() -> None:
     assert "needs.publish-images.result == 'success'" in condition
 
 
+def test_every_image_variant_is_built_before_the_tag_exists() -> None:
+    """``publish-images`` runs after the tag and the PyPI upload: a variant that only it builds breaks a release half-way."""
+    jobs = _load()["jobs"]
+    scripts = [step.get("run", "") for name in jobs["release"]["needs"] for step in jobs[name]["steps"]]
+    tried = " ".join(" ".join(scripts).replace('"', "").split())
+    published = [
+        step["with"]["build-args"].strip()
+        for step in jobs["publish-images"]["steps"]
+        if "build-args" in step.get("with", {})
+    ]
+    assert len(published) == 2
+    assert [args for args in published if f"--build-arg {args} " not in f"{tried} "] == []
+
+
 def test_publish_release_reads_the_committed_notes_path() -> None:
     job = _load()["jobs"]["publish-release"]
     script = "\n".join(step.get("run", "") for step in job["steps"])
