@@ -234,7 +234,8 @@ export type TranscriptItem =
 // Fold the durable records (in seq order) into the chronological transcript.
 // Tool calls are paired IN PLACE with their results (never orphaned at the
 // end): a tool_result updates the tool item registered under its call id.
-// Consecutive reasoning / assistant_token rows merge into one block.
+// Consecutive reasoning rows merge into one block, and so do assistant_token
+// rows of one turn window: an answer after a closed turn is its own block.
 export function foldTranscriptItems(
   records: CanonicalRecord[],
 ): TranscriptItem[] {
@@ -297,7 +298,7 @@ export function foldTranscriptItems(
         const text = asString(payload.text) ?? "";
         if (!text) break;
         const last = out[out.length - 1];
-        if (last != null && last.kind === "assistant") {
+        if (last?.kind === "assistant" && last.turnNo === windowIndex) {
           out[out.length - 1] = {
             kind: "assistant",
             seq: rec.seq,

@@ -181,6 +181,19 @@ describe("foldTranscriptItems", () => {
     if (items[0]?.kind === "assistant") expect(items[0].text).toBe("Hello");
   });
 
+  it("keeps an answer that follows a finished one as its own block", () => {
+    const items = foldTranscriptItems([
+      rec(1, "assistant_token", { text: "First." }),
+      rec(2, "done", { stop_reason: "stop" }),
+      rec(3, "assistant_token", { text: "Second." }),
+      rec(4, "done", { stop_reason: "stop" }),
+    ]);
+    expect(items).toMatchObject([
+      { kind: "assistant", text: "First.", turnNo: 0 },
+      { kind: "assistant", text: "Second.", turnNo: 1 },
+    ]);
+  });
+
   it("renders a fatal error as a lifecycle divider with plain-language words", () => {
     const items = foldTranscriptItems([
       rec(1, "error", { code: "rate_limit", message: "slow down" }),
