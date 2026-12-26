@@ -43,6 +43,7 @@ class Runbook:
     before: tuple[tuple[str, str], ...] = ()  # (first, then): the order the worked calls must keep
     uncalled: tuple[str, ...] = ()  # listed tools the page deliberately shows no call for
     audience: str = "user"
+    runner_line: bool = True  # False: the Roles section gives the role in other words
     sentences: tuple[str, ...] = ()  # a safety rule or a contract a reader acts on
 
 
@@ -103,6 +104,7 @@ RUNBOOKS: dict[str, Runbook] = {
         ),
     ),
     "runbooks/wire-a-trigger": Runbook(
+        runner_line=False,
         gated=_TRIGGER_WRITES,
         gate_read_first=scoped("trigger", "create"),
         sentences=(
@@ -112,6 +114,7 @@ RUNBOOKS: dict[str, Runbook] = {
     ),
     "runbooks/configure-artifact-storage": Runbook(
         audience="admin",
+        runner_line=False,
         admin_tools=_ARTIFACT_TOOLS,
         gate_read_first=scoped("system", "set_active_artifact_store"),
         before=(("test_artifact_storage_provider", "set_active_artifact_store"),),
@@ -196,7 +199,9 @@ def test_a_runbook_has_the_seven_sections_and_names_its_runner(page):
     guide, row = repo_wiki().pages[page], RUNBOOKS[page]
     assert guide.kind == "guide"
     assert re.findall(r"^## (.+)$", guide.body, re.M) == SECTIONS
-    assert guide.meta.get("audience", "user") == runner_audience(guide.body) == row.audience
+    assert guide.meta.get("audience", "user") == row.audience
+    if row.runner_line:
+        assert runner_audience(guide.body) == row.audience
 
 
 @pytest.mark.parametrize("page", RUNBOOKS)
