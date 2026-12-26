@@ -39,22 +39,6 @@ from tests._support.remote_machine import RUNTIME_TOKEN, runtime_server
 # the port IN THE POD (5959); the stand-in prints the loopback port kubectl picked before the arrow.
 _FORWARDING = "Forwarding from 127.0.0.1:{port} -> 5959"
 
-# A stand-in that prints the port line and STAYS ALIVE (the healthy shape), writing its pid so a test can check it.
-_ALIVE = """
-import os, pathlib, time
-pathlib.Path({pid!r}).write_text(str(os.getpid()))
-print({line!r}, flush=True)
-while True:
-    time.sleep(0.1)
-"""
-
-# A stand-in that ends before the line, with an error on stderr (the "could not reach" shape).
-_ENDS_EARLY = """
-import sys
-sys.stderr.write({err!r})
-raise SystemExit(1)
-"""
-
 
 def _write_kubectl(tmp_path: Path, body: str, *, name: str = "kubectl") -> str:
     """A stand-in kubectl: an executable ``python3`` script whose body prints (or does not) what the real one prints."""

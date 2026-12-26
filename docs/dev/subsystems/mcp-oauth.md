@@ -185,7 +185,7 @@ the separate masked-secret repoint guard. An unchanged save and a refused save k
 the existing sign-in. Every update path applies the one predicate,
 `toolset_checks.oauth_settings_changed`, against the stored row and forgets the
 sign-in, every person's, before it writes the row: the REST update and the system `update_toolset`
-tool in their pre-update hooks (ticket 01a16a36, L4 of the #852 review). Headers and the transport are outside the rule.
+tool in their pre-update hooks. Headers and the transport are outside the rule.
 
 ## 7. Persistence
 

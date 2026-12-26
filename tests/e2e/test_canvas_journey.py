@@ -88,18 +88,6 @@ async def _session(client: httpx.AsyncClient, wid: str, agent_id: str) -> str:
     return r.json()["id"]
 
 
-async def _wait_for_park(client: httpx.AsyncClient, session_id: str, *, timeout_s: float = 120.0) -> dict:
-    """The row once parked."""
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout_s
-    while loop.time() < deadline:
-        r = await client.get(f"/v1/sessions/{session_id}")
-        if r.status_code == 200 and r.json().get("parked_status"):
-            return r.json()
-        await asyncio.sleep(0.5)
-    pytest.fail(f"session {session_id} never parked")
-
-
 async def _wait_for_idle(client: httpx.AsyncClient, session_id: str, *, timeout_s: float = 120.0) -> None:
     """Wait for the first turn to end, so the next click wakes the session instead of queueing."""
     loop = asyncio.get_running_loop()

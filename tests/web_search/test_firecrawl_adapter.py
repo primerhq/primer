@@ -31,11 +31,6 @@ def _mock_client(handler) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
 
-def _ok_response_v1(data: list[dict]) -> httpx.Response:
-    """Retired v1 shape: ``data`` is a bare list."""
-    return httpx.Response(200, json={"success": True, "data": data})
-
-
 def _ok_response(data: list[dict]) -> httpx.Response:
     """v2 shape: ``data`` wraps the hits in ``{"web": [...]}``."""
     return httpx.Response(200, json={"success": True, "data": {"web": data}})

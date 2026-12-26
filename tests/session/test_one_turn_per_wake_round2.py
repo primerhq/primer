@@ -144,7 +144,7 @@ async def test_a_reopen_that_a_pause_overtakes_gives_the_turn_back_and_a_person_
 
         person = await deliver_steer(session_id="ses-b", text="a person", parallelism="queue", human_intent=True, **world.deliver_kwargs())
 
-        assert person.outcome == "woken", "a person typing to a paused session resumes it (01a08c08)"
+        assert person.outcome == "woken", "a person typing to a paused session resumes it"
         row = await _row(world)
         assert (row.status, row.turn_status) == (SessionStatus.RUNNING, "claimable")
 

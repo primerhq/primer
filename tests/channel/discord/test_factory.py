@@ -13,12 +13,11 @@ connection registry and the storage-backed command handlers are faked.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 
 discord = pytest.importorskip("discord")
-from discord import app_commands
 
 from pydantic import SecretStr
 
@@ -104,24 +103,6 @@ def _install(monkeypatch, entry, channel=None):
     return pid, client
 
 
-def _install_tree(monkeypatch, entry, channel=None):
-    pid = _uid()
-    monkeypatch.setattr(
-        discord_factory, "DISCORD_CONNECTIONS", _FakeRegistry(entry))
-    captured: list = []
-    real_cls = app_commands.CommandTree
-
-    def _cap(client, *a, **k):
-        tr = real_cls(client, *a, **k)
-        captured.append(tr)
-        return tr
-
-    monkeypatch.setattr(discord_factory.app_commands, "CommandTree", _cap)
-    client = _client()
-    discord_factory._install_handlers(pid, client, channel or _channel())
-    return pid, client, captured[0]
-
-
 def _message(channel, content="hi", bot=False, mid=42):
     author = SimpleNamespace(bot=bot, id=1, display_name="Dee", name="dee")
     return SimpleNamespace(
@@ -180,8 +161,6 @@ async def test_route_channel_event_normalized_none(monkeypatch):
     msg = _message(SimpleNamespace(id=1))
     assert await discord_factory._route_channel_event(adapter, "p", msg) is False
     router.route_event.assert_not_awaited()
-
-
 
 
 @pytest.mark.asyncio
@@ -247,8 +226,6 @@ async def test_on_message_ignores_bot(monkeypatch):
     adapter.handle_inbound_chat_message.assert_not_awaited()
 
 
-
-
 @pytest.mark.asyncio
 async def test_on_message_toplevel_rule_match_skips(monkeypatch):
     adapter = _mock_adapter()
@@ -302,8 +279,6 @@ async def test_on_message_thread_session_reply(monkeypatch):
     assert adapter._handle_text_reply.await_args.kwargs["text"] == "answer"
     assert cleared == [("777", "t")], "the answered question was not cleared from the thread"
     adapter.handle_inbound_chat_message.assert_not_awaited()
-
-
 
 
 @pytest.mark.asyncio
@@ -386,41 +361,6 @@ async def test_on_interaction_reject_unknown_channel_is_noop(monkeypatch):
     inter = _interaction(custom_id="reject:w:s:t")
     await client.on_interaction(inter)
     inter.response.send_modal.assert_not_awaited()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# --------------------------------------------------------------------------- #
-# agent autocomplete
-# --------------------------------------------------------------------------- #
-def _autocomplete(tree):
-    return tree.get_command("agent")._params["value"].autocomplete
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # --------------------------------------------------------------------------- #
@@ -506,10 +446,6 @@ async def test_on_message_thread_clear_error_swallowed(monkeypatch):
     adapter.handle_inbound_chat_message.assert_not_awaited()
 
 
-
-
-
-
 def test_install_handlers_tree_failure_is_safe(monkeypatch):
     pid = _uid()
     monkeypatch.setattr(
@@ -522,8 +458,6 @@ def test_install_handlers_tree_failure_is_safe(monkeypatch):
     client = _client()
     discord_factory._install_handlers(pid, client, _channel())  # must not raise
     assert hasattr(client, "on_message")  # handlers bound before tree creation
-
-
 
 
 # --------------------------------------------------------------------------- #

@@ -163,7 +163,7 @@ async def test_mcp_service_drives_a_session_end_to_end(
                 assert "PONG" in content, (
                     "MCP-created session never produced its reply in the "
                     "transcript (get_workspace_session's on-disk mirror "
-                    "does not reflect a clean-stop rest, see 01a0518a; the "
+                    "does not reflect a clean-stop rest; the "
                     "transcript is the reliable cross-process signal)"
                 )
 

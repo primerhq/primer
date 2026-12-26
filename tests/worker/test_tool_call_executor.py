@@ -20,7 +20,6 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from pydantic import BaseModel
 
 from primer.model.access import Access
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
@@ -115,33 +114,6 @@ class FakeToolset(ToolsetProvider):
         if tool_name == "boom":
             raise RuntimeError("the boom tool failed")
         return ToolCallResult(output=f"ok-from-{tool_name}", is_error=False)
-
-
-class _WorkspaceProbeArgs(BaseModel):
-    n: int
-
-
-class FakeWorkspaceTool:
-    id = "probe"
-    description = "workspace probe"
-    examples: list = []
-    requires_workspace_context = True
-    read_only = False
-    interruptible = True
-    preview_args = None
-
-    def __init__(self) -> None:
-        self.calls: list[int] = []
-
-    def parameters(self):
-        return _WorkspaceProbeArgs
-
-    async def execute(self, args, ctx):
-        del ctx
-        from primer.workspace.tool import ToolResult
-
-        self.calls.append(args.n)
-        return ToolResult(output=f"workspace-ok-{args.n}")
 
 
 class FakeAgentSession:

@@ -7,9 +7,8 @@ unreachable from a docker/podman-compose container (e.g. the :8765
 ui-bringup.sh stack) sitting in its own network namespace. This script
 runs the SAME app standalone, bound to 0.0.0.0 by default, with the
 reusable slow_turn_with_mid_stream_tool_call() scenario pre-registered -
-the shape 01a04d64-b4ba's live diagnosis needed (a real, 10-20s,
-multi-round-trip turn with a tool call in the middle) and had no way to
-get without a real, rate-limited, sometimes-unreachable provider.
+a 10-20s turn of several round trips with a tool call in the middle, which
+otherwise needs a real provider.
 
 Usage:
     uv run python scripts/e2e/run_mock_llm.py [--port 8899] [--host 0.0.0.0]
@@ -23,7 +22,7 @@ Then register a REAL llm_providers row against it from the target stack:
 
 Bind an agent's model to that provider/model pair and start a real
 session turn - turn_status will read "running" for the whole ~15s
-window (01a04d91-a7a0's fix), with a genuine mid-turn tool call.
+window, with a genuine mid-turn tool call.
 """
 
 from __future__ import annotations

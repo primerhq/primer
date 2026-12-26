@@ -94,9 +94,5 @@ def _live_tools() -> dict[tuple[str, str], Tool]:
     return seen
 
 
-def real_tool(toolset_id: str, tool_id: str) -> Tool:
-    return _live_tools()[(toolset_id, tool_id)]
-
-
 def real_entries() -> list[StandInEntry]:
     return [entry_from_tool(tool) for _, tool in sorted(_live_tools().items())]
