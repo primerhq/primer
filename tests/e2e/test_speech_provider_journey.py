@@ -1,9 +1,4 @@
-"""Speech round trip against a live server with a stub provider.
-
-The stub speaks the OpenAI audio shape on localhost, so the journey
-exercises the real routers, registries and adapters end to end without
-depending on a GPU box being reachable from CI.
-"""
+"""Speech round trip through the real routers against a stub provider speaking the OpenAI audio shape on localhost."""
 
 from __future__ import annotations
 
@@ -44,11 +39,8 @@ def _stub_app() -> FastAPI:
         assert body["response_format"] == "mp3"
 
         async def _chunks():
-            # Big enough that each chunk is its own delivery. At four
-            # bytes a chunk the whole 12-byte body coalesces into one
-            # TCP segment, so a streaming proxy and a buffering one look
-            # identical from the client and the test could not tell them
-            # apart whichever way it asserted.
+            # Each chunk must be its own delivery: small chunks coalesce into one TCP segment and hide a buffering
+            # proxy.
             for index in range(3):
                 await asyncio.sleep(0.05)
                 yield b"ID3" + bytes([index]) + b"\0" * _CHUNK_BYTES
@@ -103,23 +95,9 @@ async def test_transcription_round_trip(client, api_prefix, stub_provider) -> No
 async def test_speech_round_trips_and_declares_no_buffering(
     client, api_prefix, stub_provider
 ) -> None:
-    """The synthesis round trip, and the header that keeps it unbuffered.
+    """The synthesis round trip keeps every byte, and the response tells intermediaries not to buffer it.
 
-    This test used to time the delivery and assert the first byte beat
-    the full synthesis. It never could, in either form tried: the
-    original 140 ms budget raced a 150 ms synthesis, and measuring the
-    first-to-last gap instead showed the whole body arriving in a single
-    read even at 64 KiB a chunk. What it was really measuring is whether
-    the transport in front of the server coalesces, not whether the
-    application streams.
-
-    The application property is pinned where it is deterministic, in
-    ``tests/api/test_audio_speech.py::
-    test_the_pump_yields_chunks_as_they_arrive``, which fails outright
-    if the endpoint ever collects the chunks and yields the join. Left
-    here: that the round trip works end to end, that the bytes are
-    whole, and that the response still tells intermediaries not to
-    buffer it.
+    Chunk timing is not asserted: the transport may coalesce.
     """
     await client.post(
         f"{api_prefix}/tts_providers",
@@ -146,7 +124,7 @@ async def test_speech_round_trips_and_declares_no_buffering(
             body += chunk
 
     assert body.startswith(b"ID3")
-    # Every chunk the stub produced, in order and unmangled.
+    # Every chunk, in order and unchanged.
     assert len(body) == 3 * (4 + _CHUNK_BYTES), len(body)
     for index in range(3):
         at = index * (4 + _CHUNK_BYTES)
@@ -164,12 +142,7 @@ async def test_capabilities_reports_both_families(client, api_prefix, stub_provi
 async def test_a_partial_draft_is_tested_from_its_connection_fields(
     client, api_prefix, stub_provider
 ) -> None:
-    """What the Register overlay's "Next" posts: the endpoint and nothing else.
-
-    No id, no default model or voice, no limits. The real routers probe the
-    stub over a real socket and list what it serves (platform revamp plan 02,
-    task 5). Nothing is stored by testing.
-    """
+    """The Register overlay's Next posts only the endpoint; the routers probe the stub and nothing is stored."""
     asr = await client.post(
         f"{api_prefix}/stt_providers/_test", json={"config": {"url": stub_provider}},
     )
@@ -182,7 +155,7 @@ async def test_a_partial_draft_is_tested_from_its_connection_fields(
     assert tts.status_code == 200, tts.text
     assert tts.json() == {"ok": True, "voices": ["stub_voice"]}
 
-    # No endpoint yet: the answer names the one missing field and nothing is probed.
+    # With no endpoint the answer names the missing field and probes nothing.
     bare = await client.post(f"{api_prefix}/stt_providers/_test", json={"config": {}})
     assert bare.status_code == 200, bare.text
     assert bare.json()["ok"] is False

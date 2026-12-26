@@ -1,42 +1,8 @@
-"""Journey: a soft-compaction edit INSIDE the turn that made it (compaction
-anchors task 1, the current-turn half of the e2e coverage).
-
-A scripted agent with ``soft_compaction`` on and a 32,768 context (the 8,192
-output reserve is ``min(8192, 32768 // 2)``, so the usable budget is 24,576).
-The soft trigger sits at 0.3, i.e. 7,372 estimated tokens; the hard trigger
-keeps its default 0.9, i.e. 22,118. The fixed part of the prompt (the
-workspace system prompt plus the offered tools) is about 5,000 tokens.
-
-The turn reads a 20,000-character file and, in the SAME turn, deletes its own
-read call and its own big result. The seeded instruction took anchor 0, so N
-(the stream length at the turn's start) is 1: the first call goes out under
-the soft line with no note, and the call AFTER the read shows the read call
-at [#1] and the result at [#N+1] = [#2], the two numbers the call showed -
-over the soft line now, so the warning note is the trailing user message.
-The script keys the delete on the result's content (the only tool message in
-the request) and answers with ``ctx__delete`` on those two numbers.
-
-The call after the delete carries neither the read call nor the result (both
-hidden in the same turn) and is back under the soft line, so no note; it shows
-the delete's own round at [#3] (the call) and [#4] (the answer), and answers.
-After the turn the session log holds, in order: the read call, the result,
-ONE ``history_edit`` record (op delete, anchors 1 and 2), the delete call,
-the delete answer, and the turn's final text - the record rides the turn's
-commit, before the first message numbered at or after the moment the delete
-was made. The deleted messages are still in the raw log (append-only) and no
-compaction marker was written.
-
-A steer starts the second turn at anchor 6 (the record takes no number of its
-own). Its first call hides the deleted pair and shows the later messages with
-the numbers the first turn showed: the delete round still at [#3] and [#4],
-the final text at [#5], the steer at [#6] - and it is under the soft line, so
-no note.
-
-The note is a trailing USER message and the mock's predicates see the whole
-request, not the current turn, so every rule keys off content the mock can
-see (the result's JSON, the delete's "deleted #" answer, the steer) - never
-an anchor prefix the change under test moves.
-"""
+"""A soft-compaction edit inside the turn that made it. A 32,768 context gives a usable budget of 24,576: soft trigger
+(0.3) 7,372 estimated tokens, hard (0.9) 22,118, fixed prompt about 5,000. The agent reads a 20,000-character file and
+deletes its own read call and result ([#1], [#2]; the instruction has anchor 0), so the warning note goes and the
+delete's round shows at [#3], [#4]. The log keeps them, with one ``history_edit`` record. The note is a trailing user
+message, so every mock rule keys on content, never an anchor prefix."""
 
 from __future__ import annotations
 
@@ -51,11 +17,8 @@ from tests._support.runs import (
     wait_completed,
 )
 
-# 20,000 chars: about 5,000 tokens as a tool result. With the fixed part (about
-# 5,000 tokens) the first call is under the soft line (7,372) and the call
-# after the read is over it and far under the hard trigger (22,118), so no
-# automatic compaction can run. Sized from a real run against the live e2e
-# server (the note's "used" figure is the guard's exact estimate).
+# 20,000 chars is about 5,000 tokens: the call after the read is over the soft line (7,372) and far under the
+# hard one (22,118), so no automatic compaction runs. Sized from a real run.
 _BLOB = "filler-" + "z" * 19_993
 _INSTRUCTIONS = "read big.txt and answer when done"
 _STEER = (
@@ -66,8 +29,8 @@ _STEER = (
 )
 _FINAL = f"the file is {len(_BLOB)} characters"
 _STEER_FINAL = f"{len(_BLOB)} characters"
-_CTX_DELETE_ANSWER = "deleted #"  # the guard's delete answer starts with "deleted #<anchors>"
-# The soft note's marker line (its first line): it reads as the runtime's.
+_CTX_DELETE_ANSWER = "deleted #"  # the delete answers "deleted #<anchors>"
+# The note's first line marks it as the runtime's.
 _NOTE_MARKER = (
     "This note is from the runtime, not the user: it is not a request to reply to."
 )
@@ -129,9 +92,7 @@ def _tool_message(request: dict, needle: str) -> dict | None:
 
 
 def _log_line_text(item: dict) -> str:
-    # Inputs (the seeded instruction, a steer) persist as user_input RECORDS
-    # (the text in the payload); the turn's own messages persist as Message
-    # lines (a part's text or the tool result's output).
+    # Instructions and steers persist as user_input records, the turn's own messages as Message lines.
     if "kind" in item:
         return str(item.get("payload", {}).get("text", ""))
     return "".join(
@@ -155,16 +116,11 @@ async def test_the_soft_compaction_same_turn_journey(
     )
     assert put.status_code == 204, put.text
 
-    # Rules in the order they must match (the mock's predicates see the whole
-    # request, not the current turn):
-    #   the steer's call (turn 2): last tool result is the delete's answer AND
-    #       the last user message is the steer                          -> size
-    #   the call after the delete (turn 1, same turn): last tool result
-    #       is the delete's answer                                      -> answer
-    #   the call after the read (turn 1, same turn): last tool result is
-    #       the big result                                              -> delete
-    #       [1, 2] - the two numbers THAT CALL showed (N = 1)
-    #   the first call (no tool result yet)                             -> read
+    # Rule order matters, since the predicates see the whole request:
+    #   turn 2: the delete's answer, and the steer is the last user message -> size
+    #   after the delete: the delete's answer                               -> answer
+    #   after the read: the big result                                      -> delete [1, 2]
+    #   first call: no tool result                                          -> read
     rules = [
         Rule(
             when_last_tool_result_contains=_CTX_DELETE_ANSWER,
@@ -222,16 +178,11 @@ async def test_the_soft_compaction_same_turn_journey(
             f"call {i} is missing the ctx__ tools: {_tool_names(request)}"
         )
 
-    # Call A (turn 1, first call): under the soft line, no note, nothing big
-    # yet, and the seeded instruction already carries anchor 0 (N = 1 when
-    # the turn starts).
+    # Call A, turn 1: under the soft line, no note; the instruction has anchor 0.
     assert not _has_note(reqs[0]) and not _has_blob(reqs[0])
     assert _first_user(reqs[0]).startswith("[#0] "), "the instruction is the log's first message"
 
-    # Call B (turn 1, the call after the read): the turn's OWN round is
-    # anchored from the call it appears in - the read call at [#1] and the
-    # result at [#N+1] = [#2] - and the prompt is now over the soft line, so
-    # the note is the LAST message of the request.
+    # Call B, after the read: the round shows at [#1] and [#2], and the note is last (over the soft line).
     assert _has_blob(reqs[1]), "the big result is in the turn's own prompt"
     last = reqs[1]["messages"][-1]
     assert last.get("role") == "user" and _NOTE_MARKER in _content(last), (
@@ -245,10 +196,7 @@ async def test_the_soft_compaction_same_turn_journey(
         "the result is anchored at [#N+1] in its own turn"
     )
 
-    # Call C (turn 1, the call after the delete, same turn): neither the read
-    # call nor the result is carried (both hidden in the same turn), the
-    # prompt is back under the soft line, so no note, and the delete's own
-    # round shows at [#3] and [#4].
+    # Call C, after the delete: both are hidden, no note, the delete's round at [#3] and [#4].
     assert not _has_blob(reqs[2]) and not _has_read_call(reqs[2]), (
         "the delete's own round replaced the deleted pair in the prompt"
     )
@@ -261,10 +209,7 @@ async def test_the_soft_compaction_same_turn_journey(
         "the delete's answer is anchored at #4 in its own turn"
     )
 
-    # Call D (turn 2, the steer's first call): the deleted pair is hidden,
-    # the later messages keep the numbers the first turn showed (the delete
-    # round at [#3] and [#4], the final text at [#5]), the steer is at [#6],
-    # and the prompt is under the soft line, so no note.
+    # Call D, the steer's turn: the pair stays hidden, numbers unchanged, steer at [#6], no note.
     assert not _has_blob(reqs[3]) and not _has_note(reqs[3])
     answer_d = _tool_message(reqs[3], _CTX_DELETE_ANSWER)
     assert answer_d is not None and _content(answer_d).startswith("[#4] "), (
@@ -279,10 +224,7 @@ async def test_the_soft_compaction_same_turn_journey(
         for m in reqs[3]["messages"] if m.get("role") == "user"
     ), "the steer is the next stream number, the record takes none"
 
-    # The log: in order, the read call, the result, ONE history_edit record,
-    # the delete call, the delete answer, the final text, and the steer -
-    # the record rides the turn's commit, before the first message numbered
-    # at or after the moment the delete was made.
+    # The log, in order: read call, result, one history_edit record, delete call, its answer, final text, steer.
     items = (await client.get(
         f"/v1/sessions/{session_id}/messages", params={"limit": 1000},
     )).json()["items"]

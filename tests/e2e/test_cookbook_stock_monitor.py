@@ -1,37 +1,6 @@
-"""Cookbook recipe #4 regression: scheduled stock-news monitor.
-
-Pins the AUTOMATABLE core of the stock-monitor recipe and, crucially, guards
-the trigger-fired fresh-session execution path that was silently broken: a
-``scheduled`` trigger with an ``agent_fresh_session`` subscription, fired via
-``POST /v1/triggers/{id}/fire_now``, must spin up a brand-new agent session
-that ACTUALLY RUNS TO TERMINAL (allocates its on-disk slot, claims, executes
-the agent turn) -- not a row that silently flips to ``ended`` with no
-transcript.
-
-Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/scheduled-stock-monitor.md
-
-The recipe's "judge material news, then alert" behaviour is scripted with the
-deterministic mock LLM:
-
-  * material path -- the agent judges the news material and calls
-    ``misc__inform_user`` ONCE with a one-line alert, then stops; and
-  * silent path -- the agent judges nothing material and ends WITHOUT calling
-    ``inform_user`` (no noise on slow news days).
-
-HERMETIC delivery assertion: with no channel bound to the workspace the
-``inform_user`` call degrades to ``delivered_to: 0`` but the ``tool_call`` is
-still RECORDED in the on-disk transcript, so we assert on the transcript's
-``misc__inform_user`` tool_call (+ its ``message`` arg) rather than a live
-channel post. The recipe's live ``delivered_to: 1`` Discord round-trip is the
-manual coverage for the channel transport and is out of scope here.
-
-The web-search leg of the recipe (``web__web_search``) is folded into the
-instruction text so the test stays hermetic (no real web dependency); the
-judgement + alert behaviour the recipe is about is fully exercised.
-
-Run with:
-    PRIMER_RUN_E2E=1 uv run pytest tests/e2e/test_cookbook_stock_monitor.py -n0 -q
-"""
+"""Cookbook "scheduled stock monitor": a scheduled trigger's fresh agent session must actually RUN to its end, with a
+transcript, not be flipped to ``ended`` without one. Material news calls ``misc__inform_user`` once; no channel is
+bound (``delivered_to: 0``), so the recorded call is what is checked. No network: the search is in the instruction."""
 from __future__ import annotations
 
 import asyncio
@@ -57,14 +26,8 @@ _ALERT_MESSAGE = (
 )
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 async def _create_scheduled_trigger(client, *, slug: str) -> dict:
-    """A scheduled trigger fixed far in the future so the scheduler never
-    fires it on its own; the test drives it via fire_now."""
+    """Scheduled far in the future: only fire_now drives it."""
     r = await client.post(
         "/v1/triggers",
         json={
@@ -102,7 +65,7 @@ async def _create_agent_fresh_sub(
 
 
 def _tool_calls(transcript: str) -> list[dict]:
-    """Return every assistant tool_call part recorded in the transcript."""
+    """Every assistant tool_call in the transcript."""
     calls: list[dict] = []
     for line in transcript.splitlines():
         line = line.strip()
@@ -121,7 +84,7 @@ def _tool_calls(transcript: str) -> list[dict]:
 
 
 def _inform_user_messages(transcript: str) -> list[str]:
-    """Extract the ``message`` arg of every misc__inform_user tool_call."""
+    """The ``message`` of every misc__inform_user call."""
     out: list[str] = []
     for part in _tool_calls(transcript):
         name = part.get("tool_name") or part.get("name") or ""
@@ -141,8 +104,7 @@ def _inform_user_messages(transcript: str) -> list[str]:
 async def _fire_and_wait(
     client, trigger_id: str, workspace_id: str, tmp_path,
 ) -> tuple[dict, str]:
-    """fire_now the trigger, resolve the dispatched session, poll to terminal,
-    and return (final_session, transcript_text)."""
+    """fire_now, resolve the session, poll to its end; returns (row, transcript)."""
     r = await client.post(f"/v1/triggers/{trigger_id}/fire_now", json={})
     assert r.status_code == 200, r.text
     fire = r.json()
@@ -151,9 +113,7 @@ async def _fire_and_wait(
     assert sid is not None, f"fire_now did not dispatch a session: {fire}"
 
     final = await wait_terminal(client, sid, timeout_s=120)
-    # The regression guard: a trigger-fired fresh session must RUN, not
-    # silently strand. Before the slot-allocation fix it ended with no
-    # transcript; now it completes the agent turn.
+    # A trigger-fired session must run and leave a transcript.
     assert final.get("status") == "ended", final
     assert final.get("ended_reason") == "completed", (
         f"trigger-fired session did not run to completion (the slot-allocation "
@@ -168,24 +128,16 @@ async def _fire_and_wait(
     return final, msgs.read_text(encoding="utf-8")
 
 
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
-
-
 @smk("SMK-COOKBOOK-04")
 async def test_monitor_alerts_on_material_news(
     authed_client, mock_llm, unique_suffix, tmp_path,
 ):
-    """Material news -> the scheduled trigger fires a fresh session that RUNS
-    to terminal, the agent judges it material, and an inform_user alert
-    tool_call is recorded in the transcript."""
+    """Material news: the fired session runs and records an inform_user alert."""
     registry, base_url = mock_llm
     sfx = f"stk-mat-{unique_suffix}"
     cleanup: list[str] = []
     try:
-        # Scripted monitor: no prior tool result -> alert (material);
-        # after the inform_user result comes back -> a terse closing line.
+        # No tool result -> alert; after it -> a closing line.
         agent = await make_scripted_agent(
             authed_client, registry, base_url, suffix=sfx,
             scenario=f"scripted:{sfx}",
@@ -224,7 +176,7 @@ async def test_monitor_alerts_on_material_news(
             authed_client, trigger["id"], wid, tmp_path,
         )
 
-        # The agent judged material and recorded the inform_user alert.
+        # The alert was recorded.
         msgs = _inform_user_messages(transcript)
         assert msgs, (
             f"material path did not record a misc__inform_user tool_call: "
@@ -242,15 +194,12 @@ async def test_monitor_alerts_on_material_news(
 async def test_monitor_silent_on_no_news(
     authed_client, mock_llm, unique_suffix, tmp_path,
 ):
-    """No material news -> the fired session still RUNS to terminal, but the
-    agent stays silent (NO inform_user tool_call) -- the filtering the recipe
-    is about."""
+    """No material news: the session still runs, with no inform_user call."""
     registry, base_url = mock_llm
     sfx = f"stk-sil-{unique_suffix}"
     cleanup: list[str] = []
     try:
-        # Scripted monitor: judges nothing material -> a plain text reply, no
-        # tool call at all.
+        # Plain text, no tool call.
         agent = await make_scripted_agent(
             authed_client, registry, base_url, suffix=sfx,
             scenario=f"scripted:{sfx}",

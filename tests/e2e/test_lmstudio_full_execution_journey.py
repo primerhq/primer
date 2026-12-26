@@ -1,27 +1,7 @@
-"""E2E: LM-Studio-driven full agent-execution journey.
+"""A full real-LLM run: seed, start a session, a worker claims it, the model answers, ``.state`` commits.
 
-Third post-pivot user-journey on the API surface. This test exercises
-**the full real-LLM execution path**:
-
-  seed → POST session (auto_start=True) → worker claims → LLM responds
-  → turn completes → .state commits → terminal status
-
-LM Studio is the LLM backend. The test is gated on LM Studio
-reachability via a TCP probe: `pytest.skip`s soft when the host is
-unreachable.
-
-Subsystems exercised (none of the other journeys touch ALL of these):
-
-  1. providers + workspace + agent + session seeding
-  2. **real LLM dispatch** via the configured openresponses adapter
-  3. **worker pool** actually claiming the session + running a turn
-  4. **scheduler** transitioning the row through CREATED → RUNNING → ENDED
-  5. **workspace state repo** (`.state/sessions/<sid>/messages.jsonl`
-     + git commits on every turn) — surfaced via `GET /log`
-  6. agent thread persistence (turn_no, last_turn_at, last_worker_id)
-
-This test pins the OBSERVABLE OUTPUT of a turn: .state commits, turn
-counter, worker id.
+LM Studio is the model, so the test skips when it is unreachable. It checks what a turn leaves behind: state
+commits, the turn counter and the worker id.
 """
 
 from __future__ import annotations
@@ -43,10 +23,6 @@ from tests._support.e2e_bodies import (
 )
 
 
-# ---------------------------------------------------------------------------
-# LM Studio reachability gate
-# ---------------------------------------------------------------------------
-
 _parsed = urlparse(_LM_STUDIO_URL)
 _LM_STUDIO_HOST = _parsed.hostname or "localhost"
 _LM_STUDIO_PORT = _parsed.port or 8080
@@ -55,7 +31,7 @@ _LM_STUDIO_PORT = _parsed.port or 8080
 def _lmstudio_tcp_reachable(
     host: str = _LM_STUDIO_HOST, port: int = _LM_STUDIO_PORT
 ) -> bool:
-    """Cheap TCP-handshake probe. Returns True if the port is listening."""
+    """True when the port accepts a TCP connection."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.settimeout(0.5)
     try:
@@ -68,7 +44,7 @@ def _lmstudio_tcp_reachable(
 
 
 def _discover_chat_model() -> str | None:
-    """Return the id of the first non-embedding model loaded in LM Studio."""
+    """The first non-embedding model LM Studio has loaded."""
     if not _LM_STUDIO_API_KEY:
         return None
     if not _lmstudio_tcp_reachable():
@@ -104,11 +80,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-# ---------------------------------------------------------------------------
-# Seed helpers
-# ---------------------------------------------------------------------------
-
-
 def _agent_body(entity_id: str, *, provider_id: str, model_id: str) -> dict:
     return {
         "id": entity_id,
@@ -125,13 +96,7 @@ async def _wait_for_terminal(
     timeout_s: float = 90.0,
     interval_s: float = 0.5,
 ) -> dict:
-    """Poll session until the turn cleanly finishes OR timeout.
-
-    01a0518a: a plain interactive agent session's clean stop now rests
-    it WAITING (session_state="parked") instead of ending it - accept
-    either shape rather than only status=="ended" (which would never
-    arrive here and silently skip this test every run - see the
-    soft-skip check below)."""
+    """Poll until the turn finishes: an agent session's clean stop rests parked, not ended."""
     iters = max(1, int(timeout_s / interval_s))
     last: dict = {}
     for _ in range(iters):
@@ -144,30 +109,12 @@ async def _wait_for_terminal(
     return last
 
 
-# ---------------------------------------------------------------------------
-# Test
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_lmstudio_full_execution_journey_produces_observable_artifacts(
     client: httpx.AsyncClient, unique_suffix: str, tmp_path: Path,
 ) -> None:
-    """End-to-end LM-Studio journey:
-
-    Seed the full ladder → create session with auto_start=true + a
-    one-shot instruction → wait for terminal status → assert that
-    REAL execution artifacts exist:
-
-      * session.turn_no >= 1            (worker ran ≥1 turn)
-      * session.last_worker_id is set   (worker claimed the row)
-      * session.last_turn_at is set     (turn completed)
-      * workspace /log has ≥1 commit    (.state repo updated by turn)
-
-    The LLM's output text is NOT asserted — its content depends on
-    the model loaded in LM Studio and is non-deterministic. What we
-    pin is the SHAPE of execution: that the worker actually claimed,
-    ran, and committed state.
+    """After a one-shot session: turn_no >= 1, last_worker_id and last_turn_at set, and a commit in the workspace
+    log. The model's text is not checked.
     """
     suffix = unique_suffix
     assert _MODEL_ID is not None  # guarded by pytestmark.skipif
@@ -180,7 +127,6 @@ async def test_lmstudio_full_execution_journey_produces_observable_artifacts(
     session_id: str | None = None
 
     try:
-        # ----- seed providers + workspace + agent -----
         r = await seed_llm_provider(client, _llm_provider_body(llm_id, _MODEL_ID),
         )
         assert r.status_code == 201, r.text
@@ -212,7 +158,6 @@ async def test_lmstudio_full_execution_journey_produces_observable_artifacts(
         assert r.status_code == 201, r.text
         workspace_id = r.json()["id"]
 
-        # ----- create session with auto_start=True + short instruction -----
         sess = await client.post(
             f"/v1/workspaces/{workspace_id}/sessions",
             json={
@@ -227,15 +172,11 @@ async def test_lmstudio_full_execution_journey_produces_observable_artifacts(
         assert sess.status_code == 201, sess.text
         session_id = sess.json()["id"]
 
-        # ----- wait for terminal -----
         final = await _wait_for_terminal(
             client, session_id=session_id, timeout_s=90.0,
         )
 
-        # Soft-skip if the worker pool / LLM didn't converge in time.
-        # This avoids flaky-CI failure when LM Studio is loaded but
-        # slow (large model, cold start). Real bug should land via
-        # /v1/health worker pool capacity or other observability.
+        # A loaded but slow LM Studio (a large model, a cold start) skips rather than fails.
         if final.get("session_state") != "parked":
             pytest.skip(
                 f"session did not complete its turn in 90s: "
@@ -244,7 +185,6 @@ async def test_lmstudio_full_execution_journey_produces_observable_artifacts(
                 f"LM Studio likely cold-loading"
             )
 
-        # ----- assert observable execution artifacts -----
         assert final.get("turn_no", 0) >= 1, (
             f"turn_no should be >=1 after a completed turn; "
             f"got session row: {final!r}"
@@ -256,9 +196,6 @@ async def test_lmstudio_full_execution_journey_produces_observable_artifacts(
             f"last_turn_at must be set after a turn; got: {final!r}"
         )
 
-        # ----- assert workspace .state was updated -----
-        # The agent runtime commits messages.jsonl per turn — at least
-        # one commit should be visible in the workspace /log endpoint.
         log = await client.get(
             f"/v1/workspaces/{workspace_id}/log?limit=50"
         )
@@ -269,8 +206,7 @@ async def test_lmstudio_full_execution_journey_produces_observable_artifacts(
             f"got: {log.json()!r}"
         )
 
-        # The terminal reason (if any) is a string OR null — assert it's
-        # one of the documented values, never /errors/internal-leaked.
+        # The end reason, if any, is a documented value.
         ended_reason = final.get("ended_reason")
         assert ended_reason in (
             None, "completed", "cancelled", "failed",
@@ -278,7 +214,7 @@ async def test_lmstudio_full_execution_journey_produces_observable_artifacts(
         ), f"unexpected ended_reason: {ended_reason!r}"
 
     finally:
-        # ----- cleanup in reverse dependency order -----
+        # Cleanup runs in reverse dependency order.
         if workspace_id is not None:
             await client.delete(f"/v1/workspaces/{workspace_id}")
         await client.delete(f"/v1/workspace_templates/{tpl_id}")

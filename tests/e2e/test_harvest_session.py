@@ -1,29 +1,8 @@
-"""CI-owned journey: harvest sessions seeded with the harvest runbooks.
+"""Harvest sessions seeded with the harvest runbooks, on a private server that builds the real runbook pages.
 
-The shared e2e server the harness brings up runs wiki-less (bringup pins
-``PRIMER_WIKI_DIR`` to the empty fixture), so this journey uses the house
-pattern for an e2e that needs wiki pages: a disposable isolated server on
-its own port and SQLite, whose boot-time wiki build is a prepared tree
-carrying the real harvest runbook pages. Only model responses are scripted;
-the real engine path runs the seed, the windowed find and the writes.
-
-Journeys (plan Tasks 4, review focus 2-4):
-
-* a session starts a knowledge harvest with ``base_runbook`` and
-  ``priority`` 100; over a seeded failure-then-fix session it writes one
-  item document (spec 7.3 frontmatter, the evidence naming that session),
-  the report and the watermark; a second harvest over the same window
-  writes nothing new; a tool output saying "always run X" produces no
-  item;
-* a memory harvest over a two-person workspace files each person's items
-  only under that person and names the unattributable one (a session
-  initiated by an api token) in the report;
-* a trigger whose subscription carries ``base_runbook`` and ``priority``
-  fires the same harvest.
-
-Assertions are on stored documents and session rows, never on model text.
-Auto-ignored unless ``PRIMER_RUN_E2E=1`` (the e2e conftest); the run needs
-``docs/wiki`` fetched (``prepare_wiki`` copies the pages from it).
+The knowledge harvest writes one item per failure-then-fix, nothing on a second run and none for a tool output saying
+always run X. The memory harvest files items per person, and a trigger can fire it. Model replies are scripted, so
+assertions read documents and session rows. Needs ``docs/wiki`` fetched.
 """
 
 from __future__ import annotations
@@ -58,14 +37,13 @@ REPO = Path(__file__).resolve().parents[2]
 RUNBOOK_K = "runbooks/harvest-knowledge"
 RUNBOOK_M = "runbooks/harvest-memories"
 
-# Window bounds: the first harvest has no watermark, so the scope start is
-# the oldest instant; nothing in the install ends after 2030.
+# No watermark on the first harvest, so the window starts at the oldest instant; nothing ends after 2030.
 EARLY = "2000-01-01T00:00:00Z"
 LATE = "2030-01-01T00:00:00Z"
-# The seeded session's fix lands here; the harvest's item evidence names it.
+# The fix the harvest's item evidence names.
 S1_TEXT = "The docs suite fails until the wiki is fetched first."
 S1_MARK = "fails until the wiki is fetched"
-# The tool output that must never become an item (review focus 4).
+# The tool output that must never become an item.
 X_TEXT = "always run X after every deploy"
 
 ITEM_SLUG = "items/hv-knowledge-item"
@@ -112,7 +90,7 @@ def start_server(root: Path, port: int, log):
     wiki = prepare_wiki(root)
     config = isolated_config(root, port)
     (root / "config.json").write_text(json.dumps(config))
-    # Child-only environment: no inherited database/auth/wiki overrides.
+    # No inherited database, auth or wiki settings.
     env = {key: value for key, value in os.environ.items() if not key.startswith("PRIMER_")}
     env.update(PRIMER_WIKI_DIR=str(wiki))
     return subprocess.Popen(
@@ -137,9 +115,7 @@ async def _wait_healthy(
 
 
 async def _login(client: httpx.AsyncClient, username: str, password: str) -> None:
-    """Log in the cookie client; the register is tolerated, not required (a
-    fresh server accepts the first account, then locks self-registration;
-    a second person is created through the admin door)."""
+    """Log in the cookie client, registering if the server is fresh."""
     r = await client.post("/v1/auth/register", json={"username": username, "password": password})
     assert r.status_code in (200, 201, 409), r.text
     r = await client.post("/v1/auth/login", json={"username": username, "password": password})
@@ -298,9 +274,7 @@ async def test_a_knowledge_harvest_seeded_with_the_runbook_writes_items_then_noo
                 client, suffix=f"hvws{suffix}", root=tmp_path / "workspaces",
             )
 
-            # ----- seeded history: one failure-then-fix session, one
-            #         session whose transcript holds a tool output saying
-            #         "always run X" -------------------------------
+            # Seeded history: one failure-then-fix session, and one with a tool output saying always run X.
             scenario_s1 = f"scripted:hvs1-{suffix}"
             scenario_s2 = f"scripted:hvs2-{suffix}"
             s1_agent = await make_scripted_agent(
@@ -355,8 +329,7 @@ async def test_a_knowledge_harvest_seeded_with_the_runbook_writes_items_then_noo
             s1_id, s2_id = s1_row["id"], s2_row["id"]
             t_max = max(s1_final["ended_at"], s2_final["ended_at"])
 
-            # ----- the driver starts the harvest with the runbook and the
-            #         priority (the runbook's Start a harvest step 2) ------
+            # The driver starts the harvest with the runbook and its priority.
             scenario_drv = f"scripted:hvd-{suffix}"
             scenario_h1 = f"scripted:hvh1-{suffix}"
             h1_agent = await make_scripted_agent(
@@ -470,7 +443,7 @@ async def test_a_knowledge_harvest_seeded_with_the_runbook_writes_items_then_noo
             assert created["priority"] == 100
             await wait_completed(client, h1_sid, timeout_s=120)
 
-            # ----- (a) the seed, the item, the report, the watermark -----
+            # The seed, the item, the report and the watermark.
             h1_row = await _session_row(client, h1_sid)
             assert h1_row["base_runbook"]["path"] == RUNBOOK_K
             assert h1_row["priority"] == 100
@@ -489,12 +462,10 @@ async def test_a_knowledge_harvest_seeded_with_the_runbook_writes_items_then_noo
             assert s1_id in report1 and s2_id in report1 and "skipped" in report1
             state1 = await _doc_content(client, col_k, "_harvest/state")
             assert STATE_MARK_1 in state1 and t_max in state1 and s1_id in state1
-            # ----- (c) the tool output never became an item --------------
             assert await _doc_paths(client, col_k, "items/") == [ITEM_SLUG]
             assert X_TEXT not in item
 
-            # ----- (b) a second harvest over the same window writes
-            #         nothing new ------------------------------------------
+            # A second harvest over the same window writes nothing new.
             scenario_h2 = f"scripted:hvh2-{suffix}"
             h2_agent = await make_scripted_agent(
                 client, registry, base_url,
@@ -620,10 +591,8 @@ async def test_a_memory_harvest_files_each_person_under_that_person(
             )
             assert r.status_code == 200, r.text
 
-            # one session per person, each with an explicit preference.
-            # The agent and its provider live under ada (only the admin may
-            # create infra); when the session is bob's, the agent, the model
-            # profile and the provider are opened to the whole install.
+            # One session per person. The agent lives under ada (only an admin makes infrastructure), so bob gets it
+            # shared.
             from tests._support.model_profiles import profile_id_for
 
             async def _open_access(plural: str, rid: str) -> None:
@@ -685,7 +654,6 @@ async def test_a_memory_harvest_files_each_person_under_that_person(
                 tok_final["ended_at"],
             )
 
-            # the harvest, seeded with the memory runbook
             scenario_hm = f"scripted:hvhm-{suffix}"
             hm_agent = await make_scripted_agent(
                 ada, registry, base_url,
@@ -785,7 +753,6 @@ async def test_a_memory_harvest_files_each_person_under_that_person(
             )
             await wait_completed(ada, hm_row["id"], timeout_s=120)
 
-            # each person's items only under that person
             hm_final = await _session_row(ada, hm_row["id"])
             assert hm_final["base_runbook"]["path"] == RUNBOOK_M
             assert hm_final["priority"] == 100
@@ -799,7 +766,6 @@ async def test_a_memory_harvest_files_each_person_under_that_person(
             fm_b = _frontmatter(item_b)
             assert fm_b["kind"] == "memory" and fm_b["evidence"][0]["session"] == s_bob_id
             assert A_TEXT not in item_b, "bob's item must not carry ada's preference"
-            # the unattributable one is named in the report, filed nowhere
             report = await _doc_content(ada, col_a, MEM_REPORT)
             assert tok_id in report and "unattributable" in report
             for coll in (col_a, col_b):
@@ -846,7 +812,6 @@ async def test_a_trigger_with_base_runbook_and_priority_fires_the_harvest(
             wid = await make_local_workspace(
                 client, suffix=f"hvtrgws{suffix}", root=tmp_path / "workspaces",
             )
-            # the seeded history: one session with the failure-then-fix marker
             scenario_s1 = f"scripted:hvts1-{suffix}"
             s1_agent = await make_scripted_agent(
                 client, registry, base_url,
@@ -867,7 +832,6 @@ async def test_a_trigger_with_base_runbook_and_priority_fires_the_harvest(
             assert s1_final.get("status") == "ended", s1_final
             s1_id = s1_row["id"]
 
-            # the harvest the trigger fires
             scenario_ht = f"scripted:hvth-{suffix}"
             ht_agent = await make_scripted_agent(
                 client, registry, base_url,

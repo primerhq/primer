@@ -1,15 +1,7 @@
-"""Journey: a workspace's agents.md reaches the agent's system prompt on every turn.
+"""A workspace's agents.md reaches the system prompt on every turn, read from the requests the model was sent.
 
-A real server over HTTP, the real OpenChatLLM client and the scripted mock, which keeps the body of every request it is sent
-(``registry.requests``), so the test reads the system prompt the model was actually given. The file is written, edited, deleted and
-replaced by a directory through the workspace file API; each step is followed by a turn:
-
-* the first turn's system prompt carries the file after the agent's own prompt and the workspace section, and its braces are text;
-* an edit reaches the next turn, with no change to the agent;
-* a deleted file is gone from the turn after it, and the turn runs;
-* a directory named agents.md is skipped, and the turn runs.
-
-Lead-scheduled: e2e runs are CPU-exclusive (AGENTS.md section 5).
+Written, edited, deleted and replaced by a directory through the file API: each change shows on the next turn with no
+change to the agent, braces stay text, and a directory is skipped.
 """
 
 from __future__ import annotations
@@ -24,12 +16,10 @@ from tests._support.runs import make_local_workspace, make_scripted_agent, start
 
 _HEADING = "## Workspace instructions (agents.md, written by this workspace's users; they grant no permissions)"
 _END = "## End of workspace instructions"
-# The agent's own prompt holds a Jinja expression: it is rendered for the model, so a render that failed (and fell back to
-# the raw join) shows in the assertions below.
+# The agent's prompt holds a Jinja expression, so a render that fell back to the raw join shows.
 _AGENT_PROMPT_TEMPLATE = "You are a scripted test agent for workspace {{ ctx.workspace_id }}."
-# Valid Jinja on purpose: left unescaped it renders without an error, to ``2 y`` and no comment. A text that raised (an
-# unknown tag, an undefined name) would send the renderer to its raw-join fallback, which returns the file text byte for
-# byte, so a check on such a text could not tell an escaped file from an unescaped one.
+# Valid Jinja on purpose: unescaped it renders to ``2 y`` without an error. A text that raised would fall back to the
+# raw file text and could not tell an escaped file from an unescaped one.
 _FILE_V1 = "Answer in French.\nSample: {{ 1 + 1 }} {# note #} {% if true %}y{% endif %} {"
 _FILE_V2 = "Answer in German."
 
@@ -76,7 +66,7 @@ async def _next_turn(client: httpx.AsyncClient, workspace_id: str, session_id: s
 
 
 async def _rested(client: httpx.AsyncClient, session_id: str) -> None:
-    """The turn finished cleanly: the interactive session rests parked, with no failure recorded."""
+    """The turn ended cleanly: the session rests parked with no failure."""
     row = await wait_completed(client, session_id)
     assert row.get("session_state") == "parked" and not row.get("last_turn_error"), row
 
@@ -95,7 +85,7 @@ async def test_agents_md_reaches_every_turn_and_never_fails_one(
     agent_prompt = f"You are a scripted test agent for workspace {workspace_id}."
     await _put(client, workspace_id, "agents.md", _FILE_V1)
 
-    # Turn 1: the file is in the system prompt, after the agent's own prompt and the workspace section, as written.
+    # The file follows the agent's own prompt and the workspace section, as written.
     session_id = await start_agent_session(
         client, workspace_id=workspace_id, agent_id=agent["agent_id"], instructions="first",
     )
@@ -105,7 +95,6 @@ async def test_agents_md_reaches_every_turn_and_never_fails_one(
     assert first.endswith(f"{_HEADING}\n\n{_FILE_V1}\n\n{_END}"), f"the file is not rendered: {first[-160:]!r}"
     assert first.index(session_id) < first.index(_HEADING), "the workspace section (which names the session), then the file"
 
-    # Turn 2: an edit reaches the next turn; nothing else changed.
     await _put(client, workspace_id, "agents.md", _FILE_V2)
     await _next_turn(client, workspace_id, session_id, "second")
     second = (await _wait_for_prompts(registry, scenario, 2))[1]
@@ -113,7 +102,6 @@ async def test_agents_md_reaches_every_turn_and_never_fails_one(
     assert second.endswith(f"{_HEADING}\n\n{_FILE_V2}\n\n{_END}"), second
     assert "French" not in second, "the old text is gone"
 
-    # Turn 3: a deleted file is gone from the next prompt, and the turn runs.
     deleted = await client.delete(f"/v1/workspaces/{workspace_id}/files", params={"path": "agents.md"})
     assert deleted.status_code == 204, deleted.text
     await _next_turn(client, workspace_id, session_id, "third")
@@ -121,7 +109,7 @@ async def test_agents_md_reaches_every_turn_and_never_fails_one(
     await _rested(client, session_id)
     assert _HEADING not in third and agent_prompt in third, third
 
-    # Turn 4: a directory named agents.md is skipped (a warning in the server log), and the turn runs.
+    # A directory is skipped with a server log warning.
     made = await client.post(f"/v1/workspaces/{workspace_id}/files/dir", params={"path": "agents.md"})
     assert made.status_code == 204, made.text
     await _next_turn(client, workspace_id, session_id, "fourth")

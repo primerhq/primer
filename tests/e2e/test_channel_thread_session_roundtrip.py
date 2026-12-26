@@ -1,10 +1,5 @@
-"""E2E: a platform thread IS a session.
-
-Replaces test_channel_regression_message_to_chat.py: the default inbound
-path no longer opens a chat, it creates and maps a session. Runs in process
-on a real SqliteStorageProvider; no HTTP, no LLM, no Postgres. The e2e
-conftest's PRIMER_RUN_E2E gate collect-ignores the module by default.
-"""
+"""E2E: a platform thread IS a session. In process on a real SqliteStorageProvider: no HTTP, LLM or Postgres. The e2e
+conftest's PRIMER_RUN_E2E gate collect-ignores the module by default."""
 
 from __future__ import annotations
 

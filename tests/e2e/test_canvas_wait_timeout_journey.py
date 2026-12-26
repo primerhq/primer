@@ -1,18 +1,8 @@
-"""A canvas wait that nothing ends times out through the sweeper, live.
+"""A canvas wait that nothing ends times out through the sweeper.
 
-LEAD-SCHEDULED: runs are coordinated by the lead (AGENTS.md section 5); this file is reworked with the
-canvas pair and run under the lock when the lead schedules it.
-
-Sibling to the canvas_wait click journey (``test_canvas_journey.py``): there a click on the waited-for
-element ends the wait, here nothing ever does. An agent draws a Button with ``canvas__canvas_apply`` and
-calls ``canvas_wait`` with ``timeout_s: 1``. The converted ``canvas_wait`` answers at once with the wait
-shape and the session never parks; the WaitSweeper polls every 30 s, and once the one-second deadline
-passes it fires the wait as timed out. The fired wait's delivery is the machine message
-``[wait <id> timed out] <tool> (call <call>): {"timeout": true}``, stored as a user_input row, so the
-transcript read that finds it scans every record.
-
-Timing: the wait is swept no more than one sweeper window (30 s) plus its 1 s deadline after it lands,
-so the allowance below is one window plus slack.
+The agent calls ``canvas_wait`` with ``timeout_s: 1``, which returns at once. The sweeper polls every 30 s, so the
+``[wait <id> timed out]`` message lands within a window plus slack. It is stored as a user_input row, so the read scans
+every record.
 """
 from __future__ import annotations
 
@@ -42,7 +32,7 @@ async def _messages(client: httpx.AsyncClient, session_id: str) -> list[dict]:
 
 
 async def _wait_for(client: httpx.AsyncClient, session_id: str, needle: str, *, timeout_s: float = 120.0, include_user_input: bool = False) -> list[dict]:
-    """The transcript once ``needle`` appears. By default only the AGENT's records count (an instruction that quotes it does not); ``include_user_input`` scans every record, which the timed-out wait's machine message needs because the drain stores a delivered steer as a user_input row."""
+    """The transcript once ``needle`` appears, counting only the agent's records unless ``include_user_input``."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_s
     while loop.time() < deadline:
@@ -98,9 +88,7 @@ async def _session(client: httpx.AsyncClient, wid: str, agent_id: str) -> str:
 
 
 async def test_a_canvas_wait_with_no_click_times_out_through_the_sweeper(client: httpx.AsyncClient, mock_llm, unique_suffix: str) -> None:
-    """The agent calls ``canvas_wait`` (``timeout_s: 1``); it answers at once with the wait shape and the
-    session never parks. Nobody clicks; the WaitSweeper fires the wait as timed out once the deadline
-    passes, delivering the ``[wait <id> timed out]`` machine message whose result names the timeout."""
+    """Nobody clicks, so the sweeper times the wait out and delivers a message saying so."""
     steer = f"timeout-journey-{unique_suffix}"
     agent_id = await _agent(
         client, mock_llm, unique_suffix,
@@ -116,13 +104,12 @@ async def test_a_canvas_wait_with_no_click_times_out_through_the_sweeper(client:
         sid = await _session(client, wid, agent_id)
         r = await client.post(f"/v1/workspaces/{wid}/sessions/{sid}/steer", json={"instruction": steer})
         assert r.status_code in (200, 201, 202), r.text
-        # The canvas_wait answered at once with the wait shape; the session never parks.
+        # The wait answers at once and the session never parks.
         shape = await _wait_for_wait_shape(client, sid)
         wait_id = shape["wait_id"]
         detail = (await client.get(f"/v1/sessions/{sid}")).json()
         assert detail.get("parked_status") in (None, "null"), f"the session parked on a converted canvas_wait: {detail!r}"
-        # Nobody clicks. The deadline is one second out and the sweeper polls every 30 s, so the
-        # timed-out wait lands within one window plus slack.
+        # The sweeper polls every 30 s and the deadline is 1 s out, so allow one window plus slack.
         items = await _wait_for(client, sid, f"[wait {wait_id} timed out]", include_user_input=True, timeout_s=90.0)
         timed_out_recs = [rec for rec in items if f"[wait {wait_id} timed out]" in json.dumps(rec)]
         assert any('"timeout": true' in rec.get("payload", {}).get("text", "") for rec in timed_out_recs), f"the timed-out message names the timeout that ended the wait; timed_out_recs={json.dumps(timed_out_recs, default=str)[:1500]}"

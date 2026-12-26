@@ -1,9 +1,7 @@
-"""Two users and their collections, triggers and channel triggers over the live API (access control, Phase 3).
+"""Two users and their collections, triggers and channel triggers on the live API.
 
-A private collection is hidden from every REST door (the row, the tree, grep, search, the flat ``/v1/documents``); a read
-share allows reads and refuses writes; a full share allows document writes but not the search toggles or the delete. A
-trigger subscription is refused without full on the trigger and allowed after it. A channel trigger on another user's
-private channel is refused at create.
+A private collection is hidden from every REST door; read allows reads only, full allows document writes but not search
+changes or delete. A subscription needs full on the trigger, and another's private channel is refused.
 """
 
 from __future__ import annotations

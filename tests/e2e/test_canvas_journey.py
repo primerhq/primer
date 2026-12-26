@@ -1,22 +1,7 @@
-"""The session canvas over HTTP, live (pivot P5 S6: the frame route, the file capability URLs and the canvas REST routes; S10 adds the agent journeys).
-
-LEAD-SCHEDULED: never run locally (AGENTS.md section 5); the implementer only collects and lints this file.
-
-The canvas toolset is on by default now that the canvas panel ships, so an agent can draw it. Two journeys grant an agent the canvas
-tools and drive a full turn: the agent applies a drawing and reads the user's value back, and the agent parks on ``canvas_wait`` for a
-matching click. The others draw as an operator (``POST .../canvas/ops``) and click as a person (``POST .../canvas/events``): the agent
-needs no canvas tool to be woken by a click.
-
-1. An agent applies the playlist with ``canvas__canvas_apply`` and, woken by a click, reads the user's value with ``canvas__canvas_get``:
-   the ``<canvas_event>`` block carries the value and the event feed lists both events.
-2. An agent waits on ``canvas_wait`` for a matching click: a click on ``ok`` fires the wait and delivers the ``[wait <id> fired]`` message;
-   a click on the other element is accepted - queued behind the running turn, or woken once it has ended - and arrives as its own instruction.
-3. An operator draws, a Select change is only recorded, and a click wakes the idle session: the agent's next instruction is the
-   ``<canvas_event>`` block, which carries the user's current values, and the event feed lists both events.
-4. An ended session refuses a click with 409 ``session_ended`` and records nothing.
-5. The frame shell carries the design's policy (with the server's own http origin), and a workspace file an Image shows is served by
-   its capability URL, cross-origin, until the Image is deleted.
-"""
+"""The session canvas over live HTTP: frame route and content policy, file capability URLs, REST routes and the agent.
+A click wakes an agent that drew with ``canvas_apply``, or fires its ``canvas_wait`` when it matches (another one
+arrives as an instruction). On an operator's drawing a change is only recorded and a click wakes the idle session with
+a ``<canvas_event>`` block. An ended session refuses a click (409 ``session_ended``) and records nothing."""
 from __future__ import annotations
 
 import asyncio
@@ -44,7 +29,7 @@ genre = Select("Genre", ["Jazz", "Lo-fi", "Classical"], "Jazz")
 play = Button("Play", "primary")
 """
 
-# Two Buttons (journey 2): the agent waits only for ``ok``; a click on ``cancel`` is not the answer, so it is queued.
+# The agent waits only for ``ok``, so a ``cancel`` click is queued.
 OK_CANCEL = """
 root = Column([ok, cancel])
 ok = Button("OK", "primary")
@@ -59,7 +44,9 @@ async def _messages(client: httpx.AsyncClient, session_id: str) -> list[dict]:
 
 
 async def _wait_for(client: httpx.AsyncClient, session_id: str, needle: str, *, timeout_s: float = 120.0, include_user_input: bool = False) -> list[dict]:
-    """The transcript once ``needle`` appears. By default only the AGENT's records count (an instruction that quotes it does not); ``include_user_input`` scans every record, which the fired wait's machine message needs because the drain stores a delivered steer as a user_input row."""
+    """The transcript once ``needle`` appears in the agent's records; ``include_user_input`` scans all, because a
+    delivered steer (the fired wait) is stored as user_input.
+    """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_s
     while loop.time() < deadline:
@@ -72,7 +59,7 @@ async def _wait_for(client: httpx.AsyncClient, session_id: str, needle: str, *, 
 
 
 async def _agent(client: httpx.AsyncClient, mock_llm, suffix: str, rules: list[Rule], tools: list[str] | None = None) -> str:
-    """A scripted agent on its own provider and profile; ``tools`` (the canvas tools, for the agent journeys) default to none. Returns its id."""
+    """A scripted agent on its own provider; ``tools`` default to none. Returns its id."""
     registry, mock_url = mock_llm
     model = f"canvas-{suffix}"
     provider_id = f"llm-canvas-{suffix}"
@@ -102,7 +89,7 @@ async def _session(client: httpx.AsyncClient, wid: str, agent_id: str) -> str:
 
 
 async def _wait_for_park(client: httpx.AsyncClient, session_id: str, *, timeout_s: float = 120.0) -> dict:
-    """The session row once it is parked (a ``canvas_wait`` holds the turn)."""
+    """The row once parked."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_s
     while loop.time() < deadline:
@@ -114,7 +101,7 @@ async def _wait_for_park(client: httpx.AsyncClient, session_id: str, *, timeout_
 
 
 async def _wait_for_idle(client: httpx.AsyncClient, session_id: str, *, timeout_s: float = 120.0) -> None:
-    """Wait until the session's first turn has ended (``turn_status`` back to ``idle``), so the next click wakes it instead of queuing."""
+    """Wait for the first turn to end, so the next click wakes the session instead of queueing."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_s
     while loop.time() < deadline:
@@ -126,7 +113,7 @@ async def _wait_for_idle(client: httpx.AsyncClient, session_id: str, *, timeout_
 
 
 async def _wait_for_wait_shape(client: httpx.AsyncClient, session_id: str, *, timeout_s: float = 120.0) -> dict:
-    """Poll the transcript until a ``tool_result`` carries the wait shape; return it."""
+    """Poll until a ``tool_result`` carries the wait shape, and return it."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_s
     while loop.time() < deadline:
@@ -156,7 +143,7 @@ async def test_an_operator_draws_and_a_click_wakes_the_agent(client: httpx.Async
         assert r.status_code == 200 and r.json()["rev"] == 1, r.text
         r = await client.post(f"{canvas}/events", json={"element": "genre", "kind": "change", "value": "Lo-fi"})
         assert r.status_code == 202 and r.json()["delivery"] == "recorded", r.text
-        # The session may still be settling its first turn: a click then waits behind it (queued) and is delivered when the turn ends.
+        # A click during the first turn is queued and delivered when it ends.
         r = await client.post(f"{canvas}/events", json={"element": "play", "kind": "click"})
         assert r.status_code == 202 and r.json()["delivery"] in ("woken", "queued"), r.text
 
@@ -180,7 +167,7 @@ async def test_an_operator_draws_and_a_click_wakes_the_agent(client: httpx.Async
 
 
 async def test_an_agent_draws_and_a_click_wakes_it(client: httpx.AsyncClient, mock_llm, unique_suffix: str) -> None:
-    """An agent applies the playlist with ``canvas__canvas_apply``; a click wakes it and it reads the value with ``canvas__canvas_get``."""
+    """An agent draws with ``canvas_apply``; a click wakes it and ``canvas_get`` reads the value."""
     drawn = f"DRAWN-{unique_suffix}"
     saw = f"SAW-LOFI-{unique_suffix}"
     steer = f"draw-playlist-{unique_suffix}"
@@ -189,8 +176,7 @@ async def test_an_agent_draws_and_a_click_wakes_it(client: httpx.AsyncClient, mo
         [
             Rule(when_tool_result=False, when_last_user_contains=steer, emit_tool="canvas__canvas_apply", emit_args={"source": DRAWING}),
             Rule(when_tool_result=True, when_last_user_contains=steer, emit_text=drawn),
-            # The tool result is the JSON-dumped ``canvas_get`` result, so the decompiled line's quotes are escaped in
-            # the content the mock matches; the needle must carry the backslashes.
+            # The result is JSON, so the quotes are escaped in what the mock matches: the needle keeps the backslashes.
             Rule(when_last_tool_result_contains='genre.value = \\"Lo-fi\\"  # user', emit_text=saw),
             Rule(when_last_user_contains="<canvas_event", emit_tool="canvas__canvas_get"),
         ],
@@ -205,7 +191,7 @@ async def test_an_agent_draws_and_a_click_wakes_it(client: httpx.AsyncClient, mo
         canvas = f"/v1/workspaces/{wid}/sessions/{sid}/canvas"
         view = (await client.get(canvas)).json()
         assert "genre" in view["elements"] and "play" in view["elements"], "the agent's canvas_apply drew the playlist"
-        # The turn is over, so a change is only recorded and the click wakes.
+        # The turn is over: a change is only recorded, a click wakes.
         r = await client.post(f"{canvas}/events", json={"element": "genre", "kind": "change", "value": "Lo-fi"})
         assert r.status_code == 202 and r.json()["delivery"] == "recorded", r.text
         r = await client.post(f"{canvas}/events", json={"element": "play", "kind": "click"})
@@ -226,11 +212,9 @@ async def test_an_agent_draws_and_a_click_wakes_it(client: httpx.AsyncClient, mo
 
 
 async def test_canvas_wait_resumes_on_a_matching_click_and_queues_the_other(client: httpx.AsyncClient, mock_llm, unique_suffix: str) -> None:
-    """An agent calls ``canvas_wait`` for ``ok``; the call answers at once with the
-    wait shape and the session never parks. A click on ``ok`` fires the wait and
-    delivers the ``[wait <id> fired]`` message carrying the click's data; a click
-    on ``cancel`` (not the waited element) is accepted - queued behind the turn
-    that runs, or woken once it has ended - and arrives as its own instruction."""
+    """``canvas_wait`` answers at once and never parks. The ``ok`` click fires the wait with its data; a ``cancel``
+    click is accepted and arrives as its own instruction.
+    """
     cancel_seen = f"CANCEL-SEEN-{unique_suffix}"
     steer = f"wait-journey-{unique_suffix}"
     agent_id = await _agent(
@@ -239,9 +223,8 @@ async def test_canvas_wait_resumes_on_a_matching_click_and_queues_the_other(clie
             Rule(when_tool_result=False, when_last_user_contains=steer, emit_tool="canvas__canvas_apply", emit_args={"source": OK_CANCEL}),
             Rule(when_last_user_contains=steer, when_last_tool_result_contains='"changed"', emit_tool="canvas__canvas_wait", emit_args={"ids": ["ok"]}),
             Rule(when_last_user_contains=steer, when_last_tool_result_contains='"waiting": true', emit_text=f"OK-{unique_suffix}"),
-            # The cancel click gets its own turn keyed on the element the block names: a
-            # generic '<canvas_event' rule would also answer the ok click's own wake turn,
-            # and the two turns' order is not something the product promises.
+            # Keyed on the element: a generic <canvas_event rule would also answer the ok click's turn, and their order
+            # is not promised.
             Rule(when_last_user_contains='element="cancel"', emit_text=cancel_seen),
         ],
         tools=["canvas__canvas_apply", "canvas__canvas_get", "canvas__canvas_wait"],
@@ -252,36 +235,34 @@ async def test_canvas_wait_resumes_on_a_matching_click_and_queues_the_other(clie
         r = await client.post(f"/v1/workspaces/{wid}/sessions/{sid}/steer", json={"instruction": steer})
         assert r.status_code in (200, 201, 202), r.text
         canvas = f"/v1/workspaces/{wid}/sessions/{sid}/canvas"
-        # The agent drew ok and cancel and called canvas_wait, which answered at once.
+        # The agent drew both buttons and waited; the wait answered at once.
         shape = await _wait_for_wait_shape(client, sid)
         wait_id = shape["wait_id"]
         detail = (await client.get(f"/v1/sessions/{sid}")).json()
         assert detail.get("parked_status") in (None, "null"), f"the session parked on a converted canvas_wait: {detail!r}"
-        # The first turn may still be settling; a click then queues behind it instead of waking the session.
+        # While the first turn settles, a click queues instead of waking.
         await _wait_for_idle(client, sid)
-        # A click on the waited-for element wakes the idle session.
+        # The waited-for click wakes the idle session.
         r = await client.post(f"{canvas}/events", json={"element": "ok", "kind": "click"})
         assert r.status_code == 202, r.text
         ok_delivery = r.json()["delivery"]
-        # A click on the element the wait does not name is accepted either way: queued behind the
-        # turn the fired wait opens, or woken at once when that turn has already ended.
+        # The other click is accepted either way: queued behind the fired wait's turn, or woken if that has ended.
         r = await client.post(f"{canvas}/events", json={"element": "cancel", "kind": "click"})
         assert r.status_code == 202, r.text
         cancel_delivery = r.json()["delivery"]
-        # The fired wait delivers the '[wait <id> fired]' message carrying the ok click's data.
+        # The fired wait delivers its message with the click's data.
         items = await _wait_for(client, sid, f"[wait {wait_id} fired]", include_user_input=True)
         fired_recs = [rec for rec in items if f"[wait {wait_id} fired]" in json.dumps(rec)]
         assert any('"element": "ok"' in rec.get("payload", {}).get("text", "") for rec in fired_recs), f"the fired message names the click that ended it; fired_recs={json.dumps(fired_recs, default=str)[:1800]}"
         assert any('"kind": "click"' in rec.get("payload", {}).get("text", "") for rec in fired_recs), f"the fired message carries the click's event data; fired_recs={json.dumps(fired_recs, default=str)[:1800]}"
-        # The cancel click arrives as its own instruction and its own turn, and is seen.
+        # The cancel click gets its own turn.
         items = await _wait_for(client, sid, cancel_seen)
         [cancelled] = [
             rec for rec in items
             if rec.get("kind") == "user_input" and (rec.get("payload") or {}).get("canvas_event", {}).get("element") == "cancel"
         ]
         assert 'element="cancel"' in cancelled["payload"]["text"]
-        # The ok click wakes the now-idle session (the turn ended before the click);
-        # the cancel click is accepted as queued or woken, never refused.
+        # The first click woke the idle session; the second is accepted, queued or woken, never refused.
         assert ok_delivery == "woken", f"click delivery: ok={ok_delivery!r} cancel={cancel_delivery!r}"
         assert cancel_delivery in ("queued", "woken"), f"click delivery: ok={ok_delivery!r} cancel={cancel_delivery!r}"
     finally:

@@ -1,9 +1,6 @@
-"""An admin agent points web fetch at an ordered list through the system tool (platform revamp 04, Task 2).
+"""An admin agent's ``system__set_web_fetch_active_config`` writes the row the REST PUT writes.
 
-A scripted agent, run by the e2e user (the first registered user, so an admin), calls ``system__set_web_fetch_active_config`` once.
-The REST singleton then reads back the list it sent: the tool and ``PUT /v1/web_fetch_active_config`` write the same row, and the
-tool's admin-only role lets an admin's run through the tool manager's role floor. The test restores the built-in single ``local``
-config and deletes the fetcher it made, whatever happens.
+The admin-only tool passes the role floor in an admin's session; the test restores ``local`` and deletes its fetcher.
 """
 
 from __future__ import annotations

@@ -1,12 +1,7 @@
-"""Helpers for driving the python toolset editor from Playwright.
+"""Set the python toolset editor's document exactly.
 
-The editing surface is a CodeMirror instance, not a textarea, so
-``locator.fill()`` does not work on it and ``keyboard.type()`` is actively
-wrong for source: auto-indent and bracket-closing rewrite what you send, so
-the document you get is not the document you asked for.
-
-:func:`set_python_source` sets the document exactly by dispatching a
-transaction through the view, which is also how a paste behaves.
+It is CodeMirror, so ``fill`` fails and ``keyboard.type`` rewrites source with auto-indent and bracket closing.
+:func:`set_python_source` dispatches a transaction, as a paste does.
 """
 
 from __future__ import annotations

@@ -1,15 +1,8 @@
-"""Journey: a live client hears how a turn ENDED over the workspace tap, with no later message to wake it
-(console review 2026-10-08, C-008).
+"""A live tap client gets how a turn ended (its last ``assistant_token`` and ``done``) with nothing else sent.
 
-The message writer buffers records and dispatch ticks right after each append, so the last records of a turn were announced
-while they were still in the buffer; the clean-completion path then flushed and published nothing, and a client following the
-tap never received the turn's final ``assistant_token`` and ``done`` until the next message produced another tick (the console
-showed the finished turn as still running). This follows the tap of a real server over real HTTP, through the real
-OpenChatLLM client against the scripted mock, and asserts the end of the turn arrives while NOTHING else is sent.
-
-Unlike tests/session/test_tap_sees_the_final_flush.py (a unit test with an injected write latency, red on the old code), a local
-workspace on a fast disk takes the write before the tap looks, so this journey passes on the old code here too: it guards the
-user-visible flow, not the ordering.
+The writer buffers records, so a turn's last ones are announced while still buffered and must be published by the
+final flush. A fast local disk writes before the tap looks, so this guards the user's flow, not the ordering:
+``tests/session/test_tap_sees_the_final_flush.py`` does that with injected latency.
 """
 
 from __future__ import annotations
@@ -29,7 +22,7 @@ _FRAME_WAIT_S = 20.0
 
 
 async def _wait_for(frames: list[dict], session_id: str, frame_class: str) -> dict | None:
-    """The first durable ``frame_class`` frame of the session, or None if none arrives in ``_FRAME_WAIT_S``."""
+    """The first durable ``frame_class`` frame, or None within ``_FRAME_WAIT_S``."""
     try:
         async with asyncio.timeout(_FRAME_WAIT_S):
             while True:
@@ -56,9 +49,8 @@ async def test_the_tap_delivers_a_clean_turns_answer_and_done_without_a_later_me
     frames: list[dict] = []
     follower = asyncio.create_task(_follow_tap(client, workspace_id, frames))
     try:
-        # A live server sends the response headers with the first frame (the middleware holds them), so there is nothing to await
-        # for "connected". The route subscribes to the router while it handles the request, and a tick published before that is
-        # dropped (ticks are advisory), so give it a moment and check the stream did not die on the way.
+        # Headers arrive with the first frame, so there is no "connected" to await. Ticks before the route subscribes
+        # are dropped: give it a moment and check the stream is alive.
         await asyncio.sleep(1.5)
         assert not follower.done(), follower.exception() if not follower.cancelled() else "cancelled"
         session_id = await start_agent_session(client, workspace_id=workspace_id, agent_id=agent["agent_id"], instructions="hello")

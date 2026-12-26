@@ -1,19 +1,8 @@
-"""End-to-end: a message sent mid-turn steers the running turn.
+"""A message sent while a turn runs steers that turn at its next round boundary, not a new turn.
 
-A scripted agent whose round 1 runs a deliberately slow ``workspace__exec``;
-the test sends a message through the steer route while the tool runs. The
-queued row reaches the turn at its next round boundary instead of starting a
-turn of its own: round 2's scripted rule keys on the slow call's tool call id
-(the soft-note trap: near the soft-compaction trigger the runtime appends its
-note as the last user message, so a rule that matches the last message is
-fragile by the time a steer's follow-up call is answered). The assertions are
-one turn (two model calls for the scenario, ``turn_no`` 1), one STEER record
-between the rounds in the session log with the steer text in round 2's
-prompt, and no queued row left.
-
-Deterministic like the other journeys: the scripted mock LLM (rules) is the
-model, the backend is local, and the only tool the agent calls is the
-workspace-injected ``workspace__exec`` (a ``sleep`` the steer rides in on).
+Round 1 of a scripted agent runs a slow ``workspace__exec``; the steer is sent meanwhile. Round 2's rule keys on
+the slow call's id, because the soft-compaction note can be the last user message. Checked: one turn (two model
+calls, ``turn_no`` 1), one STEER record between the rounds with its text in round 2's prompt, no queued row left.
 """
 
 from __future__ import annotations
@@ -60,8 +49,7 @@ async def test_a_message_sent_mid_turn_steers_the_running_turn(
     agent: dict | None = None
     wid: str | None = None
     try:
-        # 1. The scripted agent: round 1 calls a deliberately slow exec (the
-        #    window the steer rides in on); round 2's rule keys on the call id.
+        # 1. Round 1 calls a slow exec; round 2's rule keys on the call id.
         agent = await make_scripted_agent(
             authed_client, registry, base_url,
             suffix=f"mts-{suffix}",
@@ -80,15 +68,14 @@ async def test_a_message_sent_mid_turn_steers_the_running_turn(
             ],
         )
 
-        # 2. A local workspace, one session.
+        # 2. A workspace and a session.
         wid = await make_local_workspace(authed_client, suffix=f"mts-{suffix}", root=tmp_path)
         sid = await start_agent_session(
             authed_client, workspace_id=wid, agent_id=agent["agent_id"],
             instructions="run the slow command, then answer",
         )
 
-        # 3. Once round 1's answer (the tool call) is in flight, the tool runs
-        #    for ~8s: send the steer while the turn runs.
+        # 3. The exec runs for about 8s: send the steer during it.
         await wait_model_request(registry, scenario)
         resp = await authed_client.post(
             f"/v1/workspaces/{wid}/sessions/{sid}/steer",
@@ -96,21 +83,17 @@ async def test_a_message_sent_mid_turn_steers_the_running_turn(
         )
         assert resp.status_code in (200, 201, 202), resp.text
 
-        # 4. The turn finishes: the queued row was delivered at the boundary
-        #    (round 2 answered on the call id) and the session rests.
+        # 4. The turn finishes and the session rests.
         final = await wait_completed(authed_client, sid, timeout_s=90.0)
         assert final.get("session_state") == "parked", f"the session did not complete cleanly: {final}"
 
-        # 5. One turn: the scenario made exactly two model calls (round 1 and
-        #    the steered round 2), and the session row says one turn ran.
+        # 5. Exactly two model calls and one turn.
         calls = [r for r in registry.requests if r.get("model") == scenario]
         assert len(calls) == 2, f"the turn made {len(calls)} model calls, expected 2 (a follow-up turn would add more)"
         row = await _wait_turn_no(authed_client, sid)
         assert row.get("turn_no") == 1, f"expected one turn, the row says {row.get('turn_no')}"
 
-        # 6. Round 2's prompt carries the steer after the tool result (the
-        #    delivery the boundary made), and the turn's own log holds one
-        #    STEER record between the rounds.
+        # 6. Round 2's prompt has the steer after the tool result, and the log one STEER record between the rounds.
         round2 = calls[1]
         user_texts = [
             str(m.get("content", "")) for m in round2["messages"] if m.get("role") == "user"
@@ -136,7 +119,7 @@ async def test_a_message_sent_mid_turn_steers_the_running_turn(
         steer_log_idx = next(i for i, m in enumerate(items) if m.get("kind") == "steer")
         assert steer_log_idx > result_idx, "the STEER record sits after the round it followed"
 
-        # 7. No queued row left: the boundary's delivery settled it.
+        # 7. No queued row is left.
         assert row.get("pending_messages") == [], f"a queued row is left: {row.get('pending_messages')}"
     finally:
         if wid is not None:

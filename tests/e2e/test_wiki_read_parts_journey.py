@@ -1,24 +1,7 @@
-"""E2E journey: system__wiki_read reads part of a live-map page.
+"""``system__wiki_read`` reads a whole page, an anchor's section, a line window or a pattern's lines over MCP.
 
-Against a live server started exactly as CI starts it (PRIMER_WIKI_DIR pinned
-to the empty wiki fixture, so the hand-written pages and the generated
-reference layer are absent), the journey calls ``system__wiki_read`` over
-``POST /v1/mcp`` on a page the wiki-less server always serves: the live
-install map under ``this-install/``, written by the regeneration pass, not
-the boot build.
-
-The journey creates the state that makes a headed page appear - a provider
-and profile on the mock LLM, and a public agent the map lists, cleaned up
-afterwards - and checks that wiki_read
-serves: the whole page (audience, no window fields), a #anchor section with
-the section's bounds as page line numbers, an offset/limit window, and a
-pattern's matching lines with their page line numbers; an unknown anchor is
-a not-found that lists the page's anchors. It also checks that a
-``system__wiki_search`` over the same endpoint finds the live-map page for a
-question whose words are not all on it (the most-words match; the pre-change
-AND of every word was a total miss), and that the same sentence with
-``mode: literal`` returns no hits plus the hint (literal matches an exact
-substring, not a question).
+An unknown anchor lists the page's anchors, and ``wiki_search`` matches by most words unless ``mode: literal``. The CI
+server is wiki-less, so the page is the live install map under this-install/.
 """
 from __future__ import annotations
 
@@ -37,9 +20,7 @@ from tests._support.message_text import result_text as _text
 _TOOL = "system__wiki_read"
 _SEARCH_TOOL = "system__wiki_search"
 _DESCRIPTION = "live map page for the partial-reads journey"
-# The search question: some of its words sit on the agent's live-map page
-# (in its description line), some do not - the most-words OR finds the
-# page, the pre-change AND of every word could not.
+# Some words of this question are not on the agent's page, so only the most-words match finds it.
 _QUESTION = "Which page describes the live map journey?"
 
 
@@ -84,12 +65,8 @@ async def test_wiki_read_reads_a_section_a_line_window_and_matching_lines(
         })
         await put("/v1/mcp_exposure", {"enabled": True, "mode": "allowlist", "allowed_tools": [_TOOL, _SEARCH_TOOL]})
 
-        # The state that makes a headed page appear: a public agent the live
-        # map lists. A fresh e2e install seeds no provider or profile, so
-        # the journey mints both on the mock LLM (the provider creation
-        # live-probes the upstream). The agent id is its own #anchor
-        # (lowercase, hyphens), and its page carries a single heading, so
-        # the section runs to the end of the page.
+        # A public agent makes a headed page appear. A fresh install seeds no provider, so mint one on the mock
+        # (creation probes it). The agent id is its own anchor and the page's only heading.
         registry, mock_url = mock_llm
         model = f"wiki-parts-{unique_suffix}"
         registry.register(model, [Rule(emit_text="done")])
@@ -133,8 +110,7 @@ async def test_wiki_read_reads_a_section_a_line_window_and_matching_lines(
                 async with ClientSession(read, write) as session:
                     await session.initialize()
 
-                    # The map converges behind the event bus: read the page
-                    # until the regeneration pass has written it.
+                    # The map converges behind the event bus: poll until the page is written.
                     full = None
                     for _ in range(30):
                         full = await _read_or_none(session, page)
@@ -143,9 +119,7 @@ async def test_wiki_read_reads_a_section_a_line_window_and_matching_lines(
                         await asyncio.sleep(1.0)
                     assert full is not None, f"the live map never listed {agent_id!r}"
 
-                    # The whole page: a plain read answers as before, plus
-                    # audience, and carries no window fields. The live page
-                    # sets no audience; the answer defaults to 'user'.
+                    # A plain read adds audience (the live page defaults to user) and no window fields.
                     assert full["kind"] == "live" and full["audience"] == "user"
                     assert "total_lines" not in full and "section" not in full
                     lines = full["body"].split("\n")
@@ -156,9 +130,7 @@ async def test_wiki_read_reads_a_section_a_line_window_and_matching_lines(
                     assert lines[-1].startswith("- model profile:")
                     total = len(lines)
 
-                    # 1. The #anchor of the page's heading: its section (the
-                    # whole page, being the only heading), the bounds as page
-                    # line numbers.
+                    # The section of the page's only heading, with page line numbers.
                     section = await _read_or_none(session, f"{page}#{agent_id}")
                     assert section is not None, "the page's own anchor answered not-found"
                     assert section["section"] == agent_id
@@ -166,21 +138,19 @@ async def test_wiki_read_reads_a_section_a_line_window_and_matching_lines(
                     assert (section["start_line"], section["end_line"], section["total_lines"]) == (1, total, total)
                     assert section["truncated"] is False
 
-                    # 2. A line window, numbered from the page's first line.
+                    # A line window is numbered from the page's first line.
                     window = await _read_or_none(session, page, offset=2, limit=2)
                     assert window is not None, "the window answered not-found"
                     assert window["body"] == "\n".join(lines[2:4])
                     assert (window["start_line"], window["end_line"], window["total_lines"]) == (3, 4, total)
                     assert window["truncated"] is True
 
-                    # 3. A pattern: only the window's matching lines, with
-                    # their page line numbers.
+                    # A pattern gives the matching lines with their page line numbers.
                     pattern = await _read_or_none(session, page, pattern="model profile")
                     assert pattern is not None, "the pattern read answered not-found"
                     assert pattern["body"] == lines[-1]
                     assert pattern["matches"] == [{"line": total, "text": lines[-1]}]
 
-                    # 4. An unknown anchor: a not-found that lists the page's anchors.
                     result = await session.call_tool("call_tool", arguments={
                         "scoped_id": _TOOL, "arguments": {"path": f"{page}#no-such-heading"},
                     })
@@ -190,11 +160,7 @@ async def test_wiki_read_reads_a_section_a_line_window_and_matching_lines(
                     assert failure["type"] == "not-found"
                     assert "no-such-heading" in failure["message"] and agent_id in failure["message"]
 
-                    # 5. The search rung over the same endpoint: the question
-                    # holds words the page does not have (which, describes),
-                    # so only the most-words match finds it; the same
-                    # sentence literal is an exact-substring miss and carries
-                    # the hint.
+                    # Literal is an exact substring, so the same question misses and carries the hint.
                     result = await session.call_tool("call_tool", arguments={
                         "scoped_id": _SEARCH_TOOL,
                         "arguments": {

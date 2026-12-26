@@ -1,14 +1,7 @@
-"""Runs act with their person: tool availability, model profile use and global settings, over the live API (access control, Phase 4).
-
-Admin sets the world up; user B is the person whose runs are filtered. Three journeys:
-
-* a toolset private to the admin is absent from B's run (the model is told ``not available to you``), and marking ONE tool public offers just that
-  tool, never its sibling;
-* a private model profile refuses B's turn with ``model_profile_unusable`` while the session stays (paused), and the turn runs after an admin grants use;
-* a non-admin reads a global setting with its secret masked and cannot write it.
-
-Unit coverage lives in tests/access, tests/agent, tests/model_profile and tests/session; this pins the wiring on a live server (CI only).
-"""
+"""Runs act with their person, over the live API. A private toolset is absent from user B's run (``not available to
+you``) and marking ONE tool public offers only that tool; a private model profile refuses B's turn
+(``model_profile_unusable``, the session stays paused) until an admin grants use; a non-admin reads a global setting
+with its secret masked and cannot write it."""
 
 from __future__ import annotations
 

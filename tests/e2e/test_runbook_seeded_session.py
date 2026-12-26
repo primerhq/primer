@@ -1,23 +1,7 @@
-"""CI-owned journey: a session seeded with a system runbook at create.
+"""A session created with ``base_runbook`` starts its system prompt with the runbook page, and keeps it after a steer.
 
-The shared e2e server the harness brings up runs wiki-less (bringup pins
-``PRIMER_WIKI_DIR`` to the empty fixture), so this journey uses the house
-pattern for an e2e that needs wiki pages: a disposable isolated server on
-its own port and SQLite, whose boot-time wiki build is a prepared tree
-carrying the real runbook page. Only model responses are scripted; the
-real engine path runs the seed, the launch turn and the steer.
-
-The driver's scripted turn reads the runbook page through the server's
-own wiki read (the same tree read the seed uses) and then starts a new
-session with ``base_runbook``. The page's stored text comes from that
-read, never copied into this test, and must open the new session's
-system prompt verbatim - on the launch turn and again after a steer -
-while the steer leaves ``base_prompt`` and ``base_runbook``
-byte-identical on the row. A create naming a path outside ``runbooks/``
-is a 422 and a well-formed path without a stored page a 404.
-
-Auto-ignored unless ``PRIMER_RUN_E2E=1`` (the e2e conftest); the run
-needs ``docs/wiki`` fetched (``prepare_wiki`` copies the page from it).
+The page text comes from the server's own wiki read, never from this test. A path outside ``runbooks/`` is a 422 and a
+missing page a 404. A private server builds the page; needs ``docs/wiki`` fetched.
 """
 
 from __future__ import annotations
@@ -48,11 +32,9 @@ from tests._support.tool_records import (
 
 REPO = Path(__file__).resolve().parents[2]
 RUNBOOK = "runbooks/plan-a-large-task"
-# A stretch of the page body, used only to tell the two tool results apart
-# in the mock's rule matching (first match wins).
+# A stretch of the page body tells the two tool results apart in the mock's rules.
 PAGE_MARK = "In this session you turn a task"
-# The create's tool result is the stored session row, which carries the
-# base_runbook ref; the wiki read's result never does.
+# The create's result is the session row, which carries base_runbook; a wiki read never does.
 CREATE_ECHO = "base_runbook"
 
 
@@ -78,8 +60,7 @@ def start_server(root: Path, port: int, template_id: str, log):
     config = isolated_config(root, port)
     config["default_workspace_template"] = template_id
     (root / "config.json").write_text(json.dumps(config))
-    # Child-only environment: no inherited database/auth/wiki overrides, no
-    # changes to HOME or the parent process's configuration.
+    # No inherited database, auth or wiki settings; HOME is untouched.
     env = {key: value for key, value in os.environ.items() if not key.startswith("PRIMER_")}
     env.update(PRIMER_WIKI_DIR=str(wiki))
     return subprocess.Popen(
@@ -162,11 +143,8 @@ async def test_a_session_seeded_with_a_runbook_opens_its_prompt_and_survives_a_s
                 )
                 assert response.status_code == 200, response.text
 
-                # The seeded session's agent answers with plain text on every
-                # turn. The driver's scripted turn. Rule order matters (first
-                # match wins) and the create's tool result echoes the session
-                # row - both the page text and the base_runbook ref - so the
-                # "done" rule must outrank the create rule.
+                # First match wins, and the create's result echoes the page text and ref, so the done rule must outrank
+                # the create rule.
                 wid = await make_local_workspace(
                     client, suffix=f"rs{unique_suffix}", root=tmp_path / "workspaces",
                 )
@@ -208,9 +186,7 @@ async def test_a_session_seeded_with_a_runbook_opens_its_prompt_and_survives_a_s
                     instructions="Seed the planning session.",
                 )
 
-                # ----- 1. The expected text is the stored body the server's
-                #          own wiki read returned, read off the captured
-                #          request ------------------------------------------
+                # The expected text is the body the server's own wiki read returned.
                 read_req = await _wait_for_request_with(
                     registry, scenario_driver,
                     lambda req: PAGE_MARK in _last_tool_result(req),
@@ -218,9 +194,7 @@ async def test_a_session_seeded_with_a_runbook_opens_its_prompt_and_survives_a_s
                 expected = json.loads(_last_tool_result(read_req))["body"]
                 assert PAGE_MARK in expected
 
-                # ----- 2. The driver's create answered with the stored
-                #          session row, carrying the page text verbatim and
-                #          the ref ------------------------------------------------
+                # The created row carries the page text verbatim and the ref.
                 create_req = await _wait_for_request_with(
                     registry, scenario_driver,
                     lambda req: CREATE_ECHO in _last_tool_result(req),
@@ -235,8 +209,7 @@ async def test_a_session_seeded_with_a_runbook_opens_its_prompt_and_survives_a_s
                     "the fetched wiki build stamped this install, so the ref carries its content hash"
                 )
 
-                # ----- 3. The seeded session's first model request opens
-                #          with the page text verbatim ------------------------
+                # The first model request opens with the page text.
                 launch_req = await _wait_for_request_with(
                     registry, scenario_seeded, lambda req: True,
                 )
@@ -246,9 +219,7 @@ async def test_a_session_seeded_with_a_runbook_opens_its_prompt_and_survives_a_s
                 )
                 await wait_completed(client, sid)
 
-                # ----- 4. A steer to the seeded session: the wire head keeps
-                #          the runbook, and the row's fields stay
-                #          byte-identical ------------------------------------
+                # A steer keeps the runbook first and leaves the row's fields unchanged.
                 before = (await client.get(f"/v1/sessions/{sid}")).json()
                 assert before["base_prompt"] == expected
                 assert before["base_runbook"]["path"] == RUNBOOK
@@ -268,8 +239,7 @@ async def test_a_session_seeded_with_a_runbook_opens_its_prompt_and_survives_a_s
                 assert after["base_prompt"] == before["base_prompt"] == expected
                 assert after["base_runbook"] == before["base_runbook"]
 
-                # ----- 5. Refusals at create: outside the runbook tree is a
-                #          422, a missing page a 404 -------------------------
+                # Outside runbooks/ is a 422, a missing page a 404.
                 r = await client.post(
                     f"/v1/workspaces/{wid}/sessions",
                     json={

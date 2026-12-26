@@ -1,20 +1,6 @@
-"""E2E test: webhook trigger -- create, subscribe, fire via POST.
-
-Flow:
-1. Create a webhook trigger (POST /v1/triggers).
-2. Confirm a token is returned in config.token.
-3. POST /v1/webhooks/{token} as an unauthenticated client -- expect 202.
-4. Confirm 404 on an unknown token.
-5. Confirm 403 when trigger is disabled.
-6. Create with HMAC; verify 401 on missing/bad sig and 202 on valid sig.
-7. Token rotation: POST /v1/triggers/{id}/rotate_token, old token gone.
-8. (subscription dispatch path tested indirectly -- coordinator will run
-   the full flow including session creation in the final env-e2e pass.)
-
-Run with:
-    PRIMER_RUN_E2E=1 PRIMER_E2E_PORT=8765 uv run pytest \
-        tests/e2e/test_webhook_trigger_e2e.py -n0 -v
-"""
+"""Webhook triggers over the live API: the token comes back in ``config.token``; ``POST /v1/webhooks/{token}`` needs no
+auth (202; 404 unknown token, 403 disabled); with HMAC a missing or bad signature is 401; rotating the token retires
+the old one. Run with ``PRIMER_RUN_E2E=1 PRIMER_E2E_PORT=8765`` and ``-n0``."""
 
 from __future__ import annotations
 
@@ -26,11 +12,6 @@ import pytest
 
 def _hmac_sig(secret: str, body: bytes) -> str:
     return "sha256=" + hmaclib.new(secret.encode(), body, hashlib.sha256).hexdigest()
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 
 async def _create_webhook_trigger(client, *, slug: str, enabled: bool = True, hmac_secret=None):
@@ -48,11 +29,6 @@ async def _create_webhook_trigger(client, *, slug: str, enabled: bool = True, hm
     r = await client.post("/v1/triggers", json=body)
     assert r.status_code == 201, r.text
     return r.json()
-
-
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

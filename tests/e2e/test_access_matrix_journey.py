@@ -1,24 +1,9 @@
-"""The multi-user access matrix over the live API, REST and MCP side by side (access control, Phase 6 Task 5).
+"""The multi-user access matrix on the live API, through REST and through MCP.
 
-Users: the e2e admin, A (owner), B (the other user) and C (starts restricted). For every owned kind A creates one row and each check runs through BOTH doors
-with one helper: B's REST client and B's MCP client (a bearer token with the ``mcp`` scope calling the matching built-in tool):
-
-* no access: the row answers like a missing one (REST 404, MCP not-found) and is absent from the list;
-* read: get works, update is refused (403 / forbidden);
-* full: update works, delete is refused;
-* owner transfer: the new owner deletes;
-* public: C, once promoted from restricted, reads it; restricted C reads nothing.
-
-The grantable infrastructure (a model profile and the six providers) has use grants only: an admin sets them, the grantee reads their own level, nobody else sees the view.
-
-Then the inherited rows follow their parent (a document its collection, a subscription its trigger), the grantable infrastructure (an agent on a private
-profile is refused for B until the admin grants use), the event attribution (A's create is A's, B reads no event of A's private workspace) and the
-lifecycle (the admin deletes A: A's sole-owned rows are the admin's, B's grants on them survive; the admin demotes B: B reads nothing, promotion restores it).
-Collect-only locally; CI runs it against the live server.
-
-Nothing here depends on what the server happens to hold: the ``infra`` fixture has the admin create (through the public REST API) one row of
-every grantable kind, and publishes the ones a user needs in order to make a row of an owned kind (a model profile and its LLM provider for an
-agent, a local workspace provider and a template for a template and a workspace, a Slack channel provider for a channel).
+Users: the e2e admin, A (owner), B and C (restricted at first). Per owned kind: no access reads as missing and is not
+listed, read allows get only, full allows update but not delete, a new owner may delete, and a public row is read by C
+only once promoted. Also use grants on infrastructure, rows that follow their parent, event attribution, and deleting or
+demoting a user. The ``infra`` fixture makes every row needed.
 """
 
 from __future__ import annotations
@@ -42,9 +27,6 @@ pytestmark = pytest.mark.asyncio
 
 _PASSWORD = "access-matrix-password-123"
 OK, MISSING, DENIED = "ok", "missing", "denied"
-
-
-# ---- people ----------------------------------------------------------------------------------------------------------------------------------
 
 
 @asynccontextmanager
@@ -73,9 +55,6 @@ async def _share(owner: httpx.AsyncClient, plural: str, entity_id: str, owner_id
     put = await owner.put(f"/v1/{plural}/{entity_id}/access", json=body)
     assert put.status_code == 200, put.text
     return put.json()
-
-
-# ---- the infrastructure the owned kinds are made from ---------------------------------------------------------------------------------------------
 
 
 @dataclass
@@ -151,9 +130,6 @@ async def infra(client, mock_llm, unique_suffix, tmp_path_factory) -> AsyncItera
             await client.delete(f"/v1/{plural}/{rid}")
 
 
-# ---- the kinds -------------------------------------------------------------------------------------------------------------------------------
-
-
 @dataclass
 class Kind:
     """One owned kind: how A creates a row, and the REST route and MCP tools every check goes through."""
@@ -167,9 +143,8 @@ class Kind:
     rest_update: Callable[[dict], dict] = lambda row: {**row, "description": "edited"}  # noqa: E731
     rest_method: str = "put"  # the REST verb that edits the row (a workspace is only renamed: PATCH)
     mcp_update_tool: bool = True  # False: no MCP tool edits this row (a workspace row is edited over REST only)
-    # The shipped approval gate rows seed disabled, so MCP exposes the writes
-    # (role checks still apply); a gate put back on by an operator is refused
-    # over MCP as "not exposed: approval_required".
+    # The shipped approval gates are seeded disabled, so MCP exposes the writes; a gate an operator turns on is refused
+    # over MCP as ``not exposed: approval_required``.
 
 
 async def _profile(client: httpx.AsyncClient, ctx: dict) -> str:
@@ -254,9 +229,6 @@ KINDS = [
 ]
 
 
-# ---- the two doors ---------------------------------------------------------------------------------------------------------------------------
-
-
 def _outcome(status: int) -> str:
     return OK if status in (200, 201, 204) else MISSING if status == 404 else DENIED if status == 403 else f"http-{status}"
 
@@ -304,8 +276,8 @@ class McpDoor:
             return f"meta-error-{text}", text
         if envelope.get("ok") is True:
             return OK, str(envelope.get("output", ""))
-        # The M2 refusal is the fixed nested envelope {"ok": false, "error": {"code", "message"}} (isError true): it
-        # carries no existence wording on the wire, so a not-exposed or unavailable tool classifies like a missing row.
+        # The MCP refusal envelope says nothing about existence, so a tool that is not exposed or unavailable classifies
+        # like a missing row.
         error = envelope.get("error") or {}
         code = str(error.get("code", ""))
         if code == "access_denied":
@@ -357,8 +329,7 @@ async def _mcp_door(admin: httpx.AsyncClient, user: httpx.AsyncClient, base_url:
 
     catalogue = {i["id"] for i in (await admin.get("/v1/tools/catalogue")).json().get("items", [])}
     exposable = sorted(set(tools) & catalogue)
-    # mode "allowlist" makes the saved allowlist the gate: a fresh exposure row defaults to "rbac" (caller-aware),
-    # which would ignore allowed_tools. The journey's exposure proof needs the legacy narrowing.
+    # Mode allowlist makes ``allowed_tools`` the gate; a fresh exposure row defaults to rbac, which ignores it.
     enabled = await admin.put("/v1/mcp_exposure", json={"enabled": True, "mode": "allowlist", "allowed_tools": exposable})
     assert enabled.status_code in (200, 204), enabled.text
     token = await user.post("/v1/auth/tokens", json={"name": label, "scopes": ["mcp"]})
@@ -369,9 +340,6 @@ async def _mcp_door(admin: httpx.AsyncClient, user: httpx.AsyncClient, base_url:
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 yield McpDoor(session)
-
-
-# ---- 1. every owned kind, every level, both doors ---------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("kind", KINDS, ids=lambda k: k.name)
@@ -390,35 +358,28 @@ async def test_every_level_of_every_owned_kind_through_rest_and_mcp(client, base
             async with _mcp_door(client, b, base_url, all_tools, f"mx-b-{kind.name}") as b_mcp:
                 for door_name, door in (("rest", RestDoor(b)), ("mcp", b_mcp)):
                     where = f"{kind.name} via {door_name}"
-                    # none: absent from the list and answered like a missing row
                     await _share(owner_client, kind.plural, rid, owner_id, {})
                     assert await door.get(kind, rid) == MISSING, where
                     assert not await door.listed(kind, rid), where
-                    # read: get ok, update refused
                     await _share(owner_client, kind.plural, rid, owner_id, {b_id: "read"})
                     assert await door.get(kind, rid) == OK, where
-                    # The writes reach both doors now that the shipped gates seed disabled:
-                    # the MCP door meets the same role checks, the REST door pins those levels.
                     has_update = kind.writable and (door_name == "rest" or kind.mcp_update_tool)
                     if has_update:
                         assert await door.update(kind, rid) == DENIED, where
-                    # full: update ok, delete refused
                     if kind.writable:
                         await _share(owner_client, kind.plural, rid, owner_id, {b_id: "full"})
                         if has_update:
                             assert await door.update(kind, rid) == OK, where
                         assert await door.delete(kind, rid) == DENIED, where
 
-                # public: restricted C reads nothing; promoted, C reads it
                 await _share(owner_client, kind.plural, rid, owner_id, {}, public=True)
-                # (a restricted account is turned away by the role gate, 403 on most routes and 404 on the rest: either way it reads nothing)
+                # The role gate turns a restricted account away: 403 on most routes, 404 on the rest.
                 assert await RestDoor(c).get(kind, rid) in (MISSING, DENIED), kind.name
                 await _set_role(client, c_id, "user")
                 assert await RestDoor(c).get(kind, rid) == OK, kind.name
                 await _set_role(client, c_id, "restricted")
                 assert await RestDoor(c).get(kind, rid) in (MISSING, DENIED), kind.name
 
-                # owner transfer: B becomes the owner and deletes it
                 if kind.writable:
                     await _share(owner_client, kind.plural, rid, owner_id, {}, owners=[b_id])
                     assert await RestDoor(b).delete(kind, rid) == OK, kind.name
@@ -426,10 +387,7 @@ async def test_every_level_of_every_owned_kind_through_rest_and_mcp(client, base
             await client.delete(f"/v1/{kind.plural}/{rid}")
 
 
-# ---- 1b. grantable infrastructure: use grants, admin-only edits -------------------------------------------------------------------------------
-
-#: (REST plural, the ``kind`` of ``system__get_entity_access`` / ``system__set_entity_access``, the ``Infra`` field holding the row the admin made).
-#: The semantic search provider's REST plural is ``ssp``.
+#: (REST plural, the ``kind`` of the entity access tools, the ``Infra`` field with the admin's row).
 GRANTABLE = [
     ("model_profiles", "model_profile", "profile"),
     ("llm_providers", "llm_provider", "llm_provider"),
@@ -453,22 +411,19 @@ async def test_a_use_grant_is_set_by_the_admin_alone_and_read_by_its_grantee(
         _user(client, base_url, f"mx-r-{unique_suffix}", role="restricted") as (_r_id, restricted),
     ):
         try:
-            # none: the first row of a bootstrapped server may be public (the seeded ones are), which every full user reads; make it private first.
-            # Neither a plain user nor a restricted one then sees the access view; admin and non-admin writes are 404/403
+            # The first row of a bootstrapped server may be public, as the seeded ones are, so make it private first.
             await _share(client, plural, rid, "", {}, owners=[], public=False)
             for who in (nobody, restricted):
                 assert (await who.get(f"/v1/{plural}/{rid}/access")).status_code in (403, 404), kind
             await _share(client, plural, rid, "", {g_id: "read"}, owners=[], public=False)
-            # read (= use): the grantee reads the view of their own level, and cannot change it
             view = await grantee.get(f"/v1/{plural}/{rid}/access")
             assert view.status_code == 200 and view.json()["your_level"] == "read", (kind, view.text)
             assert view.json()["owners"] == [] and view.json()["grants"] == [], "a use grant does not list its peers"
             assert (await grantee.put(f"/v1/{plural}/{rid}/access", json={"owners": [], "grants": {}, "rev": 0})).status_code in (403, 404), kind
-            # owner: only an admin edits; full is not a use grant
+            # Only an admin edits, and full is not a use grant.
             admin_rev = (await client.get(f"/v1/{plural}/{rid}/access")).json()["rev"]  # the grantee's view hides the rev: the admin's is current
             refused = await client.put(f"/v1/{plural}/{rid}/access", json={"owners": [g_id], "grants": {}, "rev": admin_rev})
             assert refused.status_code in (400, 422), (kind, refused.text)
-            # the nobody and the restricted user still cannot see it
             for who in (nobody, restricted):
                 assert (await who.get(f"/v1/{plural}/{rid}/access")).status_code in (403, 404), kind
         finally:
@@ -477,9 +432,6 @@ async def test_a_use_grant_is_set_by_the_admin_alone_and_read_by_its_grantee(
                 json={"owners": [], "grants": {g["user"]["id"]: g["level"] for g in before["grants"]}, "public": before["public"],
                       "public_tools": [], "rev": (await client.get(f"/v1/{plural}/{rid}/access")).json()["rev"]},
             )
-
-
-# ---- 2. inherited rows ------------------------------------------------------------------------------------------------------------------------
 
 
 async def test_inherited_rows_follow_their_parent(client, base_url, unique_suffix) -> None:
@@ -512,9 +464,6 @@ async def test_inherited_rows_follow_their_parent(client, base_url, unique_suffi
             await a.delete(f"/v1/triggers/{trigger_id}")
 
 
-# ---- 3. infrastructure ------------------------------------------------------------------------------------------------------------------------
-
-
 async def test_an_agent_on_a_private_profile_is_refused_until_the_admin_grants_use(client, base_url, unique_suffix, infra) -> None:
     private = infra.profile
     async with _user(client, base_url, f"mx-b3-{unique_suffix}") as (b_id, b):
@@ -528,9 +477,6 @@ async def test_an_agent_on_a_private_profile_is_refused_until_the_admin_grants_u
         finally:
             await b.delete(f"/v1/agents/mx-prof-{unique_suffix}")
             await _share(client, "model_profiles", private, "", {}, owners=[], public=True)
-
-
-# ---- 5. events --------------------------------------------------------------------------------------------------------------------------------
 
 
 async def test_events_are_attributed_and_scoped(client, base_url, unique_suffix, infra) -> None:
@@ -551,9 +497,6 @@ async def test_events_are_attributed_and_scoped(client, base_url, unique_suffix,
             await a.delete(f"/v1/workspaces/{wid}")
 
 
-# ---- 6. lifecycle -----------------------------------------------------------------------------------------------------------------------------
-
-
 async def test_deleting_an_owner_hands_over_and_demotion_hides_until_promotion(client, base_url, unique_suffix) -> None:
     cid = f"mx-life-kb-{unique_suffix}"
     admin_id = (await client.get("/v1/auth/status")).json()["principal"]["user_id"]
@@ -566,14 +509,12 @@ async def test_deleting_an_owner_hands_over_and_demotion_hides_until_promotion(c
             assert (await a.post("/v1/collections", json={"id": cid, "description": "life"})).status_code == 201
             await _share(a, "collections", cid, a_id, {b_id: "read"})
             try:
-                # The admin deletes A: the sole-owned row is the admin's, B's grant survives.
                 assert (await client.delete(f"/v1/admin/users/{a_id}")).status_code == 204
                 view = (await client.get(f"/v1/collections/{cid}/access")).json()
                 assert [o["id"] for o in view["owners"]] == [admin_id], view
                 assert {g["user"]["id"]: g["level"] for g in view["grants"]} == {b_id: "read"}, view
                 assert (await b.get(f"/v1/collections/{cid}")).status_code == 200
 
-                # The admin demotes B: B reads nothing; promotion restores it.
                 await _set_role(client, b_id, "restricted")
                 assert (await b.get(f"/v1/collections/{cid}")).status_code in (403, 404)
                 await _set_role(client, b_id, "user")

@@ -1,15 +1,6 @@
-"""E2E: a git-backed collection's full journey (spec 3.1-3.4, brief Task 2.3 ruling 8).
-
-Against a LOCAL BARE repository created in the test (a file path plays the remote):
-
-* create the collection from git -> the first sync runs inline and the documents mirror the repo tree;
-* commit a change to the bare repo, then ``POST /collections/{id}/sync`` (Fetch now) -> the change appears;
-* on a writable direct collection, write a document and ``POST /collections/{id}/push`` -> the commit
-  lands in the bare repo.
-
-The e2e suite is lead-only and runs against a live ``primer api --run-worker`` (bringup.sh); a file-path
-source keeps the remote on the same host the server runs on, so no network git is needed.
-"""
+"""E2E: a git-backed collection, against a local bare repository that plays the remote, so no network git is needed.
+Creating it syncs inline and mirrors the repo tree; ``POST /collections/{id}/sync`` brings in a new commit; on a
+writable direct collection ``POST /collections/{id}/push`` lands a document in the bare repo."""
 
 from __future__ import annotations
 
@@ -86,7 +77,6 @@ async def test_git_collection_create_sync_and_push_journey(
         "push_mode": "direct",
     }
 
-    # --- create from git: the first sync runs inline, documents mirror the tree ---
     create = await client.post("/v1/collections", json={"id": cid, "description": "git e2e", "source": source})
     assert create.status_code == 201, create.text
     body = create.json()
@@ -99,7 +89,6 @@ async def test_git_collection_create_sync_and_push_journey(
     assert "readme" in {n["path"] for n in docs.json()["nodes"]}, docs.text
     assert "docs/guide" in {n["path"] for n in docs.json()["nodes"]}, docs.text
 
-    # --- commit to the bare repo, then Fetch now: the change appears ---
     (work / "docs" / "upstream.md").write_text("# from upstream\n")
     _git(work, "add", "-A")
     _git(work, "commit", "-q", "-m", "remote change")
@@ -114,7 +103,6 @@ async def test_git_collection_create_sync_and_push_journey(
     docs2 = await client.get(f"/v1/collections/{cid}/docs", params={"parent": "", "depth": 2})
     assert "docs/upstream" in {n["path"] for n in docs2.json()["nodes"]}, docs2.text
 
-    # --- writable direct: write a document, push it, and see the commit in the bare repo ---
     new_doc = await client.post(f"/v1/collections/{cid}/docs", json={"parent": "", "slug": "local", "body": "a local edit"})
     assert new_doc.status_code == 201, new_doc.text
 

@@ -1,21 +1,7 @@
-"""E2E: session final-result relay to the binding, with LAZY thread creation.
+"""A session's result is relayed to its channel binding, opening the thread only on the first post.
 
-Drives ``run_one_session_turn`` offline against a stub executor that streams a
-short assistant message and ends ``completed``. The session carries a
-session-scoped reply binding in its ``metadata`` (the shape the inbound router
-stamps when a channel event spawns a session), resolved through the real
-:func:`primer.channel.reply_binding.resolve_reply_binding` /
-:meth:`ChannelRegistry.for_session` path to a captured
-:class:`NullChannelAdapter`.
-
-Asserts the adapter received EXACTLY ONE post -- the final result (the streamed
-assistant text) on clean completion. There is deliberately NO start ack: a
-per-session thread is created LAZILY on the first real outbound post, so an
-unconditional turn-0 ack would open an empty thread for every session in a
-binding-bearing workspace.
-
-Pure in-process orchestration: no HTTP, no LLM, no Postgres, no real network.
-Gated behind ``PRIMER_RUN_E2E`` like the other in-process journeys.
+A stub executor runs one turn offline against a captured adapter: exactly one post, the final text, and no start ack,
+which would open an empty thread for every bound session.
 """
 
 from __future__ import annotations
@@ -94,12 +80,7 @@ class _StreamingExecutor:
 
 
 class _SilentExecutor:
-    """Completes cleanly without emitting any assistant text.
-
-    Models a background/graph/test session that runs in a binding-bearing
-    workspace but produces nothing the operator should see: no gate, no
-    inform, no assistant output. Such a session must open NO thread.
-    """
+    """Completes cleanly and says nothing, like a background session."""
 
     last_done_reason = "stop"
 
@@ -115,8 +96,7 @@ async def test_channel_session_lifecycle_relay_journey() -> None:
 
     sp = _FakeStorageProvider()
 
-    # Seed the workspace (loaded for attribution; no workspace-standing
-    # binding so the session-scoped binding is the sole resolution path).
+    # No standing binding on the workspace, so the session's own binding is the only path.
     ws = Workspace(
         id="ws-lr",
         template_id="tpl-lr",
@@ -171,8 +151,7 @@ async def test_channel_session_lifecycle_relay_journey() -> None:
 
     adapter = registry.adapters["ch-sess"]
     posted = adapter.posted
-    # Exactly ONE post: the final result. No turn-0 start ack -- the thread is
-    # created lazily by this first (and only) real outbound post.
+    # Exactly one post, the final result; no ack before it.
     assert len(posted) == 1, [p.prompt for p in posted]
     assert posted[-1].kind == "inform"
     assert posted[-1].prompt == "All finished."
@@ -180,15 +159,7 @@ async def test_channel_session_lifecycle_relay_journey() -> None:
 
 @pytest.mark.asyncio
 async def test_silent_session_in_bound_workspace_opens_no_thread() -> None:
-    """Regression: a background session that never posts opens NO thread.
-
-    The workspace carries a workspace-STANDING reply binding (the exact bug
-    scenario: every session in the workspace resolves it), and the session has
-    no session-scoped binding -- it is an ordinary background/graph/test
-    session. The executor completes cleanly without emitting any assistant
-    text. With lazy thread creation, ``post_prompt`` is never called and no
-    adapter is even requested, so no empty thread is opened.
-    """
+    """A silent background session in a workspace with a standing binding opens no thread."""
     from tests.conftest import _FakeStorageProvider
 
     sp = _FakeStorageProvider()
@@ -246,6 +217,4 @@ async def test_silent_session_in_bound_workspace_opens_no_thread() -> None:
     assert outcome.success is True
     assert outcome.park is None
 
-    # No adapter was ever requested -> no thread get-or-created -> no empty
-    # thread. The whole point of the lazy fix.
     assert registry.adapters == {}

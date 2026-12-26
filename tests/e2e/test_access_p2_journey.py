@@ -1,4 +1,4 @@
-"""Two users and their workspaces: private defaults, read then full sharing, the steered turn's person, revoke (access control, Phase 2)."""
+"""Two users and their workspaces: private defaults, read then full sharing, the steered turn's person, revoke."""
 
 from __future__ import annotations
 

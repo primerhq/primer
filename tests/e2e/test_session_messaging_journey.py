@@ -1,15 +1,7 @@
-"""Two sessions in one workspace message each other.
-
-The full pipeline, live: the steered agent A lists its own workspace's
-sessions with workspaces__list_my_sessions (its own item is marked
-``self: true``), finds agent B's session and sends it a message with
-workspaces__message_session. The message wakes idle B as a USER_INPUT that
-starts with the ``[from session ... (agent ...)]`` prefix and carries
-``payload.peer`` (hops 1); B's reply lands while A's turn is still open, so
-it is queued and realized at A's next turn boundary, and the hop count
-survives the queue (hops 2). Every delivery emits ``session.messaged``
-(envelope ``session_id`` = the target).
-"""
+"""Two sessions in one workspace message each other: A lists the sessions (its own marked ``self: true``) and messages
+B, which wakes with a ``[from session ... (agent ...)]`` prefix and ``payload.peer`` (hops 1). B's reply arrives while
+A's turn is open, so it is queued to A's next turn boundary and keeps the hop count (hops 2). Every delivery emits
+``session.messaged`` (envelope ``session_id`` = the target)."""
 from __future__ import annotations
 
 import asyncio
@@ -120,16 +112,14 @@ async def test_two_sessions_in_one_workspace_message_each_other(
         assert ag.status_code in (200, 201), ag.text
 
     try:
-        # A NON-default workspace, so the journey does not depend on the
-        # default workspace's id (pivot P2's prime).
+        # A NON-default workspace, so the journey does not depend on the default workspace's id.
         ws = await client.post(
             "/v1/workspaces", json={"template_id": "local-default"},
         )
         assert ws.status_code == 201, ws.text
         wid = ws.json()["id"]
 
-        # Session B first (the plan's order), then A; neither gets
-        # instructions: A is steered below, B is woken by A's message.
+        # Session B first, then A; neither gets instructions: A is steered below, B is woken by A's message.
         sess_b = await client.post(
             f"/v1/workspaces/{wid}/sessions",
             json={"binding": {"kind": "agent", "agent_id": agents["b"]}},
@@ -143,14 +133,9 @@ async def test_two_sessions_in_one_workspace_message_each_other(
         assert sess_a.status_code in (200, 201), sess_a.text
         sid_a = sess_a.json()["id"]
 
-        # One scripted model per session. A's rules, in match order: the
-        # first turn lists the workspace's sessions (the tool is offered);
-        # once the listing (which names B) is the latest tool result, A
-        # messages B; once message_session's result (which carries
-        # "delivery") is the latest tool result, A reports and the turn
-        # ends; the reply that reaches A as its next user input is
-        # acknowledged. B's rules: the steered-in ping asks for a reply
-        # through message_session; once that result is in, the turn ends.
+        # One scripted model per session, rules in match order. A: list the sessions; once the listing (which names B)
+        # is the latest tool result, message B; once that result (it carries "delivery") is in, report and end;
+        # acknowledge the reply that comes next. B: the steered-in ping asks for a reply by message_session, then ends.
         registry.register(models["a"], [
             Rule(when_last_user_contains=f"pong-{suffix}",
                  emit_text=f"GOT-PONG-{suffix}"),

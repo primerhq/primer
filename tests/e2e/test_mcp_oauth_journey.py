@@ -293,8 +293,8 @@ async def test_client_credentials_connect(
 
 
 async def test_a_user_connects_only_a_toolset_they_may_use(client, base_url, mock_oauth_mcp, unique_suffix) -> None:
-    """Access-control P5 Task 3: a browser sign-in is the caller's own. A user the toolset is not shared with is answered as for a missing
-    toolset; once it is shared with them, they start their own sign-in (no admin role needed)."""
+    """A browser sign-in is the caller's own: an unshared toolset is answered as missing; once shared, the user starts
+    their own sign-in (no admin role needed)."""
     toolset_id = f"oauth-user-{unique_suffix}"
     username = f"oauth-user-{unique_suffix}"
     password = "oauth-user-password-123"

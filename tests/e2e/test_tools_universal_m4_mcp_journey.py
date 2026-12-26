@@ -1,17 +1,9 @@
-"""CI-owned real MCP meta-tool journey for the Tools Universal M4 surface: the internal-collections flow over the generated tools.
+"""The enable-internal-collections runbook over MCP, through the generated tools. Needs ``PRIMER_RUN_E2E=1``.
 
-The e2e conftest collect-ignores this module unless ``PRIMER_RUN_E2E=1``.
-It is intentionally not run in the resource-constrained local lane.
-
-The flow walks the enable-internal-collections runbook the way a caller over MCP walks it: the three meta-tools advertise, ``find_tools``
-discovers the five generated internal-collections tools, ``list_tools`` carries the nested ``body`` schema of the config write, and
-``call_tool`` drives the flow end to end (put_config -> bootstrap -> the durable get_config / bootstrap_status rereads -> a real semantic query
-of the system collection -> delete_config). Every acceptance read goes over MCP; REST is used only for the operator setup a journey needs
-(loading the reserved embedder on a disposable collection, the approval policies and the exposure allowlist). Whatever the flow leaves
-behind is cleaned in the ``finally``, and every cleanup step is attempted even when an earlier one fails: the
-subsystem config is deleted, the exposure and the policies are restored from what was captured BEFORE the first
-mutation, and the MCP token is revoked. A cleanup failure after a passed flow fails the test; after a failed
-flow it rides the body's exception as its note, so the original failure stays the test's.
+``find_tools`` finds the five internal-collections tools, ``list_tools`` shows the config write's nested ``body``
+schema, ``call_tool`` runs put_config, bootstrap, the rereads, a real query and delete_config. REST only for the
+operator setup. Every cleanup step runs even when an earlier one fails; a cleanup failure after a passed flow
+fails the test, after a failed one it rides the original exception as a note.
 """
 
 from __future__ import annotations
@@ -38,8 +30,7 @@ _IC_TOOLS = {
     "internal_collections__bootstrap_status",
 }
 _ALLOWED = sorted(_IC_TOOLS | {"collections__search"})
-# The ids come from the canonical seed helper, never hand-rolled: the toolset part of the
-# id keeps its underscore, and a drifted spelling 404s against the shipped row.
+# From the seed helper: a hand-rolled id that drifts 404s against the shipped row.
 _POLICY_IDS = {
     tool: default_policy_id("internal_collections", tool)
     for tool in ("put_config", "delete_config", "bootstrap")
@@ -50,7 +41,7 @@ _IC_CONFIG = {
     "embedding_model": _EMBEDDING_MODEL,
     "search_provider_id": "lance",
 }
-# This is the SDK transport timeout. The generated REST dispatch has its own 30s deadline.
+# The SDK transport timeout; the REST dispatch has its own 30s deadline.
 _MCP_TIMEOUT = httpx2.Timeout(120.0, connect=10.0)
 
 
@@ -63,7 +54,7 @@ def _call_output(result) -> dict:
 
 
 async def _wait_search_ready(client, path, timeout_s: float = 120.0) -> dict:
-    """Poll the collection's search status until the background run settles (not ``indexing``)."""
+    """Poll the search status until it is not ``indexing``."""
     deadline = asyncio.get_running_loop().time() + timeout_s
     while True:
         s = await client.get(f"{path}/search")
@@ -92,10 +83,8 @@ async def warmup_collection(client, unique_suffix):
 
 
 async def _prepare_reserved_embedder(client, path):
-    # A registered Hugging Face provider can still need to download its weights.
-    # The scratch collection is empty, so enabling search has nothing to index.
-    # The direct semantic query still encodes its input before looking up hits.
-    # That makes the potentially slow first use read-only, including on timeout.
+    # A Hugging Face provider may still download its weights. The scratch collection is empty, so the direct query
+    # only encodes its input: a read-only first use, even on timeout.
     enabled = await client.put(
         f"{path}/search",
         json={
@@ -107,8 +96,7 @@ async def _prepare_reserved_embedder(client, path):
         },
     )
     assert enabled.status_code == 200, enabled.text
-    # Enabling answers at once with the run started; the empty collection's backfill settles
-    # to ready right after, so poll the status the way a client does instead of reading it once.
+    # Enabling answers at once; poll the status until ready.
     status = await _wait_search_ready(client, path)
     assert status["state"] == "ready", status
     query = await client.post(
@@ -126,16 +114,14 @@ async def test_m4_internal_collections_flow_over_the_mcp_meta_tools(
 
     await _prepare_reserved_embedder(client, warmup_collection)
 
-    # The restore state is captured BEFORE the first mutation and initialised empty, so the ``finally`` below
-    # always restores whatever was captured even when a setup step fails midway.
+    # Restore state is captured before the first mutation, so the finally restores even a half-done setup.
     originals: dict[str, dict] = {}
     before: dict | None = None
     token_id: str | None = None
     body_failure: BaseException | None = None
 
     try:
-        # Operator setup: the writes park on the shipped admin-tier gates; over MCP nothing can park, so the run
-        # disables them (a person's act) and restores them afterwards.
+        # The writes park on admin gates and nothing can park over MCP, so disable them (a person's act), then restore.
         for tool, policy_id in _POLICY_IDS.items():
             row = await client.get(f"/v1/tool_approval_policies/{policy_id}")
             assert row.status_code == 200, row.text
@@ -177,9 +163,7 @@ async def test_m4_internal_collections_flow_over_the_mcp_meta_tools(
                     found_ids = {item["scoped_id"] for item in json.loads(_text(found))["items"]}
                     assert _IC_TOOLS <= found_ids, found_ids
 
-                    # List + schema: the config write carries the nested body schema the generated tools use.
-                    # The ``$ref`` is a JSON-pointer into the schema's ``$defs`` (``#/$defs/<name>``): the def's key
-                    # is the ref's LAST component, not the pointer stripped of its leading ``#/``.
+                    # The config write carries the nested body schema; ``$ref`` names a def by its LAST pointer part.
                     listed = await session.call_tool(
                         "list_tools",
                         arguments={"toolset_id": "internal_collections", "include_schema": True},
@@ -214,8 +198,7 @@ async def test_m4_internal_collections_flow_over_the_mcp_meta_tools(
                         arguments={"scoped_id": "internal_collections__bootstrap", "arguments": {}},
                     )
                     outcome = _call_output(boot)
-                    # The bootstrap hands the backfill to the app-owned registry and answers at once
-                    # with the run started; the status below polls it to ready.
+                    # Bootstrap answers at once with the backfill started; the status poll below waits.
                     assert outcome["status"] == "running", outcome
                     assert outcome["state"] == "indexing", outcome
 
@@ -230,8 +213,7 @@ async def test_m4_internal_collections_flow_over_the_mcp_meta_tools(
                     assert reread["embedding_model"] == _EMBEDDING_MODEL, reread
                     assert reread["search_provider_id"] == "lance", reread
 
-                    # The backfill runs in the background; poll the status until it lands ready,
-                    # the way an agent polls, instead of reading it once while it still indexes.
+                    # Poll the background backfill to ready, as an agent would.
                     deadline = asyncio.get_running_loop().time() + 180.0
                     while True:
                         status = _call_output(await session.call_tool(
@@ -246,7 +228,7 @@ async def test_m4_internal_collections_flow_over_the_mcp_meta_tools(
                     assert status["state"] == "ready", status
                     assert status["documents_indexed"] == status["documents_total"] > 0, status
 
-                    # And the behavior: a real semantic query the freshly indexed corpus must answer.
+                    # A real semantic query the indexed corpus must answer.
                     search = _call_output(await session.call_tool(
                         "call_tool",
                         arguments={
@@ -275,18 +257,14 @@ async def test_m4_internal_collections_flow_over_the_mcp_meta_tools(
                     ))
                     assert after["state"] == "disabled", after
     except BaseException as exc:
-        # The body's failure is the test's failure; the cleanup failures the finally collects ride it
-        # as a note, so this traceback stays the one pytest points at.
+        # The body's failure stays the test's; cleanup failures ride it as a note.
         body_failure = exc
         raise
     finally:
-        # Every cleanup step is attempted even when an earlier one fails: the shared e2e database keeps
-        # the subsystem's state, and a half-cleaned run would poison the next one.
+        # Every step runs even when one fails: the shared database keeps the subsystem's state.
         cleanup_failures: list[str] = []
         try:
-            # Always de-activate, whatever the flow left behind: a configured subsystem would make the
-            # next run's config write a conflict. 404 when no config row was ever written (the flow
-            # failed before the write) is the clean case.
+            # Always de-activate, or the next run's config write conflicts; a 404 means no row was written.
             cleared = await client.delete("/v1/internal_collections/config")
             assert cleared.status_code in (204, 404), cleared.text
         except Exception as exc:

@@ -1,24 +1,7 @@
-"""Journey 1 of the non-blocking-waits feature: system__wait_for_event.
+"""``system__wait_for_event`` answers at once with a wait id, and the turn ends without parking.
 
-A converted wait does NOT hold the agent. ``system__wait_for_event`` answers
-the call at once with the immediate wait shape (``waiting: true`` and a
-``wait_id``) and the turn ends; the session never parks on it. When the awaited
-event arrives, the wait's result is delivered as a machine message whose text
-starts ``[wait <id> fired]``, and that message starts a new turn carrying the
-result.
-
-This is the rewritten event-wait journey: the previous version of this file
-proved the pre-conversion behaviour (the call PARKED the session and the event
-resumed the park with the event envelope as the tool result). Under the
-non-blocking-waits design that park is gone - the call detaches into a stored
-``SessionWait`` and answers at once - so this journey now proves the wait
-returns at once, the turn ends unparked, a person message runs a reply turn
-while the wait is still waiting, and the event's delivery wakes a new turn.
-
-Waiting state is read from the transcript and the tool results only: the wait
-shape is parsed out of the ``tool_result`` record's JSON ``output`` (not
-substring-matched), and the still-waiting confirmation reads Task 5's
-``GET /v1/sessions/{id}/waits``.
+A person's message gets a reply turn while the wait is open; the event then wakes a new turn with ``[wait <id> fired]``.
+The wait state is read from the transcript's tool results (as JSON) and ``GET /v1/sessions/{id}/waits``.
 """
 from __future__ import annotations
 
@@ -72,12 +55,8 @@ async def test_wait_for_event_returns_at_once_and_the_event_wakes_the_agent(
     )
     collection_id = f"nbwkb-{unique_suffix}"
 
-    # The script: the first turn calls wait_for_event (no tool result yet);
-    # once the wait shape comes back as the tool result, the turn reports and
-    # ends. The person message's turn gets its OWN rule (the later turns all
-    # carry a tool result, so the generic reporting rule would answer it too);
-    # the fired wait's turn also carries a tool result, so the same reporting
-    # rule serves it.
+    # The first turn calls wait_for_event and reports. The person message needs its own rule, as later turns all carry a
+    # tool result and would match the report rule.
     registry.register(
         model,
         [
@@ -112,8 +91,7 @@ async def test_wait_for_event_returns_at_once_and_the_event_wakes_the_agent(
             f"Tell me when a document lands in {collection_id}",
         )
 
-        # ----- The call answers at once with the wait shape; the turn ends,
-        # unparked. Parse the wait shape out of the tool_result record.
+        # The call answers at once and the turn ends unparked.
         shape = await _wait_for_wait_shape(client, sid)
         assert shape["waiting"] is True
         wait_id = shape["wait_id"]
@@ -123,9 +101,7 @@ async def test_wait_for_event_returns_at_once_and_the_event_wakes_the_agent(
             f"the session parked on a converted wait: {detail!r}"
         )
 
-        # ----- A person message runs a reply turn while the wait is still
-        # waiting: the reply arrives, and the waits read says the wait has not
-        # fired.
+        # A person message gets a reply while the wait is still open.
         steer = await client.post(
             f"/v1/workspaces/{wid}/sessions/{sid}/steer",
             json={"instruction": "are you there?"},
@@ -139,7 +115,6 @@ async def test_wait_for_event_returns_at_once_and_the_event_wakes_the_agent(
             f"the wait fired before the event was emitted: {json.dumps(waits.json())[:400]}"
         )
 
-        # ----- The event: push a document into the watched collection.
         put = await client.put(
             f"/v1/collections/{collection_id}/documents",
             params={"path": "notes/hello"},
@@ -147,7 +122,6 @@ async def test_wait_for_event_returns_at_once_and_the_event_wakes_the_agent(
         )
         assert put.status_code in (200, 201), put.text
 
-        # ----- A new turn's history holds the [wait message carrying the event.
         fired_log = await _wait_for(client, sid, f"[wait {wait_id} fired]")
         fired_text = json.dumps(fired_log)
         assert "collection.document_pushed" in fired_text, (

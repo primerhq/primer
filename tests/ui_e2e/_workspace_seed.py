@@ -1,9 +1,5 @@
-"""Seed a local workspace provider, template and workspace for a journey, and take the rows away again.
-
-``seed_workspace`` creates, in this order, a local workspace provider rooted at the journey's ``tmp_path``, a workspace template on it, and a workspace from the template, and returns the workspace id. ``cleanup`` deletes the URLs a journey
-lists, best effort (an already-gone row is not an error), so a journey that seeds does not leave rows behind on a shared install. A test module is not a library, so the helpers live here and not in a ``test_*.py`` (the ui-e2e lane's
-import-what-exists check, review of #668, round 3, B1'').
-"""
+"""Seed a local workspace provider, template and workspace (rooted at the journey's ``tmp_path``) and delete them again.
+``cleanup`` is best effort, so a journey does not leave rows behind on a shared install."""
 
 from __future__ import annotations
 

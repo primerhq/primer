@@ -1,8 +1,5 @@
-"""SMK workspace tests: file CRUD, mkdir, recursive delete, reserved
-trees, download, git log, rename, pause/resume, diagnostic, and (via scripted
-agents) tool dispatch + two-agent collaboration.
-
-WSP-12 (container) and WSP-13 (kubernetes) are gated on those backends.
+"""Workspace smoke tests: files, reserved trees, download, git log, rename, pause and resume, diagnostic, tool dispatch
+and two-agent collaboration. The container and Kubernetes tests need those backends.
 """
 from __future__ import annotations
 
@@ -30,12 +27,8 @@ pytestmark = pytest.mark.asyncio
 
 
 def _k8s_runtime_image(tag: str) -> str:
-    """Cluster-pullable workspace-runtime image for the k8s lane.
-
-    ``PRIMER_K8S_RUNTIME_IMAGE`` overrides the whole reference. Otherwise the
-    image is built from ``PRIMER_K8S_REGISTRY`` (the in-cluster registry
-    host:port, default ``localhost:30500``) plus the requested tag, so no
-    machine-specific node address is baked into the repo.
+    """The cluster-pullable runtime image: ``PRIMER_K8S_RUNTIME_IMAGE``, else ``PRIMER_K8S_REGISTRY`` (default
+    ``localhost:30500``) plus the tag, so no node address is in the repo.
     """
     import os
 
@@ -52,9 +45,9 @@ async def _ws(client, suffix, tmp_path):
 
 @smk("SMK-WSP-01", "SMK-WSP-02")
 async def _exec_inside_the_workspace(client, wid: str, marker_file: str = "marker.txt") -> None:
-    """Run the diagnostic's three checks as three plain programs (A-06: the route runs one program and no shell, so the old
-    ``echo EXEC-OK; pwd; cat marker.txt`` chain is refused). The file the test wrote through the files API must be visible
-    to exec (``ls``); its CONTENT is asserted through the files API by the caller."""
+    """Run three checks as three plain programs (the diagnostic runs one program and no shell). The file written over
+    the files API must show in ``ls``; the caller checks its content.
+    """
     for command, expected in (("echo EXEC-OK", "EXEC-OK"), ("pwd", "/workspace"), (f"ls {marker_file}", marker_file)):
         diag = await client.post(
             f"/v1/workspaces/{wid}/diagnostic", json={"command": command, "timeout_seconds": 30},
@@ -213,12 +206,7 @@ async def test_two_agents_share_files(authed_client, mock_llm, unique_suffix, tm
 
 
 def _docker_names(kind: str, name: str) -> list[str]:
-    """Return docker objects (containers or volumes) matching ``name``.
-
-    Returns an empty list when docker is not on PATH so the leak check
-    degrades to a no-op bonus rather than failing the test on hosts where
-    the server reaches docker over a socket the test runner cannot.
-    """
+    """Docker containers or volumes matching ``name``; empty without docker on PATH, so the leak check is a bonus."""
     if shutil.which("docker") is None:
         return []
     args = (
@@ -236,12 +224,8 @@ def _docker_names(kind: str, name: str) -> list[str]:
 @smk("SMK-WSP-12")
 @requires("workspace:container")
 async def test_container_backend(authed_client, unique_suffix):
-    """Materialise a workspace on the Docker container backend, prove file
-    + exec work *inside the container*, and tear it down with no leaks.
-
-    The server generates the workspace id (``ws-<hex>``) and names the
-    container/volume after THAT id, so we never send an explicit id and use
-    only the id returned by ``POST /v1/workspaces`` for every later call.
+    """A Docker workspace: files and exec work inside the container and teardown leaks nothing. The server picks the id
+    and names the container after it, so none is sent.
     """
     wp = f"wpc-{unique_suffix}"
     tpl = f"tplc-{unique_suffix}"
@@ -309,15 +293,12 @@ async def test_container_backend(authed_client, unique_suffix):
         assert rd.status_code == 200, rd.text
         assert rd.json()["content"] == marker
 
-        # 2) Exec inside the container. whoami exits 1 in this image (uid 1000
-        #    has no passwd entry), so use echo/pwd which exit 0. The file we
-        #    wrote above must also be visible to the shell, proving the file
-        #    API and exec share the same container filesystem.
+        # Exec in the container. whoami exits 1 (uid 1000 has no passwd entry), so use echo and pwd. The file written
+        # above must be visible: the file API and exec share one filesystem.
         await _exec_inside_the_workspace(authed_client, wid)
 
-        # Seed state through a second runtime client, then inspect through the
-        # API's independently attached workspace handle. Only this test's
-        # newly created container/volume is touched; no host state repo.
+        # Seed state through a second runtime client and read it through the API's own handle; only this test's new
+        # container and volume are touched.
         from primer.model.workspace import DockerRuntimeConfig
         from primer.workspace.runtime.docker import DockerRuntimeAdapter
 
@@ -349,9 +330,7 @@ async def test_container_backend(authed_client, unique_suffix):
                 await sandbox.aclose()
             await adapter.aclose()
     finally:
-        # 3) Teardown: DELETE removes the container + volume. Assert the API
-        #    contract (204 + GET 404) and, as a bonus, that docker shows no
-        #    leaked container/volume named after the workspace id.
+        # 3) DELETE removes the container and volume: assert 204 then 404, and that docker shows no leftovers.
         if wid is not None:
             d = await authed_client.delete(f"/v1/workspaces/{wid}")
             assert d.status_code in (204, 404), d.text
@@ -364,10 +343,7 @@ async def test_container_backend(authed_client, unique_suffix):
 
 
 async def _make_container_workspace(authed_client, unique_suffix):
-    """Create a container provider + template + workspace; return (wp, tpl, wid).
-
-    Waits up to 90 s for the container to reach the ``running`` phase.
-    Raises AssertionError when the workspace does not reach running.
+    """Create a container provider, template and workspace and wait up to 90 s for ``running``; returns (wp, tpl, wid).
     """
     wp = f"wpc-gs-{unique_suffix}"
     tpl = f"tplc-gs-{unique_suffix}"
@@ -419,11 +395,8 @@ async def _make_container_workspace(authed_client, unique_suffix):
 @smk("SMK-WSP-12")
 @requires("workspace:container")
 async def test_container_backend_graph_session(authed_client, mock_llm, unique_suffix):
-    """Graph-bound session on a container workspace runs to clean terminal.
-
-    Proves: create_session returns 201 (not 422/500), the session reaches
-    ``ended`` status, and no /errors/internal appears in last_error. Also
-    verifies the graph state directory was committed to the pod via diagnostic.
+    """A graph session on a container workspace ends cleanly, with no /errors/internal and its state committed in the
+    pod.
     """
     registry, base_url = mock_llm
     sc = f"scripted:cgs-{unique_suffix}"
@@ -475,10 +448,8 @@ async def test_container_backend_graph_session(authed_client, mock_llm, unique_s
                 f"container graph session has /errors/internal: {last_err}"
             )
 
-        # Verify graph state persisted inside the pod.
-        # The executor names the state subdir after the WorkspaceSession id
-        # (the graph_session_id passed to WorkspaceGraphExecutor is session.id),
-        # not the graph row id -- so assert sid appears in .state/graphs.
+        # The state subdirectory is named after the session id, not the graph row id, so ``sid`` must appear in
+        # .state/graphs.
         diag = await authed_client.post(
             f"/v1/workspaces/{wid}/diagnostic",
             json={"command": "ls .state/graphs", "timeout_seconds": 30},
@@ -511,11 +482,8 @@ async def test_container_backend_graph_session(authed_client, mock_llm, unique_s
 @smk("SMK-WSP-12")
 @requires("workspace:container")
 async def test_container_backend_agent_session(authed_client, mock_llm, unique_suffix):
-    """Agent-bound session on a container workspace runs to a clean finish.
-
-    Proves: create_session + commit work on the pod. The turn finishes
-    cleanly (session_state="parked" - 01a0518a) with no /errors/internal
-    in last_error.
+    """An agent session on a container workspace finishes its turn (``session_state="parked"``) with no
+    /errors/internal.
     """
     registry, base_url = mock_llm
     sc = f"scripted:cas-{unique_suffix}"
@@ -531,10 +499,7 @@ async def test_container_backend_agent_session(authed_client, mock_llm, unique_s
     try:
         sid = await start_agent_session(authed_client, workspace_id=wid, agent_id=agent["agent_id"])
 
-        # Poll to terminal -- container sessions need extra time. 01a0518a:
-        # a plain interactive agent session's clean stop now rests it
-        # parked, not ended (unlike the graph-session container/k8s tests
-        # below, which stay on wait_terminal - graphs are autonomous).
+        # Container sessions need more time. A plain interactive session rests parked, not ended; autonomous graphs end.
         final = await wait_completed(authed_client, sid, timeout_s=120.0, interval_s=1.0)
         assert final.get("session_state") == "parked", (
             f"container agent session did not complete cleanly: {final}"
@@ -559,13 +524,8 @@ async def test_container_backend_agent_session(authed_client, mock_llm, unique_s
 
 
 def _kubectl_names(kind: str, name: str, namespace: str) -> list[str]:
-    """Return matching object names of ``kind`` in ``namespace`` (or []).
-
-    Used to assert the K8s backend leaves no Secret/Service/StatefulSet/PVC
-    behind after a workspace is destroyed. Mirrors ``_docker_names`` for the
-    container backend. Returns [] when kubectl is unavailable or errors so a
-    missing CLI does not masquerade as a leak, and without
-    PRIMER_TEST_K8S_KUBECONFIG: kubectl would ask the default cluster.
+    """Names of ``kind`` in ``namespace``, to check nothing is left behind. [] when kubectl is missing or fails, and
+    without PRIMER_TEST_K8S_KUBECONFIG, since kubectl would then ask the default cluster.
     """
     import os
 
@@ -586,22 +546,10 @@ def _kubectl_names(kind: str, name: str, namespace: str) -> list[str]:
 @smk("SMK-WSP-13")
 @requires("workspace:kubernetes")
 async def test_kubernetes_backend(authed_client, unique_suffix):
-    """Materialise a workspace on the Kubernetes (k3s) backend, prove file +
-    exec work *inside the pod* via in-cluster service DNS, and tear it down
-    with no leaked K8s objects.
-
-    Topology: this exercises the ``in_cluster`` reachability mode, which only
-    works when the primer platform itself runs inside the cluster. The test
-    therefore targets the in-cluster platform's API; point the e2e harness at
-    it via ``PRIMER_E2E_BASE_URL`` (e.g. the NodePort of the in-cluster
-    ``primer-api`` Service). The runtime image must be pullable by the cluster
-    (a cluster-local registry tag); override the default via
-    ``PRIMER_K8S_RUNTIME_IMAGE``. The workspace namespace defaults to
-    ``primer-workspaces`` and can be overridden via ``PRIMER_K8S_NAMESPACE``.
-
-    Like SMK-WSP-12 the server generates the workspace id (``ws-<hex>``) and
-    names every K8s object ``primer-ws-<id>``; we never send an explicit id and
-    use only the id returned by ``POST /v1/workspaces``.
+    """A Kubernetes workspace in ``in_cluster`` mode: files and exec work inside the pod and teardown leaks no objects.
+    Point ``PRIMER_E2E_BASE_URL`` at the in-cluster API; the cluster must pull the runtime image
+    (``PRIMER_K8S_RUNTIME_IMAGE``). Objects are named ``primer-ws-<id>`` after the server's id, in namespace
+    ``PRIMER_K8S_NAMESPACE`` (default ``primer-workspaces``).
     """
     import os
 
@@ -636,9 +584,8 @@ async def test_kubernetes_backend(authed_client, unique_suffix):
             "backend": {
                 "kind": "kubernetes",
                 "image": runtime_image,
-                # The runtime image's ENTRYPOINT launches the server; the
-                # backend defaults `command` to `sleep infinity` when no
-                # entrypoint is given, so set it explicitly.
+                # The image's ENTRYPOINT starts the server; the backend would default ``command`` to ``sleep infinity``,
+                # so set it.
                 "entrypoint": ["python", "-m", "primer_runtime.server"],
                 "pvc_size": "1Gi",
             },
@@ -685,15 +632,12 @@ async def test_kubernetes_backend(authed_client, unique_suffix):
         assert rd.status_code == 200, rd.text
         assert rd.json()["content"] == marker
 
-        # 2) Exec inside the pod. echo/pwd exit 0; the file written above must
-        #    be visible to the shell, proving file API and exec share the pod
+        # 2) Exec in the pod: the file written above must be visible, so the file API and exec share the pod's
         #    filesystem.
         await _exec_inside_the_workspace(authed_client, wid)
 
     finally:
-        # 3) Teardown: DELETE removes the StatefulSet + Service + Secret + PVC.
-        #    Assert the API contract (204 + GET 404) and that kubectl shows no
-        #    leaked objects named after the workspace.
+        # 3) DELETE removes the StatefulSet, Service, Secret and PVC: assert 204 then 404, and no kubectl leftovers.
         if wid is not None:
             d = await authed_client.delete(f"/v1/workspaces/{wid}")
             assert d.status_code in (204, 404), d.text
@@ -720,19 +664,9 @@ async def test_kubernetes_backend(authed_client, unique_suffix):
 @smk("SMK-WSP-13")
 @requires("workspace:kubernetes")
 async def test_kubernetes_backend_graph_session(authed_client, unique_suffix):
-    """Graph-bound session on a KUBERNETES workspace runs to a clean terminal.
-
-    The k8s lane of StateRepo parity: proves the in-cluster platform +
-    runtime image speak the 1.1 state protocol end to end. The session is
-    created (201, not 422/500), reaches ``ended``, and its node state is
-    committed to the pod's ``.state/graphs/<session_id>`` git tree.
-
-    Uses a ``begin -> end`` graph with NO agent node, so no LLM call is made.
-    That is deliberate: the in-cluster platform cannot reach the host-side
-    mock LLM, and the proof here is purely that ``create_session`` plus the
-    per-node commits roundtrip through the real pod over the runtime
-    WebSocket. The runtime image must speak protocol >=1.1 (override via
-    ``PRIMER_K8S_RUNTIME_IMAGE``; defaults to the cluster-local 1.1 tag).
+    """A graph session on a Kubernetes workspace ends and commits its state in the pod. The graph is begin to end with
+    no agent, since the in-cluster platform cannot reach the host's mock LLM. The runtime image must speak protocol 1.1
+    or newer (``PRIMER_K8S_RUNTIME_IMAGE``).
     """
     import os
 
@@ -849,20 +783,9 @@ async def test_kubernetes_backend_graph_session(authed_client, unique_suffix):
 @smk("SMK-WSP-13")
 @requires("workspace:kubernetes")
 async def test_kubernetes_backend_gateway(authed_client, unique_suffix):
-    """Approach A: a host-side platform reaches in-cluster runtime pods via a
-    Gateway API HTTPRoute the backend auto-creates.
-
-    Topology: the platform runs on the host (the default e2e target,
-    localhost:8765) and talks to the apiserver via a kubeconfig connection;
-    runtime pods are reached through traefik's Gateway + a wildcard DNS entry
-    (``*.<PRIMER_K8S_WS_DOMAIN, default ws.local>`` -> node IP). Requires the
-    Gateway + wildcard-DNS infra (see the plan's Task 6). Override the dial
-    port via ``PRIMER_K8S_GATEWAY_PORT`` (default 32045, traefik web nodePort)
-    and the runtime image via ``PRIMER_K8S_RUNTIME_IMAGE``.
-
-    Like the in_cluster variant the server generates the workspace id and names
-    every K8s object ``primer-ws-<id>``; we additionally assert the per-
-    workspace HTTPRoute is created on materialise and deleted on teardown.
+    """A host-side platform reaches runtime pods through a Gateway API HTTPRoute the backend creates and deletes. Needs
+    traefik's Gateway and wildcard DNS ``*.<PRIMER_K8S_WS_DOMAIN, default ws.local>``; port ``PRIMER_K8S_GATEWAY_PORT``
+    (default 32045), image ``PRIMER_K8S_RUNTIME_IMAGE``. The server picks the id (``primer-ws-<id>``).
     """
     import os
 
@@ -870,8 +793,8 @@ async def test_kubernetes_backend_gateway(authed_client, unique_suffix):
     runtime_image = _k8s_runtime_image("1.0")
     gateway_port = int(os.environ.get("PRIMER_K8S_GATEWAY_PORT", "32045"))
     ws_domain = os.environ.get("PRIMER_K8S_WS_DOMAIN", "ws.local")
-    # The kubeconfig path comes only from this setting, with no fallback to KUBECONFIG or ~/.kube/config, so the test
-    # never contacts whatever cluster the machine's default Kubernetes settings name.
+    # The kubeconfig comes only from this setting, never KUBECONFIG or ~/.kube/config, so the machine's default cluster
+    # is never contacted.
     kubeconfig = os.environ.get("PRIMER_TEST_K8S_KUBECONFIG")
     if not kubeconfig:
         pytest.skip(

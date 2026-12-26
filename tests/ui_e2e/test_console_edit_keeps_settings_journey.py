@@ -1,12 +1,7 @@
-"""Editing in the console keeps every setting the form does not show.
+"""Saving in the console keeps every setting the form does not show.
 
-An agent, an approval policy and a workspace template are seeded with settings
-their forms have no field for, one thing is changed in a real browser against a
-live server, and the row is read back: nothing else may have moved. The policy
-says who may approve a tool call, so an edit that dropped its approvers would be
-a security loss.
-
-The tests skip when the server does not serve ``/console/``.
+An agent, an approval policy and a template are seeded with extra settings, one field is changed and the row read back.
+Dropping a policy's approvers would be a security loss. Skips without ``/console/``.
 """
 
 from __future__ import annotations

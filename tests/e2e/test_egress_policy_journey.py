@@ -1,18 +1,7 @@
-"""The egress allowlist setting applies without a restart (egress-allowlist-setting plan, Task 3).
+"""The egress allowlist applies without a restart: add, remove, and refuse a floor entry.
 
-Three scripted agent sessions (one per phase) each call ``web__http_request`` once, at the e2e server itself:
-loopback, a private address the guard refuses by default. The mock LLM's registry is the polling surface (a
-deadline, 0.5 s apart, no fixed sleep): the tool's result comes back in the request that follows the tool call,
-and the guard's live list is what flips it.
-
-* With nothing allowed, the loopback call is refused, and the refusal names the setting;
-* an admin's ``PUT /v1/egress_policy {"allow": ["127.0.0.1"]}`` -> the same call succeeds within 5 s (a PUT
-  applies to its own process at once and to every other process within the 5 s lifespan refresh);
-* a ``PUT {"allow": []}`` that removes the entry -> refused again within 5 s;
-* a floor entry (``169.254.0.0/16``) is a 422 that names it and stores nothing.
-
-No hand-written wiki: the workspace, the scripted agents and the mock LLM are all provisioned by this test (no
-``/v1/setup/seed``, no wiki content read), so the journey runs on a bare bring-up.
+Scripted sessions call ``web__http_request`` at the server's own loopback, which is refused until an admin allows it and
+again once removed, each within the 5 s refresh. A floor entry is a 422 that stores nothing.
 """
 
 from __future__ import annotations
@@ -40,7 +29,7 @@ _REFUSED_MARK = "resolves to a private address"
 
 
 async def _turn_tool_result(registry, scenario: str, predicate, timeout_s: float) -> str:
-    """Poll the mock's requests (a deadline, short apart) for the turn's tool result and return it."""
+    """Poll the mock's requests, with a deadline, for the turn's tool result and return it."""
     deadline = asyncio.get_event_loop().time() + timeout_s
     while asyncio.get_event_loop().time() < deadline:
         for req in reversed(_scenario_requests(registry, scenario)):
@@ -84,31 +73,27 @@ async def test_the_egress_allowlist_applies_without_a_restart(
         await wait_terminal(client, sid, timeout_s=30)
         return result
 
-    # Nothing allowed, so the loopback call is refused; the refusal names the setting.
+    # With nothing allowed the call is refused, and the refusal names the setting.
     r1 = await _check("a", timeout_s=15.0)
     assert _REFUSED_MARK in r1, r1
     assert "Allowed internal addresses" in r1, "the refusal points at the setting"
 
-    # An admin PUTs the entry; the same call succeeds within 5 s (poll, not sleep).
+    # Allowed, it succeeds within 5 s, so poll rather than sleep.
     r = await client.put("/v1/egress_policy", json={"allow": ["127.0.0.1"]})
     assert r.status_code == 200, r.text
     assert r.json()["allow"] == ["127.0.0.1"]
     r2 = await _check("b", timeout_s=5.0)
-    # The tool result is a JSON payload whose "body" carries the server's
-    # compact health JSON as a string (quotes escaped in the raw text), so
-    # parse it instead of substring-matching the raw result.
+    # The result's body carries the health JSON as an escaped string, so parse it rather than match the raw text.
     payload = json.loads(r2)
     assert payload["status"] == 200 and '"status":"ok"' in payload["body"], r2
     assert _REFUSED_MARK not in r2
 
-    # A PUT that removes the entry refuses it again within 5 s.
     r = await client.put("/v1/egress_policy", json={"allow": []})
     assert r.status_code == 200, r.text
     assert r.json()["allow"] == []
     r3 = await _check("c", timeout_s=5.0)
     assert _REFUSED_MARK in r3, r3
 
-    # A floor entry is a 422 that names it and stores nothing.
     r = await client.put("/v1/egress_policy", json={"allow": ["169.254.0.0/16"]})
     assert r.status_code == 422, r.text
     assert r.json()["extensions"]["error"] == "validation-error"

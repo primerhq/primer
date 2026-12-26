@@ -1,24 +1,8 @@
-"""Cookbook recipe #3 regression: a meta-agent that builds agents.
+"""Cookbook "meta-agent builder": an agent finds a tool by semantic search and creates an agent wired to it.
 
-A meta-agent takes a plain-language use case, discovers platform tools via the
-internal semantic search (``search__search_tools`` over the ``_internal_*``
-catalogue), then calls ``system__create_agent`` once to register a new agent
-wired to the tool it found -- no hand-assembly.
-
-Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/meta-agent-builder.md
-
-Asserts (the recipe's verified outcome):
-  * the meta-agent calls ``search_tools`` and the discovery returns real hits
-    (the datetime tool ``misc__get_datetime`` is in the indexed catalogue);
-  * it then calls ``create_agent`` ONCE, and a NEW agent appears in
-    ``GET /v1/agents`` wired to ``misc__get_datetime``;
-  * the freshly built agent is immediately callable (a session bound to it
-    runs to a clean terminal).
-
-The meta-agent's behaviour is scripted (deterministic mock LLM); the
-discovery + creation platform paths are real. Internal semantic search is
-gated on an embedder + pgvector, so the subsystem is bootstrapped first
-(POST /bootstrap is async; we poll until it succeeds).
+``search__search_tools`` must return ``misc__get_datetime``, ``system__create_agent`` creates one agent with it,
+and that agent runs to a clean end. Scripted mock model; search and creation are real, so it needs an embedder
+and pgvector.
 """
 from __future__ import annotations
 
@@ -59,12 +43,9 @@ _EMBED = {
 
 
 async def _read_bootstrap(client: httpx.AsyncClient) -> None:
-    """Poll the bootstrap status row until the run settles.
+    """Poll the bootstrap status until the run settles.
 
-    POST /bootstrap answers at once with the run started (the backfill
-    runs in the app-owned registry), so the outcome is read here.
-    Skipping on a failed run is what the old loop was really for (the
-    embedder model is often unavailable on the runner).
+    POST /bootstrap answers at once; a failed run skips, since the embedder model is often unavailable.
     """
     deadline = asyncio.get_running_loop().time() + 180.0
     row: dict = {}
@@ -99,7 +80,6 @@ async def test_meta_agent_builds_from_use_case(
     config_active = False
     restore_gate = None
     try:
-        # --- Activate internal semantic search so search_tools is real ---
         r = await authed_client.post("/v1/ssp", json={"id": ssp_id, **_SSP})
         assert r.status_code in (201, 409), r.text
         r = await authed_client.post(
@@ -118,16 +98,12 @@ async def test_meta_agent_builds_from_use_case(
         config_active = True
         boot = await authed_client.post(
             "/v1/internal_collections/bootstrap",
-            # Synchronous, and it carries a real embedding pass now.
-            # Under the lane's --timeout=180 per-test ceiling on purpose.
+            # A real embedding pass, under the lane's 180s per-test limit.
             timeout=httpx.Timeout(120.0, connect=10.0),
         )
         assert boot.status_code == 200, boot.text
         await _read_bootstrap(authed_client)
 
-        # --- The scripted meta-agent ------------------------------------
-        # Rule 1: discover tools. Rule 2 (after the search hits): create the
-        # datetime agent wired to the tool it "found". Rule 3: report done.
         meta = await make_scripted_agent(
             authed_client, registry, base_url, suffix=f"meta{sfx}",
             scenario=f"scripted:meta-{sfx}",
@@ -152,27 +128,24 @@ async def test_meta_agent_builds_from_use_case(
         )
 
         wid = await make_local_workspace(authed_client, suffix=f"meta{sfx}", root=tmp_path)
-        # No write is gated by default; the park this journey proves is put on first and restored below.
+        # No write is gated by default: enable this gate, restore it below.
         restore_gate = await enable_gate(authed_client, "system", "create_agent")
         sid = await start_agent_session(
             authed_client, workspace_id=wid, agent_id=meta["agent_id"],
             instructions="Use case: build an agent that returns the current date and time.",
         )
-        # A plain agent session's clean stop now rests it
-        # parked, not ended. system__create_agent meets the gate the test
-        # enabled: the run parks on it once and is approved.
+        # The clean stop rests parked; create_agent parks on the enabled gate and is approved.
         final, approvals = await wait_completed_approving(authed_client, sid, timeout_s=60)
         assert final.get("session_state") == "parked", final
         assert approvals == 1, "system__create_agent did not park on the gate the test enabled"
 
-        # search_tools was dispatched AND returned real hits including the
-        # datetime tool (proves the discovery step ran against the catalogue).
+        # The search ran and found the datetime tool.
         search_reqs = [
             req for req in registry.requests
             if req.get("model") == f"scripted:meta-{sfx}"
         ]
         assert search_reqs, "meta-agent made no LLM calls"
-        # The second LLM turn must have seen a tool result containing hits.
+        # The second turn saw the hits.
         saw_hits = any(
             "misc__get_datetime" in str(m.get("content", ""))
             for req in search_reqs
@@ -184,12 +157,12 @@ async def test_meta_agent_builds_from_use_case(
             "the meta-agent could not have discovered it"
         )
 
-        # The new agent appears, wired to the discovered tool.
+        # The new agent is wired to it.
         got = await authed_client.get(f"/v1/agents/{built_id}")
         assert got.status_code == 200, f"created agent missing: {got.text}"
         assert got.json()["tools"] == ["misc__get_datetime"], got.json()
 
-        # The freshly built agent is immediately callable.
+        # And it runs.
         run = await start_agent_session(
             authed_client, workspace_id=wid, agent_id=built_id,
             instructions="what time is it",

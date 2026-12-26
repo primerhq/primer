@@ -1,13 +1,9 @@
-"""E2E journey: a remote machine from join to delete, in real Docker.
+"""A remote machine from join to delete, in real Docker, gated on ``workspace:container``.
 
-One test, in the order a machine's life runs: an admin makes a ``remote`` provider and a join token; a real
-``primer-runner`` process joins (token on standard input) and starts; a ``container`` template names the locally
-built runtime image; a workspace; a scripted session turn calls ``workspace__exec`` and finishes; the runner is
-stopped and an armed turn PAUSES the session (not fails it); the runner starts again, a further message re-reads
-the marker to prove the files survived, and the session finishes; delete leaves no container, no volume and an
-empty runner record. Gated on ``workspace:container``; everything it makes is removed in ``finally``.
-
-The scripted model is a chain keyed by tool-call id (``AfterTool``), so it terminates and is stable across a pause.
+A ``remote`` provider and join token; a real ``primer-runner`` joins (token on stdin); a container workspace runs
+a scripted ``workspace__exec``; with the runner stopped a turn PAUSES the session (not fails it); after a restart
+the files are still there; delete leaves no container, volume or runner record. The model is a chain keyed by
+tool-call id, so it is stable across a pause.
 """
 
 from __future__ import annotations
@@ -36,14 +32,12 @@ from tests._support.testconfig import requires
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="signals and process groups of a POSIX host")
 
 _IMAGE = DOCKER_RUNTIME_IMAGE
-_NAME = "rmj"  # names of everything this test makes: one prefix, easy to ask Docker about
+_NAME = "rmj"  # one prefix for everything this test makes, to ask Docker by
 
 
 def _docker_names(kind: str, needle: str) -> list[str]:
-    """Docker objects (``container`` or ``volume``) whose name holds ``needle``.
-
-    Fails loudly if Docker cannot be asked: this test only runs where Docker is present, so a leak check that
-    passed without looking would be worse than no check.
+    """Containers or volumes whose name holds ``needle``; fails loudly if Docker cannot be asked, since a leak check
+    that did not look is worse than none.
     """
     args = (
         ["docker", "ps", "-a", "--filter", f"name={needle}", "--format", "{{.Names}}"]
@@ -69,7 +63,7 @@ async def test_a_remote_machine_joins_runs_a_container_turn_and_cleans_up_after_
     runner.folder.mkdir(parents=True, exist_ok=True)
     workspaces_root = base / "machine-workspaces"
     workspaces_root.mkdir()
-    # The machine's policy before it joins; ``join`` keeps these keys and writes the primer_url in.
+    # join keeps the policy's keys and adds primer_url.
     settings = runner.folder / "runner.yaml"
     settings.write_text(
         json.dumps(
@@ -140,10 +134,8 @@ async def test_a_remote_machine_joins_runs_a_container_turn_and_cleans_up_after_
         await until(running_phase, 120.0, "the workspace to reach running")
         times["running"] = time.monotonic() - started
 
-        # Order matters: a later turn's request still carries earlier turns' tool results, so the rules of a
-        # finished turn (keyed on its call ids) come LAST -- they would otherwise answer the new turn's first
-        # call. The re-read rule keys on the steer text, which no earlier turn carries. A rule on "any tool
-        # result" would re-emit forever instead.
+        # A later request still carries earlier results, so finished turns' rules (keyed on call ids) come LAST. The
+        # re-read rule keys on the steer text. "Any tool result" would loop.
         write_it = "write the marker"
         re_read = "read the marker again"
         rules = [
@@ -181,8 +173,7 @@ async def test_a_remote_machine_joins_runs_a_container_turn_and_cleans_up_after_
         first = await wait_completed(authed_client, session_id, timeout_s=180.0)
         times["turn1"] = time.monotonic() - started
         assert first.get("session_state") == "parked", first
-        # wait_completed can return the row as it was BEFORE the turn was claimed, so the turn counter is
-        # waited for and asserted too: turn 1 must have run.
+        # wait_completed can read the row before the turn is claimed, so the turn counter is waited for too.
         first = await wait_turn_advanced(authed_client, session_id, min_turn_no=0, timeout_s=30.0)
         assert first.get("turn_no", 0) > 0, first
 
@@ -198,8 +189,8 @@ async def test_a_remote_machine_joins_runs_a_container_turn_and_cleans_up_after_
         assert read_lines, f"the read returned nothing: {results[1]}"
         assert read_lines[-1].strip() == suffix, results[1]
 
-        # -- stop the runner, then arm a turn: a claimed turn that meets the offline machine PAUSES the session
-        # (refusal on the row, never ended). A steer would only be refused 503 and store nothing.
+        # -- stop the runner and arm a turn: meeting the offline machine PAUSES the session, never ends it. A steer
+        # would be refused 503 and store nothing.
         await runner.process.stop()
         paused_at = time.monotonic()
         resumed = await authed_client.post(
@@ -234,8 +225,8 @@ async def test_a_remote_machine_joins_runs_a_container_turn_and_cleans_up_after_
         await until(reconnected, 120.0, "the runner to connect again")
         times["reconnect"] = time.monotonic() - connected_at
 
-        # Not wait_completed: until the reconnect resumes the session it still reads paused, which that helper takes
-        # for a finished turn. A counter past turn 1's says that the resumed turn ran.
+        # Not wait_completed: until the reconnect resumes it, the session reads paused, which that helper takes as
+        # finished.
         second = await wait_turn_advanced(authed_client, session_id, min_turn_no=first["turn_no"], timeout_s=180.0)
         times["turn2"] = time.monotonic() - started
         assert second["turn_no"] > first["turn_no"], (first["turn_no"], second["turn_no"])
@@ -286,7 +277,7 @@ async def test_a_remote_machine_joins_runs_a_container_turn_and_cleans_up_after_
                 await authed_client.delete(f"/v1/workspace_templates/{template_id}")
             with contextlib.suppress(Exception):
                 await authed_client.delete(f"/v1/workspace_providers/{provider}")
-        finally:  # whatever the clean-up above met, the runner does not outlive the test
+        finally:  # the runner never outlives the test
             with contextlib.suppress(Exception):
                 await runner.process.stop(seconds=10)
             if not runner.process.ended():
@@ -297,7 +288,7 @@ async def test_a_remote_machine_joins_runs_a_container_turn_and_cleans_up_after_
     assert leftover_volumes == [], f"volumes left after the delete: {leftover_volumes}"
     assert record_left is None, f"the runner's record still holds the workspace: {record_left}"
     assert delete_status == 204, f"the delete answered {delete_status}, not 204"
-    # Under pytest-xdist a print is captured per worker, so the timings also go to a file the report can read.
+    # xdist captures print per worker, so timings also go to a file.
     summary = json.dumps({k: round(v, 1) for k, v in times.items()})
     print(f"journey timings: {summary}")
     (tmp_path / "journey-timings.json").write_text(summary)

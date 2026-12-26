@@ -1,23 +1,7 @@
-"""E2E: the v2 Collection search block, created / edited / removed.
+"""A collection's search block is created, edited and removed over REST.
 
-S2 replaced the embedder trio with one optional ``search`` block, so the
-cases this module used to cover changed shape:
-
-- KNW-SC-01: Create a grep-only collection (no search block); searching
-  it answers 409.
-- KNW-SC-02: Create with a search block carrying a cross encoder.
-- KNW-SC-03: Edit (PUT) the cross encoder's top_n; 200.
-- KNW-SC-04: Remove the search block via PUT (set to null); searching
-  the collection then answers 409 again.
-
-Dropped with the model: the MMR cases (MMR was deleted when its config
-became unreachable) and the embedder / search_provider_id immutability
-cases (those validators only made sense while the trio was required).
-
-These tests are safe to run against a live server with a real postgres
-SSP configured. They do NOT require an LLM or a cross-encoder provider
-to be configured: the cross-encoder reference is only resolved when a
-search is executed.
+Without a block, searching answers 409. The cross-encoder is only resolved when a search runs, so these tests need a
+real pgvector provider but no LLM or cross-encoder.
 """
 
 from __future__ import annotations
@@ -145,7 +129,7 @@ async def _make_cross_encoder(client: httpx.AsyncClient, suffix: str) -> str:
 async def test_knw_sc_03_edit_cross_encoder_top_n(
     client: httpx.AsyncClient, unique_suffix: str,
 ) -> None:
-    """The reranker's top_n changes through the search route; a whole-row PUT cannot touch the search block (owner-only, access-control P3)."""
+    """The top_n changes through the search route; a whole-row PUT cannot touch the block, which is owner only."""
     sid = await _make_ssp(client, unique_suffix)
     eid = await _make_embedder(client, unique_suffix)
     cid = await _make_cross_encoder(client, unique_suffix)

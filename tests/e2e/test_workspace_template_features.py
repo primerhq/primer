@@ -1,28 +1,6 @@
-"""Workspace-template feature x backend matrix harness.
+"""Workspace-template features across every backend: local, container, kubernetes via a gateway, and in-cluster.
 
-This module builds the reusable HARNESS that subsequent phases use to assert
-workspace-template features (files, env, init_commands, resources, entrypoint,
-workdir, ...) across every backend the platform supports, on both host and
-in-cluster platforms.
-
-The matrix has four targets (see :data:`TARGETS`):
-
-  * ``local``                - host platform, always available
-  * ``container``            - host platform, gated on ``workspace:container``
-  * ``kubernetes-gateway``   - host platform, gated on ``workspace:kubernetes``;
-                               reaches in-cluster pods via a Gateway API
-                               HTTPRoute
-  * ``kubernetes-incluster`` - in-cluster platform (a primer deployment running
-                               INSIDE the cluster); gated on
-                               ``workspace:kubernetes`` AND in-cluster health
-
-Every ``/v1`` route is auth-guarded, so :func:`_authenticate` replicates the
-register+login flow that ``tests/e2e/conftest.py``'s ``client`` fixture performs
-(idempotent register, then login), against ANY base_url so we can authenticate a
-client on either platform.
-
-This phase ships the harness plus a single per-target smoke test
-(:func:`test_harness_smoke`). Subsequent phases add feature tests on top.
+A target skips when its capability (or, in-cluster, its platform) is missing; see :data:`TARGETS`.
 """
 from __future__ import annotations
 
@@ -48,14 +26,10 @@ from tests._support.testconfig import caps
 pytestmark = pytest.mark.asyncio
 
 
-# ---------------------------------------------------------------------------
-# Platform base URLs + auth
-# ---------------------------------------------------------------------------
-
-# Mirror conftest.py's _E2E_USER so we register/login the same operator user.
+# The same operator user as conftest.py.
 _E2E_USER = {"username": "e2e", "password": "e2e-password-123"}
 
-# Generous poll budget: a fresh container/pod may pull an image and boot.
+# Generous: a fresh container or pod may pull an image and boot.
 _RUNNING_TIMEOUT_S = 180.0
 _POLL_INTERVAL_S = 1.0
 
@@ -65,52 +39,30 @@ def _host_base_url() -> str:
 
 
 def _incluster_base_url() -> str:
-    # In-cluster platform base url; sourced from the environment so no
-    # machine-specific node address is baked into the repo. The in-cluster
-    # lane only runs when this is pointed at a real deployment.
+    # From the environment, so no node address is in the repository; the in-cluster lane needs a real deployment.
     return os.environ.get(
         "PRIMER_K8S_INCLUSTER_BASE_URL", "http://localhost:30876"
     ).rstrip("/")
 
 
 def _kubeconfig_path() -> str:
-    """The kubeconfig path for the k8s targets, read ONLY from ``PRIMER_TEST_K8S_KUBECONFIG``.
+    """Read ONLY from ``PRIMER_TEST_K8S_KUBECONFIG``, with no fallback.
 
-    No fallback to ``KUBECONFIG`` or ``~/.kube/config``: without the setting the k8s targets skip (the callers below
-    check this before they build a provider), so the tests never contact whatever cluster the machine's default
-    Kubernetes settings name.
+    Without it the k8s targets skip, so the tests never contact whatever cluster the machine's default settings name.
     """
     return os.environ.get("PRIMER_TEST_K8S_KUBECONFIG", "")
 
 
 async def _authenticate(client: httpx.AsyncClient) -> None:
-    """Authenticate ``client`` against its base_url.
-
-    Replicates the ``client`` fixture in ``tests/e2e/conftest.py``: every
-    ``/v1`` route is auth-guarded, so we register the operator user
-    (idempotent - a duplicate register returns 4xx, which we ignore) and then
-    log in, which sets the session cookie on the client. Both the host and the
-    in-cluster platform support the same register/login flow, so this works for
-    any base_url.
-    """
+    """Register (a duplicate is ignored) and log in, which sets the session cookie, on either platform."""
     with contextlib.suppress(Exception):
         await client.post("/v1/auth/register", json=_E2E_USER)
         await client.post("/v1/auth/login", json=_E2E_USER)
 
 
-# ---------------------------------------------------------------------------
-# Target matrix
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class Target:
-    """One backend/reachability target in the feature matrix.
-
-    ``provider_config`` and ``backend_recipe`` return the exact POST bodies for
-    ``POST /v1/workspace_providers`` (the ``config`` sub-object) and the
-    ``backend`` sub-object of ``POST /v1/workspace_templates`` respectively.
-    """
+    """One backend target: the POST bodies of its workspace provider ``config`` and template ``backend``."""
 
     name: str
     platform: str  # "host" | "incluster"
@@ -127,9 +79,7 @@ class Target:
 
 
 def _local_config(suffix: str, kubeconfig: str) -> dict[str, Any]:
-    # The local backend writes under root_path; mirror the existing local
-    # workspace e2e helper (tests/_support/runs.make_local_workspace) which uses
-    # a unique on-disk root per workspace so concurrent targets cannot collide.
+    # A unique root per workspace, so concurrent targets cannot collide.
     root = Path(os.environ.get("TMPDIR", "/tmp")) / f"primer-wsp-tpl-{suffix}"
     root.mkdir(parents=True, exist_ok=True)
     return {"kind": "local", "root_path": str(root)}
@@ -142,9 +92,7 @@ def _local_backend() -> dict[str, Any]:
 def _container_config(suffix: str, kubeconfig: str) -> dict[str, Any]:
     return {
         "kind": "container",
-        # `runtime` is required by the provider schema (the existing local
-        # container e2e tests set it to "docker"); the task's shape omitted it
-        # and the API rejects the body with a 422 missing-field otherwise.
+        # `runtime` is required: without it the API answers 422.
         "runtime": "docker",
         "connection": {"kind": "socket", "socket_path": "/var/run/docker.sock"},
         "reachability": {"kind": "host_port", "bind_host": "127.0.0.1"},
@@ -187,12 +135,8 @@ def _k8s_incluster_config(suffix: str, kubeconfig: str) -> dict[str, Any]:
 
 
 def _k8s_runtime_image(tag: str = "1.0") -> str:
-    """Cluster-pullable workspace-runtime image for the k8s targets.
-
-    ``PRIMER_K8S_RUNTIME_IMAGE`` overrides the whole reference; otherwise the
-    image is built from ``PRIMER_K8S_REGISTRY`` (the in-cluster registry
-    host:port, default ``localhost:30500``) plus the tag, so no machine-
-    specific node address is baked into the repo.
+    """``PRIMER_K8S_RUNTIME_IMAGE`` overrides the whole reference; else ``PRIMER_K8S_REGISTRY`` (default
+    ``localhost:30500``) plus the tag.
     """
     explicit = os.environ.get("PRIMER_K8S_RUNTIME_IMAGE")
     if explicit:
@@ -252,21 +196,11 @@ def _base_url_for(target: Target) -> str:
     return _host_base_url()
 
 
-# ---------------------------------------------------------------------------
-# platform_client fixture
-# ---------------------------------------------------------------------------
-
-
 @pytest_asyncio.fixture(params=TARGETS, ids=[t.name for t in TARGETS])
 async def platform_client(
     request: pytest.FixtureRequest,
 ) -> AsyncIterator[tuple[httpx.AsyncClient, Target]]:
-    """Authenticated client + Target, parametrized over the whole matrix.
-
-    Skips the target (with a clear reason) when its required cap is absent or,
-    for the in-cluster target, when the in-cluster platform is unreachable. The
-    client is always closed in teardown.
-    """
+    """An authenticated client and its Target; skips when the capability or the in-cluster platform is missing."""
     target: Target = request.param
 
     if target.requires is not None and not caps().has(target.requires):
@@ -284,8 +218,7 @@ async def platform_client(
     base_url = _base_url_for(target)
 
     if target.platform == "incluster":
-        # The in-cluster platform is a separate deployment; skip rather than
-        # fail when it is not reachable.
+        # A separate deployment: skip, not fail, when it is unreachable.
         try:
             async with httpx.AsyncClient(
                 base_url=base_url, timeout=httpx.Timeout(5.0, connect=5.0)
@@ -309,14 +242,9 @@ async def platform_client(
         await client.aclose()
 
 
-# ---------------------------------------------------------------------------
-# make_template_workspace builder
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class _Created:
-    """Tracks the entities a builder created so they can be torn down."""
+    """What a builder created, for teardown."""
 
     client: httpx.AsyncClient
     workspace_id: str | None = None
@@ -353,16 +281,10 @@ async def make_template_workspace(
     workdir: str | None = None,
     track: list[_Created] | None = None,
 ) -> str:
-    """Provision provider -> template -> workspace for ``target`` and wait running.
+    """Provision provider, template and workspace, wait until running, return the workspace id.
 
-    Returns the workspace id (``ws-<hex>``). Registers the created entities on
-    ``track`` (a list of :class:`_Created`) for teardown by the caller; if
-    ``track`` is None a throwaway tracker is used and NOTHING is cleaned up
-    (callers that want cleanup must pass ``track``).
-
-    ``files``/``env``/``init_commands``/``resources`` are passed straight to the
-    template body when not None. ``entrypoint``/``workdir`` override the backend
-    recipe's entrypoint/workdir respectively.
+    Cleanup happens only for entities registered on ``track``; without it nothing is removed. ``entrypoint`` and
+    ``workdir`` override the recipe's.
     """
     created = _Created(client=client)
     if track is not None:
@@ -413,7 +335,7 @@ async def make_template_workspace(
     assert wid and wid.startswith("ws-"), rw.text
     created.workspace_id = wid
 
-    # Poll until running. Image pull / pod schedule can be slow on a cold node.
+    # Image pull and pod scheduling can be slow on a cold node.
     import asyncio
 
     phase = None
@@ -433,16 +355,10 @@ async def make_template_workspace(
     return wid
 
 
-# ---------------------------------------------------------------------------
-# Smoke test
-# ---------------------------------------------------------------------------
-
-
 async def test_harness_smoke(
     platform_client: tuple[httpx.AsyncClient, Target],
 ) -> None:
-    """End-to-end smoke for each target: build an empty-feature workspace, write
-    a file, read it back, assert the round-trip, then clean up."""
+    """Each target builds an empty workspace, writes a file and reads it back."""
     client, target = platform_client
     suffix = uuid.uuid4().hex[:12]
     track: list[_Created] = []
@@ -468,31 +384,14 @@ async def test_harness_smoke(
             await created.cleanup()
 
 
-# ---------------------------------------------------------------------------
-# Feature: template-seeded inline files (content + mode)
-# ---------------------------------------------------------------------------
-
-
 async def test_seed_inline_file_and_mode(
     platform_client: tuple[httpx.AsyncClient, Target],
 ) -> None:
-    """A template ``files`` entry with an inline source lands in the workspace
-    with the right CONTENT and the requested file MODE, across every backend.
+    """An inline ``files`` entry lands with its content and mode on every backend.
 
-    Content is asserted via the file-read API on every backend. Mode read-back
-    differs per backend, so the cross-backend source of truth is a diagnostic
-    exec. The diagnostic command head is whitelisted (only ``echo``/``ls``/
-    ``pwd``/``uname``/``whoami`` are allowed - ``stat`` is rejected), so we read
-    the mode via ``ls -l`` and assert the rwx permission string for an
-    executable file (``-rwxr-xr-x`` == 0755). The diagnostic shell runs from the
-    workspace root on every backend - the local root_path on local,
-    ``/workspace`` on container/k8s - so a path relative to the workspace root
-    resolves on all of them.
-
-    The seeded-file ``mode`` is forwarded on every backend: the local backend
-    ``chmod``-s the file, and the container + kubernetes backends pass ``mode``
-    through ``sandbox.write_file`` to the runtime ``write_file`` op. Mode is
-    therefore asserted strictly on ALL targets."""
+    The mode is read with ``ls -l`` (``stat`` is not an allowed diagnostic command); the shell starts in the
+    workspace root on every backend, so a relative path works everywhere.
+    """
     client, target = platform_client
     suffix = uuid.uuid4().hex[:12]
     rel_path = "seed/hello.txt"
@@ -513,7 +412,7 @@ async def test_seed_inline_file_and_mode(
             track=track,
         )
 
-        # CONTENT: the inline source must land verbatim.
+        # The content lands verbatim.
         rd = await client.get(
             f"/v1/workspaces/{wid}/files/read",
             params={"path": rel_path, "encoding": "text"},
@@ -521,11 +420,6 @@ async def test_seed_inline_file_and_mode(
         assert rd.status_code == 200, rd.text
         assert rd.json()["content"] == marker, rd.text
 
-        # MODE: cross-backend truth via a diagnostic exec. The diagnostic
-        # command head is whitelisted (stat is rejected), so read the mode via
-        # `ls -l` and assert the executable rwx string (-rwxr-xr-x == 0755). The
-        # diagnostic shell runs from the workspace root on every backend, so the
-        # workspace-root-relative path resolves identically everywhere.
         diag = await client.post(
             f"/v1/workspaces/{wid}/diagnostic",
             json={"command": f"ls -l {rel_path}", "timeout_seconds": 30},
@@ -533,7 +427,7 @@ async def test_seed_inline_file_and_mode(
         assert diag.status_code in (200, 201), diag.text
         body = diag.json()
         assert body["exit_code"] == 0, body
-        # `ls -l` of a 0755 regular file starts with `-rwxr-xr-x`.
+        # 0755.
         mode_applied = "-rwxr-xr-x" in body["stdout"]
         assert mode_applied, (
             f"expected mode 0755 (-rwxr-xr-x) for {rel_path!r} on target "
@@ -545,16 +439,8 @@ async def test_seed_inline_file_and_mode(
             await created.cleanup()
 
 
-# ---------------------------------------------------------------------------
-# Feature: template-seeded url-sourced files
-# ---------------------------------------------------------------------------
-
-# Node IP of the host machine as seen from INSIDE the k3s cluster. The
-# in-cluster platform pod fetches the seed url at materialization time, so it
-# must be given a url that resolves from inside the cluster (the host's node
-# IP), NOT 127.0.0.1. Sourced from PRIMER_K8S_HOST_NODE_IP so no machine-
-# specific address is baked into the repo; the in-cluster target only runs
-# when this is set to the real node IP.
+# The host's node IP as seen from inside the cluster: the in-cluster platform fetches the seed url from a pod,
+# so 127.0.0.1 would not reach this process. The in-cluster target needs PRIMER_K8S_HOST_NODE_IP.
 _HOST_NODE_IP = os.environ.get("PRIMER_K8S_HOST_NODE_IP", "localhost")
 
 
@@ -566,25 +452,14 @@ class _UrlServer:
     body: bytes
 
     def url_for(self, target: Target) -> str:
-        """The seed url to hand to ``target``'s platform.
-
-        Host targets are materialized by the host platform (``:8765``), which
-        shares the loopback with this test process, so ``127.0.0.1`` works. The
-        in-cluster target is materialized by a pod inside the cluster, which
-        reaches this server via the host's node IP.
-        """
+        """Host targets fetch over loopback; the in-cluster pod uses the host's node IP."""
         host = _HOST_NODE_IP if target.platform == "incluster" else "127.0.0.1"
         return f"http://{host}:{self.port}/seed-content"
 
 
 @pytest.fixture(scope="module")
 def url_file_server() -> Iterator[_UrlServer]:
-    """Start a tiny HTTP server serving fixed bytes at ``/seed-content``.
-
-    Binds ``0.0.0.0`` on an ephemeral port so it is reachable both over
-    loopback (host platform) and from inside the cluster via the host node IP
-    (in-cluster platform). Torn down at module teardown.
-    """
+    """Fixed bytes at ``/seed-content``, bound on ``0.0.0.0`` so a pod can reach it too."""
     token = uuid.uuid4().hex[:12]
     body = f"URL-SOURCED-{token}".encode()
 
@@ -619,19 +494,10 @@ async def test_seed_url_file(
     platform_client: tuple[httpx.AsyncClient, Target],
     url_file_server: _UrlServer,
 ) -> None:
-    """A template ``files`` entry with a ``url`` source lands the FETCHED bytes
-    in the workspace, across every backend.
+    """A ``url`` entry lands the fetched bytes on every backend.
 
-    The platform that materializes the workspace fetches the url at
-    materialization time, so the url must be reachable by that platform:
-    ``127.0.0.1`` for the host platform, the host node IP for the in-cluster
-    pod (see :meth:`_UrlServer.url_for`).
-
-    For the in-cluster target only: if materialization fails specifically
-    because the pod could not reach the host server (a connection/timeout error
-    surfaced on the workspace), we ``skip`` rather than hard-fail - the cluster
-    network reaching back out to the host node is environmental. Host targets
-    hard-assert.
+    The platform fetches the url itself. In-cluster only, a pod that cannot reach the host server skips the test,
+    because that is the cluster's network; host targets fail.
     """
     client, target = platform_client
     suffix = uuid.uuid4().hex[:12]
@@ -654,9 +520,7 @@ async def test_seed_url_file(
                 track=track,
             )
         except AssertionError as exc:
-            # In-cluster only: a materialization failure whose root cause is the
-            # pod being unable to reach the host url server is environmental, so
-            # skip. Host targets must hard-fail (re-raise).
+            # A pod that cannot reach the host server is the environment's fault: skip in-cluster only.
             if target.platform != "incluster":
                 raise
             msg = str(exc).lower()
@@ -691,23 +555,12 @@ async def test_seed_url_file(
             await created.cleanup()
 
 
-# ---------------------------------------------------------------------------
-# Feature: template env injection
-# ---------------------------------------------------------------------------
-
-
 async def test_env_injection(
     platform_client: tuple[httpx.AsyncClient, Target],
 ) -> None:
-    """A template ``env`` entry is injected into the workspace runtime and is
-    visible to processes, across every backend.
+    """A template ``env`` entry is visible to processes on every backend.
 
-    Env values are ``SecretStr`` in the model, but the API accepts a plain
-    string in the JSON body, so we pass the marker as a plain string. We read
-    the value back via a diagnostic exec. The diagnostic runs one program with
-    no shell, so ``echo $PRIMER_SMK_VAR`` can no longer expand it; the
-    allowlist has ``printenv NAME`` (exactly one variable name, never bare) for
-    this: it prints the variable as the workspace's process sees it.
+    The diagnostic runs one program with no shell, so ``echo $VAR`` cannot expand it; ``printenv NAME`` prints it.
     """
     client, target = platform_client
     suffix = uuid.uuid4().hex[:12]
@@ -740,24 +593,10 @@ async def test_env_injection(
             await created.cleanup()
 
 
-# ---------------------------------------------------------------------------
-# Feature: template init_commands
-# ---------------------------------------------------------------------------
-
-
 async def test_init_commands(
     platform_client: tuple[httpx.AsyncClient, Target],
 ) -> None:
-    """Template ``init_commands`` run once after files land, against the
-    workspace root, across every backend.
-
-    The init command writes a marker file under the workspace root; we then read
-    it back via the file-read API. The path is workspace-root-relative on every
-    backend (the local root_path on local, ``/workspace`` on container/k8s),
-    mirroring the inline-file test. ``init_commands`` runs in a shell at
-    materialization time, so the ``> init-marker.txt`` redirect lands the file at
-    the workspace root.
-    """
+    """``init_commands`` run once after the files land, in a shell at the workspace root, on every backend."""
     client, target = platform_client
     suffix = uuid.uuid4().hex[:12]
     rel_path = "init-marker.txt"
@@ -785,28 +624,12 @@ async def test_init_commands(
             await created.cleanup()
 
 
-# ---------------------------------------------------------------------------
-# Phase 5.1: resource limits materialize (all four targets)
-# ---------------------------------------------------------------------------
-
-
 async def test_resources_materializes(
     platform_client: tuple[httpx.AsyncClient, Target],
 ) -> None:
-    """A template with ``resources`` (cpu + memory limits) materializes running
-    and stays usable, across every backend.
+    """A template with cpu and memory limits reaches running and takes a write and a read.
 
-    This is an ASSERT-MATERIALIZES test: the point is that applying a resource
-    limit does NOT break materialization (the limit flows into the docker
-    HostConfig NanoCpus/Memory on container, into the pod container
-    ``resources.limits`` on kubernetes, and into the local backend's limiter),
-    and the workspace remains operable. We deliberately do NOT read the cgroup -
-    the cross-backend truth is simply that the workspace reaches running and a
-    basic op (a file write+read round-trip) succeeds.
-
-    Limits are modest (0.5 CPU, 256MiB) so a scheduled pod/container can still
-    boot the runtime; a too-tight memory limit would OOM-kill the runtime and
-    surface as a non-running phase, which the builder would catch.
+    The cgroup is not read. The limits are modest: a tight memory limit would OOM-kill the runtime.
     """
     client, target = platform_client
     suffix = uuid.uuid4().hex[:12]
@@ -820,8 +643,7 @@ async def test_resources_materializes(
             track=track,
         )
 
-        # Basic op: a file write+read round-trip proves the limited workspace is
-        # operable (the runtime is up and serving ops under the limit).
+        # A write and a read prove the limited workspace works.
         marker = f"RES-{target.name}-{suffix}"
         w = await client.put(
             f"/v1/workspaces/{wid}/files",
@@ -840,13 +662,8 @@ async def test_resources_materializes(
             await created.cleanup()
 
 
-# ---------------------------------------------------------------------------
-# Phase 5.2: backend-specific recipe fields (targeted, not full cross-product)
-# ---------------------------------------------------------------------------
-
-
 def _only_targets(*names: str) -> list[Target]:
-    """The subset of TARGETS whose name is in ``names`` (order preserved)."""
+    """TARGETS whose name is in ``names``, in order."""
     wanted = set(names)
     return [t for t in TARGETS if t.name in wanted]
 
@@ -857,14 +674,7 @@ async def _build_for(
     suffix: str,
     **kwargs: Any,
 ) -> tuple[httpx.AsyncClient, str]:
-    """Authenticate a client for ``target`` (honoring its skip rules) and build
-    a workspace, returning ``(client, workspace_id)``.
-
-    These backend-specific tests are NOT driven by the ``platform_client``
-    fixture (which fans out over the whole matrix); they target one or two
-    backends explicitly, so they replicate the fixture's cap/health gating
-    inline before building.
-    """
+    """A client and a workspace id for one named target, with the same skip rules as ``platform_client``."""
     if target.requires is not None and not caps().has(target.requires):
         pytest.skip(
             f"target {target.name!r} requires capability {target.requires!r}, "
@@ -936,15 +746,7 @@ async def test_container_workdir(target: Target) -> None:
     ids=lambda t: t.name,
 )
 async def test_entrypoint_launches(target: Target) -> None:
-    """The runtime entrypoint launches: the workspace is reachable and a basic
-    op works, on container + both kubernetes targets.
-
-    The container/kubernetes backends start the runtime via the recipe's
-    ``entrypoint`` (``python -m primer_runtime.server``). The workspace can only
-    reach ``running`` and serve ops once that runtime is listening, so a
-    successful file write+read round-trip implicitly proves the entrypoint
-    launched the runtime. We reuse the default entrypoint (do not override it).
-    """
+    """The recipe's entrypoint launches the runtime: a write and a read work on container and both k8s targets."""
     suffix = uuid.uuid4().hex[:12]
     track: list[_Created] = []
     client: httpx.AsyncClient | None = None
@@ -970,14 +772,9 @@ async def test_entrypoint_launches(target: Target) -> None:
             await client.aclose()
 
 
-# ---------------------------------------------------------------------------
-# Feature: template-seeded document-sourced files
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class _Collection:
-    """Tracks a collection + document (and its embedder/ssp) for teardown."""
+    """A collection and document, with embedder and vector store, for teardown."""
 
     client: httpx.AsyncClient
     collection_id: str | None = None
@@ -1006,17 +803,10 @@ class _Collection:
 async def _make_document(
     client: httpx.AsyncClient, suffix: str, marker: str, tracker: _Collection
 ) -> tuple[str, str]:
-    """Create a collection + a document whose body is ``marker``.
+    """Create a collection and a document whose body is ``marker``.
 
-    The document is created as a real node with a body: S2 made the
-    content store the single body location, and the document-source
-    resolver reads it from there, failing the workspace create outright
-    when a document has no content row. A metadata-only row (POST
-    /v1/documents) therefore cannot back a template file.
-
-    The embedder and vector store are still created because enabling
-    search needs both, but the resolver never touches them: it reads the
-    body and nothing else, so a placeholder embedder is harmless here.
+    The document needs a body: a metadata-only row cannot back a template file. The embedder is a placeholder,
+    needed only to enable search.
     """
     eid = f"emb-doc-{suffix}"
     er = await client.post(
@@ -1081,16 +871,7 @@ async def _make_document(
 async def test_seed_document_file(
     platform_client: tuple[httpx.AsyncClient, Target],
 ) -> None:
-    """A template ``files`` entry with a ``document`` source lands the
-    Document's body text in the workspace, across every backend.
-
-    The document-source resolver loads the Document by id, verifies it
-    belongs to the named collection, and returns its body text
-    (``meta['text']``) UTF-8 encoded. The collection/document live on the
-    SAME platform that materializes the workspace (``client``), so the
-    resolver can read them. We assert the seeded file equals the unique
-    per-target body marker.
-    """
+    """A ``document`` entry lands the document's body on every backend."""
     client, target = platform_client
     suffix = uuid.uuid4().hex[:12]
     rel_path = "seed/from-doc.txt"
@@ -1129,24 +910,13 @@ async def test_seed_document_file(
         await coll.cleanup()
 
 
-# ---------------------------------------------------------------------------
-# Feature: template-seeded secret-sourced files
-# ---------------------------------------------------------------------------
-
-
 async def test_seed_secret_file(
     platform_client: tuple[httpx.AsyncClient, Target],
 ) -> None:
-    """A template ``files`` entry with a ``secret`` source lands the secret
-    VALUE in the workspace, across every backend.
+    """A ``secret`` entry lands the secret's value on every backend.
 
-    The secret value is read by the PLATFORM process from its OWN environment
-    via the env-backed SecretProvider: the secret named ``wsp_e2e_token``
-    resolves to the env var ``PRIMER_SECRET_WSP_E2E_TOKEN`` (prefix +
-    upper-cased name) on the platform under test. This test reads the SAME
-    env var only to know the expected value and to skip when it is unset; the
-    coordinator sets the same env on the platform under test. The secret value
-    is NEVER hardcoded here.
+    The platform under test reads ``PRIMER_SECRET_WSP_E2E_TOKEN`` from its own environment; set the same value
+    for the test, which skips when it is unset.
     """
     client, target = platform_client
     secret_name = "wsp_e2e_token"
@@ -1184,14 +954,9 @@ async def test_seed_secret_file(
 
 
 def _pvc_storage_request(workspace_id: str, kubeconfig: str) -> str | None:
-    """Return the requested storage size of ``workspace_id``'s PVC, or None.
+    """The requested storage of the workspace's PVC, or None.
 
-    The StatefulSet's volumeClaimTemplate is named ``ws``, so K8s names the
-    replica-0 PVC ``ws-<object-name>-0`` where ``<object-name>`` is
-    ``k8s_object_name(workspace_id)`` (see primer/workspace/k8s/naming.py and
-    backend._pvc_name_for). We list PVCs in the workspace namespace and match the
-    one whose name contains the derived object name - robust to the exact prefix
-    layout - then read ``spec.resources.requests.storage`` for it.
+    Matched by the object name inside the PVC name (``primer/workspace/k8s/naming.py``).
     """
     from primer.workspace.k8s.naming import k8s_object_name
 
@@ -1243,14 +1008,7 @@ def _pvc_storage_request(workspace_id: str, kubeconfig: str) -> str | None:
     ids=lambda t: t.name,
 )
 async def test_k8s_pvc_size(target: Target) -> None:
-    """The kubernetes backend creates the workspace PVC at the requested size.
-
-    The default backend recipe requests ``pvc_size="1Gi"``; the backend puts
-    that into the StatefulSet's volumeClaimTemplate. We assert host-side via
-    ``kubectl`` (the PVC lives in the cluster regardless of which platform -
-    host-gateway or in-cluster - created the StatefulSet) that the workspace's
-    PVC requests exactly ``1Gi``.
-    """
+    """The default recipe's ``pvc_size="1Gi"`` is what the PVC requests, read with ``kubectl``."""
     suffix = uuid.uuid4().hex[:12]
     track: list[_Created] = []
     client: httpx.AsyncClient | None = None

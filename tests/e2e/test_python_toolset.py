@@ -1,15 +1,6 @@
-"""E2E: a python toolset registers, its tools appear, and they execute.
-
-Covers what only a live server can: that a registered python function reaches
-the tool catalogue, that calling it actually runs the function out of process,
-that a runaway tool is killed rather than wedging the worker, and that editing
-the source is visible through the runtime route.
-
-The yield/resume round trip is exercised at the unit level in
-tests/toolset/python_runner/test_provider.py, which drives both phases
-directly; wiring it through a live agent turn needs a scripted mock-LLM run and
-is covered by the ask_user cycle journey for the shared machinery.
-"""
+"""E2E: a registered python function reaches the tool catalogue, runs out of process when called, a runaway one is
+killed instead of wedging the worker, and an edit of the source shows through the runtime route. The yield/resume round
+trip is unit-tested in tests/toolset/python_runner/test_provider.py; the ask_user cycle journey covers the machinery."""
 
 from __future__ import annotations
 

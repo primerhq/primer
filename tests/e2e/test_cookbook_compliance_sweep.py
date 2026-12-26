@@ -1,39 +1,7 @@
-"""Cookbook recipe #11 regression: overnight compliance sweep.
+"""An overnight compliance sweep: a scheduled trigger fires a graph that audits each service in a map fan-out.
 
-A nightly ``scheduled`` trigger fires a GRAPH (not a single agent) through a
-``graph_fresh_session`` subscription. The graph fans out one audit branch per
-in-scope service via ``fan_out: map`` (one instance per list item), each branch
-runs a deterministic audit, and ``on_failure: collect`` keeps the whole sweep
-alive when one service is unreachable. A ``fan_in`` aggregates a posture report.
-
-Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/compliance-sweep.md
-
-This is the FIRST cookbook to exercise ``graph_fresh_session`` end-to-end and
-the ``map`` + ``on_failure: collect`` combination. It guards four mechanics:
-
-  * the ``graph_fresh_session``-fired graph runs to TERMINAL ``completed`` with a
-    real transcript (the graph leg of the slot-allocation fix -- not silently
-    stranded);
-  * ``fan_out: map`` dispatches one instance PER service with isolated
-    per-instance state dirs (``nodes/audit[i]/`` -- never a shared dir);
-  * a deliberately-failing branch (the ``payments-legacy`` service whose audit
-    expression is ``1 / 0``) is COLLECTED -- the branch is marked failed, the
-    graph still completes, and the report ships with the survivors + a FAILED
-    marker;
-  * ``fan_in`` aggregates every branch output.
-
-The audit step is a ``tool_call`` map target (``misc__calculate``) so the whole
-audit leg is deterministic on any model: a valid expression yields
-``{"expression", "result"}`` (conforms to the node's ``output_schema``); the
-unreachable service's ``1 / 0`` yields an ERROR RESULT -> ``tool_execution_failed``
-(a tool that returns an error fails its node, 01a10b50; before that rule the error
-string failed the node's ``output_schema`` as ``tool_output_invalid``) -> the branch
-fails -> ``collect`` keeps the sweep going.
-Only the scope-lister uses the LLM, and it is scripted with the deterministic
-mock so the map source list is fixed.
-
-Run with:
-    PRIMER_RUN_E2E=1 uv run pytest tests/e2e/test_cookbook_compliance_sweep.py -n0 -q
+The unreachable service's audit divides by zero, a tool error fails its node, and ``on_failure: collect`` keeps the
+rest. The report renders the survivors and a FAILED marker. Audits are tool calls and only the scope lister is scripted.
 """
 from __future__ import annotations
 
@@ -55,10 +23,7 @@ from tests._support.e2e_sessions import dispatched_session_id as _dispatched_ses
 pytestmark = [pytest.mark.asyncio]
 
 
-# The watchlist. Each service carries the audit `expr` its check computes.
-# `payments-legacy` is the unreachable one: `1 / 0` errors, the tool returns an
-# ERROR RESULT, and an error result fails its node (tool_execution_failed), so
-# the branch is collected.
+# Each service carries its audit expression. ``payments-legacy`` is unreachable: ``1 / 0`` errors, which fails its node.
 _SERVICES = [
     {"name": "billing-api", "expr": "90 + 5"},
     {"name": "auth-svc", "expr": "80 + 8"},
@@ -69,14 +34,8 @@ _N = len(_SERVICES)
 _FAIL_INDEX = 2  # payments-legacy
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
 async def _create_scheduled_trigger(client, *, slug: str) -> dict:
-    """A scheduled trigger fixed far in the future so the scheduler never
-    fires it on its own; the test drives it via fire_now."""
+    """A scheduled trigger far in the future, so only fire_now runs it."""
     r = await client.post(
         "/v1/triggers",
         json={
@@ -126,11 +85,6 @@ def _session_report(tmp_path: Path, wid: str, sid: str) -> str:
     return p.read_text(encoding="utf-8")
 
 
-# ---------------------------------------------------------------------------
-# Test
-# ---------------------------------------------------------------------------
-
-
 @smk("SMK-COOKBOOK-11")
 async def test_nightly_sweep_collects_failing_branch(
     authed_client, mock_llm, unique_suffix, tmp_path,
@@ -139,7 +93,7 @@ async def test_nightly_sweep_collects_failing_branch(
     sfx = f"cmpl-{unique_suffix}"
     cleanup: list[str] = []
     try:
-        # scope-lister: scripted to emit the structured services list verbatim.
+        # The scope lister is scripted to emit the services list verbatim.
         scope = await make_scripted_agent(
             authed_client, registry, base_url, suffix=sfx,
             scenario=f"scripted:{sfx}",
@@ -147,7 +101,6 @@ async def test_nightly_sweep_collects_failing_branch(
             rules=[Rule(emit_text=json.dumps({"services": _SERVICES}))],
         )
 
-        # The compliance-sweep graph (spec UC2 shape, deterministic audit leg).
         response_format = {
             "type": "object",
             "required": ["services"],
@@ -184,9 +137,7 @@ async def test_nightly_sweep_collects_failing_branch(
                 }],
             },
             {
-                # One audit per service. A tool_call map target reads the
-                # per-instance fanout_item (the fix that lets a fan-out
-                # tool_call target see fanout_item/fanout_index).
+                # One audit per service: each map target reads its own fanout_item.
                 "kind": "tool_call", "id": "audit",
                 "tool_id": "misc__calculate",
                 "arguments_template": '{"expression": "{{ fanout_item.expr }}"}',
@@ -200,8 +151,7 @@ async def test_nightly_sweep_collects_failing_branch(
                 },
             },
             {
-                # collect: surviving branches render their score; the failed
-                # branch carries .error / .ended_detail and is marked FAILED.
+                # Survivors render their score; the collected branch renders FAILED.
                 "kind": "fan_in", "id": "report",
                 "aggregate_template": (
                     "COMPLIANCE POSTURE REPORT\n"
@@ -248,9 +198,7 @@ async def test_nightly_sweep_collects_failing_branch(
 
         final = await wait_terminal(authed_client, sid, timeout_s=120)
 
-        # (1) The graph_fresh_session-fired graph ran to TERMINAL completed --
-        # even though one branch failed (the collect proof at the session
-        # level) -- and wrote a real on-disk transcript (not stranded).
+        # The graph ran to completed although a branch failed, and left a transcript.
         assert final.get("status") == "ended", final
         assert final.get("ended_reason") == "completed", (
             f"the fired graph did not complete (collect should keep it alive "
@@ -264,8 +212,6 @@ async def test_nightly_sweep_collects_failing_branch(
         assert state["ended_reason"] == "completed", state
         node_states = state["node_states"]
 
-        # (2) map dispatched one instance PER service, each with an isolated
-        # per-instance node id in the graph state.
         audit_states = {
             k: v for k, v in node_states.items() if k.startswith("audit[")
         }
@@ -277,8 +223,6 @@ async def test_nightly_sweep_collects_failing_branch(
             f"map instance ids not contiguous 0..{_N - 1}: {sorted(audit_states)}"
         )
 
-        # (3) exactly ONE branch (the unreachable service) is collected as
-        # failed; every other branch survived; the graph still completed.
         failed = {k for k, v in audit_states.items() if v.get("status") == "failed"}
         ended = {k for k, v in audit_states.items() if v.get("status") == "ended"}
         assert failed == {f"audit[{_FAIL_INDEX}]"}, (
@@ -290,8 +234,6 @@ async def test_nightly_sweep_collects_failing_branch(
             f"ended={sorted(ended)}"
         )
 
-        # (4) fan_in aggregated ALL branches: the surviving services render
-        # their score, and the collected branch renders a FAILED marker.
         report = _session_report(tmp_path, wid, sid)
         assert "COMPLIANCE POSTURE REPORT" in report, report
         assert f"service #{_FAIL_INDEX}: FAILED (tool_execution_failed)" in report, (
@@ -303,9 +245,7 @@ async def test_nightly_sweep_collects_failing_branch(
             f"{report!r}"
         )
 
-        # The dispatched graph session ended in a pure data-shaping terminal:
-        # the only assistant content is the rendered report (the End node's
-        # output), not an LLM turn -- the audit leg was deterministic.
+        # The only assistant content is the rendered report, not a model turn.
         assert '"kind": "assistant_token"' in report or "assistant_token" in report, (
             f"the graph's final assistant output was not committed to the "
             f"transcript: {report!r}"

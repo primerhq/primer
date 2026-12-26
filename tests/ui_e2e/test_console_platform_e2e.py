@@ -1,12 +1,5 @@
-"""Platform and System routes: providers, collections, and system dashboard.
-
-This test exercises the platform and system navigation against a live server:
-- verifying the providers page has LLM and Web Fetch tabs,
-- opening the register provider drawer,
-- navigating to each major platform/system route and verifying its heading renders.
-
-The test skips when the server does not serve ``/console/``.
-"""
+"""Platform and System routes on a live server: the providers page has LLM and Web Fetch tabs, the register drawer
+opens and each route renders its heading. Skips when the server does not serve ``/console/``."""
 
 from __future__ import annotations
 

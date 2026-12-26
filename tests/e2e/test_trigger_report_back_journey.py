@@ -1,15 +1,7 @@
-"""A trigger whose fresh-session subscription names a report-back target.
+"""A fresh-session subscription with ``report_to_session_id`` reports the fired session's end to that session.
 
-The owner's follow-up to the report-back feature: a subscription's config may
-name the session the fired session reports to (``report_to_session_id``). This
-journey saves such a subscription, fires the trigger, and follows the whole
-chain: the fired session runs and ends, its ``session.ended`` lands, the
-platform messages the report (how it ended and its final answer) to the target
-session, and the target - idle, waiting - runs a turn on it.
-
-Deterministic like the other journeys: scripted mock-LLM agents, the real
-engine path. The target session completes its launch turn and rests; the
-report wakes it, and the scripted rule for the report's marker answers it.
+The fired session ends, the report with its final answer lands on the idle target, and the target runs a turn on it. The
+LLM is scripted.
 """
 
 from __future__ import annotations
@@ -57,15 +49,13 @@ async def test_a_fired_session_reports_to_its_subscription_target(
     registry, base_url = mock_llm
     wid = await make_local_workspace(client, suffix=unique_suffix, root=tmp_path)
 
-    # The fired session: one answer, then its turn ends (autonomous fires end
-    # on a clean turn) and the report goes out.
+    # The fired session answers once and ends, then the report goes out.
     child = await make_scripted_agent(
         client, registry, base_url,
         suffix=f"trb-chil-{unique_suffix}", scenario=f"trbchild:{unique_suffix}",
         rules=[Rule(emit_text=CHILD_TEXT)],
     )
-    # The target: it answers the report's marker; its launch turn rests first,
-    # so the report finds it idle and wakes it.
+    # The target answers the report's marker; its launch turn rests first, so the report finds it idle and wakes it.
     target = await make_scripted_agent(
         client, registry, base_url,
         suffix=f"trb-targ-{unique_suffix}", scenario=f"trbtarget:{unique_suffix}",
@@ -77,8 +67,6 @@ async def test_a_fired_session_reports_to_its_subscription_target(
     )
     await wait_completed(client, target_sid)
 
-    # The trigger and its subscription: the fired session reports to the
-    # target session.
     fire_at = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
     r = await client.post("/v1/triggers", json={
         "slug": f"trb-{unique_suffix}", "name": "Report back trigger",
@@ -98,13 +86,10 @@ async def test_a_fired_session_reports_to_its_subscription_target(
         fired = await client.post(f"/v1/triggers/{tid}/fire_now")
         assert fired.status_code in (200, 201, 202), fired.text
 
-        # The chain: the fired session ends, and its report - how it ended and
-        # its final answer - lands on the target's transcript.
         report = await _wait_for_text_in_transcript(
             client, target_sid, "user_input", REPORT_MARKER,
         )
         assert CHILD_TEXT in report, f"the report carries the final answer: {report!r}"
-        # The target runs a turn on the report.
         await _wait_for_text_in_transcript(client, target_sid, "assistant_token", TARGET_ANSWER)
     finally:
         await client.delete(f"/v1/triggers/{tid}")

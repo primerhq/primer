@@ -1,35 +1,7 @@
-r"""Cookbook recipe #2 regression: iterative web-research loop.
-
-A three-node research graph with a conditional back-edge:
-
-    begin -> researcher -> extractor -> judge --(revise)--> researcher
-                                              \--(accept)--> done
-
-The researcher binds the REAL ``web`` toolset (``web_search`` / ``web_fetch``
-against the live DuckDuckGo backend); the extractor and judge take no tools.
-The judge carries a ``response_format`` so its verdict parses into
-``nodes.judge.parsed.verdict``, which the ``json_path`` router reads to either
-loop back (revise) or end (accept).
-
-Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/iterative-web-research.md
-
-The judge is SCRIPTED to return ``revise`` ONCE and then ``accept`` -- so the
-back-edge fires at least once and the loop then converges. Asserts:
-  * the graph ends ``completed`` (all nodes ended);
-  * the loop actually iterated then converged -- the researcher node ran in
-    TWO distinct supersteps (its ``last_run_iteration`` advanced across the
-    back-edge), and the judge's final verdict was ``accept``;
-  * the judge produced VALID structured JSON (parsed into the routable verdict);
-    and
-  * the researcher hit the REAL web (a non-empty findings/fact body flowed
-    through), asserted loosely (real content present, not exact URLs).
-
-Loop-pass detection uses ``{% if 'judge' in nodes %}`` (NOT ``iteration == 0``)
-per the recipe's headline quirk: ``iteration`` is a global superstep counter,
-so it is not 0 on the researcher's first run.
-
-Gated on ``web:duckduckgo`` so it skips cleanly where no web backend is wired.
-"""
+r"""Cookbook "iterative web research": begin -> researcher -> extractor -> judge, which routes back on ``revise``.
+The researcher uses the real ``web`` toolset (gated on ``web:duckduckgo``). The judge says ``revise`` once, then
+``accept``, so the researcher runs twice and the result comes from the second pass. The loop pass is detected with
+``{% if 'judge' in nodes %}``, not ``iteration == 0``: ``iteration`` counts supersteps."""
 from __future__ import annotations
 
 import json
@@ -50,9 +22,7 @@ from tests._support.testconfig import requires
 pytestmark = [pytest.mark.asyncio, requires("web:duckduckgo")]
 
 
-# A distinctive marker the researcher stamps on its REVISED (loop) pass; it
-# flows researcher -> extractor -> judge, letting each scripted node tell the
-# first pass from the second deterministically.
+# Stamped on the revised pass, so each scripted node can tell the passes apart.
 _REVISED_MARKER = "REVISED-PASS-MARKER"
 _TOPIC = "the Python programming language and one notable feature"
 
@@ -70,21 +40,19 @@ async def test_research_loop_converges(
     registry, base_url = mock_llm
     sfx = unique_suffix
 
-    # --- researcher: real web_search, then a sourced findings report. -----
-    # First pass (input has NO gaps) -> plain findings.
-    # Revise pass (input carries "Gaps:") -> findings stamped with the marker.
+    # An input with "Gaps:" is the revise pass.
     researcher = await make_scripted_agent(
         authed_client, registry, base_url, suffix=f"res{sfx}",
         scenario=f"scripted:researcher-{sfx}",
         tools=["web__web_search", "web__web_fetch"],
         system_prompt=["You research a topic on the web and write sourced findings."],
         rules=[
-            # Turn 1 (no tool result yet): hit the REAL web.
+            # Turn 1: search the real web.
             Rule(when_tool_result=False,
                  emit_tool="web__web_search",
                  emit_args={"query": "Python programming language features",
                             "count": 3}),
-            # Revise pass: the input_template injected "Gaps:" -> stamp marker.
+            # Revise pass: stamp the marker.
             Rule(when_tool_result=True, when_last_user_contains="Gaps:",
                  emit_text=(
                      f"Updated findings ({_REVISED_MARKER}):\n"
@@ -92,7 +60,7 @@ async def test_research_loop_converges(
                      "(source: https://www.python.org).\n"
                      "- It supports structural pattern matching "
                      "(source: https://docs.python.org).")),
-            # First pass: plain sourced findings (the live search came back).
+            # First pass: plain findings.
             Rule(when_tool_result=True,
                  emit_text=(
                      "Findings:\n- Python is a popular programming language "
@@ -100,8 +68,7 @@ async def test_research_loop_converges(
         ],
     )
 
-    # --- extractor: no tools; forward the researcher findings as facts, ----
-    # carrying the marker through when present so the judge can see the pass.
+    # The extractor has no tools; it forwards the findings and the marker.
     extractor = await make_scripted_agent(
         authed_client, registry, base_url, suffix=f"ext{sfx}",
         scenario=f"scripted:extractor-{sfx}",
@@ -120,8 +87,7 @@ async def test_research_loop_converges(
         ],
     )
 
-    # --- judge: no tools; structured JSON verdict. Revise ONCE, then accept. -
-    # The marker reaches the judge via nodes.extractor.text in its template.
+    # The marker reaches the judge in its template.
     judge = await make_scripted_agent(
         authed_client, registry, base_url, suffix=f"jud{sfx}",
         scenario=f"scripted:judge-{sfx}",
@@ -211,7 +177,6 @@ async def test_research_loop_converges(
     final = await wait_terminal(authed_client, sid, timeout_s=180)
     assert final.get("status") == "ended", final
 
-    # --- The graph completed (not failed / max_iterations). --------------
     state = _read_graph_state(tmp_path, wid, sid)
     assert state["ended_reason"] == "completed", state
     nstates = state["node_states"]
@@ -219,8 +184,6 @@ async def test_research_loop_converges(
         assert nstates[nid]["status"] == "ended", (nid, nstates[nid])
         assert not nstates[nid]["error"], (nid, nstates[nid])
 
-    # --- The loop iterated then converged. -------------------------------
-    # The judge ran twice (revise then accept): the back-edge fired once.
     judge_reqs = [
         q for q in registry.requests
         if q.get("model") == f"scripted:judge-{sfx}"
@@ -229,21 +192,13 @@ async def test_research_loop_converges(
         f"judge ran {len(judge_reqs)} time(s); the revise back-edge did not "
         "fire (expected at least one revise then an accept)"
     )
-    # The researcher re-ran via the back-edge. As the first node after begin,
-    # the researcher runs at iteration 1 on a single linear pass; the ONLY way
-    # its last_run_iteration advances past 1 is the conditional routing back to
-    # it for a second pass. (Observed: researcher@4, after the first judge
-    # verdict at iteration 3.)
+    # Only the back-edge takes the researcher's last_run_iteration past 1.
     researcher_iter = nstates["researcher"]["last_run_iteration"]
     assert researcher_iter > 1, (
         f"researcher ran only once (last_run_iteration={researcher_iter}); the "
         "revise back-edge did not re-dispatch it for a second pass"
     )
 
-    # --- The judge produced VALID structured JSON. -----------------------
-    # Recover the judge's assistant turns from its committed message log and
-    # PARSE them: both verdicts must be valid JSON carrying the routable
-    # ``verdict`` key, the first ``revise`` and the last ``accept``.
     judge_node_dir = (
         tmp_path / wid / ".state" / "graphs" / sid / "nodes" / "judge"
     )
@@ -269,11 +224,6 @@ async def test_research_loop_converges(
     assert judge_verdicts[0] == "revise", judge_verdicts
     assert judge_verdicts[-1] == "accept", judge_verdicts
 
-    # --- The researcher hit the REAL web; real content flowed through. ----
-    # The web_search tool was dispatched against the live DuckDuckGo backend;
-    # a real, non-empty result is what let the researcher's text turn fire and
-    # the pipeline continue. Confirm a tool_call + tool_result round-trip in
-    # the researcher's committed message log.
     res_dir = tmp_path / wid / ".state" / "graphs" / sid / "nodes" / "researcher"
     res_blob = "\n".join(
         p.read_text(encoding="utf-8")
@@ -287,11 +237,6 @@ async def test_research_loop_converges(
         "live DuckDuckGo backend did not return"
     )
 
-    # --- The converged output flowed THROUGH the back-edge. --------------
-    # The graph session's final assistant message is the end node's rendered
-    # output (the extractor's facts). It must carry the REVISED-pass marker,
-    # proving the accepted result came from the second researcher pass (not the
-    # first), and carry sourced content.
     sess_msgs = tmp_path / wid / ".state" / "sessions" / sid / "messages.jsonl"
     assert sess_msgs.exists(), f"graph session messages.jsonl missing at {sess_msgs}"
     report = sess_msgs.read_text(encoding="utf-8")

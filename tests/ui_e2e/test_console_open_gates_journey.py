@@ -1,31 +1,7 @@
-"""The console shows EVERY open approval of a session, not only the first.
-
-A graph superstep can suspend on two approval gates at once (a fan-out with
-two siblings, each awaiting its own decision). The session view reads the
-session's own pending list and renders one card per entry, so BOTH cards are
-on screen; answering one goes to that card's own gate (its ``gate_id``), the
-other card stays open and answerable, and the decision is recorded against
-the gate that was answered.
-
-Why the park is injected instead of driven: the scripted model of
-``tests/ui_e2e`` can emit a tool batch on an AGENT session, but a graph
-park with two approvals open needs a graph fan-out with agent nodes whose
-tools are each gated by their own approval policy, which the scripted model
-cannot drive deterministically. The park is injected through the
-deterministic ``/_test/park_session`` endpoint instead (mounted only when
-``PRIMER_ENABLE_TEST_ENDPOINTS=1``; the ui-e2e CI job enables it), mirroring
-the shape a real graph fan-out park leaves on the row. The test skips
-cleanly when the server has no console build or the endpoint is not mounted.
-
-The injected park has no real graph behind it, so after the first answer the
-row turns ``resumable`` and a worker COULD claim it and run the resume over
-a checkpoint that never ran. The session is therefore PAUSED right after the
-park injection: a claimed PAUSED row takes the worker's park-preserving
-pause exit and the park survives, so no worker can run (or end) the session
-before the journey's last check.
-
-The second journey is driven whole: three calls of one message wait as jobs for their own approvals.
-"""
+"""The console shows every open approval of a session, one card each, answered against its own ``gate_id``. The
+two-gate park is injected through ``/_test/park_session`` (``PRIMER_ENABLE_TEST_ENDPOINTS=1``; without it or a console
+build it skips). No graph is behind it, so the session is PAUSED right after: a paused row takes the worker's
+park-preserving exit and no worker can run or end it. The second journey is real: three calls wait as jobs."""
 
 from __future__ import annotations
 
@@ -45,22 +21,16 @@ from tests.ui_e2e._session_seed import delete_paths, seed_session
 
 _TIMEOUT_MS = 30_000
 
-# Two fan-out siblings, each a distinct approval gate. Both repeat the same
-# raw tool_call_id (a provider that reuses one id across a fan-out), so only
-# the per-gate ids tell them apart.
+# Both gates repeat one raw tool_call_id (a provider may reuse ids across a fan-out): only gate ids differ.
 _CALL_ID = "call-shared"
 _GATE_A = uuid.uuid4().hex
 _GATE_B = uuid.uuid4().hex
 
 
 def _park_body(sid: str) -> dict:
-    """A graph fan-out park with two pending approval gates, one per sibling.
-
-    Mirrors the shape ``_two_gate_graph_parked_session`` builds in
-    ``tests/api/test_tool_approval_graph_routing.py``: the top-level
-    ``yielded`` projects only the first gate, the second lives in the
-    checkpoint's ``pending_toolcalls``, and the row carries the full key set
-    so the resume accumulates instead of clobbering.
+    """A graph fan-out park with two pending gates, shaped like the one in
+    ``tests/api/test_tool_approval_graph_routing.py``: ``yielded`` shows the first gate, the second is in the
+    checkpoint's ``pending_toolcalls``.
     """
 
     def entry(node_id: str, gate_id: str, key: str, ws: str) -> dict:
@@ -111,7 +81,7 @@ def _park_body(sid: str) -> dict:
 
 
 def _poll_approval_record(base_url: str, sid: str, gate_id: str) -> dict | None:
-    """The record written for ``gate_id``, or None within the poll budget."""
+    """The record for ``gate_id``, or None within the poll budget."""
     with httpx.Client(base_url=base_url, timeout=30.0) as c:
         for _ in range(50):
             resp = c.get(
@@ -141,7 +111,7 @@ def test_console_shows_every_open_approval(
     seeded = seed_session(base_url, tmp_path, unique_suffix, description="open gates journey")
     wid, sid = seeded.wid, seeded.sid
     try:
-        # Inject the two-gate graph park through the deterministic endpoint.
+        # Inject the two-gate park.
         with httpx.Client(base_url=base_url, timeout=30.0) as c:
             r = c.post(f"/v1/_test/park_session/{sid}", json=_park_body(sid))
             if r.status_code == 404:
@@ -150,15 +120,11 @@ def test_console_shows_every_open_approval(
                     "(PRIMER_ENABLE_TEST_ENDPOINTS is not set on this server)"
                 )
             assert r.status_code == 200, r.text
-            # Pause right after the injection: the park has no real graph
-            # behind it, and a claimed resumable row would run the resume
-            # over a checkpoint that never ran. A PAUSED row is claimed only
-            # into the worker's park-preserving pause exit, so the park (and
-            # the second card) survives until the journey's last check.
+            # Pause: a claimed resumable row would resume a checkpoint that never ran. A paused row keeps its park.
             p = c.post(f"/v1/workspaces/{wid}/sessions/{sid}/pause")
             assert p.status_code == 204, p.text
 
-        # Open the session and wait for the transcript surface.
+        # Open the session.
         page.goto(
             f"{console_root_url}/studio/w/{wid}/s/{sid}",
             wait_until="domcontentloaded",
@@ -167,14 +133,13 @@ def test_console_shows_every_open_approval(
             state="visible", timeout=_TIMEOUT_MS
         )
 
-        # BOTH open approvals are on screen, each with its own Approve button.
+        # Both approvals are on screen, each with its Approve button.
         cards = page.get_by_test_id("gate-card")
         expect(cards).to_have_count(2, timeout=_TIMEOUT_MS)
         approve_buttons = page.get_by_test_id("approve-button")
         expect(approve_buttons).to_have_count(2, timeout=_TIMEOUT_MS)
 
-        # Answer the FIRST card. The decision must be recorded against that
-        # card's own gate (its gate id), not the sibling's.
+        # Answer the first card; the record must name its own gate.
         approve_buttons.nth(0).click()
         found = _poll_approval_record(base_url, sid, _GATE_A)
         assert found is not None, (
@@ -184,9 +149,7 @@ def test_console_shows_every_open_approval(
         assert found["decision"] == "approved"
         assert found["tool_call_id"] == _CALL_ID
 
-        # The console re-reads the list: the answered gate is gone from the
-        # park, so exactly ONE card is left and it is the SECOND gate's (its
-        # arguments carry ws-b).
+        # Re-read: one card left, the second gate's (its arguments carry ws-b).
         expect(page.get_by_test_id("gate-card")).to_have_count(
             1, timeout=_TIMEOUT_MS
         )
@@ -196,8 +159,7 @@ def test_console_shows_every_open_approval(
             remaining.get_by_test_id("approve-button"),
         ).to_be_visible(timeout=_TIMEOUT_MS)
 
-        # The second card is still answerable: answer it, and its record is
-        # written against ITS gate.
+        # It is still answerable, and its record names its gate.
         remaining.get_by_test_id("approve-button").click()
         found_b = _poll_approval_record(base_url, sid, _GATE_B)
         assert found_b is not None, (
@@ -206,10 +168,7 @@ def test_console_shows_every_open_approval(
         )
         assert found_b["decision"] == "approved"
 
-        # No console error and no unexpected failed request: the session view
-        # read its ONE pending list and answered the gates it named. A 404
-        # resource console line is the shell's pre-existing background noise,
-        # allowed as the studio journeys allow it.
+        # No console error and no unexpected failed request; a 404 resource line is the shell's known noise.
         assert_no_console_errors_fn(console_messages, ignore_patterns=[r"status of 404"])
         unexpected = [
             r for r in failed_requests
@@ -234,7 +193,7 @@ def test_console_answers_three_approvals_of_one_round(
     """Each card answers its own call, and each call's card then shows its own result."""
     console_messages.clear()
     registry, mock_url = mock_llm_lan
-    # A toolset of its own per call: calls to one toolset run one after another, so only one of them would be open.
+    # A toolset per call: calls to one toolset run one after another, so only one would be open.
     toolsets = {label: f"jc-{label}-{unique_suffix}" for label in ("alpha", "beta", "gamma")}
     tools = [f"{toolset}__slow_write" for toolset in toolsets.values()]
     done = f"all-answered-{unique_suffix}"
@@ -281,7 +240,7 @@ def test_console_answers_three_approvals_of_one_round(
         cards = page.get_by_test_id("gate-card")
         expect(cards).to_have_count(3, timeout=_TIMEOUT_MS)
 
-        # Answered in the reverse order of the calls, the middle one refused.
+        # Answered in reverse order, the middle one refused.
         for left, (label, button) in enumerate((("gamma", "Approve"), ("beta", "Reject"), ("alpha", "Approve"))):
             card = cards.filter(has_text=f"{toolsets[label]}__slow_write")
             expect(card).to_have_count(1, timeout=_TIMEOUT_MS)

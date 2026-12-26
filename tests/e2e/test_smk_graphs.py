@@ -1,7 +1,4 @@
-"""SMK graph tests: validation, linear run, producer/judge loop.
-
-Covers GRF-01, GRF-02, GRF-03, GRF-05, GRF-12 via the scripted mock LLM.
-"""
+"""Graph smoke tests with the scripted mock LLM: validation, a linear run and a producer and judge loop."""
 from __future__ import annotations
 
 import pytest

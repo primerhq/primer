@@ -1,30 +1,7 @@
-"""The conductor loop end to end: primer delegates to sessions of itself.
-
-Rescripted for the primer-only roster (the four specialist agents were
-retired by the removal): the conductor no longer invokes seeded
-specialists inline - it starts a session of ITSELF seeded with the
-runbook for the job (`base_runbook`) and drives the work there. This
-journey proves the new loop against a live server:
-
-* the seeded roster is the primer alone (the retired ids are gone);
-* the operator's primer delegates a multi-step task by creating a
-  planning session seeded with `runbooks/plan-a-large-task` and an
-  executing session seeded with `runbooks/run-a-tool-for-a-request`;
-* the seeded page opens each child's base prompt verbatim;
-* every role reaches capability through `system__call_tool` meta-dispatch
-  (the core kit), and the nested calls land on the unified search with a
-  `mode_used` report.
-
-Only model responses are scripted. The shared e2e server runs wiki-less,
-so this journey uses the house pattern for an e2e that needs wiki pages
-(a private server as in `tests/_support/runbook_instance.py`): a
-disposable server on its own port and SQLite, whose boot-time wiki build
-is a prepared tree carrying the real runbook pages. The seeded primer is
-one agent row, so all roles share one scripted model; the rules
-disambiguate by the request's last user message (each session is driven
-by its own instruction text) and, for the operator's chain, by the
-preceding call id.
-"""
+"""The conductor loop: the operator's primer starts a planning and an executing session of itself, each seeded with its
+runbook page as base prompt and reaching unified search through ``system__call_tool``. The shared e2e server has no
+wiki, so this runs a private server (own port and SQLite) over a tree with the real pages. All roles are one agent with
+one scripted model, told apart by the last user message and, for the operator, by the preceding call id."""
 from __future__ import annotations
 
 import asyncio
@@ -47,7 +24,7 @@ REPO = Path(__file__).resolve().parents[2]
 PLAN_RUNBOOK = "runbooks/plan-a-large-task"
 RUN_RUNBOOK = "runbooks/run-a-tool-for-a-request"
 
-#: The core kit the seeded primer carries (source: primer/toolset/core_kit.py).
+#: The core kit (primer/toolset/core_kit.py).
 CORE_KIT_EXPECTED = [
     "system__call_tool",
     "system__wiki_read",
@@ -56,8 +33,7 @@ CORE_KIT_EXPECTED = [
     "misc__inform_user",
 ]
 
-#: The grants the seeded primer adds on top of the kit (source:
-#: PRIMER_EXTRA_TOOLS in primer/bootstrap/primer_defaults.py).
+#: PRIMER_EXTRA_TOOLS (primer/bootstrap/primer_defaults.py).
 PRIMER_EXTRA_EXPECTED = [
     "system__search_tools",
     "system__describe_tool",
@@ -74,7 +50,7 @@ PRIMER_EXTRA_EXPECTED = [
 
 
 def prepare_wiki(root: Path) -> Path:
-    """The real loader requires an index for the root and every subfolder."""
+    """The loader needs an index for the root and every subfolder."""
     wiki = root / "wiki"
     (wiki / "runbooks").mkdir(parents=True)
     (wiki / "index.md").write_text(
@@ -92,7 +68,7 @@ def prepare_wiki(root: Path) -> Path:
 
 
 def _page_body(page: str) -> str:
-    """The stored body of a runbook page (the fixture file minus frontmatter)."""
+    """A runbook page without its frontmatter."""
     return (REPO / "docs/wiki" / (page + ".md")).read_text(encoding="utf-8").split("---", 2)[2].strip()
 
 
@@ -130,17 +106,12 @@ async def test_primer_conducts_through_runbook_sessions(
     ran_text = f"RAN-{unique_suffix}: the agents digest is fetched"
     marker = f"CONDUCTED-{unique_suffix}"
 
-    # ----- The scripts. ONE model for every role; FIRST-MATCH-WINS ------
-    # Primer is not directly granted create_workspace_session, so the
-    # operator reaches it through the meta-tool, as it reaches everything.
-    # Post-tool answers key on the preceding tool call id alone (the
-    # soft-compaction note may sit as the last user message); first-call
-    # rules keep the steer match.
+    # The FIRST match wins. The operator has no direct create_workspace_session, so it goes through the meta-tool.
+    # Rules after a tool result key on the preceding call id alone (the compaction note may be the last user message).
     registry.register(op_model, [
-        # Operator, turn 3: both sessions were launched; conclude.
+        # Operator, turn 3: both launched.
         AfterTool("c_run_create", emit_text=f"done {marker} - planned and run through sessions seeded with the runbooks"),
-        # Operator, turn 2: the planning session was created; launch the
-        # executing one.
+        # Operator, turn 2: launch the executing session.
         AfterTool("c_plan_create", emit_tool="system__call_tool",
                    emit_args={
                        "toolset_id": "workspaces",
@@ -155,8 +126,7 @@ async def test_primer_conducts_through_runbook_sessions(
                        },
                    },
                    emit_tool_call_id="c_run_create"),
-        # Operator, turn 1: multi-step work is delegated to the planning
-        # runbook first.
+        # Operator, turn 1: the planning runbook first.
         Rule(when_last_user_contains=op_instr, when_tool_result=False,
              emit_tool="system__call_tool",
              emit_args={
@@ -172,21 +142,17 @@ async def test_primer_conducts_through_runbook_sessions(
                  },
              },
              emit_tool_call_id="c_plan_create"),
-        # Planning child, turn 2: grounded; emit the plan as the final answer.
+        # Planning child, turn 2: the plan.
         AfterTool("c_plan_ground", emit_text=plan_text),
-        # Planning child, turn 1: ground in the system collection first,
-        # through the unified search reached via the meta-tool.
+        # Planning child, turn 1: search the system collection through the meta-tool.
         Rule(when_last_user_contains=plan_brief, when_tool_result=False,
              emit_tool="system__call_tool",
              emit_args={"toolset_id": "collections", "tool_name": "search",
                         "arguments": {"collection": "system", "query": "agents digest"}},
              emit_tool_call_id="c_plan_ground"),
-        # Executing child, turn 2: its nested call returned; report.
+        # Executing child, turn 2: report.
         AfterTool("c_run_exec", emit_text=ran_text),
-        # Executing child, turn 1: reach the capability through the
-        # meta-tool (the seeded primer is not directly granted the unified
-        # search), so the transcript must carry a mode_used from a call
-        # nobody is granted.
+        # Executing child, turn 1: the unified search through the meta-tool, so a mode_used must appear.
         Rule(when_last_user_contains=run_brief, when_tool_result=False,
              emit_tool="system__call_tool",
              emit_args={"toolset_id": "collections", "tool_name": "search",
@@ -201,8 +167,7 @@ async def test_primer_conducts_through_runbook_sessions(
             config = isolated_config(tmp_path, unused_tcp_port)
             config["default_workspace_template"] = template_id
             (tmp_path / "config.json").write_text(json.dumps(config))
-            # Child-only environment: no inherited database/auth/wiki
-            # overrides, no changes to the parent process's configuration.
+            # The child's environment only: no inherited database, auth or wiki overrides.
             env = {key: value for key, value in os.environ.items() if not key.startswith("PRIMER_")}
             env.update(PRIMER_WIKI_DIR=str(wiki))
             process = subprocess.Popen(
@@ -244,8 +209,7 @@ async def test_primer_conducts_through_runbook_sessions(
                     ("llm_providers", {"id": provider_id, "provider": "openchat",
                                        "config": {"url": mock_url, "flavor": "lmstudio"},
                                        "limits": {"max_concurrency": 4}}),
-                    # 64000 keeps the seeded primer's soft compaction (0.8)
-                    # out of these small transcripts.
+                    # 64000 keeps soft compaction (0.8) out of these small transcripts.
                     ("model_profiles", {"id": op_profile, "description": "conductor scripted profile",
                                         "provider_id": provider_id, "model_name": op_model,
                                         "context_length": 64000}),
@@ -256,14 +220,12 @@ async def test_primer_conducts_through_runbook_sessions(
                 seeded = await client.post("/v1/setup/seed")
                 assert seeded.status_code == 200, seeded.text
 
-                # A known-id workspace the scripted creates can name
-                # (the script is static; a dynamic default id is not).
+                # A fixed id the static script can name.
                 response = await client.post(
                     "/v1/workspaces", json={"id": target, "template_id": template_id},
                 )
                 assert response.status_code in (200, 201), response.text
 
-                # ----- The roster: the primer alone, and its grants -----
                 got = await client.get("/v1/agents/primer")
                 assert got.status_code == 200, got.text
                 primer_row = got.json()
@@ -285,7 +247,6 @@ async def test_primer_conducts_through_runbook_sessions(
                 )
                 assert upd.status_code in (200, 201), upd.text
 
-                # ----- Drive the loop -----------------------------------
                 sess = await client.post(
                     f"/v1/workspaces/{target}/sessions",
                     json={"binding": {"kind": "agent", "agent_id": "primer"}},
@@ -298,8 +259,7 @@ async def test_primer_conducts_through_runbook_sessions(
                 )
                 assert steer.status_code in (200, 201, 202), steer.text
 
-                # The two runbook-seeded children, from the ACTUAL create
-                # results the operator's turn produced.
+                # The two children, from the operator's actual create results.
                 created_plan = await _tool_result(registry, op_model, "c_plan_create")
                 created_run = await _tool_result(registry, op_model, "c_run_create")
                 plan_sid = created_plan["id"]
@@ -311,7 +271,6 @@ async def test_primer_conducts_through_runbook_sessions(
                 await _transcript(client, run_sid, ran_text)
                 await _transcript(client, op_sid, f"done {marker}")
 
-                # ----- The loop's shape, not just its ending -------------
                 plan_row = (await client.get(f"/v1/sessions/{plan_sid}")).json()
                 run_row = (await client.get(f"/v1/sessions/{run_sid}")).json()
                 assert plan_row["binding"]["agent_id"] == "primer"
@@ -324,8 +283,7 @@ async def test_primer_conducts_through_runbook_sessions(
                         f"{str(row['base_prompt'])[:120]!r}"
                     )
 
-                # Each child reached the unified search through the meta-tool
-                # (the core kit), with a mode_used report from the nested call.
+                # Each child reached the unified search through the meta-tool, with mode_used.
                 for call_id, brief in (("c_plan_ground", plan_brief), ("c_run_exec", run_brief)):
                     found = False
                     deadline = asyncio.get_running_loop().time() + 60

@@ -1,19 +1,12 @@
-"""Shared gestures for driving the revamped graph builder (GB_Builder).
+"""Shared gestures for the graph builder, by test id.
 
-The builder replaced the previous editor's toolbar ("Add node" -> a kind
-dropdown, a side panel keyed on node id) with a purpose-first palette and an
-inspector keyed on the human label, so the journeys that pinned the old
-gestures drive these helpers instead. The *contracts* they pin are unchanged:
-Save reflects a real diff, Discard reverts, layout-only changes never dirty.
-
-Testids come from ui/graph-builder/WIRING.md §14.
+Save reflects a real diff, Discard reverts, and layout-only changes never dirty the graph.
 """
 
 from __future__ import annotations
 
 from playwright.sync_api import Page, expect
 
-# The graph builder (GB_Builder) is the graph editor.
 BUILDER = '[data-testid="gb-builder"]'
 SAVE = '[data-testid="gb-save"]'
 DISCARD = '[data-testid="gb-discard"]'
@@ -43,12 +36,7 @@ def discard_button(page: Page):
 
 
 def add_finish_step(page: Page, timeout: int = 10_000) -> None:
-    """Add a Finish (End) step through the purpose-first palette.
-
-    The closest equivalent of the old "Add node -> Terminal" gesture: the
-    `end` purpose is the one that needs no follow-up reference, so it creates
-    the node immediately and stages a real structural change.
-    """
+    """Add a Finish step, the one purpose that needs no follow-up, so the graph really changes."""
     page.locator(OUTLINE_ADD).first.click()
     palette = page.locator(PALETTE)
     palette.wait_for(state="visible", timeout=timeout)

@@ -1,17 +1,8 @@
-"""Per-workspace size and env overrides (platform revamp 2026-10, plan 08).
+"""Per-workspace ``overrides.env`` and ``overrides.resources`` reach the workspace, or are a 422 naming the field.
 
-``POST /v1/workspaces`` takes ``overrides.env`` and ``overrides.resources`` (``cpu_cores``, ``memory_bytes``, ``disk_bytes``).
-On Kubernetes both land in the workspace's pod: the override env in the container's ``env`` (it used to reach only the init
-commands), the size in the container's requests and limits and in the PVC request. A size the workspace's provider cannot
-honour is a 422 naming ``overrides.resources.<field>`` (Local takes none, Docker has no disk quota).
-
-Lead-scheduled. ``test_kubernetes_override_env_and_size_reach_the_pod`` needs a Kubernetes cluster the platform runs inside
-(``workspace:kubernetes``), like ``test_smk_workspaces.py::test_kubernetes_backend``, whose topology notes apply (point
-``PRIMER_E2E_BASE_URL`` at the in-cluster ``primer-api`` Service; ``PRIMER_K8S_RUNTIME_IMAGE`` or ``PRIMER_K8S_REGISTRY`` names a
-cluster-pullable runtime image; ``PRIMER_K8S_NAMESPACE`` defaults to ``primer-workspaces``).
-``test_a_docker_workspace_gets_its_cpu_and_memory`` needs a Docker daemon the server reaches (``workspace:container``) and the
-default runtime image (``DOCKER_RUNTIME_IMAGE``), and reads the limits back with ``docker inspect``. The refusal tests need only the
-server. Never run any of them alongside another e2e run.
+The Kubernetes test needs a platform inside the cluster: ``PRIMER_E2E_BASE_URL``, ``PRIMER_K8S_RUNTIME_IMAGE`` or
+``PRIMER_K8S_REGISTRY``, ``PRIMER_K8S_NAMESPACE``. The Docker test needs a daemon and the runtime image; the refusal
+tests need only the server. Never run any alongside another e2e run.
 """
 
 from __future__ import annotations
@@ -40,8 +31,9 @@ def _k8s_runtime_image(tag: str) -> str:
 
 
 def _kubectl_json(kind: str, name: str, namespace: str) -> dict | None:
-    """``kubectl get <kind> <name> -o json`` parsed, or None when kubectl is missing, the object is not there, or
-    ``PRIMER_TEST_K8S_KUBECONFIG`` is not set (kubectl would ask the default cluster)."""
+    """``kubectl get`` as JSON. None when it fails or ``PRIMER_TEST_K8S_KUBECONFIG`` is unset, as it would ask the
+    default.
+    """
     kubeconfig = os.environ.get("PRIMER_TEST_K8S_KUBECONFIG")
     if not kubeconfig or shutil.which("kubectl") is None:
         return None
@@ -59,8 +51,7 @@ _QUANTITY_SUFFIXES = {"m": 1e-3, "Ki": 2**10, "Mi": 2**20, "Gi": 2**30, "Ti": 2*
 
 
 def _quantity(text: str) -> float:
-    """A Kubernetes quantity as a number, so ``500m`` equals ``0.5`` and ``2Gi`` equals ``2147483648`` whichever form the API
-    server reports."""
+    """A Kubernetes quantity as a number, so ``500m`` equals ``0.5`` in whatever form the API server reports."""
     for suffix, factor in _QUANTITY_SUFFIXES.items():
         if text.endswith(suffix):
             return float(text[: -len(suffix)]) * factor
@@ -134,8 +125,7 @@ async def test_kubernetes_override_env_and_size_reach_the_pod(authed_client, uni
             await asyncio.sleep(1.0)
         assert phase == "running", f"workspace never reached running: phase={phase!r}"
 
-        # The override env is in the pod's own environment, not only in the init commands' (the diagnostic runs a
-        # program in the pod's container and inherits that environment).
+        # The override env is in the pod's own environment, not only in the init commands'.
         diag = await authed_client.post(
             f"/v1/workspaces/{wid}/diagnostic", json={"command": "printenv PLAN08_ENV", "timeout_seconds": 30},
         )
@@ -144,8 +134,7 @@ async def test_kubernetes_override_env_and_size_reach_the_pod(authed_client, uni
         assert result["exit_code"] == 0, result
         assert result["stdout"].strip() == "from-override", result
 
-        # The size is on the container and on the PVC (checked when kubectl is on the path; the API server may
-        # report a quantity in another form than it was sent, hence the numeric comparison).
+        # The size is on the container and the PVC; a quantity may come back in another form, so compare numbers.
         pod = _kubectl_json("pod", f"{obj_name}-0", namespace)
         if pod is not None:
             resources = pod["spec"]["containers"][0]["resources"]
@@ -161,9 +150,6 @@ async def test_kubernetes_override_env_and_size_reach_the_pod(authed_client, uni
             assert d.status_code in (204, 404), d.text
         await authed_client.delete(f"/v1/workspace_templates/{tpl}")
         await authed_client.delete(f"/v1/workspace_providers/{wp}")
-
-
-# ---- a size the provider cannot honour is refused (plan 08 task 4; master Review Focus 5) ----------------------------------
 
 
 async def _provider_and_template(authed_client, *, wp: str, tpl: str, provider: dict, backend: dict) -> None:
@@ -205,8 +191,7 @@ async def test_a_local_workspace_cannot_be_sized(authed_client, unique_suffix, t
 
 
 async def test_a_docker_disk_override_is_refused(authed_client, unique_suffix):
-    """Docker has no disk quota. Only the provider and template ROWS exist (no daemon is needed: the check runs before the
-    backend is asked to build anything), and the refusal names ``disk_bytes``."""
+    """Docker has no disk quota. The check runs before the backend builds, so no daemon is needed."""
     wp, tpl = f"wpd-{unique_suffix}", f"tpld-{unique_suffix}"
     await _provider_and_template(
         authed_client, wp=wp, tpl=tpl,
@@ -232,12 +217,8 @@ async def test_a_docker_disk_override_is_refused(authed_client, unique_suffix):
         await _drop(authed_client, wp=wp, tpl=tpl)
 
 
-# ---- sane maxima and bad env names are a 422, never a 500 after a rollback (lead ruling 17 of plan 08) ---------------------
-
-
 async def test_an_absurd_size_override_is_a_422_not_a_500(authed_client, unique_suffix):
-    """1e308 cores used to reach the cluster and come back as a generic 500 after a rolled-back create. Only the provider and
-    template ROWS exist (no cluster is needed: the model refuses the number before any backend runs)."""
+    """The model refuses the number before any backend runs, so no cluster is needed."""
     wp, tpl = f"wpk-{unique_suffix}", f"tplk-{unique_suffix}"
     await _provider_and_template(
         authed_client, wp=wp, tpl=tpl,
@@ -263,8 +244,9 @@ async def test_an_absurd_size_override_is_a_422_not_a_500(authed_client, unique_
 
 
 async def test_a_bad_environment_variable_name_is_a_422_that_names_it(authed_client, unique_suffix, tmp_path):
-    """A name the cluster would refuse, and the two names the platform sets itself, are refused before anything is built; the
-    value (a secret, perhaps) is never in the answer."""
+    """Bad names and the platform's own two are refused before anything is built; the value, perhaps a secret, is not
+    echoed.
+    """
     wp, tpl = f"wpe-{unique_suffix}", f"tple-{unique_suffix}"
     await _provider_and_template(
         authed_client, wp=wp, tpl=tpl,
@@ -286,9 +268,6 @@ async def test_a_bad_environment_variable_name_is_a_422_that_names_it(authed_cli
         await _drop(authed_client, wp=wp, tpl=tpl)
 
 
-# ---- Docker applies the per-workspace CPU and memory (plan 08 task 5) -----------------------------------------------------
-
-
 def _docker_inspect(name: str) -> dict | None:
     """``docker inspect <name>`` parsed (the first object), or None when docker is not on the path or the container is not there."""
     if shutil.which("docker") is None:
@@ -305,8 +284,7 @@ def _docker_inspect(name: str) -> dict | None:
 
 @requires("workspace:container")
 async def test_a_docker_workspace_gets_its_cpu_and_memory(authed_client, unique_suffix):
-    """The override replaces the template's CPU and memory on the container (``NanoCpus`` and ``Memory``), and the template's
-    image is the image that runs. The template says 1 CPU and 512 MiB; the workspace asks for half a CPU and 256 MiB."""
+    """The override replaces the template's CPU and memory on the container, and the template's image runs."""
     wp, tpl = f"wpdk-{unique_suffix}", f"tpldk-{unique_suffix}"
     wid: str | None = None
     await _provider_and_template(
@@ -341,12 +319,8 @@ async def test_a_docker_workspace_gets_its_cpu_and_memory(authed_client, unique_
         await _drop(authed_client, wp=wp, tpl=tpl)
 
 
-# ---- non-admins pick a provider by name (plan 08 task 7) -----------------------------------------------------------------
-
-
 async def test_provider_choices_list_the_local_provider(authed_client):
-    """``GET /v1/workspace_providers/_choices`` answers a signed-in user with every provider's id, kind and label and nothing of its
-    configuration. The reserved ``local`` provider is seeded on boot, so it is always there; a Local provider has no image to pre-fill."""
+    """Every provider's id, kind and label and none of its configuration; ``local`` is seeded on boot."""
     r = await authed_client.get("/v1/workspace_providers/_choices")
 
     assert r.status_code == 200, r.text

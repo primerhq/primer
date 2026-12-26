@@ -1,21 +1,8 @@
-"""E2E journey: an agent drives a real browser inside a privileged local workspace.
+"""An agent drives a real browser inside a privileged local workspace (the ``browser`` capability).
 
-docs/superpowers/plans/2026-12-12-workspace-browser.md task 4. Follows
-tests/e2e/test_sandboxed_exec_journey.py for the admin-made privileged
-template and the scripted session that calls workspace__exec. The wrapper
-text and the template env are copied from the wiki runbook
-(runbooks/use-a-browser, wiki sha 659dff6), not read from the wiki: this
-e2e does not depend on the fetched wiki.
-
-Gated on the "browser" capability (tests/testconfig.yaml lanes.browser):
-installing agent-browser and downloading a real Chrome for Testing build
-is not something every environment should do unasked.
-
-Deterministic: the scripted mock LLM chains the four agent-browser calls by
-tool_call_id (AfterTool), never by guessing the shape of agent-browser's own
-output, so the test does not depend on exact command output text beyond the
-exec convention (exit code, then stdout, then stderr) and the snapshot
-naming the page's one button.
+The wrapper and template env are copied from the wiki runbook ``runbooks/use-a-browser``, so no fetched wiki is
+needed. The scripted model chains four agent-browser calls by tool_call_id and relies only on the exec output
+form and the snapshot naming the page's button. Gated, since it installs agent-browser and downloads Chrome.
 """
 
 from __future__ import annotations
@@ -28,9 +15,8 @@ from tests._support.testconfig import requires
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
-# Copied verbatim from the wiki runbook's wrapper: HOME, found
-# from the wrapper's own path, scopes agent-browser's vault, state and
-# config to the workspace instead of the shared host home.
+# Copied from the runbook's wrapper: HOME, found from the wrapper's path, keeps agent-browser's vault, state
+# and config inside the workspace.
 WRAPPER = (
     "#!/bin/sh\n"
     "# Runs agent-browser with this workspace's own home, so its vault, saved state and config stay here.\n"
@@ -49,7 +35,7 @@ PAGE = (
     "</html>\n"
 )
 
-# Global Constraints (the plan): the idle timeout and a short socket directory.
+# Idle timeout and a short socket directory.
 TEMPLATE_ENV = {
     "AGENT_BROWSER_IDLE_TIMEOUT_MS": "600000",
     "AGENT_BROWSER_SOCKET_DIR": "/tmp/ab-sock",
@@ -92,9 +78,7 @@ async def test_agent_browser_opens_a_page_in_a_privileged_workspace(
                     {"path": "bin/agent-browser", "source": {"kind": "inline", "content": WRAPPER}, "mode": "0755"},
                     {"path": "site/index.html", "source": {"kind": "inline", "content": PAGE}},
                 ],
-                # The wrapper (a file, landed before init_commands run) exists before
-                # the install runs through it, so Chrome lands under .browser-home,
-                # not the shared host home (the bug the runbook fix corrects).
+                # The wrapper lands before init_commands, so Chrome installs under .browser-home, not the host's home.
                 "init_commands": [
                     "npm install -g agent-browser",
                     "bin/agent-browser install",
@@ -103,8 +87,7 @@ async def test_agent_browser_opens_a_page_in_a_privileged_workspace(
         )
         assert rt.status_code in (200, 201), rt.text
 
-        # The create blocks on init_commands (npm install + the Chrome for
-        # Testing download), well past the client's default timeout.
+        # The create runs npm install and the Chrome download, far past the default timeout.
         rw = await authed_client.post("/v1/workspaces", json={"template_id": tpl}, timeout=600.0)
         assert rw.status_code in (200, 201), rw.text
         wid = rw.json()["id"]

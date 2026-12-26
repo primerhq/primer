@@ -1,16 +1,8 @@
-"""The recorder of the standing a11y sweep: what it waits for, what it notes, and what it counts, for one browser page (console review C-003).
+"""The accessibility sweep's recorder: what it waits for, notes and counts on one page.
 
-``Sweep`` is in a module of its own, not in the sweep's test file, so that the known-answer tests can drive it on pages they build (``test_a11y_sweep_guards_known_answers.py``): a test module is not
-a library (``tests/ui/test_ui_e2e_modules_import_what_exists.py``). For each surface it is handed:
-
-* ``arrive(kind, name)`` waits for the surface's OWN page marker (``ready_selectors``); a marker that never shows is a note and ``False``, not an exception, because one broken page must not abort the
-  other hundred surfaces;
-* ``at(surface, root)`` waits for the ``/v1`` requests in flight to answer (an event stream is not one), for what is loading under the root to stop, takes the look (``AxProbe.examine`` with the
-  fixed ``CHROME`` left out of the body count) and records it. Anything the page said about itself is a NOTE for the surface: an error banner or a loading state it recognises (``page_state``), and,
-  independent of how the page draws failure, every ``/v1`` response of 500 or more and every request that failed since the previous look (``api_problem``).
-
-Every wait is bounded, and the bound is shared: ``Budget`` shortens the waits once enough looks have used theirs up, so a broken install is reported and not waited out, and past its deadline it hands
-out no wait at all (it raises). ``reach(surface, open_it)`` is how a page is opened: a navigation that times out is a note and an empty look for that page, not the end of the sweep.
+``arrive`` waits for a surface's own marker, ``at`` waits for requests and loading and records a look, ``reach`` opens a
+page. A missing marker, an error banner or a failed request is a note, not a failure, so one broken page does not stop
+the sweep. ``Budget`` bounds every wait and raises past the deadline.
 """
 
 from __future__ import annotations
@@ -51,7 +43,6 @@ class Sweep:
         for event, handler in self._listeners:
             page.on(event, handler)
 
-    # ---- the page's requests ------------------------------------------------------------------------------------------------------------------------------------------------------
 
     @staticmethod
     def _api(request) -> bool:
@@ -63,8 +54,7 @@ class Sweep:
         return list(self._inflight)
 
     def _on_request(self, request) -> None:
-        # A page load drops the requests of the document it replaces without reporting them finished, so they are forgotten when the NAVIGATION starts (not at domcontentloaded, which would drop the
-        # new document's early requests too). The sweep goes from ``/console/#/w/...`` to ``/console/``, the same document URL, so the URL cannot say it.
+        # Forget requests when the navigation starts, not at domcontentloaded, which would drop the new document's own.
         if request.is_navigation_request() and request.frame.parent_frame is None:
             self._inflight.clear()
         if self._api(request):
@@ -73,8 +63,7 @@ class Sweep:
     def _on_response(self, response) -> None:
         request = response.request
         if request.is_navigation_request() and request.frame.parent_frame is None:
-            # The new document has committed. Until now the old one was alive and its requests were never reported finished when it went (as Playwright's own network-idle counts, at commit): what is in
-            # flight now can only be the new document's own, and its first request comes after this response.
+            # Committed: what is in flight now is the new document's, since the old one's requests never finish.
             self._inflight.clear()
         if is_event_stream(request.resource_type, response.headers.get("content-type")):
             self._inflight.discard(request)
@@ -100,12 +89,11 @@ class Sweep:
         self.note_network("after the last look")
         for event, handler in self._listeners:
             self.page.remove_listener(event, handler)
-        # ``bound_defaults`` leaves the page on what the budget had left, which near the deadline is a few hundred milliseconds: what the test or the page fixture's teardown does with the page next gets Playwright's own default back.
+        # Give teardown Playwright's default timeout back, not what was left of the budget.
         self.page.set_default_timeout(PLAYWRIGHT_DEFAULT_MS)
         self.page.set_default_navigation_timeout(PLAYWRIGHT_DEFAULT_MS)
         self.probe.close()
 
-    # ---- waiting ------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
     def arrive(self, kind: str, name: str, surface: str | None = None) -> bool:
         """Wait for the page of ``kind``/``name`` to show every marker of ``ready_selectors``. ``False`` (and a note) when one never shows."""
@@ -122,17 +110,20 @@ class Sweep:
         return True
 
     def bound_defaults(self) -> None:
-        """Make what the budget has left the page's default timeout. A helper that opens a page makes calls with no timeout of their own (``goto``, ``get_attribute``: 30 s in Playwright); with this set,
-        none of THOSE waits longer than the sweep may. A call that is handed a timeout takes it as given, and a helper may spend the one it was handed twice (``open_legacy_route`` waits for the page and
-        again for its marker): the sweep hands each what the budget has left, and that overshoot is one more wait past the deadline, which the thread timeout leaves room for. Raises
-        ``SweepDeadlineExceeded`` once the deadline has passed."""
+        """Make what the budget has left the page's default timeout, for calls that pass none (``goto``,
+        ``get_attribute``).
+
+        A call handed a timeout keeps it, and a helper may spend it twice; the thread timeout leaves room. Raises
+        ``SweepDeadlineExceeded`` past the deadline.
+        """
         left = self.budget.wait_ms(PLAYWRIGHT_DEFAULT_MS)
         self.page.set_default_timeout(left)
         self.page.set_default_navigation_timeout(left)
 
     def reach(self, surface: str, open_it: Callable[[], None]) -> bool:
-        """Run ``open_it`` (a navigation to ``surface``) and say whether it worked. A navigation that times out (``open_legacy_route`` raises ``AssertionError`` after its own two timeouts) is a note and an
-        empty look for the surface, and ``False``: the sweep goes on to the other surfaces. The deadline is not a navigation failure and goes through."""
+        """Run ``open_it`` and say whether it worked: a navigation timeout is a note and False, only the deadline goes
+        through.
+        """
         self.bound_defaults()
         try:
             open_it()
@@ -143,9 +134,11 @@ class Sweep:
         return True
 
     def _wait_until_idle(self, surface: str) -> None:
-        """Wait until no ``/v1`` request is in flight: after a round trip to the page (a request the page has just started is announced to us before the answer to that round trip, so the set is
-        not read before the client has been told of it), and for a QUIET window: the set empty on two checks a quarter of a second apart, so a request that starts within the quiet window (a poll that
-        starts as the look begins, a fetch the page makes 120 ms in) is waited for too. The wait is what the budget allows, and raises past its deadline."""
+        """Wait until no ``/v1`` request is in flight, within the budget.
+
+        A round trip to the page first reports requests just started. The set must then be empty twice, a quarter second
+        apart.
+        """
         deadline = time.monotonic() + self.budget.wait_ms(int(self.idle_timeout_s * 1000)) / 1000
         quiet = 0
         while True:
@@ -158,13 +151,13 @@ class Sweep:
             self.budget.spent()
             self.notes.append(f"{surface}: still waiting for " + ", ".join(sorted(f"{r.method} {r.url.split('?', 1)[0].split('/v1/', 1)[-1]}" for r in self._inflight)))
 
-    # ---- the look -----------------------------------------------------------------------------------------------------------------------------------------------------------------
 
     def at(self, surface: str, root: str | None = None, *, ready: list[str] | None = None, check_page: bool = True) -> None:
-        """Record the unnamed controls under ``root`` (a CSS selector that must match a visible element; the whole page when none) as the page is now, under ``surface``.
+        """Record the unnamed controls under ``root`` (a selector for a visible element, else the whole page).
 
-        Before it looks, the surface must show every marker of ``ready``, its ``/v1`` requests must have answered and, with ``check_page``, what is loading must have stopped; an error banner under
-        it, a marker that never came, a request that failed or answered 500 or more are notes in the report (the look is still taken, so one broken page does not hide the rest)."""
+        First every ``ready`` marker, the requests and, with ``check_page``, loading; a failure is a note and the look
+        is still taken.
+        """
         self.budget.check(surface)
         self.bound_defaults()
         self.visited.append(surface)

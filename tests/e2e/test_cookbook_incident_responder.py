@@ -1,31 +1,7 @@
-"""Cookbook recipe #6 regression: webhook incident responder.
+"""A real alert to the public webhook starts a fresh session that runs to the end and records its summary.
 
-Guards the WEBHOOK -> fresh-session execution hand-off that was silently
-broken: a real alert POSTed to the public ``/v1/webhooks/{token}`` endpoint
-returns 202, fires an ``agent_fresh_session`` subscription, and the fresh
-session must be CREATED, CLAIMED, and RUN TO TERMINAL -- producing a transcript
--- not stranded ``running``/``ended`` with no execution (the recipe's documented
-"Known issue" before this fix).
-
-Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/incident-responder.md
-
-The webhook dispatch is fire-and-forget (a FastAPI BackgroundTask returns 202
-immediately), so the test polls the workspace sessions for the dispatched row
-and then waits for it to run to a terminal, completed state.
-
-The ``payload_template`` renders the raw ``{{ webhook_body }}`` into the agent's
-instructions (the recipe's payload-passing surface). The agent is scripted to
-triage and call ``misc__inform_user`` ONCE with a concise summary.
-
-HERMETIC delivery assertion: with no channel bound, ``inform_user`` degrades to
-``delivered_to: 0`` but the ``tool_call`` is still RECORDED in the on-disk
-transcript, so we assert on the transcript's ``misc__inform_user`` call (+ its
-``message`` arg). The recipe's live ``delivered_to: 1`` Discord round-trip is
-the manual coverage for the channel transport and is gated behind the
-``channels:discord`` capability below.
-
-Run with:
-    PRIMER_RUN_E2E=1 uv run pytest tests/e2e/test_cookbook_incident_responder.py -n0 -q
+The webhook returns 202 and dispatches in the background, so the test polls for the session. With no channel bound,
+``inform_user`` delivers to nobody but is still in the transcript. The live Discord round trip is manual.
 """
 from __future__ import annotations
 
@@ -58,11 +34,6 @@ _ALERT_BODY = json.dumps(
         "region": "us-east",
     }
 )
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 
 async def _create_webhook_trigger(client, *, slug: str) -> dict:
@@ -139,11 +110,7 @@ async def _find_dispatched_session(
     client, workspace_id: str, trigger_id: str, *,
     attempts: int = 40, delay_s: float = 0.5,
 ) -> str | None:
-    """Poll the workspace's sessions for the one this trigger dispatched.
-
-    The webhook returns 202 immediately and dispatches in a BackgroundTask,
-    so the session row appears shortly after.
-    """
+    """Poll for the session this trigger dispatched: the webhook returns before the row exists."""
     for _ in range(attempts):
         r = await client.get(
             "/v1/sessions", params={"workspace_id": workspace_id},
@@ -158,18 +125,11 @@ async def _find_dispatched_session(
     return None
 
 
-# ---------------------------------------------------------------------------
-# Test
-# ---------------------------------------------------------------------------
-
-
 @smk("SMK-COOKBOOK-06")
 async def test_incident_webhook_triages_and_alerts(
     authed_client, anon_client, mock_llm, unique_suffix, tmp_path,
 ):
-    """POST a real alert to the public webhook -> 202 -> the fresh session is
-    created, claimed, and RUNS TO TERMINAL (the regression guard) -> the agent
-    triages and records an inform_user summary in the transcript."""
+    """An alert creates a session that is claimed, runs to the end and records an inform_user summary."""
     registry, base_url = mock_llm
     sfx = f"inc-{unique_suffix}"
     cleanup: list[str] = []
@@ -204,7 +164,7 @@ async def test_incident_webhook_triages_and_alerts(
             agent_id=agent["agent_id"], workspace_id=wid,
         )
 
-        # POST a real alert to the PUBLIC, unauthenticated webhook endpoint.
+        # The webhook needs no authentication.
         r = await anon_client.post(
             f"/v1/webhooks/{token}",
             content=_ALERT_BODY.encode("utf-8"),
@@ -213,16 +173,13 @@ async def test_incident_webhook_triages_and_alerts(
         assert r.status_code == 202, r.text
         assert r.json()["status"] == "accepted"
 
-        # The dispatch is fire-and-forget; find the session it created.
         sid = await _find_dispatched_session(authed_client, wid, trigger["id"])
         assert sid is not None, (
             "webhook fired but no agent_fresh_session was dispatched into the "
             "workspace (the dispatch path is dead)"
         )
 
-        # REGRESSION GUARD: the fired session must RUN TO TERMINAL, not hang
-        # or strand. Before the slot-allocation fix it ended with no
-        # transcript / sat unstarted; it must now complete the agent turn.
+        # The fired session must run to the end, not stay stranded with no transcript.
         final = await wait_terminal(authed_client, sid, timeout_s=120)
         assert final.get("status") == "ended", (
             f"webhook-fired session did not reach a terminal state (it hung -- "
@@ -241,8 +198,6 @@ async def test_incident_webhook_triages_and_alerts(
         )
         transcript = msgs.read_text(encoding="utf-8")
 
-        # The webhook body was rendered into the instructions and the agent
-        # triaged + recorded the inform_user summary.
         assert "payments-api" in transcript, (
             "webhook_body was not rendered into the session instructions"
         )
