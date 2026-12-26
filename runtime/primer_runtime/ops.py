@@ -291,10 +291,10 @@ async def _git_process(*args: str, env: dict[str, str] | None) -> AsyncIterator[
 async def _stop_git(proc: asyncio.subprocess.Process) -> None:
     """SIGTERM first: git removes its lockfiles on it. SIGKILL left ``.git/index.lock`` behind and wedged every later
     commit."""
+    from primer_runtime import process_group  # it imports winjob, which imports this module
+
     if WINDOWS:
         # There is no signal to ask with, and kill() would end only the git that started the real one.
-        from primer_runtime import process_group
-
         await process_group.stop_process_group(proc)
         return
     try:
@@ -309,6 +309,8 @@ async def _stop_git(proc: asyncio.subprocess.Process) -> None:
         except ProcessLookupError:
             pass
         await proc.wait()
+    # A program git started may live on and hold them.
+    process_group._close_the_pipes(proc)
 
 
 async def _run_git_once(state_dir: str, args: tuple[str, ...], allow_empty_repo: bool) -> tuple[str, str]:
