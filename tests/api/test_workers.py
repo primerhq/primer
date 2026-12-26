@@ -47,7 +47,7 @@ async def test_drain_worker_returns_204_and_updates_status(client, app):
 
 
 async def test_drain_unknown_worker_is_idempotent(client):
-    """Draining a worker that doesn't exist should not error — the
+    """Draining a worker that doesn't exist should not error: the
     underlying SQL UPDATE is a no-op when the row is missing."""
     resp = await client.post("/v1/workers/no-such-worker/drain")
     assert resp.status_code == 204
@@ -111,7 +111,7 @@ async def test_delete_a_dead_row_of_a_worker_running_here_re_registers_it_on_the
 
 
 async def test_delete_active_worker_is_rejected(client, app):
-    """Deleting a live (active) worker is a 409 — never remove one that
+    """Deleting a live (active) worker is a 409: never remove one that
     is still doing work. The row must survive."""
     await app.state.scheduler.register_worker(
         worker_id="w1", host="h", pid=1, capacity=4,
