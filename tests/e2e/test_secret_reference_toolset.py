@@ -1,15 +1,9 @@
-"""A toolset sends a referenced secret (spec 6, the E2E line).
+"""A toolset sends a referenced secret.
 
-The operator (``ada``) stores a private secret and an http MCP toolset
-whose ``Authorization`` header is ``${secret:NAME}`` (an admin, because
-the SSRF guard refuses a below-admin caller pointing a toolset at the
-loopback fixture server). A call through that toolset reaches the in-repo
-streamable-HTTP MCP fixture server (the same server the SMK MCP journeys
-mount) and the server sees the header with the RESOLVED value. A read of
-the toolset serves the reference as itself (spec 5.5, not masked and not
-the value). A second NON-ADMIN user (``bob``) cannot save a toolset that
-names ada's secret: the write-time check answers 422
-``secret_not_usable`` naming the field and the name, never the value.
+``ada`` (the operator: only an admin may point a toolset at the loopback fixture server) stores a private secret
+and an http MCP toolset whose ``Authorization`` header is ``${secret:NAME}``. The server receives the resolved
+value; reading the toolset shows the reference. A non-admin ``bob`` cannot save a toolset naming ada's secret:
+422 ``secret_not_usable`` naming the field and name, never the value.
 """
 from __future__ import annotations
 
@@ -39,13 +33,9 @@ _PASSWORD = "sref-e2e-password-123"
 
 @pytest.fixture
 def mcp_http_url_with_header_log(tmp_path):
-    """The in-repo streamable-HTTP MCP server with its Authorization-header
-    log on (tests/_support/mcp/http_server.py appends one line per request
-    when PRIMER_TEST_MCP_HTTP_HEADER_LOG is set). Yields ``(url, log_path)``.
+    """The in-repo HTTP MCP server with its Authorization-header log on (``PRIMER_TEST_MCP_HTTP_HEADER_LOG``).
 
-    Same launch as tests/_support/mcp_fixtures.py's ``mcp_http_url`` plus the
-    capture env var; the process-group teardown follows test_smk_mcp.py so
-    the uvicorn child cannot leak.
+    Yields ``(url, log_path)``; the process group is killed so the uvicorn child cannot leak.
     """
     port = _free_port()
     log_path = tmp_path / "mcp_header_log.txt"
@@ -65,8 +55,7 @@ def mcp_http_url_with_header_log(tmp_path):
         deadline = time.time() + 30
         while time.time() < deadline:
             try:
-                # the MCP endpoint rejects a bare GET, but a connection
-                # refusal means it is not up yet; any HTTP response means it is.
+                # A bare GET is refused; only a connection refusal means not up yet.
                 httpx.get(url, timeout=1.0)
                 break
             except httpx.ConnectError:
@@ -122,9 +111,7 @@ async def test_a_toolset_sends_a_referenced_secret(
     unique_suffix,
     tmp_path,
 ):
-    # ``client`` (the first registered user, the operator) is ``ada``: the
-    # SSRF guard lets only an admin point a toolset at the loopback fixture
-    # server. ``bob`` is a plain non-admin user.
+    # ``client`` is ada, the operator and so admin; ``bob`` is a plain user.
     ada = client
     mcp_url, header_log = mcp_http_url_with_header_log
     secret_name = f"sref_ada_{unique_suffix}"
@@ -141,7 +128,7 @@ async def test_a_toolset_sends_a_referenced_secret(
     }
 
     async with _user(client, base_url, f"sref-bob-{unique_suffix}") as bob:
-        # ada stores her private secret and the toolset whose header names it.
+        # ada's private secret and the toolset that names it.
         made = await ada.post(
             "/v1/secrets",
             json={"name": secret_name, "description": "sref e2e", "value": secret_value},
@@ -152,20 +139,15 @@ async def test_a_toolset_sends_a_referenced_secret(
         agent = None
         wid = None
         try:
-            # The read serves the reference as itself: not the
-            # mask, and never the value.
+            # The read shows the reference: not a mask, never the value.
             read = await ada.get(f"/v1/toolsets/{tid}")
             assert read.status_code == 200, read.text
             served = read.json()["config"]["config"]["headers"]["Authorization"]
             assert served == reference, read.json()
             assert secret_value not in read.text
 
-            # bob cannot save a toolset naming ada's private secret: the
-            # write-time check refuses before anything is stored, naming the
-            # field and the name, never the value. The body points at a
-            # public endpoint: a loopback URL would be refused by the SSRF
-            # role gate (toolset_admin_reason) first, which is an unrelated
-            # guard, so the reference check is the only failing one here.
+            # bob cannot save a toolset naming ada's secret. A public URL, so the unrelated loopback refusal does not
+            # answer first.
             bob_body = {
                 **body,
                 "id": f"{tid}-bob",
@@ -186,8 +168,7 @@ async def test_a_toolset_sends_a_referenced_secret(
             assert secret_value not in refused.text
             assert (await bob.get(f"/v1/toolsets/{tid}-bob")).status_code == 404
 
-            # A call through the toolset reaches the fixture MCP server with
-            # the resolved value in the Authorization header.
+            # A call through the toolset sends the resolved value.
             registry, mock_base = mock_llm
             scenario = f"scripted:sref-{unique_suffix}"
             agent = await make_scripted_agent(
@@ -215,14 +196,11 @@ async def test_a_toolset_sends_a_referenced_secret(
             )
             final = await wait_completed(ada, sid, timeout_s=120)
             assert final.get("session_state") == "parked", final
-            # the MCP call round-tripped (the tool result came back), and the
-            # server saw the header with the resolved value.
+            # The call made the round trip, and the server saw the resolved value.
             assert header_log.exists(), "the MCP server saw no Authorization header"
             assert secret_value in header_log.read_text(encoding="utf-8")
         finally:
-            # Best-effort cleanup, in the order the deletes unblock: the
-            # session's workspace, the agent, then the provider the agent's
-            # model points at (test_cli_provider_journey.py's order).
+            # Best-effort cleanup, in the order the deletes unblock.
             urls = [
                 f"/v1/workspaces/{wid}" if wid else None,
                 f"/v1/agents/{agent['agent_id']}" if agent else None,

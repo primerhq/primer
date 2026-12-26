@@ -1,18 +1,7 @@
-"""Playwright helpers for the three-view console (flag day P7).
+"""Playwright helpers for the console: journeys drive it through this layer, so a shell change is one edit here.
 
-The facade amendment M16 asks for: every ui_e2e test drives the console
-through a helper layer, so re-pointing at a new shell is one edit here
-rather than N edits across the suite. That bet paid out three times now -
-first S8's fresh shell, then the three-view console, now uiv2 R2's rail +
-tab-group split view.
-
-Selectors mirror ui/components/console/*.jsx exactly:
-
-  nv-root / nv-topbar / nv-actbar / nv-center
-  nv-tg-tab:<kind>:<ref> (nv-tab-groups.jsx) · nv-overlay:<name> · nv-palette
-  nv-rail-inbox / nv-rail-inbox-row:<sid> (cross-workspace, attention-only)
-  nv-rail-ws:<wid> / nv-rail-ws-session:<sid> (workspace tree, collapsed
-  by default - expand the workspace row before a tree row is reachable)
+Test ids: nv-root, nv-topbar, nv-actbar, nv-center, nv-tg-tab:<kind>:<ref>, nv-overlay:<name>, nv-palette,
+nv-rail-inbox(-row:<sid>), nv-rail-ws:<wid>, nv-rail-ws-session:<sid> (the workspace tree starts collapsed).
 """
 
 from __future__ import annotations
@@ -31,13 +20,10 @@ SHELL_CONSOLE_IGNORES = [
 
 
 def shell_state(page) -> str:
-    """What the page looks like, for a failure message: its url, its hash, and how many ``nv-root``, ``nv-overlay-body`` and
-    setup-wizard elements it holds.
+    """The page's url, hash and counts of the shell, overlay and setup-wizard elements, for a failure message.
 
-    A journey that waits for an element which never comes says only "not visible" and nothing about WHY. This says which it was: the shell never
-    mounted (``nv-root=0``), the setup wizard was shown instead (``setup-wizard=1``: an install not past the gate), or the shell is up and the hash
-    it was given is gone or ignored. It reads a page-like object and never raises: it runs while a test is already failing, and a second exception
-    would bury the first.
+    It tells a shell that never mounted from a setup wizard or a lost hash. It never raises: it runs on a failing path,
+    where a second exception would bury the first.
     """
     try:
         hash_now = repr(page.evaluate("window.location.hash"))
@@ -58,10 +44,9 @@ def shell_state(page) -> str:
 
 
 def default_wid(console_url: str) -> str:
-    """The id of the default workspace, asked of the server behind ``console_url`` (cached per server).
+    """The default workspace's id, asked of the server behind ``console_url`` and cached per server.
 
-    A journey that opens "the" workspace uses this instead of naming it: the default is ``primer`` on an install that predates
-    ``default_workspace_id`` and ``prime`` on a fresh one. ``console_url`` is the ``console_url`` fixture (``<base>/console/``).
+    Do not name it: it is ``primer`` on an older install and ``prime`` on a fresh one.
     """
     return default_workspace_id_sync(console_url.removesuffix("/").removesuffix("/console"))
 
@@ -79,11 +64,7 @@ def open_doc(page: Page, console_url: str, wid: str, kind: str, ref: str,
              *, anchor: str | None = None, timeout: int = 45_000) -> None:
     """Deep-link a document open and wait for its tab.
 
-    The budget is deliberately generous. Reaching a document in another
-    workspace is a chain, not a navigation: the console boots on
-    whichever workspace it lands in first, then follows the url to the
-    target workspace and opens this doc. 20 s covered that on an idle
-    runner and not on a busy one.
+    The budget is generous: the console boots on its first workspace, then follows the url to the target one.
     """
     url = f"{console_url}#/w/{wid}?doc={kind}:{ref}"
     if anchor:
@@ -98,17 +79,7 @@ def open_doc(page: Page, console_url: str, wid: str, kind: str, ref: str,
 
 def open_overlay(page: Page, console_url: str, wid: str, name: str,
                  *, timeout: int = 20_000) -> None:
-    """Navigate to a workspace-scoped ``?overlay=`` route and wait for it
-    to actually render.
-
-    01a0823a: shares open_view's same-document hash-assignment fix — this
-    used a raw page.goto() to a hash-only URL, which is the identical
-    bug (see open_view's docstring): on a page already bootstrapped at
-    this origin, that's a same-document navigation whose hashchange/
-    popstate firing isn't guaranteed, and nv-shell.jsx's URL-sync
-    listener only reacts to those two events. Direct hash assignment is
-    the browser's own primitive that unambiguously queues a hashchange.
-    """
+    """Navigate to a workspace-scoped ``?overlay=`` route and wait for it to render; see ``open_view`` for the hash."""
     fragment = f"#/w/{wid}?overlay={name}"
     current_origin = page.url.split("#", 1)[0].rstrip("/")
     console_origin = console_url.rstrip("/")
@@ -121,28 +92,10 @@ def open_overlay(page: Page, console_url: str, wid: str, name: str,
 
 def open_view(page: Page, console_url: str, wid: str, view: str,
               *, timeout: int = 20_000) -> None:
-    """Navigate to a workspace-scoped ``?view=`` route (e.g. the System
-    dashboard's ``system:dashboard``) and wait for it to actually render.
+    """Navigate to a workspace-scoped ``?view=`` route and wait for it to render.
 
-    01a0823a: uses the SAME same-document hash-assignment
-    ``open_legacy_route`` already earned its 45s budget over, not a
-    fresh ``page.goto()``. Every real caller reaches this with the
-    console already loaded (the ``page`` fixture's own pre-navigation
-    guarantees it - see that fixture's docstring), so a ``page.goto()``
-    to a URL differing only by hash is a same-document navigation whose
-    ``hashchange``/``popstate`` firing is NOT guaranteed across
-    Playwright/browser navigation classification - and
-    ``nv-shell.jsx``'s URL-sync listener (the only thing that ever calls
-    ``setView``) only runs on those two events. A ``page.goto()`` here
-    that doesn't fire one leaves the console showing whatever view the
-    page was already on: the target view's content (here,
-    ``NV_WorkerFleet``) never mounts, and a caller waiting on one of its
-    test ids waits out its full timeout against a view that was never
-    going to change - indistinguishable from "still loading" without
-    reading nv-shell.jsx's own event wiring. Direct hash assignment is
-    the browser's own native primitive for this, which unambiguously
-    queues a hashchange task per spec regardless of how Playwright
-    classifies the navigation.
+    It assigns ``location.hash`` in the page: a ``page.goto`` that differs only by hash is a same-document navigation,
+    and Playwright does not promise it fires the ``hashchange`` the console listens for.
     """
     fragment = f"#/w/{wid}?view={view}"
     current_origin = page.url.split("#", 1)[0].rstrip("/")
@@ -153,10 +106,9 @@ def open_view(page: Page, console_url: str, wid: str, view: str,
         page.goto(f"{console_url}{fragment}")
 
 
-# What Plan 08's Workspace templates page will be: a function on ``window`` that draws something. The Platform view mounts a custom page (seam I-2) only while its component is
-# loaded, so a journey that needs ``view=platform:templates`` to land on the page's frame (``nv-plat-page:templates``) installs this before the bundle runs. The real bundle assigns
-# ``window.WT_TemplatesPage`` after it, so the real page replaces the stand-in the day it ships and no journey needs an edit. React is global by the time the function is called (the
-# bundle has loaded), not when this script runs. A journey asserts the FRAME and the current sidebar row, never the stand-in's own test id.
+# A stand-in for a Workspace templates page not yet built: install it before the bundle runs so
+# ``view=platform:templates`` mounts its frame. A real page replaces it. Assert the frame and sidebar row, not the
+# stand-in.
 TEMPLATES_PAGE_STAND_IN = """
 window.WT_TemplatesPage = function () {
   return window.React.createElement("div", { "data-testid": "wt-stand-in" }, "Workspace templates");
@@ -171,20 +123,9 @@ def install_templates_page_stand_in(page: Page) -> None:
 
 
 def open_root(page: Page, console_url: str) -> None:
-    """Navigate back to the bare console root (no workspace/overlay/view).
+    """Navigate back to the bare console root; see ``open_view`` for the hash.
 
-    01a08248: shares open_view/open_overlay's same-document hash-
-    assignment fix. Once the console has resolved a default workspace,
-    its own URL-sync write effect (SH_buildUrl in shell-url.js) has
-    already rewritten the hash to "#/w/<wid>" - a caller is essentially
-    never on a genuinely hash-less URL by the time it wants "back to the
-    shell," so a raw page.goto() to "#/" is a same-document, hash-only
-    change whose hashchange/popstate firing isn't guaranteed, and
-    nv-shell.jsx's URL-sync listener only reacts to those two events.
-
-    No post-nav assertion here (unlike open_overlay) - "the shell" means
-    different things on desktop (nv-root) vs mobile (nv-mobile-shell,
-    US-014), so the caller waits on whichever applies.
+    No assertion after it: the shell is ``nv-root`` on desktop and ``nv-mobile-shell`` on mobile, so the caller waits.
     """
     fragment = "#/"
     current_origin = page.url.split("#", 1)[0].rstrip("/")
@@ -196,26 +137,25 @@ def open_root(page: Page, console_url: str) -> None:
 
 
 def open_console_with_query(page: Page, console_url: str, query: str) -> None:
-    """Load the console root with a query string (``?sso_error=<code>`` is what the server sends a failed browser sign-in back to).
+    """Load the console root with a query string (``?sso_error=<code>`` after a failed browser sign-in).
 
-    A FULL navigation on purpose: the query is read once, when the page loads, so a hash-only change would not carry it. The caller
-    waits for whatever it expects on the screen the page then shows (the login screen renders INSTEAD of the shell, so there is no
-    ``nv-root`` to wait on here).
+    A full navigation on purpose: the query is read only when the page loads, and the login screen renders instead of
+    the shell, so there is no ``nv-root`` to wait for.
     """
     page.goto(f"{console_url}{query}", wait_until="domcontentloaded")
 
 
 def open_gate(page: Page, console_url: str) -> None:
-    """Load the console root without waiting for the shell: for journeys about what the gate shows INSTEAD of it (a failed status read,
-    a login, a wizard), where ``open_root`` would wait for a shell that is not meant to appear."""
+    """Load the console root without waiting for the shell, for what the gate shows instead of it (login, wizard,
+    error).
+    """
     page.goto(console_url, wait_until="domcontentloaded")
 
 
 def open_setup_wizard(page: Page, console_url: str, *, timeout: int = 15_000) -> None:
-    """Load the console root while the first-boot gate is showing and wait for the wizard card.
+    """Load the console root while the first-boot gate shows and wait for the wizard card.
 
-    The gate renders INSTEAD of the shell (no ``nv-root``), so ``open_root`` cannot be used. The caller has already made the setup API
-    answer "not set up" (see ``test_setup_wizard_resume_journey``).
+    The gate renders instead of the shell; the caller has already made the setup API answer "not set up".
     """
     page.goto(console_url, wait_until="domcontentloaded")
     expect(page.get_by_text("Configure this install")).to_be_visible(timeout=timeout)
@@ -224,14 +164,7 @@ def open_setup_wizard(page: Page, console_url: str, *, timeout: int = 15_000) ->
 
 
 def open_palette(page: Page) -> None:
-    """Open the command palette, by its own affordance.
-
-    Clicks the topbar search field rather than pressing Ctrl+K: the
-    field is the persistent, visible way in, so a caller checking that
-    a surface is reachable without typing a URL is checking the path a
-    person would actually take; the chord has its own coverage in
-    tests/ui.
-    """
+    """Open the command palette from the topbar search field, the visible way in."""
     expect(page.get_by_test_id("nv-root")).to_be_visible(timeout=20_000)
     chip = page.get_by_test_id("nv-search-btn")
     expect(chip).to_be_visible(timeout=20_000)
@@ -242,18 +175,15 @@ def open_palette(page: Page) -> None:
 def run_verb(page: Page, label: str, *, row_key: str | None = None) -> None:
     """Fill the palette and click the narrowed row.
 
-    ``row_key`` clicks the EXACT row by its ``data-row-key`` handle (nv-palette.jsx
-    documents the per-row key as the remedy for the shared-testid flake: the
-    narrowed set can reorder or swap nodes while the palette re-renders as its
-    polled state settles, and ``.first`` on the shared testid can race that).
-    Omit it to keep the historical ``.first`` behavior for every other caller.
+    ``row_key`` clicks the exact row by ``data-row-key``: the rows can reorder while the palette polls, which ``.first``
+    races. Without it the first row is clicked.
     """
     open_palette(page)
     page.get_by_test_id("nv-palette-input").fill(label)
     if row_key is not None:
         row = page.locator(f'button.nv-palette-row[data-row-key="{row_key}"]')
-        # A verb's availability is read when the palette opens; right after a reload the session context can land a moment
-        # later, so a palette opened first never lists the row. Reopen (bounded) until it does; the verb must still appear.
+        # A verb's availability is read when the palette opens, and the session context can land late after a reload:
+        # reopen, a bounded number of times, until the row is listed.
         for _ in range(2):
             try:
                 expect(row).to_be_visible(timeout=8_000)
@@ -268,15 +198,7 @@ def run_verb(page: Page, label: str, *, row_key: str | None = None) -> None:
 
 
 def session_row(page: Page, sid: str, wid: str, *, timeout: int = 10_000):
-    """The workspace tree row for a specific session id.
-
-    RETARGET (uiv2 R2): the flat per-workspace band list is now the
-    Inbox (attention-only, cross-workspace - see attention_item below)
-    plus the workspace tree, which starts collapsed. wid is required so
-    the right nv-rail-ws:<wid> row can be expanded; the expand is
-    idempotent (checks the target row first) so a second call in the
-    same test does not re-toggle and collapse it.
-    """
+    """The workspace tree row for a session; the tree starts collapsed, so ``wid``'s row is expanded first (once)."""
     ws_row = page.get_by_test_id(f"nv-rail-ws:{wid}")
     expect(ws_row).to_be_visible(timeout=timeout)
     row = page.get_by_test_id(f"nv-rail-ws-session:{sid}")
@@ -286,28 +208,11 @@ def session_row(page: Page, sid: str, wid: str, *, timeout: int = 10_000):
 
 
 def attention_item(page: Page, sid: str):
-    """The attention affordance for a session.
-
-    RETARGET (uiv2 R2): needs-a-human sessions now lead the Inbox, the
-    cross-workspace attention feed (notes 2.1), not a per-workspace band
-    - clicking it opens the session whose inline card carries the
-    decision, same as before.
-    """
+    """The Inbox row that leads a session waiting on a person; opening it shows the decision card."""
     return page.get_by_test_id(f"nv-rail-inbox-row:{sid}")
 
 
-# ---------------------------------------------------------------------------
-# Legacy route translation
-# ---------------------------------------------------------------------------
-#
-# Every management page the console used to serve at its own "#/<page>"
-# route is an overlay on the console. The e2e suite predates that move
-# and navigates by page name, so translate here rather than in N tests:
-# one table, one edit whenever a surface moves again.
-#
-# Keys are the legacy route path with no leading "#/"; values are the
-# overlay target ("<name>[:<section>[:<id>]]"). A route that takes an id
-# uses "{id}" in the target, filled from the caller's trailing segment.
+# Legacy #/<page> routes open as overlays: the key is the path, the value the target, {id} the caller's last segment.
 
 LEGACY_ROUTE_OVERLAYS = {
     "agents": "agents",
@@ -342,13 +247,9 @@ LEGACY_ROUTE_OVERLAYS = {
 
 
 def overlay_target(route: str) -> str:
-    """Translate a legacy console route into an overlay target.
+    """Translate a legacy console route (a trailing record id is allowed) into an overlay target.
 
-    ``route`` may carry a trailing record id ("agents/ag-1"), which lands
-    on the overlay's own id slot. Raises rather than guessing: a route
-    with no successor is a surface that lost its home, and silently
-    navigating nowhere is how the old provider-catalog helper hid the
-    fact that it did nothing at all.
+    Raises on an unknown route, so a lost surface is not a silent no-op.
     """
     path = route.lstrip("#").lstrip("/").rstrip("/")
     if path in LEGACY_ROUTE_OVERLAYS:
@@ -356,9 +257,7 @@ def overlay_target(route: str) -> str:
     head, _, tail = path.rpartition("/")
     if head in LEGACY_ROUTE_OVERLAYS and tail:
         target = LEGACY_ROUTE_OVERLAYS[head]
-        # The overlay grammar is name[:section[:id]], so a target that
-        # already names a section takes the id in third position and one
-        # that does not has to leave the section slot empty.
+        # The grammar is name[:section[:id]]: a target without a section leaves that slot empty before the id.
         return f"{target}:{tail}" if ":" in target else f"{target}::{tail}"
     raise AssertionError(
         f"no console overlay for legacy route {route!r}; add it to "
@@ -368,13 +267,7 @@ def overlay_target(route: str) -> str:
 
 def wait_for_overlay_url(page: Page, route: str, *,
                          timeout: int = 15_000) -> None:
-    """Wait until the URL addresses the overlay that succeeded ``route``.
-
-    The pre-S8 console addressed pages directly (``#/agents/ag-1``);
-    the console addresses one workspace and hangs surfaces off it as
-    ``#/w/<wid>?overlay=<name>[:<section>[:<id>]]``. A test that waited
-    on the old shape waited forever, since nothing writes it any more.
-    """
+    """Wait until the URL is ``#/w/<wid>?overlay=<name>[:<section>[:<id>]]`` for the overlay that replaced ``route``."""
     target = overlay_target(route)
     try:
         page.wait_for_url(f"**overlay={target}**", timeout=timeout)
@@ -388,22 +281,10 @@ def wait_for_overlay_url(page: Page, route: str, *,
 def open_legacy_route(page: Page, console_url: str, route: str,
                       *, tab: str | None = None, wid: str | None = None,
                       timeout: int = 45_000):
-    """Open the overlay that succeeded a legacy console route.
+    """Open the overlay that replaced a legacy console route.
 
-    ``wid`` is optional because these surfaces are platform-wide, not
-    workspace-scoped: with none given the console resolves the first
-    workspace itself and the overlay still opens, since the URL grammar
-    parses the overlay independently of the workspace. Every real
-    caller in this suite omits it, which means every call here is a
-    CHAIN exactly like open_doc's own (boot on whichever workspace the
-    console lands in first, then resolve the overlay) - so it gets the
-    same 45s budget open_doc's own comment already earned for that
-    reason, not a fresh guess. The overlay-flake hunt's cold-boot
-    specimens (test_knowledge_collection_journey and friends, GHA runs
-    33426311517 and earlier) all failed here specifically, at this
-    default's old 20s, with a fully-booted shell showing the wrong
-    (default Studio) view - the resolve-then-chain still in flight, not
-    a dead page.
+    Without ``wid`` the console picks the first workspace and then opens the overlay, a chain like ``open_doc``'s, so it
+    has the same 45 s budget.
     """
     target = overlay_target(route)
     if tab:
@@ -416,21 +297,7 @@ def open_legacy_route(page: Page, console_url: str, route: str,
     prefix = f"#/w/{wid}" if wid else "#/"
     fragment = f"{prefix}?overlay={target}"
 
-    # Every real caller reaches this with the console ALREADY loaded (the
-    # `page` fixture's own pre-navigation guarantees it), so a page.goto()
-    # to a URL differing from the current one only by hash is a same-
-    # document (fragment) navigation. Whether that reliably fires the
-    # hashchange event nv-shell.jsx's URL-sync listener depends on is not
-    # guaranteed across Playwright/browser navigation classification --
-    # the same trap class as the Phase-1 screenshot-rig lesson (fragment-
-    # only page.goto = same-document navigation, SPA router may not
-    # re-handle). Assign location.hash directly in-page instead: the
-    # browser's own native hash-assignment primitive, which unambiguously
-    # queues a hashchange task per spec regardless of how Playwright
-    # classifies the navigation. Falls back to a real goto() when the
-    # page isn't on this console origin yet (nothing to same-document-
-    # navigate from -- not exercised by the current suite, but a route
-    # helper shouldn't assume every future caller pre-navigates).
+    # The console is already loaded, so assign ``location.hash`` (see ``open_view``); ``goto`` only off this origin.
     current_origin = page.url.split("#", 1)[0].rstrip("/")
     console_origin = console_url.rstrip("/")
     if current_origin == console_origin:
@@ -444,31 +311,16 @@ def open_legacy_route(page: Page, console_url: str, route: str,
     return body
 
 
-# ---------------------------------------------------------------------------
-# Mobile shell (NV_MobileShell, US-014) navigation
-# ---------------------------------------------------------------------------
-#
-# Below the mobile band (<=639px, useViewport's own threshold) the console
-# swaps to an entirely different root component (nv-mobile-shell.jsx) that
-# does not know the ?overlay= grammar: NV_OverlayHost only mounts inside the
-# desktop branch, so open_legacy_route's nv-overlay-body wait can never
-# resolve there. A platform overlay whose top-level name IS a mobile
-# Platform nav id (see NV_PLAT_GROUPS) gets intercepted instead and lands on
-# the More tab's fact-sheet flow - which is a real surface, but a
-# read-only one (rows open a fact sheet; "Edit on desktop"). These helpers
-# drive the mobile shell on its own terms.
+# ---- Mobile shell (NV_MobileShell) ----
+# At 639px and below the console mounts a different root that ignores ?overlay=. A platform overlay named like a mobile
+# Platform nav id opens the More tab's read-only fact sheet, so these helpers drive the mobile shell on its own terms.
 
 MOBILE_TABS = ["inbox", "spaces", "files", "more"]
 
 
 def _mobile_shell_facts(page: Page) -> dict:
-    """The in-page facts that explain a missing mobile shell, for the failure message and the self-heal in boot_mobile_shell.
-
-    ``innerWidth`` says whether useViewport's band (<=639px is mobile, ui/foundation/viewport.js) could have evaluated to
-    mobile at all; ``forceDesktop`` says whether the ?force-desktop=1 escape hatch is active (viewport.js PERSISTS a
-    ?force-desktop=1 visit into localStorage under "primer.force-desktop" and nothing clears it); ``dataMobile`` is what the
-    console root itself reports (nv-shell.jsx renders data-mobile on nv-root, "true" only when the mobile shell actually
-    mounted). Never raises: it runs on the failure path, where a second exception would bury the one being described.
+    """In-page facts that explain a missing mobile shell: ``innerWidth``, the persisted ``force-desktop`` flag
+    (``primer.force-desktop`` in localStorage) and ``data-mobile``. Never raises: it runs on the failure path.
     """
     try:
         return page.evaluate(
@@ -487,16 +339,10 @@ def _mobile_shell_facts(page: Page) -> dict:
 
 
 def boot_mobile_shell(page: Page, url: str, *, timeout: int = 45_000) -> None:
-    """Boot the console at ``url`` (a FULL target URL, e.g. ``console_url + "#/w/<wid>?view=platform:agents"``) and wait
-    for the mobile shell (NV_MobileShell, US-014) to mount.
+    """Boot the console at the full URL ``url`` and wait for the mobile shell to mount.
 
-    45s, not 20: the budget must cover a cold boot (the ~3MB server-pre-transpiled bundle plus the first API reads) on a
-    loaded CI runner, and the lane's flake evidence (GHA runs 39346172295 / 39352650049) shows boots completing around
-    the old 20s mark.
-
-    A timeout here includes in-page viewport diagnostics. The product hook re-reads
-    ``innerWidth`` when its listener attaches, so this helper must not hide a boot
-    race by loading fresh documents or mutating the viewport after failure.
+    45 s covers a cold boot on a loaded CI runner. A timeout reports the viewport facts; do not reload or resize after a
+    failure, which would hide a boot race.
     """
     shell = page.get_by_test_id("nv-mobile-shell")
     page.goto(url)
@@ -515,21 +361,12 @@ def boot_mobile_shell(page: Page, url: str, *, timeout: int = 45_000) -> None:
 
 
 def open_mobile_shell(page: Page, console_url: str, *, timeout: int = 45_000) -> None:
-    """Load the console root and wait for the mobile shell (NV_MobileShell, US-014) to mount: ``boot_mobile_shell`` at the root url.
-
-    At the root there is no deep link to lose, so the about:blank re-boot hop is a plain fresh-document load back at the
-    root. Deep-link boots - ``#/w/<wid>?view=...``, ``?overlay=...``, ``?doc=...`` - that must land AT a link and then
-    assert it was consumed call ``boot_mobile_shell`` directly: they used to set the 390x844 viewport and goto the link
-    themselves, and got no self-heal (GHA runs 39376800897, 39376816475 and 39376110103: the desktop-boot flake class of
-    the root boots, on a boot path this helper did not cover).
-    """
+    """``boot_mobile_shell`` at the root url. A deep link that must be consumed calls ``boot_mobile_shell`` itself."""
     boot_mobile_shell(page, f"{console_url}#/", timeout=timeout)
 
 
 def open_mobile_tab(page: Page, console_url: str, tab_id: str, *, timeout: int = 45_000):
-    """Land on one of the mobile shell's bottom-nav tabs (Inbox / Spaces /
-    Files / More) - the actual top-level surfaces a phone user reaches,
-    replacing the desktop's ?overlay= grammar at this viewport band."""
+    """Open one of the mobile bottom-nav tabs (Inbox, Spaces, Files, More)."""
     open_mobile_shell(page, console_url, timeout=timeout)
     page.get_by_role("tab", name=tab_id.capitalize()).click()
     panel = page.get_by_test_id(f"nv-mobile-panel:{tab_id}")
@@ -539,10 +376,7 @@ def open_mobile_tab(page: Page, console_url: str, tab_id: str, *, timeout: int =
 
 def open_mobile_platform_nav(page: Page, console_url: str, nav_id: str, *,
                               timeout: int = 45_000):
-    """Drill into a Platform entity list from the More tab (NV_MobilePlatform)
-    - the mobile-native replacement for a desktop Platform overlay, always
-    rendered as .card rows (NV_MobilePlatform has no <table> branch), never
-    the classic page component itself."""
+    """Drill into a Platform entity list from the More tab; it renders ``.card`` rows, never a ``<table>``."""
     open_mobile_tab(page, console_url, "more", timeout=timeout)
     page.get_by_test_id(f"nv-mob-plat-nav:{nav_id}").click()
     rows = page.get_by_test_id(f"nv-mob-plat-page:{nav_id}")

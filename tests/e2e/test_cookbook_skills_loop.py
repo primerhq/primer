@@ -1,25 +1,8 @@
-"""Cookbook recipe #1 regression: self-improving skill loop.
+"""Cookbook "self-improving skill": an evaluator watches a results file, rewrites the skill, and watches again.
 
-A background skill-evaluator agent watches a results file, grades it against a
-skill stored in a collection, rewrites that skill, and goes back to watching --
-a loop that improves the skill over time with no human in the loop.
-
-Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/self-improving-skill.md
-
-Asserts (the recipe's verified outcome):
-  * the agent's first turn calls ``watch_files`` and the session PARKS at zero
-    cost waiting for the exact watched path;
-  * writing that exact file (via the workspace file API) WAKES the parked
-    session, which then rewrites the skill document -- its content changes
-    from the seed;
-  * a SECOND write continues the loop (the session re-parks on watch_files
-    after each revision and wakes again).
-
-Quirks pinned here: ``watch_files`` matches the EXACT file path (a directory
-would not fire), and the wake path relies on the platform's background watcher
-(leader-elected) being healthy on the bringup server.
-
-Uses the scripted mock LLM (deterministic Rules), not a real model.
+The first turn parks on ``watch_files`` for the EXACT path (a directory would not fire). Writing that file wakes
+it and the skill document changes; a second write wakes the re-parked session again. The wake needs the server's
+leader-elected watcher. Scripted mock model.
 """
 from __future__ import annotations
 
@@ -56,10 +39,7 @@ _REVISED_SKILL = (
     "'Restarting now...' right after the greeting."
 )
 
-# Real embedder + pgvector SSP -- a Collection requires both at create. The
-# internal-collections subsystem is NOT bootstrapped here, so put_document is
-# a pure storage write (best-effort re-index is skipped when search is
-# inactive); the loop's correctness does not depend on indexing.
+# A collection needs an embedder and SSP. Search is never enabled, so put_document only stores.
 _SSP = {
     "provider": "pgvector",
     "config": pgvector_ssp_config(),
@@ -83,7 +63,7 @@ async def _put_watched(client: httpx.AsyncClient, wid: str, content: str) -> Non
 async def _wait_park(
     client: httpx.AsyncClient, sid: str, *, timeout_s: float = 30.0,
 ) -> dict:
-    """Poll until the session parks (parked_status == 'parked')."""
+    """Poll until parked."""
     deadline = asyncio.get_event_loop().time() + timeout_s
     last: dict = {}
     while asyncio.get_event_loop().time() < deadline:
@@ -93,8 +73,7 @@ async def _wait_park(
             if last.get("parked_status") == "parked":
                 return last
             if last.get("status") == "ended" or last.get("session_state") == "parked":
-                # The latter is the post-01a0518a shape: the turn
-                # finished cleanly without ever parking on the watch.
+                # A turn that finished cleanly without parking on the watch.
                 raise AssertionError(
                     f"session {sid} finished without parking: {last!r}"
                 )
@@ -102,12 +81,8 @@ async def _wait_park(
     raise AssertionError(f"session {sid} never parked within {timeout_s}s: {last!r}")
 
 
-# The local watch_files probe (HostInotifyProbe) establishes a watch via
-# watchfiles/inotify. On a host whose per-user inotify limit is saturated, the
-# probe raises MaxFilesWatch, logs a warning, and the watch never fires -- the
-# exact OS caveat the recipe documents. That is an environment limit, not a
-# regression in the code under test, so we detect it and skip the wake step
-# rather than report a false failure.
+# The watch probe needs an inotify watch. A host at its per-user limit logs MaxFilesWatch and never fires:
+# that is the environment, so the wake step is skipped.
 _PRIMER_LOG = Path("tests/.e2e/logs/primer.log")
 
 
@@ -129,12 +104,9 @@ async def _wait_turn_advanced(
     client: httpx.AsyncClient, sid: str, wid: str, *, min_turn_no: int,
     timeout_s: float = 30.0,
 ) -> dict:
-    """Poll until the session's turn_no advances past ``min_turn_no``.
+    """Poll until turn_no passes ``min_turn_no``: the session woke, whether or not it has re-parked.
 
-    Proves the parked session WOKE (consumed the watch result and ran another
-    turn) regardless of whether it has already re-parked by the time we look.
-    Skips cleanly if the wake never lands because the host's inotify limit is
-    exhausted (a documented environment caveat, not a code defect).
+    Skips if the wake never comes because the host's inotify limit is used up.
     """
     deadline = asyncio.get_event_loop().time() + timeout_s
     last: dict = {}
@@ -180,7 +152,6 @@ async def test_skills_loop_improves_over_time(
 
     cleanup: list[str] = []
     try:
-        # --- Skill collection + seed -------------------------------------
         r = await authed_client.post("/v1/ssp", json={"id": ssp_id, **_SSP})
         assert r.status_code in (201, 409), r.text
         r = await authed_client.post(
@@ -193,9 +164,7 @@ async def test_skills_loop_improves_over_time(
         assert r.status_code == 201, r.text
         cleanup.append(f"/v1/collections/{coll_id}")
 
-        # Bind the collection to (embedder, SSP). S2 moved this off
-        # the create body onto its own route; the old top-level keys
-        # were being dropped, leaving the KB grep-only.
+        # Search is bound on its own route, not in the create body.
         r = await authed_client.put(f"/v1/collections/{coll_id}/search", json={
             "embedder": {"provider_id": emb_id, "model": "all-MiniLM-L6-v2"},
             "vector_store_provider_id": ssp_id,
@@ -210,13 +179,8 @@ async def test_skills_loop_improves_over_time(
         assert r.status_code in (200, 201), r.text
         assert await _skill_content(authed_client, coll_id) == _SEED_SKILL
 
-        # --- Evaluator agent: watch -> revise -> watch (loop) ------------
-        # Rule 1 (no tool result): park on the EXACT watched path.
-        # Rule 2 (woke from watch_files -- result carries "changes"): rewrite
-        #   the skill with put_document.
-        # Rule 3 (after put_document -- result carries the skill path): go back
-        #   to watching. Ordering matters: the put_document result does NOT
-        #   contain "changes", so rule 2 only fires on a genuine watch wake.
+        # No result: watch the exact path. A "changes" result: put_document. The put result has no "changes", so the
+        # rewrite rule fires only on a real wake; then watch again.
         agent = await make_scripted_agent(
             authed_client, registry, base_url, suffix=f"skill{sfx}",
             scenario=f"scripted:skill-{sfx}",
@@ -242,8 +206,7 @@ async def test_skills_loop_improves_over_time(
         )
 
         wid = await make_local_workspace(authed_client, suffix=f"skill{sfx}", root=tmp_path)
-        # Seed the watched file's directory so the workspace root materialises
-        # before the agent registers its watcher.
+        # Create the watched file's directory before the watch is registered.
         await _put_watched(authed_client, wid, "placeholder")
 
         sid = await start_agent_session(
@@ -255,14 +218,10 @@ async def test_skills_loop_improves_over_time(
         parked1 = await _wait_park(authed_client, sid)
         turn_at_park1 = parked1["turn_no"]
 
-        # The background WatcherManager scans for newly-parked watch sessions
-        # on a ~2-3s cadence and only then starts a watcher (capturing the
-        # baseline mtime). Writing before the watcher arms would miss the
-        # change, so give it a tick before mutating the file.
+        # The watcher scans every few seconds and takes the baseline mtime when it arms: write after that.
         await asyncio.sleep(3.0)
 
-        # 2. Write the watched file -> the parked session wakes, revises the
-        #    skill, and re-parks (loop continues).
+        # 2. The write wakes it; it rewrites the skill and re-parks.
         await _put_watched(authed_client, wid, "hey. is it broken? just restart it. bye.")
         await _wait_turn_advanced(authed_client, sid, wid, min_turn_no=turn_at_park1)
 
@@ -272,16 +231,14 @@ async def test_skills_loop_improves_over_time(
         assert revised == _REVISED_SKILL, f"skill not revised after first wake: {revised!r}"
         assert revised != _SEED_SKILL
 
-        # 3. A SECOND write continues the loop: the re-parked session wakes
-        #    again. The re-park has a fresh event_key, so the WatcherManager
-        #    must re-arm a watcher for it before the next write.
+        # 3. A second write wakes it again; the re-park has a new event_key, so the watcher re-arms first.
         turn_at_park2 = parked2["turn_no"]
         await asyncio.sleep(3.0)
         await _put_watched(authed_client, wid, "did you try turning it off and on?")
         woke2 = await _wait_turn_advanced(authed_client, sid, wid, min_turn_no=turn_at_park2)
         assert woke2["turn_no"] > turn_at_park2, woke2
     finally:
-        # Cancel the (likely still-parked) session so it does not linger.
+        # Cancel the parked session so it does not linger.
         try:
             await authed_client.post(f"/v1/sessions/{sid}/cancel")
         except Exception:

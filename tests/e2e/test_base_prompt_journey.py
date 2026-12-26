@@ -1,28 +1,8 @@
-"""CI-owned journey: the launch-time base prompt survives compaction and resume.
+"""The launch-time base prompt survives resume and compaction, on a scripted agent with no DB injection.
 
-A scripted mock-LLM
-agent, the real engine path, no DB injection. The base prompt is set at
-launch and must hold in TWO senses, at three stages:
-
-  * WIRE BYTE IDENTITY: the full system message the model received starts
-    with the base prompt byte-identical (``head.startswith(BASE + "\\n\\n")``)
-    on the launch turn, the resumed turn and the post-compaction turn.
-  * BEHAVIOUR: the scripted agent FOLLOWED the base prompt - its transcript
-    carries the token answer it was instructed to give (the mock emits
-    TOKEN only because the base prompt tells it to), before and after the
-    compaction fold.
-
-The compaction itself runs the REAL compactor against the session's own
-LLM (``POST .../compact``), whose captured request (prompt + serialised
-history) must never contain the base prompt, since it lives in the system
-slot the compactor never sees.
-
-The mock registry (in the test process) captures every chat request the
-server makes, so the wire assertions read the full system message as the
-model received it.
-
-Auto-ignored unless ``PRIMER_RUN_E2E=1`` (the e2e conftest); CI runs it
-against the bringup server.
+On the launch, resumed and post-compaction turns the system message starts byte for byte with the base prompt,
+and the agent follows it (its answer holds the token). The real compactor runs (``POST .../compact``) and its
+request never holds the base prompt, which sits in the system slot it never sees. Needs ``PRIMER_RUN_E2E=1``.
 """
 
 from __future__ import annotations
@@ -56,8 +36,7 @@ def _system_head(req: dict) -> str:
 
 
 async def _wait_for_new_request(registry, scenario: str, before: int, timeout_s: float = 60.0) -> dict:
-    """Poll until a scenario request lands past ``before`` (count captured
-    BEFORE the step that drives it)."""
+    """Poll until a request lands past ``before``, counted before the step that drives it."""
     deadline = asyncio.get_event_loop().time() + timeout_s
     while asyncio.get_event_loop().time() < deadline:
         reqs = _scenario_requests(registry, scenario)
@@ -68,9 +47,7 @@ async def _wait_for_new_request(registry, scenario: str, before: int, timeout_s:
 
 
 async def _wait_for_token_answers(client: httpx.AsyncClient, sid: str, count: int, timeout_s: float = 60.0) -> int:
-    """Poll the transcript until it carries at least ``count`` assistant
-    answers holding the token (the behaviour: the agent followed the base
-    prompt). Returns the answer count."""
+    """Poll until ``count`` assistant answers hold the token, and return how many do."""
     deadline = asyncio.get_event_loop().time() + timeout_s
     while asyncio.get_event_loop().time() < deadline:
         items = (await client.get(f"/v1/sessions/{sid}/messages", params={"limit": 500})).json()["items"]
@@ -93,13 +70,8 @@ async def test_the_base_prompt_survives_compaction_and_resume(
     registry, base_url = mock_llm
     scenario = f"scripted:{unique_suffix}"
 
-    # Rule order matters (first match wins): the post-compaction steer turn
-    # (its user message names the "second token") gets the terminating text
-    # answer; the launch turn (ask_user offered, no tool result yet) offers
-    # the park; the resume after the park (a tool result present) answers
-    # with the token. The compactor's request matches none of the three -
-    # no tools are offered to the summariser and its history is serialised
-    # text, so it takes the registry's permissive default.
+    # First match wins: the post-compaction steer ("second token") answers; the launch (no result yet) asks; the
+    # resume answers with the token. The compactor offers no tools and takes the registry's default.
     agent = await make_scripted_agent(
         client, registry, base_url,
         suffix=unique_suffix, scenario=scenario,
@@ -117,8 +89,6 @@ async def test_the_base_prompt_survives_compaction_and_resume(
         instructions=QUESTION, base_prompt=BASE,
     )
 
-    # ----- 1. The launch turn parks on ask_user; its request carries the
-    #         base prompt byte-identical at the head ---------------------
     deadline = asyncio.get_event_loop().time() + 60.0
     parked: dict = {}
     while asyncio.get_event_loop().time() < deadline:
@@ -140,9 +110,7 @@ async def test_the_base_prompt_survives_compaction_and_resume(
     head = _system_head(reqs[0])
     assert head.startswith(BASE + "\n\n"), f"launch turn lost the base prompt head: {head[:120]!r}"
 
-    # ----- 2. Operator answers; the engine resumes the session ----------
-    # The resumed model request is driven by THIS respond, so the count is
-    # captured BEFORE the POST: waiting for "> after" would wait forever.
+    # Count before the POST: it drives the resumed request.
     n_before_resume = len(_scenario_requests(registry, scenario))
     r = await client.get(f"/v1/sessions/{sid}/ask_user/pending")
     assert r.status_code == 200, r.text
@@ -155,18 +123,13 @@ async def test_the_base_prompt_survives_compaction_and_resume(
     body = await wait_for_resume(client, sid, min_turn_no=initial_turn_no + 1)
     assert body["parked_status"] is None, body
 
-    # ----- 3. The resumed turn: wire head leads with the base prompt, and
-    #         the agent BEHAVED per it - the transcript carries the token
-    #         answer it was instructed to give ---------------------------
     resumed_req = await _wait_for_new_request(registry, scenario, n_before_resume)
     head = _system_head(resumed_req)
     assert head.startswith(BASE + "\n\n"), f"resumed turn lost the base prompt head: {head[:120]!r}"
     await wait_completed(client, sid)
     assert await _wait_for_token_answers(client, sid, 1) >= 1, "the agent never answered the token"
 
-    # ----- 4. A REAL compaction: the compactor's call never carries the
-    #         base prompt (it lives in the system slot the compactor
-    #         never sees) -----------------------------------------------
+    # A compaction call never carries the base prompt.
     n_before_compact = len(_scenario_requests(registry, scenario))
     r = await client.post(f"/v1/workspaces/{wid}/sessions/{sid}/compact")
     assert r.status_code == 200, r.text
@@ -180,10 +143,6 @@ async def test_the_base_prompt_survives_compaction_and_resume(
         "the compactor's own system message is not the compaction prompt"
     )
 
-    # ----- 5. The post-compaction turn: wire head leads with the base
-    #         prompt byte-identical; the behaviour holds (a second token
-    #         answer); and the pre-compaction answer is still in the
-    #         (folded) history the model got ------------------------------
     n_before_post = len(_scenario_requests(registry, scenario))
     r = await client.post(
         f"/v1/workspaces/{wid}/sessions/{sid}/steer",
@@ -193,8 +152,7 @@ async def test_the_base_prompt_survives_compaction_and_resume(
     post_req = await _wait_for_new_request(registry, scenario, n_before_post)
     head = _system_head(post_req)
     assert head.startswith(BASE + "\n\n"), f"post-compaction turn lost the base prompt head: {head[:120]!r}"
-    # The token answer the resume turn produced is still there, so this is
-    # the same session history (folded by the marker), not a fresh one.
+    # The resumed turn's token answer is still there: the same history, folded.
     assistant_texts = [
         str(m.get("content") or "") for m in post_req.get("messages") or []
         if m.get("role") == "assistant"

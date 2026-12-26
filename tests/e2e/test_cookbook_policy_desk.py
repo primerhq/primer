@@ -1,43 +1,8 @@
-"""Cookbook recipe #8 regression: High-Precision Policy Desk.
+"""The policy desk recipe: a cross-encoder reranks a clause search, and the agent cites the top clause.
 
-A compliance / legal Q&A desk over a dense regulatory corpus where retrieval
-PRECISION matters. Plain vector search returns fuzzily-relevant, near-duplicate
-clauses; this desk turns on **cross-encoder reranking** for the collection
-(``CollectionSearchConfig.cross_encoder``) so the top result is the clause that
-truly answers the question rather than the one that shares its vocabulary.
-
-MMR used to be the second half of this recipe, collapsing near-duplicate
-chunks. It is not part of the search config any more, and the key it was
-passed under was being ignored, so the third collection here was a duplicate of
-the second and its diversification assertions were reading plain rerank output.
-Covered here now: the two ranking modes that exist.
-
-Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/policy-desk.md
-
-The corpus is designed so a phrasing-sensitive deadline question
-("what is the deadline to notify the regulator of a breach?") makes the three
-search modes DISAGREE in a way that proves each augmentation takes effect:
-
-  * **control** (no ``search`` config -> plain vector): ranks the verbose,
-    keyword-dense *escalation* decoy FIRST and floods the top-k with its three
-    near-duplicate paraphrases -- the precise 72-hour breach clause is only #2;
-  * **rerank** (``cross_encoder``): the cross-encoder reads each
-    ``(query, clause)`` pair jointly, recognises the terse 72-hour clause as
-    the real answer, and promotes it to the TOP -- a demonstrable reordering
-    vs plain vector.
-
-The scripted Q&A agent searches the **rerank** collection (precise clause at the
-top) and grounds + cites that clause.
-
-The embedder + cross-encoder are REAL (LM Studio nomic embed + a local
-HuggingFace ``cross-encoder/ms-marco-MiniLM-L-6-v2`` reranker), so the
-assertions are on the RANKING FLIP between the modes and on the cited source
-PATH, never on exact scores or answer wording. The source PATH
-travels on each hit's ``meta.path`` (PUT-by-path mints an opaque
-``document-<hex>`` id), so rank assertions key on that.
-
-Gated on the ``cross_encoder`` capability (plus ``embedder`` + ``pgvector``):
-SKIPS cleanly where the reranker is not wired.
+A verbose escalation decoy and two paraphrases share the question's words, so plain vector search ranks a decoy first
+while the rerank collection lifts the terse 72-hour clause. It needs the real embedder, cross-encoder and pgvector.
+Assert on rank order and the cited ``meta.path``, never on scores or wording.
 """
 from __future__ import annotations
 
@@ -65,23 +30,14 @@ pytestmark = [
 ]
 
 
-# --- Real-provider config --------------------------------------------------
 def _cross_encoder_cfg() -> dict:
     return load_config()["cross_encoder"]
 
 
 _PGVECTOR_DSN = _pgvector_dsn_cfg()
 
-# --- The policy corpus -----------------------------------------------------
-# The PRECISE answer to the deadline question is the terse 72-hour clause in
-# `breach-notification.md`. The corpus also holds a verbose *escalation* decoy
-# (`escalation-path.md`) plus two near-duplicate paraphrases of it: all three
-# are LEXICALLY dense with the question's vocabulary (notify / regulator /
-# breach / notification / deadline) but answer a DIFFERENT question -- WHO
-# escalates the decision, not the deadline. A bi-encoder (embedding) over-
-# rewards that keyword density and ranks a decoy first; a cross-encoder reads
-# the (query, clause) pair jointly and promotes the terse 72-hour clause. The
-# three decoy paraphrases keep plain vector search anchored on the decoy.
+# The answer is the terse 72-hour clause. The escalation decoy and its two paraphrases share the question's words but
+# say who escalates, not by when, which keeps plain vector search on a decoy.
 
 _BREACH_PATH = "breach-notification.md"
 _DECOY_PATHS = [
@@ -92,15 +48,11 @@ _DECOY_PATHS = [
 _ACCESS_PATH = "access-control.md"
 _RETENTION_PATH = "retention-window.md"
 
-# The precise answer: terse, low keyword overlap with the verbose decoys.
 _BREACH_DOC = (
     "A personal data breach must be notified to the regulator within 72 "
     "hours of discovery."
 )
 
-# The escalation decoy + two paraphrases: verbose, notify/regulator/breach/
-# deadline keyword-dense, but about WHO escalates the decision, not the
-# deadline itself.
 _DECOY_BODIES = [
     (
         "When a personal data breach occurs, the team must notify the Data "
@@ -132,7 +84,6 @@ _RETENTION_DOC = (
     "six years after a breach was notified to the regulator."
 )
 
-# The phrasing-sensitive question whose true answer is the terse 72-hour clause.
 _POLICY_QUERY = "What is the deadline to notify the regulator of a personal data breach?"
 
 
@@ -212,11 +163,7 @@ async def _search_with_retry(
     client: httpx.AsyncClient, cid: str, query: str, *,
     top_k: int, attempts: int = 15, delay_s: float = 1.0,
 ) -> list[dict]:
-    """POST the collection search, retrying until hits land.
-
-    PUT-by-path indexes within the request, but the embed call is a real remote
-    round-trip; allow retries for the vectors to become queryable.
-    """
+    """Retry the search until hits land: the embedding is a real remote call."""
     last: list[dict] = []
     for _ in range(attempts):
         r = await client.post(
@@ -239,13 +186,9 @@ async def _make_collection(
     client: httpx.AsyncClient, *, coll_id: str, desc: str, eid: str,
     model: str, ssp: str, search: dict | None,
 ) -> None:
-    """Create a collection with search on, bound to (eid, ssp).
+    """Create a collection with search on; ``search`` merges rank-time extras such as the cross-encoder.
 
-    Two calls: S2 took the vector-space fields off the create body and
-    gave them their own route. Passing them to create still answers 201
-    and drops them, which left every collection built here grep-only.
-    ``search`` merges rank-time extras (the cross-encoder) into the
-    config.
+    Search is a second call: create drops the vector fields and would leave the collection grep-only.
     """
     r = await client.post(
         "/v1/collections", json={"id": coll_id, "description": desc},
@@ -284,9 +227,7 @@ async def test_policy_desk_rerank(
             "batch_size": 32,
         }
 
-        # Two collections over the SAME corpus + SAME embedder/SSP, differing
-        # only in whether a cross-encoder reranks. Comparing their rankings
-        # isolates its effect.
+        # Same corpus and embedder; only the cross-encoder differs.
         ctrl_id = f"policy-ctrl-{sfx}"
         rerank_id = f"policy-rerank-{sfx}"
         await _make_collection(
@@ -304,7 +245,7 @@ async def test_policy_desk_rerank(
         for cid in (ctrl_id, rerank_id):
             await _seed(authed_client, cid)
 
-        # --- Control: plain vector ranks the precise clause WRONG -----------
+        # Control: plain vector ranks a decoy first.
         ctrl_hits = await _search_with_retry(
             authed_client, ctrl_id, _POLICY_QUERY, top_k=4)
         assert ctrl_hits, "control search returned no hits"
@@ -315,15 +256,11 @@ async def test_policy_desk_rerank(
             f"clause first; the corpus must make vector get it wrong: {ctrl_order}"
         )
 
-        # --- Rerank (CER): cross-encoder promotes the precise clause to #1 --
         rr_hits = await _search_with_retry(
             authed_client, rerank_id, _POLICY_QUERY, top_k=4)
         assert rr_hits, "rerank search returned no hits"
         rr_order = [_src(h) for h in rr_hits]
 
-        # (1) RERANK FLIP: the precise breach clause is now the TOP hit, where
-        #     plain vector ranked a decoy first. This is the demonstrable
-        #     cross-encoder reordering vs the control.
         assert rr_order[0] == _BREACH_PATH, (
             "cross-encoder rerank did not promote the precise breach clause to "
             f"the top.\n  control (vector): {ctrl_order}\n  rerank (cer): "
@@ -334,9 +271,6 @@ async def test_policy_desk_rerank(
             f"not reorder.\n  control: {ctrl_order}\n  rerank: {rr_order}"
         )
 
-        # --- The scripted Q&A agent grounds on the reranked top hit ---------
-        # It searches the rerank collection (precise clause at the top) and
-        # cites that clause path.
         scenario = f"scripted:policy-{sfx}"
         grounded_answer = (
             "A personal data breach must be reported to the supervisory "
@@ -373,9 +307,7 @@ async def test_policy_desk_rerank(
         assert msgs_file.exists(), f"session messages.jsonl missing at {msgs_file}"
         transcript = msgs_file.read_text(encoding="utf-8")
 
-        # The agent SAW the live (reranked) search result, and that result put
-        # the precise breach clause on top -- this is what makes the grounding
-        # real, not scripted.
+        # The agent saw the live reranked result, so its citation is grounded and not scripted.
         assert "system__search_collection" in transcript, (
             "agent did not call search_collection"
         )
@@ -386,7 +318,6 @@ async def test_policy_desk_rerank(
             f"reranked search did not surface {_BREACH_PATH} to the agent"
         )
 
-        # The FINAL assistant message grounds on the reranked hit + cites it.
         last_assistant = ""
         for line in transcript.splitlines():
             line = line.strip()

@@ -1,21 +1,7 @@
-"""E2E: path-addressed document lifecycle on a collection.
+"""The path-addressed document lifecycle of a collection: put, get, list, move, delete.
 
-Exercises the P1 path-addressed document REST surface on the collection
-router (knowledge.py):
-
-  PUT    /v1/collections/{cid}/documents?path=<p>  -> upsert
-  GET    /v1/collections/{cid}/documents?path=<p>  -> {document, content}
-  GET    /v1/collections/{cid}/documents?prefix=<p> -> {documents: [...]}
-  DELETE /v1/collections/{cid}/documents?path=<p>  -> 204
-  POST   /v1/collections/{cid}/documents/move      -> move
-
-Search stays ON in P1, so the collection is still created with a real
-search provider + embedder. This mirrors test_collection_search_config.py:
-a pgvector SSP plus a huggingface embedder, both created over REST (the
-create calls are idempotent (201 on first run, 409 on reruns).
-
-These tests run against a live ``primer api --run-worker`` instance started
-by ``scripts/e2e/bringup.sh`` (gated by ``PRIMER_RUN_E2E=1`` via conftest).
+Search stays on, so the collection gets a pgvector provider and a huggingface embedder over REST (201, or 409 on a
+rerun).
 """
 
 from __future__ import annotations
@@ -74,18 +60,15 @@ async def test_collection_document_by_path_lifecycle(
         assert r.status_code == 201, r.text
         cleanup.append(f"/v1/collections/{cid}")
 
-        # Search stays on. S2 moved the binding off the create body and
-        # onto its own route, so setting it here is what actually binds
-        # the collection to (embedder, SSP): passing the old top-level
-        # keys to create leaves the collection grep-only.
+        # Search is bound by its own route: create leaves a collection grep-only.
         r = await client.put(f"/v1/collections/{cid}/search", json={
             "embedder": {"provider_id": eid, "model": "all-MiniLM-L6-v2"},
             "vector_store_provider_id": sid,
         })
         assert r.status_code in (200, 201, 202), r.text
 
-        # Searching the empty collection loads its configured model before the
-        # first indexed write. Only this read gets the cold-start timeout.
+        # A search on the empty collection loads the model before the first write, and only it gets the cold-start
+        # timeout.
         ready = await client.post(
             f"/v1/collections/{cid}/search", json={"query": "embedder readiness", "top_k": 1}, timeout=120.0,
         )
@@ -93,7 +76,6 @@ async def test_collection_document_by_path_lifecycle(
 
         docs_url = f"/v1/collections/{cid}/documents"
 
-        # 1. Upsert a document at guide/intro.md.
         r = await client.put(
             docs_url,
             params={"path": "guide/intro.md"},
@@ -101,7 +83,6 @@ async def test_collection_document_by_path_lifecycle(
         )
         assert r.status_code in (200, 201), r.text
 
-        # 2. Read it back by path.
         r = await client.get(docs_url, params={"path": "guide/intro.md"})
         assert r.status_code == 200, r.text
         body = r.json()
@@ -109,7 +90,6 @@ async def test_collection_document_by_path_lifecycle(
         assert body["document"]["path"] == "guide/intro.md"
         assert body["document"]["title"] == "Intro"
 
-        # 3. Upsert a second document under the same prefix.
         r = await client.put(
             docs_url,
             params={"path": "guide/setup.md"},
@@ -117,7 +97,7 @@ async def test_collection_document_by_path_lifecycle(
         )
         assert r.status_code in (200, 201), r.text
 
-        # 4. List under the guide/ prefix: both paths, no content/body field.
+        # Listing under guide/ gives both paths and no body.
         r = await client.get(docs_url, params={"prefix": "guide/"})
         assert r.status_code == 200, r.text
         entries = r.json()["documents"]
@@ -126,14 +106,12 @@ async def test_collection_document_by_path_lifecycle(
         for e in entries:
             assert "content" not in e, f"listing leaked body: {e}"
 
-        # 5. Move guide/intro.md -> guide/overview.md.
         r = await client.post(
             f"/v1/collections/{cid}/documents/move",
             json={"from": "guide/intro.md", "to": "guide/overview.md"},
         )
         assert r.status_code in (200, 204), r.text
 
-        # 6. Old path 404s (problem+json); new path serves the same body.
         r = await client.get(docs_url, params={"path": "guide/intro.md"})
         assert r.status_code == 404, r.text
         assert "application/problem+json" in r.headers.get("content-type", "")
@@ -142,7 +120,6 @@ async def test_collection_document_by_path_lifecycle(
         assert r.status_code == 200, r.text
         assert r.json()["content"] == "hello world"
 
-        # 7. Delete by path -> 204; subsequent read 404s.
         r = await client.delete(docs_url, params={"path": "guide/overview.md"})
         assert r.status_code == 204, r.text
 

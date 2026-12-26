@@ -1,13 +1,7 @@
-"""Journey: End on a turn that is blocked in a slow model call reaches every client, over the workspace tap
-(console review 2026-10-08, C-011).
+"""Cancelling a turn blocked in a slow model call reaches the workspace tap as a ``cancelled`` record.
 
-The Cancel route flags a RUNNING session's row and signals the pool, which HARD-cancels the turn task. A model call that is
-still streaming never gives dispatch's cooperative cancel check a look, so for a slow turn this is how a Cancel always arrives.
-The hard cancel used to end the row with no CANCELLED record, tick or terminal event: a client following the tap never heard the
-turn had ended and showed "running: thinking" until a reload (and the transcript never gained its "cancelled" marker).
-
-A real server over HTTP, the real OpenChatLLM client against a slow scripted mock. It fails on the old code (the row ends, the
-tap and the log never gain a ``cancelled`` record).
+Such a turn never reaches the cooperative cancel check, so the pool hard-cancels the task, and the tap and transcript
+must still record the end. A real server and LLM client, a slow scripted mock.
 """
 
 from __future__ import annotations
@@ -53,8 +47,8 @@ async def test_ending_a_session_whose_model_call_is_streaming_tells_the_tap_and_
     frames: list[dict] = []
     follower = asyncio.create_task(_follow_tap(client, workspace_id, frames))
     try:
-        # The live server holds the response headers until the first frame, so there is no "connected" to await; the route
-        # subscribes while it handles the request and a tick published before that is dropped.
+        # The server sends no headers until the first frame, so there is no connected event, and an early tick is
+        # dropped.
         await asyncio.sleep(1.5)
         assert not follower.done(), follower.exception() if not follower.cancelled() else "cancelled"
         session_id = await start_agent_session(

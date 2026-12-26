@@ -1,13 +1,6 @@
-"""Studio session surface: composer, tabs, and trace drawer.
+"""Studio session surface: composer, split, trace drawer and unsaved file edits.
 
-These tests exercise the core studio interactions against a live server:
-- navigating to a specific session by URL,
-- verifying the composer is visible and positioned correctly,
-- testing split/close split buttons,
-- opening and closing the trace drawer,
-- keeping a file tab's unsaved edits, and asking before closing it.
-
-The tests skip when the server does not serve ``/console/``.
+Skips when the server has no ``/console/``.
 """
 
 from __future__ import annotations

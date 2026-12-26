@@ -1,17 +1,7 @@
-"""Self-repair e2e: diagnose, patch, restart and resume.
+"""Self-repair end to end: a scripted session reads an error, patches a module, restarts the server and resumes.
 
-A scripted-model session on an isolated server drives the diagnostics
-tools through production paths: it reads an error record the test
-injected as an older log-file line, applies a verified patch to a
-test-only module inside the installed package tree, asks the server to
-restart itself, and is resumed after the re-exec before the turn
-completes. The server serves this checkout (``sys.executable -m primer``
-from the repo root, as tests/_support/runbook_instance.py does), so the
-package root is a writable git checkout for both the test and the
-server; the test-only module is removed again when the test ends, and
-the patch store, restart journal and log file live in the server's own
-data dir (the sqlite parent), so no shared state is touched. Only model
-responses are scripted. Collection starts no process and no network.
+The server runs this checkout, so the package root is writable. The test-only module is removed afterwards, and the
+patch store, journal and log live in the server's own data dir.
 """
 
 from __future__ import annotations
@@ -40,10 +30,8 @@ TOOLS = (
     "diagnostics__issue_link",
 )
 
-# The scripted final answer streams slower than the restart can kill it:
-# SIGTERM lands one second after the restart tool returns and the worker
-# gives the turn a 2 s drain, while this stream takes ~7.5 s, so the
-# process dies mid-stream and the resumed turn re-streams it whole.
+# The final answer streams for about 7.5 s, longer than the SIGTERM (1 s after the tool returns) and the 2 s drain, so
+# the process dies mid-stream and the resumed turn re-streams it whole.
 FINAL_WORDS = (
     "done: the probe module is patched, the server restarted itself, "
     "and this session resumed the turn after the re-exec."
@@ -86,8 +74,7 @@ async def _start_server(root: Path, port: int, log: Path) -> subprocess.Popen:
     (root / "logs").mkdir(parents=True, exist_ok=True)
     config = root / "config.json"
     config.write_text(json.dumps(isolated_config(root, port)), encoding="utf-8")
-    # Child-only environment: no inherited database/auth/wiki overrides.
-    # The sqlite override points the restart journal at this data dir too.
+    # No inherited database, auth or wiki settings; the sqlite override puts the restart journal in this data dir.
     env = {key: value for key, value in os.environ.items() if not key.startswith("PRIMER_")}
     env["PRIMER_SQLITE_PATH"] = str(root / "data.sqlite")
     return subprocess.Popen(
@@ -119,9 +106,7 @@ async def _wait_healthy(base: str, deadline_s: float, process: subprocess.Popen 
 
 
 async def _wait_reexec(base: str, process: subprocess.Popen, log: Path, deadline_s: float = 90.0) -> None:
-    """The re-exec window: health must go down (the SIGTERM plus the shutdown)
-    and come back, on the same process (os.execv keeps the PID). A 200 before
-    the SIGTERM is the pre-restart server answering, not the re-exec."""
+    """Wait for health to go down and come back on the same PID (os.execv): an early 200 is the old server."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + deadline_s
     saw_down = False
@@ -181,13 +166,10 @@ async def test_diagnose_patch_restart_and_resume(
     )
     process: subprocess.Popen | None = None
     try:
-        # The one file the patch touches: created inside the package tree for
-        # this run and removed in `finally`, whatever happens.
+        # The one file the patch touches, created for this run and removed in finally.
         probe_path.write_text(before, encoding="utf-8")
         (tmp_path / "logs").mkdir(parents=True, exist_ok=True)
-        # The error the session's log read finds: written as an older log-file
-        # line (a full hour before this process started, so it is older than
-        # anything the buffer holds and only the file scan can return it).
+        # An older log-file line, from before this process started, so only the file scan can return it.
         record = {
             "timestamp": (datetime.now(UTC) - timedelta(hours=1)).isoformat(),
             "level": "ERROR",
@@ -291,8 +273,7 @@ async def test_diagnose_patch_restart_and_resume(
             assert started.status_code in (200, 201), started.text
             sid = started.json()["id"]
 
-            # 1. The restart lands: the journal gains one durable line (the
-            # ticket itself only lives in the process that made it).
+            # The restart journal gains one durable line.
             loop = asyncio.get_running_loop()
             deadline = loop.time() + 90
             while loop.time() < deadline and not (journal.is_file() and journal.read_text(encoding="utf-8").strip()):
@@ -302,13 +283,9 @@ async def test_diagnose_patch_restart_and_resume(
                 "the restart was never requested; " + log.read_text()[-6000:]
             )
 
-            # 2. The re-exec: the server is down (port refused) and back, on
-            # the same process (os.execv keeps the PID). A 200 before the
-            # SIGTERM is the pre-restart server, so the wait must see a
-            # down-then-up, not the first 200.
+            # Wait for down then up: a 200 before the SIGTERM is the old server.
             await _wait_reexec(base, process, log)
 
-            # 3. The mid-turn session resumes and completes.
             deadline = loop.time() + 120
             info = {}
             while loop.time() < deadline:
@@ -319,18 +296,13 @@ async def test_diagnose_patch_restart_and_resume(
                     break
                 await asyncio.sleep(0.5)
             assert info["turn_status"] == "idle", info
-            # An interactive session after a clean stop rests WAITING with no
-            # ended_reason; only autonomous sessions end ENDED/completed. The
-            # transcript asserts below (a done record after the resume, the
-            # whole final answer after it) are the proof of completion.
+            # A clean stop rests an interactive session WAITING with no ended_reason, so the transcript proves
+            # completion.
             assert info["status"] == "waiting", info
             assert info["ended_reason"] is None, info
 
-            # 4. The turn log: the pre-restart turn was cut mid-flight, and the
-            # post-re-exec turn completed. The cut takes no park (parked_at
-            # stays unset, so no resumed record is due); the deterministic
-            # witnesses are the missing terminal of the first turn and the
-            # completed terminal after the re-exec's second started.
+            # The cut takes no park, so the proof is the first turn's missing terminal and the completed one after the
+            # second start.
             got = await admin.get(f"/v1/sessions/{sid}/turn_log", params={"limit": 1000})
             assert got.status_code == 200, got.text
             turns = got.json()["items"]
@@ -345,12 +317,8 @@ async def test_diagnose_patch_restart_and_resume(
             completed = [row["seq"] for row in turns if row["kind"] == "completed"]
             assert completed and completed[-1] > started[1], turns[-8:]
 
-            # And the messages log: the whole final answer after the restart
-            # results, a final done, no cancellation. (The log also carries
-            # legacy role/parts rows without a kind; filter them out.) The
-            # tokens end with the final answer rather than equal it, because
-            # a pre-restart partial stream that flushed before the cut may
-            # keep its tokens in front of the re-streamed answer.
+            # The whole answer after the restart, a done and no cancel. Legacy rows without a kind are skipped, and
+            # tokens end with (not equal) the answer, as a partial from before the restart may precede it.
             got = await admin.get(f"/v1/sessions/{sid}/messages", params={"limit": 1000})
             assert got.status_code == 200, got.text
             rows = [row for row in got.json()["items"] if "kind" in row]
@@ -360,7 +328,6 @@ async def test_diagnose_patch_restart_and_resume(
             assert done_rows and done_rows[-1]["seq"] > max(tool_result_seqs), rows[-8:]
             assert not any(row["kind"] == "cancelled" for row in rows), rows[-8:]
 
-            # 5. Every tool result the server fed back to the model.
             results: dict[str, dict] = {}
             for request in registry.requests:
                 if request.get("model") == model:
@@ -381,7 +348,6 @@ async def test_diagnose_patch_restart_and_resume(
             assert url.startswith("https://github.com/primerhq/primer/issues/new?title="), url
             assert issue_title in url, url
 
-            # 6. The store and the install agree with the tool results.
             got = await admin.get("/v1/self_repair/patches")
             assert got.status_code == 200, got.text
             patches = got.json()["patches"]

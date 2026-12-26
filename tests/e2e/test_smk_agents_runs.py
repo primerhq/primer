@@ -1,10 +1,5 @@
-"""SMK agent run-based tests, driven by the scripted mock LLM.
-
-Covers AGT-02, AGT-03, AGT-06, AGT-08. The reply text lives in the session's
-messages.jsonl (read over the session WS); these tests assert on the turn-log
-telemetry and on observable tool side effects, which are the simple, stable
-surfaces that prove the scripted run executed.
-"""
+"""Agent runs driven by the scripted mock LLM. The reply text is in the session's messages.jsonl (read over the session
+WS); these assert on turn-log telemetry and observable tool side effects."""
 from __future__ import annotations
 
 import pytest
@@ -46,11 +41,8 @@ async def test_single_turn_run_on_workspace(authed_client, mock_llm, unique_suff
 
 @smk("SMK-AGT-03")
 async def test_tool_dispatch_within_a_turn(authed_client, mock_llm, unique_suffix, tmp_path):
-    # Tool dispatch within a turn: the agent is scoped to one tool, the turn
-    # runs, and the tool is actually offered to the model within the turn.
-    # (Actual tool *execution* with observable side effects is asserted in
-    # WSP-10 / TRC-04 / TRC-06; here we keep the assertion backend-agnostic
-    # because the Postgres server's compaction reshapes the message history.)
+    # The agent is scoped to one tool and the tool is offered to the model within the turn. Execution is asserted in the
+    # workspace and tool-routing journeys: the Postgres server's compaction reshapes the history, so this stays neutral.
     registry, base_url = mock_llm
     scenario = f"scripted:agt03-{unique_suffix}"
     agent = await make_scripted_agent(

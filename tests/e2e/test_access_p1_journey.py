@@ -1,4 +1,4 @@
-"""Two users and an agent: ownership, sharing, public and hand-over over the live API (access control, Phase 1)."""
+"""Two users and an agent: ownership, sharing, public and hand-over over the live API."""
 
 from __future__ import annotations
 

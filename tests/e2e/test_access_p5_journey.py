@@ -1,16 +1,6 @@
-"""A browser MCP sign-in belongs to one person, over the live API (access control, Phase 5).
-
-Against the hermetic OAuth + MCP mock (``tests/_support/mock_oauth_mcp.py``) and the scripted LLM:
-
-1. A (the e2e admin) creates an OAuth toolset T and a public agent that calls ``T__echo``, and shares T read with B.
-2. A connects; A's run calls ``T__echo`` and the mock sees A's token.
-3. B runs the same agent: no token is sent and the tool answers that the person the run acts for must sign in. B connects
-   for themselves; B's run succeeds and the mock sees a token that is not A's.
-4. B disconnects; A's run still succeeds on A's own sign-in.
-5. C (T is not shared with them) connects an MCP client: ``tools/list`` advertises only the three meta-tools
-   (none of T's) and ``call_tool`` for ``T__echo`` answers with the fixed ``tool_unavailable`` envelope.
-6. The ``toolset.updated`` event of A's sharing change names A (``user:<A id>``), not ``system``.
-"""
+"""A browser MCP sign-in belongs to one person, over the live API and a mock OAuth MCP server. A connects a shared
+toolset and A's run sends A's token; B's run sends none until B connects, and B disconnecting leaves A's. Without the
+share, C sees only the three meta-tools and gets ``tool_unavailable``. The ``toolset.updated`` event names A."""
 
 from __future__ import annotations
 
@@ -49,7 +39,7 @@ async def _user(client: httpx.AsyncClient, base_url: str, username: str) -> Asyn
 
 
 async def _share(client: httpx.AsyncClient, plural: str, entity_id: str, **change) -> None:
-    """Rewrite one row's sharing from its current view (owners kept unless ``owners`` is given; ``use_only`` rows have none)."""
+    """Rewrite a row's sharing from its current view; owners kept unless given."""
     view = (await client.get(f"/v1/{plural}/{entity_id}/access")).json()
     body = {
         "owners": [o["id"] for o in view["owners"]],
@@ -64,8 +54,7 @@ async def _share(client: httpx.AsyncClient, plural: str, entity_id: str, **chang
 
 
 async def _run(starter: httpx.AsyncClient, watcher: httpx.AsyncClient, registry, mock_oauth, *, workspace_id: str, agent: dict):
-    """Start the agent as ``starter``, wait for the turn (read as the admin ``watcher``); return (final, the run's model requests, the
-    tokens the MCP server saw during it)."""
+    """Run the agent as ``starter``; returns (final row, model requests, tokens the MCP server saw)."""
     seen, asked = len(mock_oauth.state.seen_tokens), len(registry.requests)
     sid = await start_agent_session(starter, workspace_id=workspace_id, agent_id=agent["agent_id"], instructions="echo hi")
     final = await wait_completed(watcher, sid, timeout_s=90)
@@ -92,7 +81,7 @@ async def test_each_person_signs_in_for_themselves(client, base_url, mock_llm, m
             _user(client, base_url, f"p5-b-{unique_suffix}") as (b_id, b),
             _user(client, base_url, f"p5-c-{unique_suffix}") as (_c_id, c),
         ):
-            # 1. The agent is public, its model is usable by everyone, B may work in A's workspace, and T is shared read with B.
+            # 1. A public agent, a usable model, B in A's workspace, T shared read with B.
             await _share(client, "agents", agent["agent_id"], public=True)
             await _share(client, "model_profiles", agent_model(agent["provider_id"], agent["model"])["profile_id"], public=True)
             await _share(client, "llm_providers", agent["provider_id"], public=True)
@@ -101,7 +90,7 @@ async def test_each_person_signs_in_for_themselves(client, base_url, mock_llm, m
             await _share(client, "workspaces", wid, grants={b_id: "full"})
             await _share(client, "toolsets", toolset_id, grants={b_id: "read"})
 
-            # 6. A's sharing change (the last write of T) is attributed to A, never to "system".
+            # 6. A's sharing change is attributed to A.
             events = await client.get("/v1/events", params={"event_type": "toolset.updated", "entity_id": toolset_id, "limit": 500})
             assert events.status_code == 200, events.text
             assert events.json()["items"], "the sharing change wrote no toolset.updated event"
@@ -116,7 +105,7 @@ async def test_each_person_signs_in_for_themselves(client, base_url, mock_llm, m
             assert _echoed(requests), _tool_results(requests)
             assert a_tokens and all(t.startswith("mock-at-") for t in a_tokens)
 
-            # 3. B's run: nobody's token is sent, and the tool says B must sign in. Then B connects and B's own token is sent.
+            # 3. B's run sends no token and asks B to sign in; after B connects, B's token is sent.
             final, requests, sent = await _run(b, client, registry, mock_oauth_mcp, workspace_id=wid, agent=agent)
             assert final.get("last_turn_error") is None, final
             assert sent == set(), "B's run sent somebody else's token"
@@ -130,7 +119,7 @@ async def test_each_person_signs_in_for_themselves(client, base_url, mock_llm, m
             assert _echoed(requests), _tool_results(requests)
             assert b_tokens and not (b_tokens & a_tokens), "B's run must send B's own token"
 
-            # 4. B disconnects; A's sign-in is untouched.
+            # 4. B disconnects; A's sign-in stays.
             disconnected = await b.post(f"/v1/toolsets/{toolset_id}/oauth/disconnect")
             assert disconnected.status_code == 200 and disconnected.json()["state"] == "needs_sign_in", disconnected.text
             assert (await client.get(f"/v1/toolsets/{toolset_id}/oauth/status")).json()["state"] == "connected"
@@ -151,7 +140,7 @@ async def _c_mcp_client_sees_no_tool_of(admin: httpx.AsyncClient, c: httpx.Async
     from mcp.client.streamable_http import streamable_http_client
     from mcp.shared._httpx_utils import create_mcp_http_client
 
-    # An owned toolset cannot even be allowlisted (only built-in tools are exposable); expose a harmless built-in one.
+    # An owned toolset cannot be allowlisted, so expose a built-in.
     refused = await admin.put("/v1/mcp_exposure", json={"enabled": True, "allowed_tools": [f"{toolset_id}__echo"]})
     assert refused.status_code == 422, refused.text
     enabled = await admin.put("/v1/mcp_exposure", json={"enabled": True, "allowed_tools": ["misc__uuid_v4"]})

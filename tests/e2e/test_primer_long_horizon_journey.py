@@ -1,25 +1,8 @@
-"""E2E journey: Primer answers the completion check after tool work.
+"""Primer checks completion after tool work: it answers, replies to the finish check and ends with the model's reason.
 
-Long-horizon plan Task 3 (spec v1.1, decisions 2-3 and 5): the seeded Primer
-runs with ``turn_continuation_steps=1`` and no round cap. In a chat session
-on the mock model, a message whose scripted reply runs one tool and then
-answers is checked once: the turn ends with exactly two assistant texts (the
-answer and the reply to the finish check), and the terminal turn record
-carries the model's own stop reason (not ``continuation_exhausted``) plus the
-spent step. A plain question with no tool round makes exactly one model call
-and one reply, and its terminal record carries no ``continuations`` key at
-all (the gate never fired).
-
-The mock cannot be told the check apart from the answer by rule: its rules
-key on the persisted conversation only, and the check's notice rides the
-outgoing prompt only. The journey therefore asserts the notice from the
-mock's captured requests: it sits in the check's answer call and in no other
-request of the turn.
-
-The seeded Primer is shared server state: its model row is re-pointed at the
-mock for this journey and restored at the end; the mock provider and its
-profiles stay on the shared server afterwards (the restored row references
-them, the pattern every other seeded-world journey follows).
+A plain question with no tool round makes one call and no check. Mock rules see the persisted conversation only, so the
+check's notice is read from the captured requests. The seeded Primer is shared server state: its model is re-pointed at
+the mock and restored.
 """
 
 from __future__ import annotations
@@ -39,9 +22,7 @@ from tests._support.runs import (
 
 
 def _assistant_texts(items: list[dict]) -> list[str]:
-    # persistence coalesces each assistant message into one assistant_token
-    # record (on Done/ToolCallEnd), so the count is the count of assistant
-    # text messages the turn ran.
+    # Persistence writes one assistant_token record per assistant message, so this counts the texts.
     return [
         str(r.get("payload", {}).get("text", ""))
         for r in items
@@ -72,7 +53,7 @@ async def _set_primer_model(client, profile_id: str) -> None:
     assert put.status_code == 200, put.text
     back = (await client.get("/v1/agents/primer")).json()
     assert back["model"] == {"profile_id": profile_id}, back
-    # The long-horizon settings survive the re-point (Task 2's row move).
+    # The long-horizon settings survive the re-point.
     assert back["turn_continuation_steps"] == 1, back
     assert back["max_tool_turns"] is None, back
 
@@ -108,12 +89,8 @@ async def test_primer_answers_the_completion_check_after_tool_work(
     )
     assert pr.status_code in (200, 201), pr.text
 
-    # Seed the default world (the per-journey pattern): the seed cannot run
-    # before a model profile exists, so it runs after the provider and its
-    # profiles above, and it is what creates the seeded Primer row this
-    # journey re-points and restores. The provider and profiles stay on the
-    # shared server afterwards (the restored row references them, as with
-    # every other seeded-world journey).
+    # Seeding needs a model profile, so it follows the provider and profiles; they stay, as the restored row references
+    # them.
     seeded = await authed_client.post("/v1/setup/seed")
     assert seeded.status_code == 200, seeded.text
 
@@ -123,10 +100,7 @@ async def test_primer_answers_the_completion_check_after_tool_work(
     assert orig.get("max_tool_turns") is None, orig
 
     try:
-        # 1. The tool-using message: one tool round, then the answer, then
-        #    the reply to the finish check. The rule that names the tool is
-        #    registered after the workspace exists: its args must carry the
-        #    live workspace id.
+        # The tool rule is registered after the workspace exists, as its arguments carry the workspace id.
         wid = await make_local_workspace(
             authed_client, suffix=f"ph-{suffix}", root=tmp_path
         )
@@ -155,7 +129,6 @@ async def test_primer_answers_the_completion_check_after_tool_work(
                 )
             ).json()["items"]
 
-            # The work: one call to the kit's list tool, which ran.
             tool_calls = [
                 r for r in items if r.get("kind") == "tool_call"
             ]
@@ -165,13 +138,10 @@ async def test_primer_answers_the_completion_check_after_tool_work(
             tool_results = [r for r in items if r.get("kind") == "tool_result"]
             assert len(tool_results) == 1, items
             out = json.loads(tool_results[0]["payload"]["output"])
-            # The tool's success page (a page of FileEntry objects), not a
-            # validation or access refusal.
+            # A success page, not a validation or access refusal.
             assert isinstance(out.get("items"), list) and "total" in out, out
 
-            # Exactly two assistant texts: the answer and the reply to the
-            # finish check (same scripted text - the mock cannot tell the
-            # two calls apart; the notice pin below is the discriminator).
+            # The reply to the check repeats the text, as the mock cannot tell the two calls apart.
             texts = _assistant_texts(items)
             assert len(texts) == 2, (
                 f"the tool-using turn gave {len(texts)} assistant texts, "
@@ -179,9 +149,7 @@ async def test_primer_answers_the_completion_check_after_tool_work(
             )
             assert texts[0] == answer, texts
 
-            # The terminal turn record: the model's own stop reason (NOT the
-            # exhaustion mark - the reply to the check ran no tool round),
-            # the spent step, and nothing after it.
+            # The model's own stop reason, not the exhaustion mark, and one spent step.
             tlog = (
                 await authed_client.get(
                     f"/v1/sessions/{sid}/turn_log", params={"limit": 1000}
@@ -191,8 +159,7 @@ async def test_primer_answers_the_completion_check_after_tool_work(
             assert terminal["finish_reason"] == "stop", terminal
             assert terminal["continuations"] == 1, terminal
 
-            # The notice rides the check's answer call only: the third
-            # request of the turn, and no other.
+            # The notice rides the check's call only.
             reqs = _requests_for(registry, tools_model)
             assert len(reqs) == 3, [
                 (r.get("model"), sorted(r)) for r in reqs
@@ -210,9 +177,7 @@ async def test_primer_answers_the_completion_check_after_tool_work(
                 f"/v1/workspace_providers/wp-ph-{suffix}"
             )
 
-        # 2. The plain question: no tool round, exactly one model call and
-        #    one reply, and the terminal record carries no continuations key
-        #    (the gate never fired, so the serializer omits it).
+        # No tool round: one call, one reply and no continuations key.
         wid = await make_local_workspace(
             authed_client, suffix=f"ph2-{suffix}", root=tmp_path
         )
@@ -259,11 +224,7 @@ async def test_primer_answers_the_completion_check_after_tool_work(
                 f"/v1/workspace_providers/wp-ph2-{suffix}"
             )
     finally:
-        # The seeded Primer is shared server state: restore its stored row.
-        # The provider and profiles stay on the shared server (the other
-        # seeded-world journeys do the same): the restored row references
-        # this journey's profile, and a later journey that uses the Primer
-        # re-points the agent itself.
+        # Restore the shared row; the provider and profiles stay, since it references them.
         restore = await authed_client.put("/v1/agents/primer", json=orig)
         assert restore.status_code == 200, restore.text
         back = (await authed_client.get("/v1/agents/primer")).json()

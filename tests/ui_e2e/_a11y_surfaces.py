@@ -1,19 +1,8 @@
-"""What the standing a11y sweep visits, as data (console review C-003): every page it opens, how each create form opens, how each surface proves it is THE surface, and how much of it must be drawn.
-
-Kept in a module of its own, with no browser in it, so that a unit test (``tests/ui/test_a11y_sweep_surfaces.py``) can hold the tables to the console's own: a Platform or System view added to the
-shell without a row here fails that test, and a row cannot be dropped without it noticing. ``expected_surfaces`` is the exact list of surface names a complete sweep records, in order; the sweep
-asserts it visited exactly that, so a form that silently failed to open (the old helper returned quietly when its button was missing) is a failure, not a pass.
-
-A form entry is ``Form(button, root, then)``: the button that is pressed, the root of what it opens, and an optional second control that must be pressed. ``MODAL`` is
-the dialog every form opens now (``NEW_WORKSPACE_OVERLAY``, the root of the New workspace overlay, stays a known form root: the Platform page's own New workspace form left with the Workspaces page). A form root is never the root of its page (the page is on screen before the button is pressed,
-so a sweep rooted there records the page and calls it the form); the sweep also asserts the root is absent before the click. An empty list says the page has no form, and ``NO_FORM`` says why.
-
-Only the FIRST kind's form of a provider class is swept: the other kinds draw other fields and are not looked at.
-
-``ready_selectors`` is what a surface must show before it is looked at: its own page (not a neighbour's, not the first row of the nav that a view falls back to) and the proof that its list or body
-has loaded. ``FLOORS`` is the fewest controls the BODY of a surface may hold (``CHROME`` is the fixed furniture around it that does not count): about half of what each held when the floors were
-set, on an install with nothing but the sweep's own seeds; ``counts_table`` prints the numbers on every run.
-"""
+"""What the a11y sweep visits, as data: pages, how each create form opens and each surface proves it is itself. No
+browser here. ``expected_surfaces`` is exactly what a complete sweep records, so a form that fails to open fails it.
+``Form(button, root, then)`` presses ``button`` and expects ``root``, never the page's own and absent before; an empty
+list means no form (``NO_FORM`` says why). Only a provider class's first kind is swept. ``FLOORS`` is the fewest
+controls in a surface's body (``CHROME`` does not count): about half of what an install with the sweep's seeds draws."""
 
 from __future__ import annotations
 
@@ -25,7 +14,7 @@ PLATFORM = '[data-testid="nv-platform"]'
 SYSTEM = '[data-testid="nv-view:system"]'
 NEW_WORKSPACE_OVERLAY = '[data-testid="nv-overlay:new-workspace"]'
 
-# the provider classes whose page is a panel of its own (ProviderCatalog's ``form: "panel"``): they have no card grid and no ``pc-empty:<key>``
+# Provider classes whose page is its own panel: no card grid and no ``pc-empty:<key>``.
 PANEL_CLASSES = {"ssp", "workspace", "channel"}
 
 PAGE_ROOTS = {OVERLAY, PLATFORM, SYSTEM}
@@ -33,8 +22,8 @@ FORM_ROOTS = {MODAL, NEW_WORKSPACE_OVERLAY}
 
 REGISTER_TYPE = '[data-testid="pc-register-type"]'
 
-# the fixed furniture of a surface, whose controls are examined for names and not counted toward its floor: a modal's title and footer, an overlay's head and foot, the Platform page's kit header, the
-# phone's tab bar, the graph builder's top bar
+# Fixed furniture (modal title and footer, overlay head and foot, kit header, phone tab bar, builder top bar):
+# examined for names, not counted toward a floor.
 CHROME = '.modal-h, .modal-f, .sheet-h, .sheet-f, .nv-overlay-head, .nv-overlay-foot, .pk-header, [role="tablist"], [data-testid="gb-topbar"]'
 
 
@@ -49,9 +38,7 @@ def _register() -> Form:
     return Form("+ Register", MODAL)
 
 
-# the Platform pages that are overlays, opened by their legacy route (the Workspaces page left in platform revamp 08, Task 14: its bare address is a moved
-# notice now, and its create form is the new-workspace overlay, swept under OVERLAYS; the old Workspace templates list left with Task 15: its bare address
-# is a moved notice too, and the templates are swept on their Platform page, platform-view templates)
+# The Platform pages that are overlays, opened by their legacy route.
 LEGACY_FORMS: dict[str, list[Form]] = {
     "agents": [Form("New agent", MODAL)],
     "graphs": [Form("New graph", MODAL)],
@@ -71,11 +58,11 @@ LEGACY_FORMS: dict[str, list[Form]] = {
     "providers/stt": [_register()],
     "providers/tts": [_register()],
     "providers/web_search": [_register()],
-    "providers/artifact_storage": [_register()],   # db, filesystem and s3 since the class serves its kinds (GET /_types); the first, db, is the one that is built
-    "ssp": [_register()],                           # the semantic-search store uses the same overlay shell and a panel form of its own
+    "providers/artifact_storage": [_register()],  # The first kind, db, is the one built.
+    "ssp": [_register()],  # Same overlay shell, its own panel form.
 }
 
-# the title each of those overlays shows (nv-overlay-title): it is section specific, which is what tells "channels:rules" from "channels" under one overlay testid
+# Each overlay's title (nv-overlay-title) tells "channels:rules" from "channels" under one testid.
 LEGACY_TITLES: dict[str, str] = {
     "agents": "Agents",
     "graphs": "Graphs",
@@ -99,15 +86,14 @@ LEGACY_TITLES: dict[str, str] = {
     "ssp": "Providers",
 }
 
-# the custom Platform pages (seam I-2) whose component is not shipped yet: an id of the shell's grammar whose nav row exists only while its component is loaded, so the sweep has no
-# page to open for it. The plan that ships a page moves its id from this set to CUSTOM_PAGES and adds its ``PLATFORM_FORMS`` and ``FLOORS`` rows in the same PR
-# (``tests/ui/test_a11y_sweep_surfaces.py`` holds the two together). ``web`` (Plan 04) and ``templates`` (Plan 08) have shipped.
+# Custom Platform pages whose component is not shipped: the nav row exists only once it loads, so there is nothing
+# to open. A page that ships moves to CUSTOM_PAGES and gets its ``PLATFORM_FORMS`` and ``FLOORS`` rows.
 PENDING_CUSTOM_PAGES: set[str] = set()
 
-# the custom Platform pages that have shipped: a page of their own, not an ``NV_PLAT_PAGES`` entry, and swept like one
+# Shipped custom Platform pages: their own page, not an ``NV_PLAT_PAGES`` entry.
 CUSTOM_PAGES: set[str] = {"web", "templates"}
 
-# the Platform VIEW (view=platform:<id>: what every Platform nav row opens), one entry per id of the shell's grammar (ui/foundation/shell-url.js SH_VIEWS.platform) that is not a pending custom page
+# The Platform views, one per id of the shell's grammar that is not pending.
 PLATFORM_FORMS: dict[str, list[Form]] = {
     "providers": [_register()],
     "profiles": [Form("+ Aggregate", MODAL)],
@@ -116,15 +102,15 @@ PLATFORM_FORMS: dict[str, list[Form]] = {
     "collections": [Form("+ Collection", MODAL)],
     "agents": [Form("+ Agent", MODAL)],
     "graphs": [Form("+ Graph", MODAL)],
-    "templates": [Form("+ Template", MODAL)],           # the Workspace templates custom page (Plan 08): its "+ Template" opens the template overlay
+    "templates": [Form("+ Template", MODAL)],  # "+ Template" opens the template overlay.
     "triggers": [Form("+ Trigger", MODAL)],
     "channels": [Form("+ Channel", MODAL)],
     "approvals": [Form("+ Policy", MODAL)],
-    "secrets": [Form("+ Secret", MODAL)],                # the secrets form (secrets.jsx): a write-only value, never pre-filled
-    "web": [Form("+ Fetcher", MODAL)],                 # the Web page (Plan 04): "+ Fetcher" opens the Register overlay locked to Web Fetch
+    "secrets": [Form("+ Secret", MODAL)],  # A write-only value, never pre-filled.
+    "web": [Form("+ Fetcher", MODAL)],  # "+ Fetcher" opens Register locked to Web Fetch.
 }
 
-# the System VIEWS (view=system:<id>), one entry per id of ui/foundation/shell-url.js SH_VIEWS.system, and the create forms three of them open from their own page
+# The System views, one per id of the shell's grammar, and the create forms three of them open.
 SYSTEM_VIEWS: list[str] = ["dashboard", "users", "apikeys", "sso", "mcp", "internal", "activity", "selfrepair", "profile"]
 
 SYSTEM_FORMS: dict[str, list[Form]] = {
@@ -149,8 +135,7 @@ OVERLAYS = ["new-session", "new-workspace", "activity"]
 
 
 def overlay_ready(name: str) -> list[str]:
-    """What a studio overlay shows once it has drawn: a panel overlay's body; the new-workspace dialog (a kit form overlay since Plan 08 Task 13, with no
-    panel body) its template dropdown, or the empty state of an install with no template."""
+    """What shows once an overlay has drawn: a panel's body, or for new-workspace its template list or empty state."""
     root = f'[data-testid="nv-overlay:{name}"]'
     if name == "new-workspace":
         return [f'{root} [data-testid="nv-nw-template"], {root} [data-testid="nv-nw-empty"]']
@@ -166,9 +151,7 @@ def overlay_title_selector(title: str) -> str:
 
 
 def ready_selectors(kind: str, name: str) -> list[str]:
-    """What must be visible before a surface is looked at, each a CSS selector: its own page, and the proof that it has loaded.
-
-    ``platform-view`` / ``system-view`` / ``overlay-page`` take the page's id or route; ``phone`` a tab's label."""
+    """Selectors visible before a look: the page's own, and proof it has loaded. ``phone`` takes a tab label."""
     if kind == "platform-view":
         page = f'[data-testid="nv-plat-page:{name}"]'
         if name == "providers":
@@ -190,12 +173,12 @@ def ready_selectors(kind: str, name: str) -> list[str]:
 
 
 def _providers_loaded(key: str) -> str:
-    """A provider class has loaded its instances when it shows a card or says it has none."""
+    """A provider class has loaded when it shows a card or says it has none."""
     return f'[data-testid="pc-empty:{key}"], [data-testid="provider-body-{key}"] [data-testid^="pk-card:"]'
 
 
 def _provider_class(route: str) -> str:
-    """The provider class an overlay route shows: ``providers/llm`` -> ``llm``, ``workspaces/providers`` -> ``workspace``, ``channels/providers`` -> ``channel``, ``ssp`` -> ``ssp``."""
+    """The provider class of an overlay route: ``providers/llm`` -> ``llm``, ``ssp`` -> ``ssp``."""
     if route == "ssp":
         return "ssp"
     if route.endswith("/providers"):
@@ -204,7 +187,7 @@ def _provider_class(route: str) -> str:
 
 
 def expected_surfaces(builder_steps: int) -> list[str]:
-    """Every surface name a complete sweep records, in order. ``builder_steps`` is the number of steps of the seeded graph (one outline row each)."""
+    """Every surface a complete sweep records, in order; ``builder_steps`` counts the seeded graph's outline rows."""
     names = ["studio", "session document"]
     names += [f"overlay {name}" for name in OVERLAYS]
     for route, forms in LEGACY_FORMS.items():
@@ -221,7 +204,7 @@ def expected_surfaces(builder_steps: int) -> list[str]:
     return names
 
 
-# The fewest controls in the BODY of each surface (see the module docstring). Set from the counts table of a run on a fresh install; a surface that examines fewer is a surface that did not draw.
+# Fewest body controls per surface, from a fresh install's counts; fewer means it did not draw.
 FLOORS: dict[str, int] = {
     "studio": 8,
     "session document": 12,
@@ -236,7 +219,7 @@ FLOORS: dict[str, int] = {
     "overlay-page triggers / Create trigger": 1,
     "overlay-page toolsets": 2,
     "overlay-page toolsets / New toolset": 2,
-    "overlay-page approvals": 0,                        # a list page whose body, on a fresh install, is its empty state with no control in it (the policies are created on the Platform view)
+    "overlay-page approvals": 0,  # fresh install: an empty state with no control
     "overlay-page workspaces/providers": 2,
     "overlay-page workspaces/providers / + Register": 3,
     "overlay-page channels": 1,
@@ -251,17 +234,17 @@ FLOORS: dict[str, int] = {
     "overlay-page subsystems/internal-collections / Configure": 2,
     "overlay-page providers/llm": 4,
     "overlay-page providers/llm / + Register": 5,
-    "overlay-page providers/agent_runtime": 0,              # a fresh install has no agent runtime row: the empty kit card grid has no body controls
-    "overlay-page providers/agent_runtime / + Register": 4, # the floor stays the estimate (the type select, the binary path, max_concurrency and the Public switch); the sweep measured examined 14, body 11 on 2026-11-15
-    "overlay-page providers/embedding": 0,             # an empty kit card grid has no body controls; its loaded empty state is the page proof
+    "overlay-page providers/agent_runtime": 0,  # fresh install: an empty card grid
+    "overlay-page providers/agent_runtime / + Register": 4,  # estimate: type, binary path, max_concurrency, Public
+    "overlay-page providers/embedding": 0,  # empty card grid; the loaded empty state proves the page
     "overlay-page providers/embedding / + Register": 5,
-    "overlay-page providers/cross_encoder": 0,         # an empty kit card grid has no body controls; its loaded empty state is the page proof
+    "overlay-page providers/cross_encoder": 0,  # empty card grid; the loaded empty state proves the page
     "overlay-page providers/cross_encoder / + Register": 4,
     "overlay-page providers/stt": 1,
     "overlay-page providers/stt / + Register": 5,
     "overlay-page providers/tts": 2,
     "overlay-page providers/tts / + Register": 5,
-    "overlay-page providers/web_search": 1,            # the built-in DuckDuckGo card's Open: the two selects of the old active-provider panel left with plan 02 Task 22 (the Web page sets the mode)
+    "overlay-page providers/web_search": 1,  # the built-in DuckDuckGo card's Open
     "overlay-page providers/web_search / + Register": 2,
     "overlay-page providers/artifact_storage": 1,
     "overlay-page providers/artifact_storage / + Register": 2,
@@ -269,30 +252,30 @@ FLOORS: dict[str, int] = {
     "overlay-page ssp / + Register": 4,
     "platform-view providers": 6,
     "platform-view providers / + Register": 5,
-    "platform-view profiles": 1,                        # on a fresh install, the empty state's "Open Providers › LLM"
+    "platform-view profiles": 1,  # fresh install: "Open Providers › LLM"
     "platform-view profiles / + Aggregate": 2,
     "platform-view toolsets": 1,
     "platform-view toolsets / + Toolset": 2,
     "platform-view tools": 1,
-    "platform-view collections": 0,                     # likewise: the empty state of an install with no collection has no control; the page and its list having loaded is the check
+    "platform-view collections": 0,  # fresh install: no control; loading is the check
     "platform-view collections / + Collection": 2,
     "platform-view agents": 3,
     "platform-view agents / + Agent": 14,
     "platform-view graphs": 1,
     "platform-view graphs / + Graph": 2,
-    "platform-view templates": 1,                       # set by estimate, not from a run (Plan 08): the reserved local-default card's Open on a fresh install
-    "platform-view templates / + Template": 3,          # likewise: the first provider's form holds the selector, Id, Description, Files + Add, Environment + Add, commands and Advanced
+    "platform-view templates": 1,  # estimate: the reserved local-default card's Open
+    "platform-view templates / + Template": 3,  # estimate: selector, id, description, files, env, commands, Advanced
     "platform-view triggers": 1,
     "platform-view triggers / + Trigger": 1,
     "platform-view channels": 1,
     "platform-view channels / + Channel": 2,
     "platform-view approvals": 5,
     "platform-view approvals / + Policy": 8,
-    "platform-view secrets": 1,                        # on a fresh install, the empty state's "+ Secret" button
-    "platform-view secrets / + Secret": 3,             # the create form's body: the name, the description and the value (password) inputs; the footer buttons are chrome
-    "platform-view web": 4,                             # not measured by a run yet: about half of the eight a fresh install draws (two Mode switches of two buttons, two default
-                                                        # selects, the Providers link, the local card's Open); the filter, the pager and "+ Fetcher" are the kit header's chrome
-    "platform-view web / + Fetcher": 2,                 # not measured by a run yet: as Providers › Web Search's register form (Id, Type, API key)
+    "platform-view secrets": 1,  # fresh install: "+ Secret"
+    "platform-view secrets / + Secret": 3,  # name, description, value; footer buttons are chrome
+    "platform-view web": 4,  # estimate: half the eight a fresh install draws (two Mode switches,
+                                                        # two selects, Providers, Open); the rest is header chrome.
+    "platform-view web / + Fetcher": 2,  # estimate: as the Web Search register form (Id, Type, API key)
     "system-view dashboard": 1,
     "system-view users": 1,
     "system-view users / Create user": 3,

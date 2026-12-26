@@ -1,21 +1,8 @@
-"""The console SPA against a live server: one smoke pass over the shell.
+"""One smoke pass over the built console at ``/console/`` in headless Chromium.
 
-This is the fast lane for the operator console (mounted at ``/console/``
-from the ``web/`` Vite build): it loads the real built SPA in headless
-Chromium and checks the contract the console must keep:
-
-* the strict CSP header really arrives (``script-src 'self'``, neither
-  ``unsafe-eval`` nor ``unsafe-inline``), the same policy the unit lane
-  pins in ``tests/api/test_console_mount.py``;
-* zero ``pageerror``s and zero console errors, which is where CSP
-  refusals and failed chunk loads show up;
-* the three shell areas (studio, platform, system) each load their own
-  chrome without a page error;
-* ``Ctrl+K`` opens the command palette over the authenticated shell.
-
-The whole module skips when the server does not serve ``/console/``
-(a checkout without ``web/dist`` built), so the unit sweep and any lane
-whose server predates the SPA stay green.
+The strict CSP header arrives (the policy of ``tests/api/test_console_mount.py``), there is no page or console
+error, studio, platform and system each load, and ``Ctrl+K`` opens the palette. Skips when the server has no
+``web/dist``.
 """
 
 from __future__ import annotations
@@ -23,20 +10,13 @@ from __future__ import annotations
 import httpx
 import pytest
 
-# How long a shell area gets to render before the smoke calls it broken.
-# Generous: a cold chunk fetch on a loaded CI runner is slower than on
-# the dev machine, but a shell that has not painted in 30 s is not coming.
+# Generous for a cold chunk fetch on a loaded runner; a shell not painted by then is not coming.
 _RENDER_TIMEOUT_MS = 30_000
 
 
 @pytest.fixture(scope="module")
 def console_root_url(base_url: str) -> str:
-    """The SPA root, or a clean skip when the server has no build to serve.
-
-    ``/console/config.json`` is answered even without a build (the
-    config route registers before the mount check), so the check hits
-    the mount itself: a server without ``web/dist`` answers 404 there.
-    """
+    """The SPA root, or a skip: ``config.json`` answers without a build, the mount itself does not."""
     url = f"{base_url}/console/"
     try:
         with httpx.Client(timeout=10.0) as c:
@@ -66,13 +46,10 @@ def test_console_shell_smoke(
     failed_requests: list[dict],
     assert_no_console_errors_fn,
 ) -> None:
-    # The page fixture may have visited another document already (the
-    # conftest wiring tracks every load). Drop its traces so every
-    # message asserted below belongs to the console document alone.
+    # Drop traces of any earlier document this page loaded.
     console_messages.clear()
     failed_requests.clear()
 
-    # ---- the document itself: status and the strict CSP --------------------
     resp = page.goto(console_root_url, wait_until="domcontentloaded")
     assert resp is not None, f"no response for {console_root_url}"
     assert resp.status == 200
@@ -84,13 +61,10 @@ def test_console_shell_smoke(
     assert "unsafe-eval" not in script_src
     assert "unsafe-inline" not in script_src
 
-    # ---- the shell renders: the auth gate let us through -------------------
-    # The session fixtures (conftest) left the install set up, so the gate
-    # hands the shell over; the primary navigation rail is its first paint.
+    # Past the auth gate the navigation rail is the first paint.
     nav = page.get_by_role("navigation", name="Primary")
     nav.wait_for(state="visible", timeout=_RENDER_TIMEOUT_MS)
 
-    # ---- the three areas each load their own shell -------------------------
     base = console_root_url.rstrip("/")
     for area, expected_prefix in (
         ("/studio", "/studio"),
@@ -99,18 +73,16 @@ def test_console_shell_smoke(
     ):
         page.goto(base + area, wait_until="domcontentloaded")
         nav.wait_for(state="visible", timeout=_RENDER_TIMEOUT_MS)
-        # The router kept the area: no silent bounce back to the studio.
+        # No bounce back to the studio.
         assert expected_prefix in page.url, (
             f"{area} redirected away to {page.url}"
         )
 
-    # ---- Ctrl+K opens the command palette over the shell -------------------
     page.keyboard.press("Control+KeyK")
     page.get_by_role("dialog").wait_for(state="visible", timeout=10_000)
     assert page.get_by_role("combobox", name="Search").is_visible()
     page.keyboard.press("Escape")
 
-    # ---- clean console: no pageerror, no CSP refusal, no dead request ------
     assert_no_console_errors_fn(console_messages)
     assert not failed_requests, (
         "the console made failing requests:\n"

@@ -1,9 +1,5 @@
-"""SMK tool-routing + collections tests (Phase 1/2).
-
-Hermetic: TRC-01 (catalogue), TRC-02 (tool selection), TRC-04 (call_tool via
-agent), TRC-06 (system tools manage entities). The semantic-search-backed ids
-(TRC-03/05/07/08/09/10) gate on an embedder + bootstrap.
-"""
+"""Tool routing and collections: the catalogue, tool selection, ``call_tool`` through an agent and the system tools
+that manage entities. The semantic-search cases need an embedder and bootstrap."""
 from __future__ import annotations
 
 import json
@@ -99,10 +95,8 @@ async def test_call_tool_dispatch(authed_client, mock_llm, unique_suffix, tmp_pa
 
 
 async def test_call_tool_refuses_an_admin_tool_for_a_user_run(authed_client, base_url, mock_llm, unique_suffix, tmp_path):
-    # Pivot P1: call_tool is role user and checks the INNER tool's role
-    # against the run's principal. A session started by a user-role account
-    # reaches call_tool (the agent's tool floor passes it), and the admin
-    # inner tool comes back as a type=forbidden tool result, never run.
+    # call_tool is open to a user-role run and checks the INNER tool's role against the run's principal: the admin inner
+    # tool comes back as a type=forbidden tool result and never runs.
     registry, mock_base_url = mock_llm
     sc = f"scripted:trc-forbid-{unique_suffix}"
     agent = await make_scripted_agent(
@@ -126,12 +120,12 @@ async def test_call_tool_refuses_an_admin_tool_for_a_user_run(authed_client, bas
         json={"owners": [o["id"] for o in shared["owners"]], "grants": {made.json()["id"]: "read"}, "rev": shared["rev"]},
     )
     assert put.status_code == 200, put.text
-    # The agent's model profile and its provider are private to admins by default: the user's run needs the use of them (access control P4).
+    # The agent's model profile and provider are private to admins by default: the user's run needs the use of them.
     for plural, rid in (("llm_providers", agent["provider_id"]), ("model_profiles", profile_id_for(agent["provider_id"], sc))):
         infra = (await authed_client.get(f"/v1/{plural}/{rid}/access")).json()
         published = await authed_client.put(f"/v1/{plural}/{rid}/access", json={"owners": [], "grants": {}, "public": True, "rev": infra["rev"]})
         assert published.status_code == 200, published.text
-    # The workspace is the admin's too: the user starts a session in it, which needs full on it (access control P2).
+    # The workspace is the admin's too: starting a session in it needs full on it.
     ws_access = (await authed_client.get(f"/v1/workspaces/{wid}/access")).json()
     ws_put = await authed_client.put(
         f"/v1/workspaces/{wid}/access",

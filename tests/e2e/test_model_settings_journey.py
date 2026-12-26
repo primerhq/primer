@@ -1,22 +1,7 @@
-"""E2E journey: a profile's per-provider settings, from save to wire (PMS Task 8).
+"""A profile's per-provider settings reach the model, checked against a recording mock behind a vllm openchat provider.
 
-An openchat provider of flavor vllm is seeded against the mock LLM (it records every request
-body it receives), so the journey asserts on what the model actually got:
-
-* the provider's settings route names the wire (openchat/vllm) and lists its settings,
-  ``top_k`` among them;
-* a profile whose settings the wire accepts (the ``high`` level plus ``top_k`` and a sibling
-  key inside ``chat_template_kwargs``) saves (201), and a turn under it reaches the model with
-  ``top_k: 20`` and ``chat_template_kwargs == {"enable_thinking": true, "foo": 1}``: the level
-  sets only its own leaf and the sibling key stays (spec section 4's merge);
-* a profile whose extended holds a key the wire does not name (``topk``) is refused on save
-  (422), the message naming the key and the wire's accepted keys;
-* a profile with a custom reasoning value (``{"custom": "medium"}``) saves (201), and a turn
-  under it reaches the model with ``reasoning_effort: "medium"`` written verbatim to the
-  wire's custom target, and no ``chat_template_kwargs`` from the level.
-
-Written now, run only after the other PMS tasks are merged (the e2e suite is CPU-exclusive,
-AGENTS.md section 5): ``PRIMER_RUN_E2E=1 PRIMER_E2E_PORT=8765``, ``-n0``.
+Accepted settings save and merge with the reasoning level without dropping sibling keys. An unknown key is a 422 naming
+it and the accepted ones. A custom reasoning value is written verbatim to the wire's custom target.
 """
 
 from __future__ import annotations
@@ -36,8 +21,7 @@ async def test_the_model_settings_of_a_profile_reach_the_wire(authed_client, moc
     pid = f"msj-{suffix}"
     hi, bad, cust = f"msj-hi-{suffix}", f"msj-bad-{suffix}", f"msj-cust-{suffix}"
 
-    # The provider: openchat, flavor vllm, at the mock. No declared models: the profiles are
-    # seeded below, explicitly, with the settings this journey is about.
+    # openchat, flavor vllm, at the mock, with no declared models: the profiles below carry the settings.
     r = await seed_llm_provider(
         authed_client,
         {
@@ -49,8 +33,7 @@ async def test_the_model_settings_of_a_profile_reach_the_wire(authed_client, moc
     )
     assert r.status_code in (200, 201), r.text
 
-    # The provider's settings for its wire (Task 5's route): the wire is openchat/vllm and its
-    # settings include top_k, the key the profile's settings below are checked against.
+    # The wire is openchat/vllm and its settings include top_k.
     r = await authed_client.get(f"/v1/llm_providers/{pid}/model_settings")
     assert r.status_code == 200, r.text
     cat = r.json()
@@ -58,13 +41,13 @@ async def test_the_model_settings_of_a_profile_reach_the_wire(authed_client, moc
     assert cat["wire"] == "openchat/vllm"
     assert "top_k" in {s["key"] for s in cat["settings"]}
 
-    # A profile whose settings the wire accepts: the level high plus the wire's own keys.
+    # Settings the wire accepts: the level plus its own keys.
     await seed_profile(
         authed_client, pid, hi,
         config={"reasoning": "high", "extended": {"top_k": 20, "chat_template_kwargs": {"foo": 1}}},
     )
 
-    # A key the wire does not name is refused on save, the message naming the key and the wire.
+    # An unknown key is refused on save, naming the key and the wire.
     r = await authed_client.post(
         "/v1/model_profiles", json=profile_body(pid, bad, config={"extended": {"topk": 1}}),
     )
@@ -97,7 +80,6 @@ async def test_the_model_settings_of_a_profile_reach_the_wire(authed_client, moc
         assert reqs, "the turn called the scripted provider"
         return reqs[0]
 
-    # One turn under each saved profile.
     hi_body = await _turn(hi, f"msj-a-hi-{suffix}")
     assert hi_body.get("top_k") == 20, hi_body
     # The level sets only its own leaf (enable_thinking) and the sibling key stays.

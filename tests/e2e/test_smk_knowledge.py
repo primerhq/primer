@@ -1,25 +1,8 @@
-"""SMK knowledge tests.
+"""Knowledge smoke tests: collection CRUD, empty search and file conversion run on in-repo backends.
 
-Hermetic ids run against in-repo backends (HuggingFace embedder placeholder +
-LanceDB ssp): collection CRUD, graceful empty-search, file
-conversion.
-
-The embedding-dependent ids run against the live e2e server's real backends:
-the LM Studio OpenAI-compatible embedder, the pgvector semantic-search provider,
-and the local HuggingFace cross-encoder. They gate on the corresponding
-testconfig capabilities:
-
-* KNW-02  document ingest embeds on create
-* KNW-04  per-collection semantic search returns relevant hits
-* KNW-06  list indexed documents + filter chunks by document_id
-* KNW-08  rerank (cross-encoder) + MMR retrieval
-* KNW-09  startup backfill of missing vectors (self-healing re-index)
-* KNW-10  document update re-indexes; delete removes chunks
-
-Assertions are loosened for a real, non-deterministic embedding model: we assert
-semantic relevance (the on-topic document appears, ideally on top), non-empty
-hit sets, chunk counts > 0, and index-consistency after update/delete -- not
-exact scores or a fixed ordering.
+The embedding tests use the live server's LM Studio embedder, pgvector search and local cross-encoder, gated by
+testconfig capabilities. The model is real, so they assert relevance, non-empty hits and index consistency, not scores
+or order.
 """
 from __future__ import annotations
 
@@ -34,21 +17,12 @@ from tests._support.e2e_bodies import embedder_cfg as _embedder_cfg
 pytestmark = pytest.mark.asyncio
 
 
-# ---------------------------------------------------------------------------
-# Real-provider builders (LM Studio embedder + pgvector ssp + HF cross-encoder)
-# ---------------------------------------------------------------------------
-
-
 def _cross_encoder_cfg() -> dict:
     return load_config()["cross_encoder"]
 
 
 async def _make_real_embedder(authed_client, suffix, *, url: str | None = None) -> str:
-    """Create an OpenAI-flavoured (LM Studio) embedding provider; return its id.
-
-    ``url`` overrides the configured base_url (used by the backfill test to
-    register an intentionally-unreachable embedder first).
-    """
+    """Create an LM Studio embedding provider and return its id; ``url`` overrides the base URL."""
     cfg = _embedder_cfg()
     eid = f"emb-{suffix}"
     r = await authed_client.post(
@@ -99,16 +73,9 @@ async def _make_cross_encoder(authed_client, suffix) -> str:
 async def _make_collection(
     authed_client, suffix, eid, sid, *, search: dict | None = None
 ) -> str:
-    """Create a collection and turn search on, bound to (eid, sid).
+    """Create a collection, then turn search on bound to (eid, sid); ``search`` merges into the search config.
 
-    S2 split these into two calls: create takes no vector-space fields
-    any more, and PUT /collections/{id}/search is what binds them. The
-    old single-call form still returns 201, because the extra keys are
-    simply ignored, so every collection built that way came out
-    grep-only and every search below it answered 409.
-
-    ``search`` merges extra keys (a cross-encoder, chunking) into the
-    search config.
+    The two steps must stay separate: create ignores search fields and would leave the collection grep-only.
     """
     cfg = _embedder_cfg()
     cid = f"col-{suffix}"
@@ -130,13 +97,9 @@ async def _make_collection(
 
 
 async def _ingest(authed_client, cid, stem, text) -> str:
-    """Write a document with a body and return its id.
+    """Write a document with a body and return its id (the tree service assigns it).
 
-    The flat /v1/documents route this used to call writes an entity row
-    and nothing else: S2 moved bodies into the content store, so a
-    document created that way has no text to chunk and every indexing
-    assertion below it was reading an empty index. Ids are assigned by
-    the tree service, hence the return value.
+    Bodies live in the content store, so only the collection's docs route gives the indexer text to chunk.
     """
     r = await authed_client.post(
         f"/v1/collections/{cid}/docs",
@@ -153,11 +116,6 @@ async def _indexed(authed_client, cid, *, document_id: str | None = None) -> dic
     )
     assert r.status_code == 200, r.text
     return r.json()
-
-
-# ===========================================================================
-# Hermetic ids (no external embedder needed)
-# ===========================================================================
 
 
 async def _embedder_and_ssp(authed_client, suffix, tmp_path):
@@ -195,12 +153,7 @@ async def test_collection_crud(authed_client, unique_suffix, tmp_path):
 
 @smk("SMK-KNW-05")
 async def test_search_on_unindexed_collection_is_graceful(authed_client, unique_suffix, tmp_path):
-    """Both no-results states answer clearly, and they are different.
-
-    S2 made semantic search a per-collection opt-in, which split what
-    used to be one case in two: a collection with search switched off,
-    and a collection with search on but nothing indexed yet. Conflating
-    them would let a misconfigured collection look merely empty.
+    """Search switched off and search on but empty answer differently, so a misconfiguration never looks merely empty.
     """
     eid, sid = await _embedder_and_ssp(authed_client, unique_suffix, tmp_path)
     cid = f"col-{unique_suffix}"
@@ -210,14 +163,12 @@ async def test_search_on_unindexed_collection_is_graceful(authed_client, unique_
     )
     assert created.status_code == 201, created.text
 
-    # Search off: refused, and the refusal names the route that enables it.
     off = await authed_client.post(
         f"/v1/collections/{cid}/search", json={"query": "anything", "top_k": 5},
     )
     assert off.status_code == 409, off.text
     assert "/search" in off.json()["detail"]
 
-    # Search on, nothing indexed: an ordinary empty result.
     enabled = await authed_client.put(
         f"/v1/collections/{cid}/search",
         json={
@@ -237,9 +188,7 @@ async def test_search_on_unindexed_collection_is_graceful(authed_client, unique_
     assert r.json()["hits"] == []
 
 
-#: Three short, topically-distinct documents. Each query below has exactly one
-#: clearly-relevant doc, so "the right doc is in top-k" is a meaningful (not
-#: vacuous) assertion even for a real, fuzzy embedding model.
+#: Each query below has exactly one clearly relevant document, so a top-k hit means something.
 _DOCS = {
     "cats": (
         "Cats are small domestic felines kept as pets. They purr, groom "
@@ -261,7 +210,7 @@ _DOCS = {
 @smk("SMK-KNW-02", "SMK-KNW-04", "SMK-KNW-06")
 @requires("embedder", "pgvector")
 async def test_ingest_search_and_chunks(authed_client, unique_suffix):
-    """KNW-02 embed-on-ingest, KNW-04 semantic search, KNW-06 chunk listing."""
+    """Embed on ingest, semantic search, chunk listing."""
     eid = await _make_real_embedder(authed_client, unique_suffix)
     sid = await _make_pgvector_ssp(authed_client, unique_suffix)
     cid = await _make_collection(authed_client, unique_suffix, eid, sid)
@@ -271,16 +220,13 @@ async def test_ingest_search_and_chunks(authed_client, unique_suffix):
         for name, text in _DOCS.items()
     }
 
-    # Documents are embedded synchronously on create -- chunks appear
-    # in the indexed-documents listing with no separate re-index step.
+    # Documents are embedded on create, so chunks appear with no separate re-index step.
     listing = await _indexed(authed_client, cid)
     assert listing["total"] >= len(_DOCS), listing
     indexed_doc_ids = {item["document_id"] for item in listing["items"]}
     for did in doc_ids.values():
         assert did in indexed_doc_ids, (did, indexed_doc_ids)
 
-    # Semantic search returns the on-topic document. Loosened to
-    # "relevant doc appears in top-k" rather than asserting a fixed score.
     r = await authed_client.post(
         f"/v1/collections/{cid}/search",
         json={"query": "a programming language for software and data", "top_k": 3},
@@ -288,15 +234,12 @@ async def test_ingest_search_and_chunks(authed_client, unique_suffix):
     assert r.status_code == 200, r.text
     hits = r.json()["hits"]
     assert hits, "real semantic search returned no hits"
-    # response contract: each hit carries the documented fields.
     for h in hits:
         assert {"document_id", "chunk_id", "score", "text", "meta"} <= set(h)
     top_ids = [h["document_id"] for h in hits]
     assert doc_ids["python"] in top_ids, top_ids
-    # the on-topic doc should also be the single best hit for this query.
     assert top_ids[0] == doc_ids["python"], top_ids
 
-    # Chunk-level inspection; document_id filter narrows to one doc.
     filtered = await _indexed(authed_client, cid, document_id=doc_ids["coffee"])
     assert filtered["total"] > 0, filtered
     assert all(
@@ -307,14 +250,7 @@ async def test_ingest_search_and_chunks(authed_client, unique_suffix):
 @smk("SMK-KNW-08")
 @requires("embedder", "pgvector", "cross_encoder")
 async def test_cross_encoder_rerank(authed_client, unique_suffix):
-    """A collection with a cross-encoder reranks and still returns
-    relevant hits. Ordering is loosened (real cross-encoder), but the on-topic
-    docs must surface above the off-topic one.
-
-    MMR used to ride along here under a ``mmr`` key. It is not part of
-    the search config any more, and the key was being ignored, so this
-    covered the cross-encoder alone even while it claimed both.
-    """
+    """A reranking collection still returns relevant hits: the on-topic documents rank above the off-topic one."""
     eid = await _make_real_embedder(authed_client, unique_suffix)
     sid = await _make_pgvector_ssp(authed_client, unique_suffix)
     ceid = await _make_cross_encoder(authed_client, unique_suffix)
@@ -333,7 +269,6 @@ async def test_cross_encoder_rerank(authed_client, unique_suffix):
         },
     )
 
-    # Several overlapping (near-duplicate) Python docs plus one off-topic doc.
     overlapping = {
         "py1": "Python is a popular programming language for data science.",
         "py2": "Developers use the Python language to build web servers and APIs.",
@@ -353,11 +288,8 @@ async def test_cross_encoder_rerank(authed_client, unique_suffix):
     hits = r.json()["hits"]
     assert hits, "reranked search returned no hits"
     top_ids = [h["document_id"] for h in hits]
-    # The cross-encoder must rank the on-topic Python doc first and push the
-    # off-topic gardening doc out of the top spot.
     assert top_ids[0] in {doc_ids["py1"], doc_ids["py2"], doc_ids["py3"]}, top_ids
     assert top_ids[0] != doc_ids["garden"], top_ids
-    # At least two of the three Python docs surface in the reranked top-4.
     py_in_top = sum(
         1 for did in (doc_ids["py1"], doc_ids["py2"], doc_ids["py3"]) if did in top_ids
     )
@@ -367,8 +299,7 @@ async def test_cross_encoder_rerank(authed_client, unique_suffix):
 @smk("SMK-KNW-10")
 @requires("embedder", "pgvector")
 async def test_update_reindexes_and_delete_removes_chunks(authed_client, unique_suffix):
-    """PUT replaces a document's chunks (no stale lingering); DELETE
-    removes all chunks and drops the document from search."""
+    """PUT replaces a document's chunks and DELETE removes them and drops it from search."""
     eid = await _make_real_embedder(authed_client, unique_suffix)
     sid = await _make_pgvector_ssp(authed_client, unique_suffix)
     cid = await _make_collection(authed_client, unique_suffix, eid, sid)
@@ -384,14 +315,11 @@ async def test_update_reindexes_and_delete_removes_chunks(authed_client, unique_
     old_text = " ".join(item["text"] for item in before["items"]).lower()
     assert "volcano" in old_text or "lava" in old_text, old_text
 
-    # Update with completely different text.
     new_text = (
         "Completely new content about ocean tides, marine biology, coral "
         "reefs, and the migration of fish populations."
     )
-    # Path-addressed, and carrying a body: the flat /v1/documents PUT
-    # rewrites the entity row only, which leaves the indexed text exactly
-    # as it was and would pass this test without reindexing anything.
+    # Path-addressed with a body: the flat /v1/documents PUT rewrites the entity row only and would not reindex.
     r = await authed_client.put(
         f"/v1/collections/{cid}/documents",
         params={"path": path},
@@ -402,11 +330,9 @@ async def test_update_reindexes_and_delete_removes_chunks(authed_client, unique_
     after = await _indexed(authed_client, cid, document_id=did)
     assert after["total"] > 0, after
     merged = " ".join(item["text"] for item in after["items"]).lower()
-    # New content present, old content gone (no stale chunks lingered).
     assert "ocean" in merged or "marine" in merged, merged
     assert "volcano" not in merged and "lava" not in merged, merged
 
-    # Delete removes all chunks + the doc disappears from search.
     r = await authed_client.delete(
         f"/v1/collections/{cid}/documents", params={"path": path},
     )
@@ -426,22 +352,12 @@ async def test_update_reindexes_and_delete_removes_chunks(authed_client, unique_
 async def test_reenabling_search_backfills_missing_vectors(
     authed_client, unique_suffix
 ):
-    """Documents that missed indexing are healed by a backfill.
+    """Turning search on again indexes documents that missed indexing.
 
-    S2 deleted the boot-time backfill pass this used to drive in-process
-    (``backfill_missing_document_vectors``) and made backfill part of an
-    explicit lifecycle instead: turning search on indexes whatever is
-    already in the collection. So the scenario is unchanged, but the
-    trigger is now a REST call rather than a restart, and the whole test
-    runs through the public API.
-
-    The precondition -- a document row with no chunks -- is still made
-    the same way: bind an unreachable embedder so the best-effort
-    embed-on-write hook fails, then repair it.
+    An unreachable embedder makes the embed-on-write hook fail, leaving a row with no chunks; then it is repaired.
     """
     cfg = _embedder_cfg()
 
-    # 1) Write while the embedder is unreachable -> row persists, no chunks.
     bad_eid = await _make_real_embedder(
         authed_client, unique_suffix, url="http://127.0.0.1:9/v1"
     )
@@ -453,10 +369,8 @@ async def test_reenabling_search_backfills_missing_vectors(
         "glucose and oxygen inside chloroplasts.",
     )
 
-    # Confirm no chunks exist yet. With pgvector the collection may not even be
-    # registered in the store (it is created lazily on first successful write),
-    # which the indexed_documents route surfaces as a 400 "has not been
-    # created"; either way means "no vectors". Treat both as the precondition.
+    # No chunks yet. pgvector creates the collection on the first successful write, so a 400 not-created also means
+    # none.
     r = await authed_client.get(
         f"/v1/collections/{cid}/indexed_documents", params={"document_id": did}
     )
@@ -466,7 +380,6 @@ async def test_reenabling_search_backfills_missing_vectors(
         assert r.status_code == 400, r.text
         assert "has not been created" in r.text or "not registered" in r.text, r.text
 
-    # 2) Repair the embedder: point it at the real LM Studio endpoint.
     rr = await authed_client.put(
         f"/v1/embedding_providers/{bad_eid}",
         json={
@@ -479,9 +392,7 @@ async def test_reenabling_search_backfills_missing_vectors(
     )
     assert rr.status_code in (200, 201), rr.text
 
-    # 3) Re-run the lifecycle: enabling search backfills the collection.
-    #    The config is unchanged; it is the pass over existing documents
-    #    that matters, and it now has a reachable embedder.
+    # Re-running the lifecycle with an unchanged config backfills the collection.
     enabled = await authed_client.put(
         f"/v1/collections/{cid}/search",
         json={
@@ -490,17 +401,15 @@ async def test_reenabling_search_backfills_missing_vectors(
         },
     )
     assert enabled.status_code in (200, 201, 202), enabled.text
-    # A backfill that failed reports itself rather than leaving the
-    # collection looking ready, so read the state instead of trusting 2xx.
+    # A failed backfill reports itself, so read the state instead of trusting a 2xx.
     status = await authed_client.get(f"/v1/collections/{cid}/search")
     assert status.status_code == 200, status.text
     assert status.json()["state"] != "error", status.text
 
-    # 4) The previously-unindexed document now has chunks.
     healed = await _indexed(authed_client, cid, document_id=did)
     assert healed["total"] > 0, healed
 
-    # 5) Idempotent: a second pass leaves our document indexed and findable.
+    # A second pass is idempotent.
     again = await authed_client.put(
         f"/v1/collections/{cid}/search",
         json={

@@ -1,14 +1,7 @@
-"""End-to-end: a write-only secret resolves into a run and comes back as its placeholder (task 1.3).
+"""A write-only secret resolves into a run and comes back as its placeholder.
 
-A secret created through REST is named in the command of the ``workspace__exec`` a scripted agent runs in a local
-workspace session. The platform resolves ``${secret:NAME}`` in the dispatched arguments, so the value reaches the
-shell; what the run reports is the placeholder, not the value: the transcript keeps what the model wrote (the
-placeholder in the tool call) and the exec's output comes back with the value written back to the placeholder. No
-transcript record holds the plaintext. The REST read back confirms the served shape: the mask and the fingerprint,
-never the value, and the resolution moved the row's ``last_used_at``.
-
-Deterministic: the scripted mock LLM (rules) is the model, the backend is local, and the only tool the agent ever
-calls is the workspace-injected ``workspace__exec``.
+A scripted agent's ``workspace__exec`` command names ``${secret:NAME}``. The shell gets the value, but the transcript
+and the exec output hold only the placeholder, and REST serves the mask and fingerprint.
 """
 
 from __future__ import annotations
@@ -40,7 +33,7 @@ async def test_a_secret_resolves_into_the_run_and_comes_back_as_the_placeholder(
     agent: dict | None = None
     wid: str | None = None
     try:
-        # 1. The secret through REST: sealed on the write, served as the mask and the fingerprint.
+        # A secret made over REST is sealed on write and served as the mask and fingerprint.
         r = await authed_client.post(
             "/v1/secrets",
             json={"name": name, "description": "secrets journey", "value": value},
@@ -50,7 +43,7 @@ async def test_a_secret_resolves_into_the_run_and_comes_back_as_the_placeholder(
         assert row["value"] == "***" and row["fingerprint"] == fingerprint_of(value), row
         secret_id = row["id"]
 
-        # 2. The scripted agent: its only tool call is the exec whose command names the secret.
+        # The agent's only call is the exec that names the secret.
         agent = await make_scripted_agent(
             authed_client, registry, base_url,
             suffix=f"sec-{suffix}",
@@ -65,7 +58,6 @@ async def test_a_secret_resolves_into_the_run_and_comes_back_as_the_placeholder(
             ],
         )
 
-        # 3. A local workspace, one session.
         wid = await make_local_workspace(authed_client, suffix=f"sec-{suffix}", root=tmp_path)
         sid = await start_agent_session(
             authed_client, workspace_id=wid, agent_id=agent["agent_id"],
@@ -74,11 +66,8 @@ async def test_a_secret_resolves_into_the_run_and_comes_back_as_the_placeholder(
         final = await wait_completed(authed_client, sid, timeout_s=90.0)
         assert final.get("session_state") == "parked", f"the session did not complete cleanly: {final}"
 
-        # 4. The transcript: the exec's tool RESULT carries the placeholder (the echoed
-        #    value written back to it) and is not an error - the call the model wrote also
-        #    carries the placeholder, so checking the blob alone cannot tell a failed
-        #    resolution (whose placeholder came back as a forbidden tool error) from a
-        #    successful one. The plaintext never is in the blob.
+        # The exec result must carry the placeholder and not be an error: a failed resolution also shows the
+        # placeholder.
         log = await authed_client.get(f"/v1/sessions/{sid}/messages", params={"limit": 500})
         assert log.status_code == 200, log.text
         items = log.json()["items"]
@@ -96,8 +85,7 @@ async def test_a_secret_resolves_into_the_run_and_comes_back_as_the_placeholder(
             "the placeholder did not resolve; the exec's result is a refusal"
         )
 
-        # 5. The REST read back: the served shape is the mask and the fingerprint, and the
-        #    resolution moved the stamp.
+        # The read serves the mask and fingerprint, and the resolution moved ``last_used_at``.
         r = await authed_client.get(f"/v1/secrets/{secret_id}")
         assert r.status_code == 200, r.text
         row = r.json()

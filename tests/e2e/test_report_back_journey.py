@@ -1,15 +1,6 @@
-"""CI-owned journey (report-back design 3.2): a session started with ``report_back`` reports to its parent when it ends.
-
-Modeled on ``test_base_prompt_journey.py``: scripted mock-LLM agents, the real
-engine path, no DB injection. The scripted Primer starts a ``report_back``
-autonomous child from inside its own turn and ends that turn; the person's
-message to the parent is answered while the child still runs (the parent stays
-free); the child ends, and the parent runs a turn whose input holds the report
-naming the child's end reason.
-
-Auto-ignored unless ``PRIMER_RUN_E2E=1`` (the e2e conftest); CI runs it against
-the bringup server.
-"""
+"""CI-owned journey: a session started with ``report_back`` reports to its parent when it ends. The scripted Primer
+starts an autonomous child inside its own turn and ends it; the parent stays free to answer a person while the child
+runs, then runs a turn whose input is the report naming the child's end reason. No DB injection."""
 
 from __future__ import annotations
 

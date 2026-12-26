@@ -1,7 +1,7 @@
-"""The primer agent plans a request, creates a workspace, launches its sessions and reports their state.
+"""The primer agent plans a request inline, creates a workspace, launches sessions and reports their state.
 
-Only model answers are scripted. The agent plans inline (its turn's final answer is the plan), then a second
-steer builds what the plan named. Gates and session state are read from the running server, never set up.
+Only the model is scripted: a moderate steer plans, a build steer executes. Gates and session state are read from
+the running server.
 """
 
 from __future__ import annotations
@@ -25,10 +25,8 @@ def _results(registry, model: str) -> dict:
             continue
         for message in request.get("messages", []):
             if message.get("role") == "tool":
-                # The seeded primer agent ships with soft compaction, so every message it
-                # sends - tool results included - opens with its rendered anchor ("[#n] ");
-                # drop it so the envelope parses (the reader is model-agnostic, so an
-                # unanchored agent's content passes through unchanged).
+                # The primer agent's soft compaction prefixes each message with its anchor ("[#n] "): drop it so the
+                # envelope parses. An unanchored message passes unchanged.
                 content = strip_anchor(message.get("content", ""))
                 try:
                     out[message["tool_call_id"]] = json.loads(content)
@@ -84,15 +82,11 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
         AfterTool("mod_running_read", emit_text=surveyed),
         step("mod_parked_read", "mod_running_read", "workspaces", "find_sessions", {"state": "running", "limit": 20}),
         step("mod_workspaces", "mod_parked_read", "workspaces", "find_sessions", {"state": "parked", "limit": 20}),
-        # The runbook's own limit (20): the primer agent's read stays inside the
-        # 50 KiB tool-result envelope even in a busy environment, and the
-        # just-created target workspace is newest-first within that window.
+        # The runbook's limit: stays within the 50 KiB result envelope and the new workspace is newest-first in it.
         step("mod_status_wiki", "mod_workspaces", "workspaces", "list_workspaces", {"limit": 20, "order_by": ["created_at:desc"]}),
         Rule(when_last_user_contains=survey, emit_tool="system__wiki_read",
              emit_args={"path": "runbooks/workspace-status"}, emit_tool_call_id="mod_status_wiki"),
-        # Build steer (the plan was delivered on the moderate steer, inline):
-        # execute what the plan named, starting from the create_workspace
-        # describe (the meta-dispatch the plan's step 1 needs to see).
+        # Build steer: execute the plan, starting with the create_workspace describe.
         AfterTool("mod_launched", emit_text=moderated),
         step("mod_running_session", "mod_launched", "workspaces", "list_workspace_sessions", {"workspace_id": target, "limit": 20}),
         step("mod_parked_session", "mod_running_session", "workspaces", "create_workspace_session", {
@@ -109,8 +103,7 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
              emit_args={"tool": "system__describe_tool",
                         "arguments": {"toolset_id": "workspaces", "tool_name": "create_workspace"}},
              emit_tool_call_id="mod_gate"),
-        # Moderate steer: the moderator plans INLINE (no planner agent). It
-        # reads its runbook, then delivers the plan as its own final answer.
+        # Moderate steer: read the runbook, then plan as the final answer (no planner agent).
         AfterTool("mod_moderator_wiki", emit_text=plan),
         Rule(when_last_user_contains=moderate, emit_tool="system__wiki_read",
              emit_args={"path": "runbooks/moderate-a-request"}, emit_tool_call_id="mod_moderator_wiki"),
@@ -127,12 +120,8 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
     })
     assert response.status_code in (200, 201), response.text
     for role, model in models.items():
-        # The seeded primer agent ships with soft compaction at 0.8: this journey's tool
-        # results would cross 80% of 32000, where the runtime appends its note as the last
-        # user message. Answers to tool results therefore key on the preceding tool call
-        # id alone (see AfterTool) and never require the steer to be last, so the note
-        # can sit there; only a steer's first call keeps the steer match.
-        # The worker roles are API-created agents without soft compaction.
+        # The primer agent compacts softly at 0.8, so its note can be the last user message. Answers to tool results key
+        # on the preceding call id alone (AfterTool); only a steer's first call matches the steer.
         response = await client.post("/v1/model_profiles", json={
             "id": profiles[role], "description": "Moderator journey profile", "provider_id": provider,
             "model_name": model, "context_length": 64000 if role == "primer" else 32000,
@@ -153,10 +142,7 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
             assert response.status_code == 200, response.text
             originals[agent_id] = response.json()
         primer_prompt = "\n".join(originals["primer"]["system_prompt"])
-        # the manager part (moderating and bookkeeping) is the
-        # guarded prime-workspace section; the journey exercises it from the
-        # prime workspace, so the guard and its text are present in the raw
-        # prompt (spec 5's primer prompt names the behavior, not the runbooks)
+        # Moderating is the guarded prime-workspace section, so its text is in the raw prompt here.
         assert "workspace_is_prime" in primer_prompt
         assert "manage the other workspaces" in primer_prompt
         for agent_id, row in originals.items():
@@ -174,8 +160,7 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
         primer_sid = response.json()["id"]
         response = await client.post(f"/v1/workspaces/{origin}/sessions/{primer_sid}/steer", json={"instruction": moderate})
         assert response.status_code in (200, 201, 202), response.text
-        # The moderator plans inline: the plan is its own final answer, in
-        # this session's transcript (no planner agent, no sub-agent result).
+        # The plan is this session's own final answer.
         await _wait_text(client, primer_sid, plan)
         response = await client.post(f"/v1/workspaces/{origin}/sessions/{primer_sid}/steer", json={"instruction": build})
         assert response.status_code in (200, 201, 202), response.text
@@ -188,7 +173,7 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
         launched = {item["binding"]["agent_id"] for item in results["mod_launched"]["items"]}
         assert launched == {parked_agent, running_agent}
 
-        # Reread persisted rows independently of the primer agent's context.
+        # Reread from storage, not from the agent's context.
         deadline = asyncio.get_running_loop().time() + 60
         while asyncio.get_running_loop().time() < deadline:
             response = await client.get("/v1/sessions", params={"workspace_id": target, "limit": 20})

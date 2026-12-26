@@ -1,9 +1,8 @@
-"""The draft tests of embedding and cross-encoder providers and the Hugging Face Hub check against a live server (revamp plan 02, tasks 3 and 4).
-
-The live server has no Hugging Face Hub it may reach (and no test may reach the real one), so the Hub arm is held here to what needs no network: a name that is not a model
-id is answered without a request. The OpenAI-compatible arm runs against a stub on localhost, the way the speech journey does. What each answer of the Hub means is pinned with
-``respx`` in ``tests/common/test_hf_hub.py``, ``tests/api/test_hf_hub_route.py`` and ``tests/api/test_model_provider_draft_tests.py``, which drive the real app.
-"""
+"""The draft tests of embedding and cross-encoder providers and the Hugging Face Hub check, on a live server. No test
+may reach the real Hub, so here it gets only a name that is not a model id (answered without a request); the
+OpenAI-compatible arm uses a localhost stub. What each Hub answer means is pinned with ``respx`` in
+``tests/common/test_hf_hub.py``, ``tests/api/test_hf_hub_route.py`` and
+``tests/api/test_model_provider_draft_tests.py``."""
 
 from __future__ import annotations
 

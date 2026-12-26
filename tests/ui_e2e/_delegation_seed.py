@@ -1,20 +1,7 @@
-"""A session transcript with a REAL delegated run, built by the same code that writes one.
-
-Not hand-built dicts: the parent's records come from ``translate_stream_event`` (the persistence layer's own translation, which
-writes the scoped call id in ``payload.id`` and the raw provider id in ``payload.raw_id``), the delegated records from the real
-``DelegationRecorder`` (which stamps ``delegated``, ``delegate_tool_call_id`` and the run ids). The hand-built shape the console's
-nesting was first tested with (``payload.tool_call_id``) is exactly how it never worked on real records.
-
-The shape: a parent ``system__invoke_agent`` call (raw id ``call_0``) -> a child run (R1) that says something, makes its OWN call
-reusing the raw id ``call_0`` (providers that synthesise ids restart the numbering every stream), and finishes -> a grandchild run
-(R2, delegated to by the child's call, reusing ``call_0`` again) that says something. The parent then answers.
-
-The subagent's own tool RESULTS are here too: ``run_agent_turn`` yields the ``_ExecutorToolResult`` of a subagent's call, ``run_subagent`` feeds it to the
-recorder, and ``translate_stream_event`` writes it as a ``tool_result`` stamped ``delegated`` with the run's ids (and the scoped call id the run's OWN coalescing state
-numbered, which restarts per run: a child's call and its parent's are both ``x:tool:1:1``). A reader that pairs a call with its result by the scoped id alone pairs
-a nested call with its PARENT's result; the run is part of the key. The result's output is the tool's own text, so a failed ``invoke_agent`` quotes the stream error
-(``primer/toolset/system.py``: ``subagent 'x' LLM stream failed: <message>``).
-"""
+"""A session transcript with a real delegated run, written by the code that writes one: hand-built dicts would not show
+how nesting works on real records. ``system__invoke_agent`` (raw id ``call_0``) -> run R1, which calls again reusing
+``call_0`` -> run R2 (``call_0`` again). Scoped call ids also restart per run (a child's and its parent's are both
+``x:tool:1:1``), so a call pairs with its result only by run and scoped id."""
 
 from __future__ import annotations
 
@@ -36,14 +23,14 @@ CHILD_BEFORE = "child run: looking into it"
 GRANDCHILD = "grandchild run: found the answer"
 CHILD_AFTER = "child run: wrapping up"
 PARENT_FINAL = "parent turn: all done"
-# ``build(failures=True)``: the grandchild run fails for good (a fatal Error, as most providers end a failed stream), and the parent makes a SECOND call whose run
-# ends the way the only producer of a non-fatal Error (the OpenResponses stream) ends it: the agent loop holds the Error, yields the Done first and the Error last,
-# then raises, so the call is answered with an ERROR result and the delegated scope never gets a fatal record of its own.
+# ``build(failures=True)``: the grandchild fails for good (a fatal Error), and a second call's run ends like the
+# OpenResponses stream, the only source of a non-fatal Error: Done first, Error last, then raise. That call gets an
+# ERROR result, and its run gets no fatal record.
 GRANDCHILD_FAILURE = "grandchild run: the model fell over"
 FAILED_TEXT = "flaky helper: working on it"
 CHILD_NOTICE = "flaky helper: provider hiccup"
 
-# What a failed ``invoke_agent`` answers (``_err`` in primer/toolset/_helpers.py: a ``{type, message}`` JSON text), quoting the subagent's stream error.
+# What a failed ``invoke_agent`` answers: ``{type, message}`` JSON quoting the stream error.
 def failed_invoke_output(agent: str, message: str) -> str:
     return json.dumps({"type": "provider-error", "message": f"subagent {agent!r} LLM stream failed: {message}"})
 
@@ -66,7 +53,7 @@ class Seeded:
 
 
 class _Writer:
-    """What ``DelegationRecorder`` appends to: the same ordered log the parent turn's records go into."""
+    """The log ``DelegationRecorder`` appends to, shared with the parent's records."""
 
     def __init__(self) -> None:
         self.records: list[SessionMessageRecord] = []
@@ -88,11 +75,8 @@ def _as_list(result) -> list[SessionMessageRecord]:
 
 
 def _run_to_completion(coro):
-    """Run ``coro`` to completion, from a thread that may already have a running event loop.
-
-    A Playwright test body runs inside pytest-playwright's loop, where ``asyncio.run`` raises (the journey's first CI run died
-    on exactly that); a unit test or a plain script has no loop and can use it directly. With one running, the coroutine goes to
-    a worker thread, which has none, and the caller waits for the result.
+    """Run ``coro`` even from a thread with a running loop (a Playwright test body has one, where ``asyncio.run``
+    raises): in that case a worker thread runs it.
     """
     try:
         asyncio.get_running_loop()
@@ -103,14 +87,14 @@ def _run_to_completion(coro):
 
 
 def build(failures: bool = False) -> Seeded:
-    """The seeded session; with ``failures`` the grandchild run ends in a fatal Error and a second call's run ends the way the OpenResponses stream does."""
+    """The seeded session; with ``failures`` also a fatal grandchild and a non-fatal second run."""
     writer = _Writer()
     parent_state = _CoalesceState()
 
     def parent(event) -> list[int]:
         return [writer.add(r) for r in _as_list(translate_stream_event(event, parent_state, turn_no=1))]
 
-    placeholder = datetime(2026, 10, 6, tzinfo=timezone.utc)  # overwritten by ``add``, which numbers and times the log
+    placeholder = datetime(2026, 10, 6, tzinfo=timezone.utc)  # ``add`` overwrites these
     writer.add(SessionMessageRecord(seq=1, kind=SessionMessageKind.USER_INPUT, payload={"text": USER_TEXT}, created_at=placeholder))
     parent(ToolCallStart(id="call_0", name="system__invoke_agent", index=0))
     (parent_call_seq,) = parent(ToolCallEnd(id="call_0", arguments={"agent_id": "helper", "prompt": "do it"}, index=0))
@@ -127,14 +111,13 @@ def build(failures: bool = False) -> Seeded:
         await recorder.on_event(ToolCallEnd(id="call_0", arguments={"agent_id": "grand"}, index=0), **child)
         child_call_seq = len(writer.records)
         if failures:
-            # No text before the failure, to keep this seed's rows as the journeys count them. The recorder keeps a coalescing buffer PER RUN and a fatal Error flushes the run's
-            # buffered text ahead of its ERROR record, so a subagent that streamed a partial answer and then failed would show that text in its own block; the recorder's
-            # own tests (tests/session/test_delegation_recorder_failed_run.py, tests/agent/test_failed_subagent_keeps_its_text.py) cover it, no journey draws it.
+            # No text before the failure, so the rows stay as the journeys count them; a partial answer before a failed
+            # run is covered by tests/session/test_delegation_recorder_failed_run.py.
             await recorder.on_event(Error(message=GRANDCHILD_FAILURE, code="server_error", fatal=True), **grandchild)
         else:
             await recorder.on_event(TextDelta(index=0, text=GRANDCHILD), **grandchild)
             await recorder.on_event(Done(stop_reason="stop", raw_reason="stop"), **grandchild)
-        # The child's call to the grandchild is answered, and the recorder writes that result as the CHILD run's own (error when the run failed).
+        # Recorded as the CHILD run's own result (an error when the run failed).
         child_output = failed_invoke_output("grand", GRANDCHILD_FAILURE) if failures else json.dumps({"output": GRANDCHILD})
         await recorder.on_event(ExtendedEvent(extended=_ExecutorToolResult(call_id="call_0", output=child_output, error=failures)), **child)
         await recorder.on_event(TextDelta(index=0, text=CHILD_AFTER), **child)
@@ -156,7 +139,7 @@ def build(failures: bool = False) -> Seeded:
         async def flaky() -> None:
             run = {"delegate_tool_call_id": "call_1", "delegate_run_id": RUN_FLAKY, "delegate_parent_run_id": None, "delegate_depth": 1}
             await recorder.on_event(TextDelta(index=0, text=FAILED_TEXT), **run)
-            # The real loop's order for [Error(fatal=False), Done(error)]: the Done first, the held Error last, then it raises.
+            # The real order for [Error(fatal=False), Done(error)]: Done, then the held Error, then raise.
             await recorder.on_event(Done(stop_reason="error", raw_reason="failed"), **run)
             await recorder.on_event(Error(message=CHILD_NOTICE, code="provider_warning", fatal=False), **run)
 
@@ -182,15 +165,12 @@ HELPER_AFTER = "helper: grand failed, did it myself"
 
 
 def build_nested_notice(helper_calls_something_first: bool = False) -> Seeded:
-    """A GRANDCHILD run that ends the way the OpenResponses stream ends it (the Done first, the held non-fatal Error last, then the loop raises).
+    """A grandchild that ends like the OpenResponses stream (Done, the held non-fatal Error, raise).
 
-    parent turn -> a ``system__invoke_agent`` call (raw id ``call_0``) -> the helper run (R1), which calls ``system__invoke_agent`` again (raw id ``call_0`` again, as a
-    provider that numbers per stream does) -> the grand run (R2): text, ``Done(error)``, the notice. The helper's call is answered with an ERROR result that quotes the
-    notice (written by the recorder, as the helper's own), the helper says its piece, and the parent's call is answered with an OK result: a PARENT result that shares
-    its scoped id with the helper's call. With ``helper_calls_something_first`` the helper makes a successful ``workspace__read_file`` call before, so its failing
-    call is its SECOND (scoped id ``x:tool:1:2``, which no parent id shares): a reader that pairs by id alone finds no result for it and calls the notice "continuing".
-
-    ``Seeded.child_call_seq`` is the helper's call to grand (the call that FAILED), ``delegated_notice_seq`` grand's notice, ``parent_call_seq`` the parent's call.
+    Parent -> ``invoke_agent`` (``call_0``) -> R1, which calls it again (``call_0``) -> R2. R1's call gets an ERROR
+    result quoting the notice; the parent's gets OK and shares its scoped id with R1's call. With
+    ``helper_calls_something_first``, R1 reads a file first, so its failing call's scoped id (``x:tool:1:2``) is in no
+    parent. ``child_call_seq``: R1's failed call; ``delegated_notice_seq``: R2's notice; ``parent_call_seq``: parent's.
     """
     writer = _Writer()
     parent_state = _CoalesceState()
@@ -249,13 +229,11 @@ class SeededFanout:
 
 
 def build_fanout() -> SeededFanout:
-    """Two concurrent fan-out siblings of a graph (nodes ``A`` and ``B``) that each delegate to a helper under the SAME raw call id ``call_0``.
+    """Two fan-out nodes, ``A`` and ``B``, each delegating under the same raw id ``call_0``.
 
-    Providers that synthesise call ids restart the numbering every stream, so both nodes' ``invoke_agent`` calls are ``call_0``. Each call row is written before the records of its
-    OWN run (the loop waits for the drainer to write a node's calls before it runs a tool), but nothing orders it against the OTHER node: the nodes run at once, so here both calls come
-    first and the two runs' records interleave, which is the order that makes the raw id ambiguous. Every run also makes a call of its own (``call_0`` again) and gets its result. The
-    records come from ``translate_stream_event`` (the parent's call rows and results carry their node) and the real ``DelegationRecorder`` (the delegated records carry
-    ``delegate_node_id``, the node that delegated).
+    Each call row is written before its own run's records, but the nodes run at once: here both calls come first and
+    the runs interleave, which makes the raw id ambiguous. Each run also makes its own ``call_0`` call and gets its
+    result. Parent rows carry the node; delegated records carry ``delegate_node_id``.
     """
     writer = _Writer()
     parent_state = _CoalesceState()

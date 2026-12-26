@@ -1,34 +1,9 @@
-"""E2E: the S5 vision loop, end to end against a live server.
+"""The build loop end to end: a missing capability is built by a delegated session and then invoked.
 
-Rescripted for the primer-only roster (the builder specialist was retired
-by the removal): the user asks for a capability that does not exist;
-primer consults the system collection, delegates the construction to a
-session of ITSELF seeded with the `runbooks/build-platform-objects`
-runbook (`base_runbook`), the session's `create_agent` call - reached
-through `system__call_tool` - trips the seeded approval gate and parks
-the build session, the gate is approved, the session reports what it
-built, and primer finally invokes the freshly created agent and reports
-its output.
-
-The call_tool -> crud__create_agent leg pins the same gate semantics as
-before: the meta-dispatch resolves the INNER tool's shipped approval
-policy and parks the session that made the call - now the build session,
-not primer's own session.
-
-Core-kit topology: the seeded primer carries the core kit
-(`system__call_tool` plus the wiki, ask, and inform tools) plus its extra
-grants, so no capability is reached by a direct grant: the index
-consult, the delegation and the construction all go through
-`system__call_tool` meta-dispatch. The seeded primer is one agent row,
-so primer's own roles share one scripted model; the rules disambiguate by
-the request's last user message (each session is driven by its own
-instruction text) and, for the operator's chain, by the preceding call id.
-
-Only model responses are scripted. The shared e2e server runs wiki-less,
-so this journey uses the house pattern for an e2e that needs wiki pages
-(a private server as in `tests/_support/runbook_instance.py`): a
-disposable server on its own port and SQLite, whose boot-time wiki build
-is a prepared tree carrying the real runbook page.
+Primer consults the system collection and hands the runbook to a session of itself, whose gated create_agent (through
+call_tool) parks it; the gate is approved and Primer invokes the new agent. One agent row means one scripted model, so
+rules key on the last user message and the preceding call id. A private server builds the real runbook page, as the
+shared one has no wiki.
 """
 from __future__ import annotations
 
@@ -97,12 +72,7 @@ def prepare_wiki(root: Path) -> Path:
 async def _wait_for(client: httpx.AsyncClient, session_id: str, needle: str, timeout_s: float = 120.0) -> dict:
     """Poll the transcript for ``needle``, approving any gate that parks.
 
-    The build session's gated create_agent - reached through call_tool,
-    which resolves the inner tool's policy - parks the BUILD session;
-    there is one session id to watch and one to approve on.
-
-    A gate is answered once: the poller keeps the gates it answered
-    (``tool_call_id`` with ``gate_id``) and skips one served again.
+    The build session is the one that parks. A gate is answered once: the poller remembers it.
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_s
@@ -122,10 +92,7 @@ async def _wait_for(client: httpx.AsyncClient, session_id: str, needle: str, tim
             approvals += 1
         log = await client.get(f"/v1/sessions/{session_id}/messages", params={"limit": 500})
         if log.status_code == 200:
-            # The needle must appear in the session's own generated records: the build
-            # report's needle (the BUILT-<suffix> word) is also inside the session's
-            # initial instruction, so a user_input match returned before turn 1's tool
-            # call had been logged and the shape assertions raced the run (primer#1124).
+            # Match only the session's own records: its instruction holds the needle too and would return early.
             generated = [item for item in log.json()["items"] if item.get("kind") != "user_input"]
             if needle in json.dumps(generated):
                 return {"log": log.json(), "approvals": approvals}
@@ -155,12 +122,8 @@ async def test_primer_delegates_construction_and_invokes_the_result(
     )
     steer2 = f"The build reported {built}: invoke what it made and report its answer."
 
-    # ----- The scripts. One model for the seeded primer's roles; -------
-    # FIRST-MATCH-WINS. Primer is not directly granted create_workspace
-    # _session or the unified search, so every leg runs through the
-    # meta-tool, as the core kit dictates. Post-tool answers key on the
-    # preceding tool call id alone (the soft-compaction note may sit as
-    # the last user message); first-call rules keep the steer match.
+    # First match wins. Primer is not granted create_workspace_session or search, so each leg goes through call_tool.
+    # Post-tool rules key on the call id, since a soft-compaction note may be the last user message.
     registry.register(op_model, [
         # Operator, steer 2 turn 2: the new agent has answered.
         AfterTool("c_invoke", emit_text=f"done {marker}"),
@@ -198,9 +161,7 @@ async def test_primer_delegates_construction_and_invokes_the_result(
         # Build child, turn 2: its create_agent was approved and ran;
         # report what was built.
         AfterTool("c_build", emit_text=built),
-        # Build child, turn 1: construct through the meta-tool. The inner
-        # crud__create_agent carries the shipped approval policy, so this
-        # call parks the BUILD session for approval.
+        # Build child, turn 1: the inner create_agent carries the approval policy, so this parks the build session.
         Rule(when_last_user_contains=build_brief, when_tool_result=False,
              emit_tool="system__call_tool",
              emit_args={
@@ -226,8 +187,7 @@ async def test_primer_delegates_construction_and_invokes_the_result(
             config = isolated_config(tmp_path, unused_tcp_port)
             config["default_workspace_template"] = template_id
             (tmp_path / "config.json").write_text(json.dumps(config))
-            # Child-only environment: no inherited database/auth/wiki
-            # overrides, no changes to the parent process's configuration.
+            # No inherited database, auth or wiki settings in the child.
             env = {key: value for key, value in os.environ.items() if not key.startswith("PRIMER_")}
             env.update(PRIMER_WIKI_DIR=str(wiki))
             process = subprocess.Popen(
@@ -281,12 +241,10 @@ async def test_primer_delegates_construction_and_invokes_the_result(
                     response = await client.post(f"/v1/{plural}", json=body)
                     assert response.status_code in (200, 201), response.text
 
-                # ----- Seed the world, then repoint the seeded primer ---
                 seeded = await client.post("/v1/setup/seed")
                 assert seeded.status_code == 200, seeded.text
 
-                # A known-id workspace the scripted creates can name
-                # (the script is static; a dynamic default id is not).
+                # A known workspace id the static script can name.
                 response = await client.post(
                     "/v1/workspaces", json={"id": target, "template_id": template_id},
                 )
@@ -306,10 +264,8 @@ async def test_primer_delegates_construction_and_invokes_the_result(
                         f"(got {gone.status_code}: {gone.text})"
                     )
 
-                # No tool is gated by default; the park this journey proves
-                # (the build session's create_agent tripping the gate) is
-                # put on first. No restore: the server is this journey's
-                # own disposable SQLite instance, torn down in the finally.
+                # No tool is gated by default, so gate create_agent. This server is the journey's own, so nothing is
+                # restored.
                 await enable_gate(client, "crud", "create_agent")
                 upd = await client.put(
                     "/v1/agents/primer",
@@ -317,7 +273,6 @@ async def test_primer_delegates_construction_and_invokes_the_result(
                 )
                 assert upd.status_code in (200, 201), upd.text
 
-                # ----- Drive the loop -----------------------------------
                 sess = await client.post(
                     f"/v1/workspaces/{target}/sessions",
                     json={"binding": {"kind": "agent", "agent_id": "primer"}},
@@ -349,7 +304,6 @@ async def test_primer_delegates_construction_and_invokes_the_result(
                 assert steer.status_code in (200, 201, 202), steer.text
                 done = await _wait_for(client, primer_sid, f"done {marker}")
 
-                # ----- The loop's shape, not just its ending ------------
                 def reached(calls: list[tuple[str, dict]], toolset: str, tool: str) -> bool:
                     return any(
                         name == "system__call_tool"

@@ -1,27 +1,9 @@
-"""E2E: concurrent workspace writers never corrupt files (write-safety).
+"""Concurrent writers never corrupt a container workspace's files, through the REST file API.
 
-Container-backed so the default runtime image (runtime-side
-Tier-A/Tier-B locks + protocol 1.2 negotiation) is exercised end to end
-through the real REST file surface.
-
-Scope note: this module drives everything through the reachable REST API
-(``PUT /files``, ``GET /files/read``, ``POST /diagnostic``). It does not
-attempt to prove exec write-intent scenarios such as per-workdir exec
-serialization or ``access=read`` parallelism, because the ``/diagnostic``
-endpoint is intentionally read-only: it whitelists only
-``{echo, pwd, whoami, uname, ls}``, hard-codes ``workdir=/workspace``, and
-has no ``access`` parameter. Those write-intent behaviors are exercised at
-the tool layer (agent sessions / MCP ``call_tool``), which is out of scope
-for a focused REST e2e, and are instead proven by unit tests: per-workdir
-exec serialization in ``tests/runtime/test_exec_task.py``,
-lock-parity for the sandbox backend in
-``tests/workspace/sandbox/test_fake_lock_parity.py``, and the
-local backend's write-lock behavior in ``tests/workspace/test_local.py``.
-What IS reachable and meaningful here, and what this module
-proves instead, is that concurrent writers hitting the real container
-runtime through the file API never produce a torn or interleaved file
-(atomicity + Tier-A locking) and that writes to independent paths are not
-needlessly serialized against each other.
+Writers of one path leave one writer's whole body, and writers of different paths do not block each other. Exec
+write intent is out of reach here (``/diagnostic`` is read-only) and is unit-tested:
+``tests/runtime/test_exec_task.py``, ``tests/workspace/sandbox/test_fake_lock_parity.py``,
+``tests/workspace/test_local.py``.
 """
 from __future__ import annotations
 
@@ -35,7 +17,7 @@ from primer.model.workspace import DOCKER_RUNTIME_IMAGE
 
 
 async def _docker_available() -> bool:
-    """Return True if Docker daemon is reachable."""
+    """True if the Docker daemon answers."""
     try:
         import aiodocker as _aiodocker
         docker = _aiodocker.Docker()
@@ -47,7 +29,7 @@ async def _docker_available() -> bool:
 
 
 async def _runtime_image_present() -> bool:
-    """Return True if the default runtime image exists locally."""
+    """True if the default runtime image is here."""
     try:
         import aiodocker as _aiodocker
         docker = _aiodocker.Docker()
@@ -58,7 +40,7 @@ async def _runtime_image_present() -> bool:
         return False
 
 
-# Run checks once at collection time (synchronously via asyncio.run).
+# Probed once, at collection.
 try:
     _DOCKER_AVAILABLE = asyncio.run(_docker_available())
     _IMAGE_PRESENT = asyncio.run(_runtime_image_present())
@@ -84,11 +66,7 @@ _K = 8
 
 @pytest_asyncio.fixture
 async def container_ws(client, unique_suffix):
-    """Provision a CONTAINER workspace on the :1.1 image; yield its id.
-
-    Mirrors tests/e2e/test_smk_workspaces.py::_make_container_workspace.
-    Teardown deletes the workspace, template, and provider.
-    """
+    """A container workspace; torn down with its template and provider."""
     wp = f"wp-wsafe-{unique_suffix}"
     tpl = f"tpl-wsafe-{unique_suffix}"
     rp = await client.post("/v1/workspace_providers", json={
@@ -139,13 +117,8 @@ async def _read(client, wid, path):
 
 @pytest.mark.asyncio
 async def test_concurrent_same_path_writes_well_formed(container_ws, client):
-    # K concurrent writers race on the SAME path, each with a large, distinct
-    # body. After all settle, the file must contain exactly one writer's full
-    # payload, never a torn/interleaved mix. This is an end-to-end ATOMICITY
-    # proof through the REAL container runtime: it shows the write path lands
-    # whole payloads (temp file + os.replace), not that the Tier-A lock is
-    # held. os.replace is atomic on its own, so this would still pass with
-    # hold_write removed; Tier-A serialization itself is unit-covered
+    # K writers race on one path with distinct large bodies; the file must hold exactly one whole body. This shows
+    # whole-payload writes (temp file and os.replace), not that the lock is held: the lock is unit-tested
     # (runtime/tests/test_locks.py, tests/workspace/test_locks_local.py).
     bodies = [chr(ord("A") + i) * 100_000 for i in range(_K)]
     d = await client.post(f"/v1/workspaces/{container_ws}/files/dir", params={"path": "d"})
@@ -158,9 +131,7 @@ async def test_concurrent_same_path_writes_well_formed(container_ws, client):
 
 @pytest.mark.asyncio
 async def test_concurrent_different_path_writes_all_succeed(container_ws, client):
-    # K concurrent writers hit K DIFFERENT paths. Every path must read back
-    # its own full body: proves independent-path writes are not
-    # over-serialized and do not deadlock or clobber each other.
+    # K writers on K paths: each reads back whole, with no deadlock or clobbering.
     d = await client.post(f"/v1/workspaces/{container_ws}/files/dir", params={"path": "d2"})
     assert d.status_code == 204, d.text
     paths = [f"d2/f{i}.txt" for i in range(_K)]
@@ -174,8 +145,7 @@ async def test_concurrent_different_path_writes_all_succeed(container_ws, client
 
 @pytest.mark.asyncio
 async def test_diagnostic_liveness(container_ws, client):
-    # Light sanity check that the real container runtime is serving, via the
-    # one exec surface the REST API actually exposes (whitelisted, read-only).
+    # The runtime answers through the one exec surface REST has.
     r = await client.post(f"/v1/workspaces/{container_ws}/diagnostic",
                           json={"command": "ls", "timeout_seconds": 10})
     assert r.status_code in (200, 201), r.text

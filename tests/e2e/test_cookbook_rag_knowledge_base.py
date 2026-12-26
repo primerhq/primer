@@ -1,31 +1,7 @@
-"""Cookbook recipe #7 regression: RAG knowledge base + Q&A.
+"""A RAG knowledge base: documents index on PUT, and a scripted agent searches the collection and cites the path.
 
-A user collection holds a handful of path-addressed documents (a printer guide,
-a password-reset guide). A real embedder (LM Studio, OpenAI-flavoured) +
-pgvector SSP index the bodies on PUT. A scripted Q&A agent then calls
-``system__search_collection`` for the user's question and answers grounded in
-the top hit, citing the source path.
-
-Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/rag-knowledge-base.md
-
-Asserts (the recipe's verified outcome):
-  * semantic search matches "how do I add a printer" to printer.md even without
-    exact keyword overlap -- the printer doc is the TOP hit (and a password
-    query likewise returns the password doc), asserted from the live search
-    tool result; and
-  * the agent's final answer references the CORRECT source path (printer.md),
-    grounding on what it found.
-
-The PUT-by-path route mints an autogen ``document-<hex>`` id; the source PATH
-the recipe cites travels on the hit's ``meta.path`` (the document path
-defaults to the path), so source assertions key on that, not ``document_id``.
-
-The embedding model is real and non-deterministic, so the assertion is on
-SEMANTIC relevance + the cited source PATH, not exact answer wording.
-
-The Q&A agent's behaviour is scripted (deterministic mock LLM) so the
-search_collection call + the grounded final text are emitted every run; the
-embedder, the indexer, and the vector search are REAL.
+The embedder and pgvector are real, so assert on relevance and the source path, not on wording. PUT by path mints an
+opaque document id, so rank assertions key on the hit's ``meta.path``.
 """
 from __future__ import annotations
 
@@ -50,12 +26,9 @@ from tests._support.e2e_bodies import embedder_cfg as _embedder_cfg
 pytestmark = [pytest.mark.asyncio, requires("embedder", "pgvector")]
 
 
-# --- Real-provider config (LM Studio embedder + pgvector SSP) --------------
 _PGVECTOR_DSN = _pgvector_dsn_cfg()
 
-# The KB docs. Each is path-addressed; the printer doc deliberately avoids the
-# words in the test query ("add a printer") so the match is SEMANTIC, not
-# keyword.
+# The printer doc avoids the query's words (add a printer), so the match is semantic.
 _PRINTER_PATH = "printer.md"
 _PASSWORD_PATH = "password.md"
 _DOCS = {
@@ -71,7 +44,6 @@ _DOCS = {
     ),
 }
 
-# The question whose only relevant doc is the printer guide.
 _PRINTER_QUERY = "how do I add a printer in the office"
 
 
@@ -110,12 +82,7 @@ async def _search_with_retry(
     client: httpx.AsyncClient, cid: str, query: str, *,
     top_k: int = 3, attempts: int = 12, delay_s: float = 1.0,
 ) -> list[dict]:
-    """POST the collection search, retrying until hits land.
-
-    PUT-by-path indexes the body within the request, but the embed call is a
-    real remote round-trip, so allow a few retries for the vector to become
-    queryable before failing (the recipe documents embedding lag).
-    """
+    """Retry until hits land: the embed call is a real remote round trip."""
     last: list[dict] = []
     for _ in range(attempts):
         r = await client.post(
@@ -143,7 +110,6 @@ async def test_qa_agent_cites_source(
         eid = await _make_embedder(authed_client, sfx)
         sid_ssp = await _make_ssp(authed_client, sfx)
 
-        # --- Create the KB collection bound to (embedder, SSP) -----------
         cfg = _embedder_cfg()
         r = await authed_client.post("/v1/collections", json={
             "id": cid,
@@ -152,17 +118,13 @@ async def test_qa_agent_cites_source(
         assert r.status_code in (200, 201), r.text
         cleanup.append(f"/v1/collections/{cid}")
 
-        # Search on BEFORE the docs land, so each one indexes as it is
-        # written. S2 moved this binding off the create body, where it
-        # was being dropped: the collection came out grep-only and the
-        # relevance assertions below had nothing to match against.
+        # Turn search on before the documents land, so each indexes as it is written.
         r = await authed_client.put(f"/v1/collections/{cid}/search", json={
             "embedder": {"provider_id": eid, "model": cfg["model"]},
             "vector_store_provider_id": sid_ssp,
         })
         assert r.status_code in (200, 201, 202), r.text
 
-        # --- Ingest the docs path-addressed (the recipe's PUT?path= path) -
         for path, content in _DOCS.items():
             r = await authed_client.put(
                 f"/v1/collections/{cid}/documents",
@@ -171,10 +133,7 @@ async def test_qa_agent_cites_source(
             )
             assert r.status_code in (200, 201), r.text
 
-        # --- Semantic relevance, asserted directly on the live search ----
-        # "add a printer" -> printer.md on top, even without keyword overlap.
-        # The source path lives on the hit's meta.path (the autogen
-        # document_id is opaque), so rank assertions key on that.
+        # Add a printer puts printer.md on top without sharing its words.
         def _src(hit: dict) -> str:
             return str(hit.get("meta", {}).get("path", ""))
 
@@ -186,17 +145,14 @@ async def test_qa_agent_cites_source(
         assert top_src == _PRINTER_PATH, (
             f"printer query did not rank printer.md first: {[_src(h) for h in printer_hits]}"
         )
-        # The sibling password query likewise returns the password doc on top
-        # (proves the index discriminates, not just returns the only doc).
+        # The password query puts the password doc on top, so the index discriminates.
         pw_hits = await _search_with_retry(
             authed_client, cid, "I forgot my login and need to reset it")
         assert pw_hits and _src(pw_hits[0]) == _PASSWORD_PATH, (
             f"password query did not rank password.md first: {[_src(h) for h in pw_hits]}"
         )
 
-        # --- The scripted Q&A agent grounds on the top hit + cites it ----
-        # Rule 1 (no tool result): search the KB for the question.
-        # Rule 2 (search result came back): answer citing the source path.
+        # The scripted agent searches, then answers citing the path.
         scenario = f"scripted:rag-{sfx}"
         grounded_answer = (
             "Open System Settings, choose Printers, click Add and select "
@@ -228,30 +184,22 @@ async def test_qa_agent_cites_source(
         final = await wait_completed(authed_client, run, timeout_s=120)
         assert final.get("session_state") == "parked", final
 
-        # The session's on-disk message log is the source of truth for the
-        # full turn record (the turn_log endpoint carries event metadata only,
-        # not message text). The local backend roots the workspace at
-        # <provider_root>/<wid> and the agent executor commits the transcript
-        # under .state/sessions/<sid>/messages.jsonl.
+        # The transcript file holds the message text; the turn log has only metadata.
         msgs_file = tmp_path / wid / ".state" / "sessions" / run / "messages.jsonl"
         assert msgs_file.exists(), f"session messages.jsonl missing at {msgs_file}"
         transcript = msgs_file.read_text(encoding="utf-8")
 
-        # The agent SAW the live search result, and that result carried the
-        # correct source doc -- this is what makes the grounding real, not
-        # scripted. A tool-role message holds the verbatim search output.
+        # A tool-role message holds the search output the agent saw, so the citation is grounded.
         assert '"role":"tool"' in transcript or '"role": "tool"' in transcript, (
             f"agent never received a tool result: {transcript!r}"
         )
         assert "system__search_collection" in transcript, (
             "agent did not call search_collection"
         )
-        # The search hit surfaced the correct source path in its meta.
         assert "path" in transcript and _PRINTER_PATH in transcript, (
             f"search_collection did not surface {_PRINTER_PATH} to the agent: {transcript!r}"
         )
 
-        # The FINAL assistant message grounds on that hit and cites the source.
         last_assistant = ""
         for line in transcript.splitlines():
             line = line.strip()

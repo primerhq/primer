@@ -1,34 +1,7 @@
-"""Cookbook recipe #5 regression: omnichannel support desk (KB Q&A core).
+"""The support desk recipe without the channel: two scripted agents search one knowledge base and cite what they find.
 
-This pins the AUTOMATABLE core of the support-desk recipe: a knowledge-base
-collection plus a front-line support agent that calls
-``system__search_collection`` and answers grounded in the hit, citing the
-source. A second agent covers the escalation/specialist leg -- a billing
-specialist answering independently from the same KB.
-
-Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/support-desk.md
-
-NOT automated here (human-driven, verified MANUALLY, not CI-automatable): the
-LIVE channel-inbound path -- a user posting in a Slack/Discord/Telegram thread,
-the channel trigger mapping that thread to a session bound to the front-line
-agent, and the binding switch that hands the workstream to the specialist. That
-path needs a real platform thread, so the inbound turn cannot be synthesised in
-a hermetic test; the recipe's live Discord round-trip is the manual coverage for
-it. This module exercises the KB-grounding and the independent-specialist
-behaviour that the channel transport sits on top of.
-
-This module survived the removal of the chat surface unchanged in substance: it
-always drove SESSIONS, never chats, and only its prose described the transport
-that went away.
-
-Asserts (the recipe's verified outcome, minus the channel transport):
-  * the front-line agent searches the KB and answers grounded on the
-    password-reset doc, citing its source path; and
-  * the billing specialist independently searches the same KB and answers
-    grounded on the billing/refund doc, citing its source.
-
-Agent behaviour is scripted (deterministic mock LLM); the embedder, the
-indexer, and the vector search are REAL.
+A front-line agent answers from the password document and a billing specialist from the refund document. The live Slack,
+Discord or Telegram path is checked by hand. The embedder and the search are real.
 """
 from __future__ import annotations
 
@@ -55,8 +28,7 @@ pytestmark = [pytest.mark.asyncio, requires("embedder", "pgvector")]
 
 _PGVECTOR_DSN = _pgvector_dsn_cfg()
 
-# Two support docs. The queries deliberately avoid exact keyword overlap so
-# the match is semantic.
+# The queries share no keywords with the documents, so the match is semantic.
 _PASSWORD_PATH = "password.md"
 _BILLING_PATH = "billing.md"
 _DOCS = {
@@ -187,9 +159,7 @@ async def _seed_kb(authed_client, sfx) -> tuple[str, str, str]:
         "description": "Support knowledge base.",
     })
     assert r.status_code in (200, 201), r.text
-    # Search on BEFORE the docs land, so each one indexes as it is
-    # written. S2 moved this binding off the create body, where it was
-    # being dropped, leaving the KB grep-only.
+    # Turn search on before the documents land, so each indexes as it is written.
     r = await authed_client.put(f"/v1/collections/{cid}/search", json={
         "embedder": {"provider_id": eid, "model": cfg["model"]},
         "vector_store_provider_id": ssp_id,
@@ -209,11 +179,7 @@ async def _seed_kb(authed_client, sfx) -> tuple[str, str, str]:
 async def test_kb_qa_agent_answers_grounded(
     authed_client, mock_llm, unique_suffix, tmp_path,
 ):
-    """Front-line support agent: search the KB, answer grounded, cite source.
-
-    This is the front-line leg a channel trigger would drive in production.
-    The inbound transport itself (the platform thread and the binding switch)
-    is human-verified and not automated here (see module docstring)."""
+    """The front-line agent searches the knowledge base and answers from it, citing the path."""
     registry, base_url = mock_llm
     sfx = unique_suffix
     cleanup: list[str] = []
@@ -221,8 +187,7 @@ async def test_kb_qa_agent_answers_grounded(
         cid, eid, ssp_id = await _seed_kb(authed_client, sfx)
         cleanup.append(f"/v1/collections/{cid}")
 
-        # The password query must rank the password doc on top -- proves the
-        # KB grounding the agent relies on is real.
+        # The password query ranks the password document on top.
         hits = await _search_with_retry(authed_client, cid, _PASSWORD_QUERY)
         assert hits, "real semantic search returned no hits for the KB"
         top_src = str(hits[0].get("meta", {}).get("document_name", ""))
@@ -258,14 +223,7 @@ async def test_kb_qa_agent_answers_grounded(
 async def test_specialist_agent_answers_independently(
     authed_client, mock_llm, unique_suffix, tmp_path,
 ):
-    """Escalation leg: a billing specialist independently searches the SAME KB
-    and answers from the billing doc, citing it.
-
-    The recipe's handoff is a binding switch: the session keeps its history
-    and the newly bound agent answers afresh. The switch itself is exercised
-    by the session-model suite; what matters here is the behaviour that makes
-    the handoff useful, the specialist's own KB-grounded answer over the same
-    knowledge base."""
+    """The billing specialist searches the same knowledge base and answers from the billing document."""
     registry, base_url = mock_llm
     sfx = unique_suffix
     cleanup: list[str] = []
@@ -273,7 +231,6 @@ async def test_specialist_agent_answers_independently(
         cid, eid, ssp_id = await _seed_kb(authed_client, sfx)
         cleanup.append(f"/v1/collections/{cid}")
 
-        # The refund query must rank the billing doc on top.
         hits = await _search_with_retry(authed_client, cid, _REFUND_QUERY)
         assert hits, "real semantic search returned no hits for the KB"
         top_src = str(hits[0].get("meta", {}).get("document_name", ""))

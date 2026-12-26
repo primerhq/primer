@@ -1,14 +1,8 @@
-"""Journey: a long session's log rotates into segments and every way of reading it agrees (segmented session log, design sections 5 and 7).
+"""A long session's log rotates into segments, and the messages route, the SSE tap, usage and turn timelines agree.
 
-The e2e server runs with ``worker.session_log_segment_bytes`` small (``scripts/e2e/bringup.sh``), so a session of big answers crosses the threshold several times. A real
-server over HTTP and the real OpenChatLLM client against a scripted mock that answers each turn with ~24 KB of text.
-
-1. Ten messages are driven, the first by the session's own instructions and the rest by steers; two steers are sent back to back, around a rotation, and under
-   mid-turn delivery they land in ONE turn: turn 8 runs a slow tool round, steer 9 rides in on it, and turn 8's post-tool round answers both 08 and 09.
-2. The workspace holds more than one ``messages*.jsonl`` segment (the raw file view of the state directory, an admin's).
-3. The messages route returns every record once and in seq order; each steer and each answer appears exactly once; the SSE tap saw the same records, none twice.
-4. The session row's usage and a turn's timeline equal what the same functions give over the segment files joined in order (what a single file would hold). Every answer
-   compacts the history, so the usage fold starts over at a marker by design: the invariant is agreement with the single-file fold, not one turn per input.
+The e2e bringup makes segments small, and each scripted answer is about 24 KB. Two steers sent back to back around a
+rotation land in one turn, through a slow tool round. Every answer compacts the history, so usage is compared with a
+single-file fold of the joined segments, not one turn per input.
 """
 
 from __future__ import annotations
@@ -31,7 +25,7 @@ from tests._support.e2e_sessions import follow_tap as _follow_tap
 TURNS = 10  # ten messages (turn-00..turn-09), ten answers, NINE turns: the back-to-back pair shares turn 8
 _FILLER = " ".join(["segment"] * 4000)          # ~28 KB: with the log's own records a turn is ~60 KB, past a 64 KiB threshold every turn or two
 _ANSWER_WAIT_S = 45.0
-#: Turn 8's slow tool round: the window steer 9 rides in on (the exec tool is the workspace-injected one).
+#: The slow tool round that steer 9 rides in on.
 _SLOW_CALL = "long-session-slow-call"
 _SLOW_TOOL_S = 8
 
@@ -89,12 +83,10 @@ def _scenario_calls(registry, scenario: str) -> list[dict]:
 
 
 async def _wait_for_turn_request(registry, scenario: str, needle: str, calls_before: int, timeout_s: float = 60.0) -> None:
-    """Wait until a NEW scenario request carries ``needle`` among its user messages.
+    """Wait until a new request carries ``needle`` in any user message.
 
-    That request is the turn's first model call: its round's take_steers has already run (the loop takes the queue
-    before hydrating the prompt), so a steer sent now cannot reach that round - it lands mid-turn and the next
-    boundary delivers it. Searching every user message, not the last, keeps the signal honest when the runtime has
-    appended a soft-compaction note (the soft-note trap).
+    That is the turn's first call, after it took its steers, so a later steer lands mid-turn. Any message, not the last,
+    since a soft-compaction note can be appended.
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_s
@@ -115,8 +107,7 @@ async def test_a_long_session_rotates_and_every_reader_agrees(client: httpx.Asyn
         client, registry, base_url, suffix=unique_suffix, scenario=scenario,
         context_length=11_000,  # the 8,192 default's budget (4,096) sat under the ~4,370-token fixed part, so every turn skipped as fixed_over_budget
         rules=[
-            # turns 0 to 7 answer on their own message; turn 8's first round runs the slow tool the back-to-back
-            # steer rides in on; turn 8's post-tool round keys on the call id (the soft-note trap) and answers both.
+            # Turn 8's first round runs the slow tool; its post-tool round keys on the call id and answers 8 and 9.
             *[Rule(when_last_user_contains=f"turn-{n:02d}", emit_text=_answer(n)) for n in range(8)],
             Rule(
                 when_last_user_contains="turn-08",
@@ -139,10 +130,8 @@ async def test_a_long_session_rotates_and_every_reader_agrees(client: httpx.Asyn
         await _wait_for_answer(client, session_id, 0)
         await wait_completed(client, session_id)
 
-        # turns 1 to 7 one at a time, then 8 and 9 back to back around the rotation: the second message lands while
-        # the first turn is still being written. Turn 8's slow tool round makes that deterministic - steer 9 goes in
-        # only once turn 8's first model call is in flight (its round's take_steers has run), so 9 rides in on the
-        # tool round and the boundary delivers it into the post-tool round that answers both.
+        # Turns 1 to 7 go one at a time. Then 9 is sent only once turn 8's first model call is in flight, so it arrives
+        # in the tool round and is answered with 8.
         for n in range(1, 8):
             await _steer(client, workspace_id, session_id, f"turn-{n:02d} please")
             await _wait_for_answer(client, session_id, n)
@@ -160,8 +149,7 @@ async def test_a_long_session_rotates_and_every_reader_agrees(client: httpx.Asyn
         records = await _records(client, session_id)
         seqs = record_seqs(records)
         assert seqs == sorted(seqs) and len(seqs) == len(set(seqs)), "every record once, in seq order, across the segments"
-        # the route serves the shapes (see tests/_support/session_records.py): each WAKE steer is one user_input record, the mid-turn steer is one
-        # steer record and never a user_input, each answer one assistant Message line (turn 8's carries both 08 and 09)
+        # A wake steer is a user_input record, the mid-turn steer a steer record and never a user_input.
         assert sorted(user_inputs(records)) == sorted(["turn-00 begin", *(f"turn-{n:02d} please" for n in range(1, TURNS - 1))]), f"each wake steer exactly once: {user_inputs(records)}"
         steers = [r for r in records if r.get("kind") == "steer"]
         assert [r["payload"]["text"] for r in steers] == ["turn-09 please"], f"the mid-turn steer is not exactly one steer record: {[r.get('kind') for r in records]}"
@@ -173,8 +161,7 @@ async def test_a_long_session_rotates_and_every_reader_agrees(client: httpx.Asyn
         def _tapped() -> list[int]:
             return [f["seq"] for f in frames if f.get("session_id") == session_id and isinstance(f.get("seq"), int)]
 
-        # Every 28 KB answer compacts the history, so the log holds compaction markers; the tap never surfaces them (primer/tap/reader.py _parse_record skips
-        # COMPACTION_MARKER by design: an internal history-management record, not activity). This is the only record kind compared out.
+        # The tap never surfaces compaction markers, the only record kind left out of the comparison.
         kind_of = {r["seq"]: r["kind"] for r in records if isinstance(r.get("seq"), int)}
         assert "compaction_marker" in kind_of.values(), f"no compaction happened: {sorted(set(kind_of.values()))} (the journey covers compaction under rotation)"
         shown = {s for s, k in kind_of.items() if k != "compaction_marker"}
@@ -191,8 +178,8 @@ async def test_a_long_session_rotates_and_every_reader_agrees(client: httpx.Asyn
             f"tap delivered (seq: class) {class_of}; route kinds {kind_of}"
         )
 
-        # usage and the timelines are what a single-file read of the same log gives: the segment files joined in order, folded by the same functions. NOT
-        # "one turn per input": every answer compacts the history and a usage fold starts over at a compaction marker by design (primer/session/usage.py).
+        # Usage and timelines equal a single-file read of the joined segments; a compaction marker restarts the usage
+        # fold.
         lines, turn_lines = await _joined_lines(client, workspace_id, session_id)
         want = usage_frame(session_usage(lines))
         for _ in range(40):

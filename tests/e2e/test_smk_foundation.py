@@ -1,7 +1,6 @@
-"""SMK foundation tests: health, auth, tokens, errors, bug capture.
+"""Foundation smoke tests: health, auth, tokens, errors and bug capture.
 
-FND-02 (fresh-bootstrap seeding) and FND-08 (restart persistence) need a
-bootstrap-on / bringup server; they skip on the hermetic sqlite server.
+Bootstrap seeding and restart persistence need the bringup server and skip on the hermetic SQLite one.
 """
 from __future__ import annotations
 
@@ -100,7 +99,7 @@ async def test_persistence_survives_restart(authed_client, base_url, unique_suff
         pytest.skip("restart persistence requires the bringup-managed server")
     aid = f"persist-{unique_suffix}"
     pid = f"p-persist-{unique_suffix}"
-    # The agent must name a STORED profile (the create is refused otherwise, A-09), so a provider that serves one model gives it one.
+    # A create needs a stored profile; a provider that serves one model gives one.
     seeded = await seed_llm_provider(
         authed_client,
         {

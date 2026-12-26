@@ -1,14 +1,7 @@
-"""E2E: ``system__describe_tool`` through a real agent session.
+"""``system__describe_tool`` through a real agent session, read from the requests the scripted model got.
 
-An agent that carries only ``describe_tool`` is driven by the scripted mock LLM to describe two tools in one turn, and the tool results the model is handed
-(read back from the mock's captured requests) are the contract:
-
-* a built-in toolset's tool, with a policy an operator just created on it: the answer names the policy (the LIVE gate, read from the resolver the gates use,
-  after the operator's ``/invalidate``) and says to send the call through ``call_tool``;
-* a session file tool: a direct call by scoped id, because ``call_tool`` cannot reach the tools of a session.
-
-Unit coverage: ``tests/toolset/test_describe_tool.py`` and ``tests/toolset/test_tool_catalog.py``. This journey pins the wiring only: the tool is registered on
-the live server, a session dispatches it, and the document reaches the model.
+A built-in tool with a new approval policy is described with the live gate and a pointer to ``call_tool``; a session
+file tool is described for a direct call by scoped id, since ``call_tool`` cannot reach it.
 """
 from __future__ import annotations
 
@@ -51,7 +44,7 @@ async def test_describe_tool_reports_the_live_gate_and_the_right_door(authed_cli
     )
     assert made.status_code == 201, made.text
     try:
-        # The resolver caches verdicts in-process; invalidate so the new policy is the one the running server answers with.
+        # The resolver caches verdicts in process, so invalidate for the new policy to count.
         invalidated = await authed_client.post("/v1/tool_approval_policies/invalidate")
         assert invalidated.status_code == 202, invalidated.text
         sid = await start_agent_session(authed_client, workspace_id=wid, agent_id=agent["agent_id"])
@@ -72,6 +65,6 @@ async def test_describe_tool_reports_the_live_gate_and_the_right_door(authed_cli
     assert gated["reference"] == "reference/tools/misc/uuid_v4"
 
     assert direct["scoped_id"] == "workspace__read" and direct["required_role"] == "user" and direct["needs_workspace"] is True
-    # the echo is the registry doc's FIRST example (describe_tool's contract), which the tool docs carry as a windowed read
+    # The echo is the registry doc's first example.
     assert direct["call"] == {"via": "direct", "example": {"name": "workspace__read", "arguments": {"path": "src/main.py", "offset": 0, "limit": 5}}}
     assert set(direct) == set(gated), "both answers have the same keys"

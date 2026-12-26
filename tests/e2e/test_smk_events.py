@@ -1,12 +1,4 @@
-"""SMK event-driven tests: trigger CRUD + delayed/scheduled config.
-
-ask_user park/respond (EVT-01/02), schema rejection and yield cancel
- are covered by the existing injection-based journeys, which are tagged
-with their SMK ids in place (driving the park via a live agent is
-non-deterministic). Trigger *firing* + subscription kinds + catchup +
-parallelism (EVT-08/09/10/12) and the ask_user timeout depend on the
-scheduler/worker timing and remain to be wired against the distributed lane.
-"""
+"""Event smoke tests: trigger CRUD with delayed and scheduled config."""
 from __future__ import annotations
 
 import pytest

@@ -1,23 +1,7 @@
-"""Cookbook recipe #8 regression: fan-out code review.
+"""Cookbook "fan-out code review": a tee sends the code to two reviewer agents and a ``fan_in`` joins them.
 
-A graph fans the same code out to two scripted reviewer agents (bugs, style)
-via a ``fan_out`` (tee) node, then a ``fan_in`` aggregator concatenates both
-findings into a single report.
-
-Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/fanout-code-review.md
-
-Asserts (the recipe's verified outcome):
-  * the graph ends ``completed``,
-  * both reviewer node instances ran in the SAME superstep (identical
-    ``last_run_iteration`` in the on-disk graph state), and
-  * the aggregated fan_in report is non-empty and carries both reviewers'
-    distinctive findings.
-
-A tee node's output is a one-element LIST, so the fan_in template reads
-``{{ nodes.review_bugs[0].text }}`` (NOT ``.text``) -- the recipe's headline
-quirk, pinned here by using the list-indexed accessor.
-
-Uses the scripted mock LLM (deterministic Rules), not a real model.
+The graph completes, both reviewers run in the SAME superstep and the report carries both findings. A tee node's
+output is a list, so the template reads ``{{ nodes.review_bugs[0].text }}``. Scripted mock model.
 """
 from __future__ import annotations
 
@@ -44,11 +28,7 @@ _STYLE_FINDING = "return the result directly and add a docstring"
 
 
 def _read_graph_state(tmp_path: Path, wid: str, sid: str) -> dict:
-    """Read the on-disk graph state.json for a local-workspace graph run.
-
-    The local backend roots the workspace at ``<provider_root>/<wid>`` and the
-    graph executor commits state under ``.state/graphs/<sid>/state.json``.
-    """
+    """The graph run's ``.state/graphs/<sid>/state.json`` under the local workspace root."""
     state_file = (
         tmp_path / wid / ".state" / "graphs" / sid / "state.json"
     )
@@ -62,7 +42,7 @@ async def test_parallel_reviewers_aggregate(
 ):
     registry, base_url = mock_llm
 
-    # Two scripted reviewer agents, each emitting one distinctive finding.
+    # Two reviewers, one finding each.
     bugs = await make_scripted_agent(
         authed_client, registry, base_url, suffix=f"b{unique_suffix}",
         scenario=f"scripted:rev-bugs-{unique_suffix}",
@@ -98,7 +78,7 @@ async def test_parallel_reviewers_aggregate(
             "input_template": "Review this code for STYLE only:\n{{ initial_input.code }}",
         },
         {
-            # Tee output is a LIST: index [0] to read each target's text.
+            # Tee output is a list: index [0].
             "kind": "fan_in", "id": "combine",
             "aggregate_template": (
                 "## Bugs\n{{ nodes.review_bugs[0].text }}\n\n"
@@ -127,13 +107,11 @@ async def test_parallel_reviewers_aggregate(
     final = await wait_terminal(authed_client, sid, timeout_s=90)
     assert final.get("status") == "ended", final
 
-    # The graph completed (not failed / max_iterations).
+    # The graph completed.
     state = _read_graph_state(tmp_path, wid, sid)
     assert state["ended_reason"] == "completed", state
 
-    # Both reviewer instances ran, and ran in the SAME superstep -- a tee
-    # dispatches all targets in one iteration, so their last_run_iteration
-    # must match.
+    # A tee dispatches all targets in one iteration, so both ran in the same superstep.
     nodestates = state["node_states"]
     assert nodestates["review_bugs"]["status"] == "ended", nodestates
     assert nodestates["review_style"]["status"] == "ended", nodestates
@@ -144,7 +122,7 @@ async def test_parallel_reviewers_aggregate(
         f"style@{style_iter}"
     )
 
-    # Each reviewer made an LLM pass (its node turn_log is retrievable + non-empty).
+    # Each reviewer made a model call.
     for node_id in ("review_bugs", "review_style"):
         tl = await authed_client.get(
             f"/v1/graphs/{gid}/runs/{sid}/nodes/{node_id}/turn_log"
@@ -152,12 +130,8 @@ async def test_parallel_reviewers_aggregate(
         assert tl.status_code == 200, tl.text
         assert tl.json()["items"], f"no turns logged for {node_id}: {tl.text}"
 
-    # The aggregated fan_in report is non-empty and carries BOTH findings.
-    # The end node's rendered output is committed as the graph session's final
-    # assistant message under .state/sessions/<sid>/messages.jsonl. That the
-    # graph reached this point at all (ended_reason=completed, above) is itself
-    # proof the list-indexed tee accessor rendered -- the wrong `.text`
-    # accessor would have ended the run with ended_reason=template_error.
+    # The end node's output is the session's last assistant message, with both findings. Completing at all shows the
+    # list accessor rendered: ``.text`` would end with template_error.
     session_msgs = (
         tmp_path / wid / ".state" / "sessions" / sid / "messages.jsonl"
     )

@@ -1,48 +1,7 @@
-"""Cookbook recipe #14 regression: Describe-to-Deploy App Builder.
-
-An ``app-builder`` agent provisions a whole mini-app from one request, using
-the INTERNAL CRUD toolsets (the surface BEYOND ``create_agent`` that the
-meta-agent recipe already covers): it creates a collection, seeds a document,
-creates a summarizer agent, creates a digest graph, and creates a scheduled
-trigger plus a ``graph_fresh_session`` subscription. The recipe then fires the
-trigger once to prove the assembled app actually RUNS.
-
-Recipe (removed from the site in 1.0): primerhq/primerhq.github.io@495824f, docs_source/cookbook/app-builder.md
-
-This closes the internal CRUD coverage gap beyond ``system__create_agent``:
-
-  * ``system__create_collection`` + ``system__put_document`` -- a real,
-    searchable knowledge base built through agent tools;
-  * ``system__create_agent`` -- the summarizer (already proven by recipe #3,
-    re-exercised here as one leg of an assembly);
-  * ``system__create_graph`` -- a runnable begin -> agent -> end graph;
-  * ``trigger__create`` + ``trigger__create_subscription`` -- a scheduled
-    trigger with a ``graph_fresh_session`` subscription pointing at the graph
-    (all three trigger tools are callable agent tools registered by the
-    always-on ``trigger`` toolset);
-  * ``trigger__fire_now`` -- fire the assembled app once.
-
-The builder agent's tool sequence is SCRIPTED with the deterministic mock LLM
-(one CRUD call per turn, sequenced on the previous tool result); the CRUD
-platform paths -- validation, persistence, indexing, dispatch -- are REAL. The
-test proves every entity the agent created PERSISTED (via REST GET), the seeded
-document is SEARCHABLE, and the fired graph session ran to terminal
-``completed`` with an on-disk transcript (the assembled app is runnable, not
-just defined).
-
-CRUD-tool sequencing trap: rule matching is FIRST-match-wins and every
-``create_*`` result echoes the whole entity (a ``put_document`` result still
-carries the ``collection_id``), so rules are ordered LATEST-FIRST and keyed on
-a token UNIQUE to the immediately-preceding step's result (``"embedder"`` ->
-``"document-`` -> ``"system_prompt"`` -> ``"nodes"``). Otherwise an earlier
-rule re-matches a later result and the agent loops forever on one tool.
-
-Internal semantic search is gated on an embedder + pgvector, so the test is
-``@requires("embedder", "pgvector")``.
-
-Run with:
-    PRIMER_RUN_E2E=1 uv run pytest tests/e2e/test_cookbook_app_builder.py -n0 -q
-"""
+"""Cookbook "App Builder": from one request an agent makes a collection, a document, an agent, a graph and a trigger
+with the internal CRUD tools and fires it; all must persist, be searchable and run. Mock-scripted: the first matching
+rule wins and each create result echoes the whole entity, so rules are ordered latest-first and keyed on a token unique
+to the previous step's result (``"embedder"``, ``"document-``, ``"system_prompt"``, ``"nodes"``), or one tool loops."""
 from __future__ import annotations
 
 import json
@@ -87,7 +46,7 @@ _DOC_BODY = (
 
 
 def _builder_tool_calls(transcript: str) -> list[str]:
-    """Return the ordered list of tool names the builder agent called."""
+    """The tool names the builder called, in order."""
     names: list[str] = []
     for line in transcript.splitlines():
         line = line.strip()
@@ -97,9 +56,7 @@ def _builder_tool_calls(transcript: str) -> list[str]:
             obj = json.loads(line)
         except json.JSONDecodeError:
             continue
-        # On-disk transcript records tool_call as a top-level event
-        # ({"kind": "tool_call", "payload": {"name": ...}}) and/or as an
-        # assistant message part; cover both shapes.
+        # A tool_call is a top-level record and/or an assistant message part.
         if obj.get("kind") == "tool_call":
             payload = obj.get("payload") or {}
             name = payload.get("name") or payload.get("tool_name")
@@ -130,11 +87,8 @@ async def test_app_builder_provisions_and_runs_mini_app(
     trigger_slug = f"nightly-digest-{sfx}"
     ssp_id = f"ssp-{sfx}"
     emb_id = f"emb-{sfx}"
-    # The summarizer agent the builder creates runs inside the fired graph; it
-    # gets its OWN scripted scenario + provider (distinct from the builder's),
-    # so its turn emits a plain digest line rather than re-matching a builder
-    # CRUD rule. The provider is pre-created here; the builder only references
-    # it by id when it calls create_agent.
+    # The summarizer gets its own scenario and provider, so its turn never matches a builder rule. The provider
+    # is created here; the builder references it by id.
     digest_scenario = f"scripted:digest-{sfx}"
     digest_provider_id = f"p-digest-{sfx}"
     digest_line = "Digest: generic collections shipped; channel media live; release staged."
@@ -144,8 +98,7 @@ async def test_app_builder_provisions_and_runs_mini_app(
     trigger_id: str | None = None
     restores: list = []
     try:
-        # No write is gated by default; the three parks this journey proves are put on first and restored
-        # in the cleanup below.
+        # No write is gated by default: enable the three gates this journey parks on; restored in cleanup.
         restores = [
             await enable_gate(authed_client, toolset_id, tool_name)
             for toolset_id, tool_name in (
@@ -154,7 +107,7 @@ async def test_app_builder_provisions_and_runs_mini_app(
                 ("trigger", "create"),
             )
         ]
-        # --- Embedder + SSP so the built collection is real + searchable. ---
+        # An embedder and an SSP, so the built collection is searchable.
         r = await authed_client.post("/v1/ssp", json={"id": ssp_id, **_SSP})
         assert r.status_code in (201, 409), r.text
         cleanup.append(f"/v1/ssp/{ssp_id}")
@@ -164,8 +117,7 @@ async def test_app_builder_provisions_and_runs_mini_app(
         assert r.status_code in (201, 409), r.text
         cleanup.append(f"/v1/embedding_providers/{emb_id}")
 
-        # The digest LLM provider the summarizer agent (created by the builder)
-        # will reference. Points at the mock; lists only the digest scenario.
+        # The summarizer's provider: the mock, listing only the digest scenario.
         r = await seed_llm_provider(authed_client, {
                 "id": digest_provider_id,
                 "provider": "openchat",
@@ -177,7 +129,7 @@ async def test_app_builder_provisions_and_runs_mini_app(
         assert r.status_code in (200, 201, 409), r.text
         cleanup.append(f"/v1/llm_providers/{digest_provider_id}")
 
-        # The runnable graph the builder will create: begin -> summarizer -> end.
+        # The graph the builder will create: begin -> summarizer -> end.
         graph_body = {
             "id": graph_id,
             "description": "Summarize today's news into a one-line digest.",
@@ -197,9 +149,7 @@ async def test_app_builder_provisions_and_runs_mini_app(
             ],
         }
 
-        # --- The scripted app-builder: one CRUD call per turn. Rules are
-        # ordered LATEST-FIRST, keyed on a token unique to the previous
-        # step's result (see module docstring on the sequencing trap). ---
+        # One CRUD call per turn, rules latest-first (see the module docstring).
         builder_tools = [
             "system__create_collection", "system__put_document",
             "system__create_agent", "system__create_graph",
@@ -207,7 +157,7 @@ async def test_app_builder_provisions_and_runs_mini_app(
             "trigger__fire_now",
         ]
         rules = [
-            # after create_graph (result has "nodes") -> create the trigger
+            # after create_graph -> the trigger
             Rule(
                 when_last_tool_result_contains='"nodes"',
                 emit_tool="trigger__create",
@@ -219,14 +169,14 @@ async def test_app_builder_provisions_and_runs_mini_app(
                 },
                 emit_tool_call_id="c5",
             ),
-            # after create_agent (result has "system_prompt") -> create graph
+            # after create_agent -> the graph
             Rule(
                 when_last_tool_result_contains='"system_prompt"',
                 emit_tool="system__create_graph",
                 emit_args={"entity": graph_body},
                 emit_tool_call_id="c4",
             ),
-            # after put_document (id is 'document-...') -> create the agent
+            # after put_document -> the agent
             Rule(
                 when_last_tool_result_contains='"document-',
                 emit_tool="system__create_agent",
@@ -239,8 +189,7 @@ async def test_app_builder_provisions_and_runs_mini_app(
                 }},
                 emit_tool_call_id="c3",
             ),
-            # after create_collection (its result echoes the entity, and
-            # the description is unique to it) -> seed a doc
+            # after create_collection (its description is unique) -> a document
             Rule(
                 when_last_tool_result_contains="News digest knowledge base",
                 emit_tool="system__put_document",
@@ -250,7 +199,7 @@ async def test_app_builder_provisions_and_runs_mini_app(
                 },
                 emit_tool_call_id="c2",
             ),
-            # turn 1: no tool result yet -> create the collection
+            # first turn -> the collection
             Rule(
                 when_tool_result=False,
                 emit_tool="system__create_collection",
@@ -260,7 +209,7 @@ async def test_app_builder_provisions_and_runs_mini_app(
                 }},
                 emit_tool_call_id="c1",
             ),
-            # after trigger create (result has the slug) -> stop
+            # after the trigger -> stop
             Rule(
                 when_last_tool_result_contains=trigger_slug,
                 emit_text="Built the digest app: collection, doc, agent, graph, trigger.",
@@ -282,7 +231,6 @@ async def test_app_builder_provisions_and_runs_mini_app(
             authed_client, suffix=f"builder-{sfx}", root=tmp_path,
         )
 
-        # --- Run the builder agent: it provisions the whole app. ---
         r = await authed_client.post(
             f"/v1/workspaces/{wid}/sessions",
             json={
@@ -297,21 +245,15 @@ async def test_app_builder_provisions_and_runs_mini_app(
         )
         assert r.status_code in (200, 201), r.text
         build_sid = r.json()["id"]
-        # A plain interactive agent session (binding.kind="agent",
-        # no autonomous override) now rests parked on a clean stop instead
-        # of ending - unlike run_sid below, which is a trigger-fired GRAPH
-        # session and stays autonomous/ends as before.
-        # system__create_agent, system__create_graph and trigger__create meet
-        # the gates the test enabled above: each parks once and
-        # is approved; the collection and document writes are not gated.
+        # An agent session rests parked on a clean stop; the trigger's graph session below ends. The agent, graph
+        # and trigger creates each park once and are approved; collection and document writes are not gated.
         build_final, approvals = await wait_completed_approving(authed_client, build_sid, timeout_s=120)
         assert build_final.get("session_state") == "parked", (
             f"the builder agent did not finish provisioning the app: {build_final}"
         )
         assert approvals == 3, f"expected the agent, graph and trigger writes to park once each, approved {approvals}"
 
-        # The builder called each distinct CRUD tool exactly in the assembly
-        # order (no infinite single-tool loop -- the sequencing guard).
+        # Each CRUD tool once, in order: no single-tool loop.
         build_msgs = (
             tmp_path / wid / ".state" / "sessions" / build_sid / "messages.jsonl"
         )
@@ -325,7 +267,6 @@ async def test_app_builder_provisions_and_runs_mini_app(
             "trigger__create",
         ], f"builder did not call the CRUD tools in assembly order: {called}"
 
-        # --- (1) Every entity the agent created PERSISTED via REST GET. ---
         for label, url in [
             ("collection", f"/v1/collections/{coll_id}"),
             ("agent", f"/v1/agents/{summarizer_id}"),
@@ -346,14 +287,7 @@ async def test_app_builder_provisions_and_runs_mini_app(
         gt = await authed_client.get(f"/v1/triggers/{trigger_id}")
         assert gt.status_code == 200, gt.text
 
-        # --- (2) The seeded document is SEARCHABLE (real embedder + pgvector). ---
-        # The agent has no tool for binding a vector space, so search is
-        # turned on here, after the run. Enabling it indexes what is
-        # already in the collection, which is exactly the document the
-        # agent seeded. The create tool used to be handed the embedder
-        # and store inline; those keys are not on the entity any more and
-        # were being dropped, so the collection came out grep-only and
-        # this assertion had nothing to find.
+        # No agent tool binds a vector space, so search is enabled here; enabling indexes the existing document.
         r = await authed_client.put(f"/v1/collections/{coll_id}/search", json={
             "embedder": {"provider_id": emb_id, "model": _EMBED_MODEL},
             "vector_store_provider_id": ssp_id,
@@ -371,11 +305,6 @@ async def test_app_builder_provisions_and_runs_mini_app(
             f"{srch.json()}"
         )
 
-        # --- (3) The assembled app RUNS. Wire the graph_fresh_session
-        # subscription (the trigger toolset's create_subscription leg) and
-        # fire the trigger once; the fired graph session must run to terminal
-        # completed with an on-disk transcript -- proving the built app is
-        # runnable, not merely defined. ---
         rs = await authed_client.post(
             f"/v1/triggers/{trigger_id}/subscriptions",
             json={
@@ -427,14 +356,10 @@ async def test_app_builder_provisions_and_runs_mini_app(
         state = json.loads(run_state.read_text(encoding="utf-8"))
         assert state.get("ended_reason") == "completed", state
     finally:
-        # Best-effort cleanup of the entities the builder created. Deleting
-        # the trigger cascades its subscription; then the graph/agent/collection
-        # the agent provisioned; then the embedder + SSP. Cleanup is wrapped so
-        # a transient delete error never masks the test's real verdict.
+        # Best-effort cleanup (deleting the trigger drops its subscription), so a delete error cannot mask the verdict.
         import contextlib
 
-        # The gates the journey enabled go back to the shipped state (off)
-        # before anything else is torn down.
+        # Put the gates back before anything else is removed.
         for restore in reversed(restores):
             with contextlib.suppress(Exception):
                 await restore()

@@ -1,9 +1,5 @@
-"""Journey: a model that dies mid-answer leaves the half answer in the log, ahead of the error (found 2026-10-08, PR 480).
-
-A real server over HTTP and the real OpenChatLLM client against a scripted mock that streams text and then sends an in-stream error
-event. The durable log used to be ``user_input, llm_call, error, error, error``: the text the user watched stream in was gone after a
-refresh, because only a Stop or a Cancel ever flushed the coalesce buffers.
-"""
+"""Journey: a model that dies mid-answer leaves the half answer in the log, ahead of the error. A real server and the
+real OpenChatLLM client against a scripted mock that streams text and then sends an in-stream error event."""
 
 from __future__ import annotations
 

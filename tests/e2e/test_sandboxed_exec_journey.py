@@ -1,20 +1,8 @@
-"""E2E journey: local workspace commands run sandboxed unless the template is privileged.
+"""Commands in a local workspace run sandboxed unless the template is privileged.
 
-Spec 2026-12-09 sandboxed workspace exec, section 6 (the e2e bullet): in a
-workspace from a non-privileged local template, an exec of `cat` on the
-configured home's database file is refused by the platform sandbox, while a
-command the sandbox allows (git on the workspace's own .state repo) works;
-a workspace from an admin-made privileged template reads the same file,
-unwrapped, as before the sandbox existed.
-
-Deterministic: the scripted mock LLM (rules) is the model, the backend is
-local, and the only tool the agent ever calls is the workspace-injected
-`workspace__exec`. The server is the scripts/e2e/bringup.sh instance, whose
-home is pinned to tests/.e2e/home, so the database path is under the user
-home the policy denies. The e2e storage is Postgres, so the journey seeds
-the database file itself with a sentinel. The server serves no hand-written
-wiki (bringup pins the wiki dir to an empty one), so no assertion here can
-pass on wiki knowledge.
+In a normal one, ``cat`` of the server home's database file is refused and git on the workspace's own state repo works;
+a privileged template reads the same file. The bringup pins the server home to ``tests/.e2e/home``, and the scripted
+agent only calls ``workspace__exec``.
 """
 
 from __future__ import annotations
@@ -52,9 +40,7 @@ async def test_local_commands_run_sandboxed_unless_the_template_is_privileged(
     registry, mock_url = mock_llm
     suffix = unique_suffix
     sentinel = f"sbx-journey-{suffix}"
-    # Seed the configured home's database file. The e2e storage is Postgres,
-    # so the server never writes it; the home deny is what refuses the read
-    # either way, and the privileged (unwrapped) read needs it to exist.
+    # The e2e storage is Postgres, so write the database file here: the privileged read needs it to exist.
     DB_FILE.parent.mkdir(parents=True, exist_ok=True)
     DB_FILE.write_text(sentinel, encoding="utf-8")
 
@@ -67,9 +53,7 @@ async def test_local_commands_run_sandboxed_unless_the_template_is_privileged(
     agent: dict | None = None
     pagent: dict | None = None
     try:
-        # 1. The non-privileged template: cat on the home's db is refused, and a
-        #    command the sandbox allows (git on the workspace's own state repo)
-        #    still works.
+        # A normal template: the read is refused and git on the state repo works.
         wid = await make_local_workspace(authed_client, suffix=f"sbxnp-{suffix}", root=tmp_path)
         agent = await make_scripted_agent(
             authed_client, registry, mock_url,
@@ -103,8 +87,7 @@ async def test_local_commands_run_sandboxed_unless_the_template_is_privileged(
         cat_out = str(results[0].get("payload", {}).get("output", ""))
         git_out = str(results[1].get("payload", {}).get("output", ""))
 
-        # The refusal: a non-zero exit and the sandbox's denial, with none of
-        # the file's contents in the output.
+        # The command fails and none of the file's contents come out.
         assert cat_out.splitlines()[0] == "1", cat_out
         assert any(d in cat_out.lower() for d in DENIALS), cat_out
         assert sentinel not in cat_out, "the sandboxed command read the database file"
@@ -112,14 +95,13 @@ async def test_local_commands_run_sandboxed_unless_the_template_is_privileged(
         if "exit_code" in cat_meta:
             assert cat_meta["exit_code"] == 1, cat_meta
 
-        # The allowed command: git on the workspace's own state repo.
         assert git_out.splitlines()[0] == "0", git_out
         assert not any(d in git_out.lower() for d in DENIALS), git_out
         git_meta = results[1].get("payload", {}).get("metadata") or {}
         if "exit_code" in git_meta:
             assert git_meta["exit_code"] == 0, git_meta
 
-        # 2. The admin-made privileged template: the same read works, unwrapped.
+        # An admin's privileged template reads the same file, unwrapped.
         wp = f"wp-sbxp-{suffix}"
         tpl = f"tpl-sbxp-{suffix}"
         rp = await authed_client.post(
@@ -175,8 +157,6 @@ async def test_local_commands_run_sandboxed_unless_the_template_is_privileged(
         for w in (pwid, wid):
             if w is not None:
                 await authed_client.delete(f"/v1/workspaces/{w}")
-        # The non-privileged pair (ids per make_local_workspace) and the
-        # privileged pair; the agent and its provider last.
         await authed_client.delete(f"/v1/workspace_templates/tpl-sbxnp-{suffix}")
         await authed_client.delete(f"/v1/workspace_providers/wp-sbxnp-{suffix}")
         if pwid is not None:

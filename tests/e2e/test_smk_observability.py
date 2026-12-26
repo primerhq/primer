@@ -1,6 +1,6 @@
-"""SMK observability tests: metrics, health snapshot, turn logs,
-workers status. OBS-04 (OTEL export) gates on a collector; OBS-03/06 are
-asserted at the level the live REST surface exposes.
+"""Observability smoke tests: metrics, health, turn logs and worker status.
+
+OTEL export needs a collector; the rest check what the REST surface exposes.
 """
 from __future__ import annotations
 
@@ -44,10 +44,10 @@ async def test_health_snapshot_metrics(authed_client):
 
 
 async def test_ready_reports_a_live_database_round_trip(authed_client):
-    """/v1/ready against the real bringup Postgres: 200, database ok.
-    (The database-DOWN case is covered at unit level in tests/api/
-    test_health.py; killing the shared e2e Postgres mid-run would take
-    the rest of the suite with it.)"""
+    """/v1/ready against the real Postgres: 200, database ok.
+
+    Stopping the shared Postgres would break the rest of the suite, so database-down is not tested here.
+    """
     r = await authed_client.get("/v1/ready")
     assert r.status_code == 200, r.text
     body = r.json()
@@ -88,27 +88,20 @@ async def test_session_turn_log_after_run(authed_client, mock_llm, unique_suffix
 
 @smk("SMK-OBS-03", status="partial")
 async def test_structured_json_logs(authed_client):
-    # JSON-structured logs with trace correlation are produced by the running
-    # server (log_json=true); asserting their content requires reading the
-    # server's log file, which is out of band for the REST client. We assert
-    # the health surface responds (the run that produced logs succeeded).
+    # Log content is in the server's file, out of REST's reach, so only the health surface is checked.
     r = await authed_client.get("/v1/health")
     assert r.status_code == 200
 
 
 @smk("SMK-OBS-06", status="partial")
 async def test_zero_overhead_when_disabled(authed_client):
-    # Toggling telemetry off is a server-config change; on this server metrics
-    # are enabled. We assert the enabled surface is present (the inverse of the
-    # disabled case), leaving the full disabled-comparison to a config variant.
+    # Turning telemetry off is a server config change, so only the enabled surface is checked.
     r = await authed_client.get("/metrics/", follow_redirects=True)
     assert r.status_code == 200
 
 
 @smk("SMK-OBS-04", status="partial")
 async def test_otel_traces_exported(authed_client):
-    # OTEL span export requires an OTLP collector (or console exporter) wired
-    # via testconfig.observability; absent that, we assert the traced surface
-    # responds. The full span-tree assertion runs when a collector is provided.
+    # Span export needs a collector in testconfig; without one only the traced surface is checked.
     r = await authed_client.get("/v1/health")
     assert r.status_code == 200
