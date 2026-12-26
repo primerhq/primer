@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from primer.common.context_overflow import is_context_overflow_error
 from primer.llm.claude_code.translate import StreamTranslator
 from primer.model.chat import (
@@ -65,28 +67,32 @@ def test_thinking_becomes_reasoning():
     assert any(isinstance(e, ReasoningDelta) for e in events)
 
 
-def test_incomplete_tool_json_emits_no_end():
+@pytest.mark.parametrize(("fragments", "stop", "arguments"), [
+    # A max_tokens cutoff: the block stops but its JSON never closed, so the call may not run.
+    (['{"city": "Pa'], "max_tokens", []),
+    # A call without arguments: the CLI streams no text for it, or one empty fragment.
+    ([], "tool_use", [{}]),
+    ([""], "tool_use", [{}]),
+], ids=["cut off", "no fragment", "empty fragment"])
+def test_a_tool_call_ends_unless_its_json_was_cut_off(fragments, stop, arguments):
     t = StreamTranslator(unalias=UNALIAS)
     events = []
-    events += t.feed({"type": "stream_event", "event": {
-        "type": "content_block_start", "index": 0,
-        "content_block": {"type": "tool_use", "id": "toolu_01", "name": "mcp__p__get_weather", "input": {}}}})
-    events += t.feed({"type": "stream_event", "event": {
-        "type": "content_block_delta", "index": 0,
-        "delta": {"type": "input_json_delta", "partial_json": '{"city": "Pa'}}})
-    # The block stops (as a max_tokens cutoff sends) but the JSON never closed:
-    # the accumulated fragments do not parse, so no ToolCallEnd may be emitted.
-    events += t.feed({"type": "stream_event", "event": {
-        "type": "content_block_stop", "index": 0}})
-    events += t.feed({"type": "stream_event", "event": {
-        "type": "message_delta", "delta": {"stop_reason": "max_tokens"}, "usage": {
-            "input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 0}}})
-    events += t.feed({"type": "stream_event", "event": {"type": "message_stop"}})
+    for event in (
+        {"type": "content_block_start", "index": 0,
+         "content_block": {"type": "tool_use", "id": "toolu_01", "name": "mcp__p__get_weather", "input": {}}},
+        *({"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": f}}
+          for f in fragments),
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": stop}, "usage": {
+            "input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 0}},
+        {"type": "message_stop"},
+    ):
+        events += t.feed({"type": "stream_event", "event": event})
     assert isinstance(events[0], ToolCallStart)
-    assert any(isinstance(e, ToolCallDelta) for e in events)
-    assert not any(isinstance(e, ToolCallEnd) for e in events)
-    assert isinstance(events[-1], Done) and events[-1].stop_reason == "max_tokens"
-    assert not t.kill_now
+    assert [e.arguments_delta for e in events if isinstance(e, ToolCallDelta)] == fragments
+    assert [e.arguments for e in events if isinstance(e, ToolCallEnd)] == arguments
+    assert isinstance(events[-1], Done) and events[-1].stop_reason == stop
+    assert t.kill_now == (stop == "tool_use")
 
 
 def test_refusal_maps_to_content_filter():
