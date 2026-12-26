@@ -73,7 +73,7 @@
     "tests/e2e/test_openapi.py": {"seconds": 1.0, "tests": 15},
     "tests/e2e/test_pagination_edges.py": {"seconds": 1.882, "tests": 12},
     "tests/e2e/test_park_answers.py": {"seconds": 30.0, "tests": 9},
-    "tests/e2e/test_park_stories.py": {"seconds": 20.0, "tests": 5},
+    "tests/e2e/test_park_stories.py": {"seconds": 20.0, "tests": 4},
     "tests/e2e/test_primer_builder_loop_journey.py": {"seconds": 15.007, "tests": 1},
     "tests/e2e/test_primer_long_horizon_journey.py": {"seconds": 3.31, "tests": 1},
     "tests/e2e/test_primer_moderator_journey.py": {"seconds": 5.206, "tests": 1},

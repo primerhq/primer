@@ -529,6 +529,31 @@ async def test_resume_malformed_parked_state_ends_failed(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_resume_that_cannot_be_saved_ends_the_session(monkeypatch):
+    """The answer cannot be written to the workspace: the row ends ``failed`` and its park is cleared, so no worker
+    claims it again and again."""
+    class _FailingExecutor(_RecordingExecutor):
+        async def inject_resume_messages(self, messages):
+            raise OSError("the workspace volume is not answering")
+
+    sid = "sess-engine-resume-unsaved"
+    storage_provider = _FakeStorageProvider()
+    session_storage = storage_provider.get_storage(WorkspaceSession)
+    engine = _build_engine(session_storage)
+    pool = _build_pool(storage_provider, engine)
+    await session_storage.create(_make_resumable_session(
+        sid, tool_name="ask_user", tool_call_id="tc-x", resume_event_payload={"response": "Alice"},
+    ))
+    monkeypatch.setattr(pool, "_load_workspace_for_persist", lambda _ws_id: _async_return(_NoopPersist()))
+    monkeypatch.setattr(pool, "_build_agent_executor", lambda _s, _w: _async_return(_FailingExecutor()))
+
+    await pool._run_engine_session(await _claim_session(engine, sid))
+
+    row = await session_storage.get(sid)
+    assert (row.status, row.ended_reason, row.parked_status) == (SessionStatus.ENDED, "failed", None)
+
+
+@pytest.mark.asyncio
 async def test_resume_engine_session_tripwire_on_tool_wait_park() -> None:
     """A tool_wait park must never reach resume_engine_session -
     routing lives in WorkerPool._select_resume_handler, which peeks
