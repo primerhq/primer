@@ -123,6 +123,38 @@ describe("CollectionsPage documents", () => {
   });
 });
 
+describe("CollectionsPage document links", () => {
+  it("opens the target of a link in the open document", async () => {
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path.includes("/documents?path=a.md")) {
+        return { document: {}, content: "[next](reference/next#part)" };
+      }
+      if (path.includes("/documents?path=")) {
+        return { document: {}, content: "Target content" };
+      }
+      if (path.includes("/documents")) {
+        return {
+          documents: [{ path: "a.md", document_id: "d1", size: 10 }],
+          next_after_path: null,
+        };
+      }
+      if (/^\/collections\/[^/]+$/.test(path)) {
+        return { id: "col-1", description: "Docs", system: false };
+      }
+      return { items: [], total: 0 };
+    });
+    renderAt("/platform/collections/col-1");
+
+    await userEvent.click(await screen.findByRole("button", { name: "next" }));
+
+    expect(await screen.findByText("Target content")).toBeInTheDocument();
+    expect(mockedGet).toHaveBeenCalledWith(
+      "/collections/col-1/documents?path=reference%2Fnext",
+      expect.anything(),
+    );
+  });
+});
+
 describe("CollectionsPage search", () => {
   it("runs a search query and shows ranked hits", async () => {
     mockedPost.mockImplementation(async (path: string) => {

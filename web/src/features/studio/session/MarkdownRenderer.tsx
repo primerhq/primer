@@ -8,11 +8,17 @@
 // completed earlier blocks do not re-render.
 //
 // The inline parser respects word boundaries around `_` (my_var_name is never
-// mangled into italics), allows only http:/https:/mailto: links (javascript:
+// mangled into italics), allows only http:/https:/mailto: hrefs (javascript:
 // URLs are neutralized), and fenced code blocks get a lightweight keyword /
 // string / comment / number tokenizer (no heavy syntax-highlight bundle).
 
-import { memo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  memo,
+  useContext,
+  useState,
+  type ReactNode,
+} from "react";
 import { Check, Copy } from "lucide-react";
 import { cn } from "@/lib/cn";
 
@@ -178,11 +184,42 @@ export function splitBlocks(source: string): Block[] {
 // ---- inline parsing ---------------------------------------------------------
 
 const SAFE_URL_RE = /^(https?:|mailto:)/i;
+// A link to another document: no scheme, not a "//host" address, and no
+// spaces, so prose such as a[i](b, c) stays as written.
+const DOCUMENT_URL_RE = /^(?![a-z][a-z0-9+.-]*:|\/\/)\S+$/i;
 const WORD_CHAR_RE = /[A-Za-z0-9_]/;
 
+// Opens a document by its path from the collection's root. Null where there is
+// no collection to open it in, such as a chat answer or a file.
+export const DocumentLinkContext = createContext<
+  ((path: string) => void) | null
+>(null);
+
+function DocumentLink({
+  url,
+  children,
+}: {
+  url: string;
+  children: ReactNode;
+}): ReactNode {
+  const open = useContext(DocumentLinkContext);
+  const path = url.split("#")[0] ?? "";
+  if (open == null || path === "") return children;
+  return (
+    <button
+      type="button"
+      onClick={() => open(path)}
+      className="cursor-pointer text-left text-accent underline"
+    >
+      {children}
+    </button>
+  );
+}
+
 // Render inline markdown into React nodes. Handles `code`, **bold**, *italic*,
-// _italic_ (word-boundary only), ~~strike~~ and [links](safe-url). No HTML is
-// ever injected; a javascript: URL degrades to plain text.
+// _italic_ (word-boundary only), ~~strike~~, [links](safe-url) and
+// [links](document/path). No HTML is ever injected; a javascript: URL degrades
+// to plain text.
 export function renderInline(text: string): ReactNode[] {
   const nodes: ReactNode[] = [];
   let literal = "";
@@ -284,7 +321,7 @@ export function renderInline(text: string): ReactNode[] {
       }
     }
 
-    // Link: [text](url) - only http/https/mailto survive.
+    // Link: [text](url) - a web or mail address, or another document.
     if (ch === "[") {
       const closeBracket = text.indexOf("]", i + 1);
       if (closeBracket > i && text[closeBracket + 1] === "(") {
@@ -308,7 +345,18 @@ export function renderInline(text: string): ReactNode[] {
             i = closeParen + 1;
             continue;
           }
-          // Unsafe URL (javascript:, data:, ...): render the label as text.
+          // Not after "!": an image is not a link to a document.
+          if (text[i - 1] !== "!" && DOCUMENT_URL_RE.test(url)) {
+            flush();
+            nodes.push(
+              <DocumentLink key={key++} url={url}>
+                {renderInline(label)}
+              </DocumentLink>,
+            );
+            i = closeParen + 1;
+            continue;
+          }
+          // Anything else (javascript:, data:, ...): keep the source as text.
         }
       }
     }
