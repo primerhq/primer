@@ -1,15 +1,8 @@
 """The two homepage story recordings, driven through the console.
 
-Story A ("Set it once. It keeps working."): the primer agent sets up the morning GitHub digest and its watch, with a
-daily scheduled trigger; the story fires the trigger with the console's fire-now control and ends open on the digest.
-Story B ("Two agents argue. You get the answer."): the primer agent sets up a researcher and critic graph, started
-nightly by a scheduled trigger; the story fires it and ends open on the approved report.
-
-The runner opens the default workspace's main session; each ask asks for a FRESH session per fire, and the runner opens
-the run the fire started, reading its id from the fire_now response's artefact_id, because the newest session row is not
-authoritative. The story fires the trigger its trigger_match names, and fails naming the slugs seen when none matches.
-Both asks state the time zone (UTC) and the delivery up front, so the recording run never parks on an agent question.
-The turn signal is the session doc's state chip: Running while a turn is in flight, Ready or Ended once it has settled.
+Story A sets up a daily GitHub digest and story B a nightly researcher and critic graph, both by asking the primer
+agent; each then fires its scheduled trigger and ends on that run's answer. Each ask states the time zone and the
+delivery, so a run does not stop on a question from the agent.
 """
 from __future__ import annotations
 
@@ -19,7 +12,7 @@ from typing import Literal
 
 import typer
 
-from scripts.docs.capture_media import Step, Story, record
+from scripts.docs.capture_media import CONSOLE, Step, Story, record
 
 ASK_A = (
     "Set up a daily GitHub digest. Every morning at 08:00 UTC, check "
@@ -50,54 +43,20 @@ ASK_B = (
     "the approved report."
 )
 
-CHIP = "nv-session-state-chip"  # the always-visible state chip of the session doc
-
 
 def _story_steps(ask: str) -> list[Step]:
-    """The shape both stories share: ask the primer agent in the main session (the runner opens it); wait the setup
-    turn; fire the trigger the agent named; open the run the fire started and wait it out; end open on that run. The
-    fired run is the session the fire_now response names ({fired_session}), not the newest session. The run settles to
-    Ready or Ended; the settle step accepts both, and the live-state step before it accepts Running too, because the
-    fire may have settled before the goto lands.
+    """Ask and wait for the setup turn, fire the named trigger, then wait out the run it started.
+
+    The take ends on that run's answer, with its workspace open in the left list.
     """
     return [
-        Step(kind="ask_primer", text=ask),
-        # The setup turn: Running while the agent builds the sessions,
-        # the trigger and (for B) the graph; Ready when it has landed.
-        Step(kind="wait", selector=CHIP, text="Running", timeout_s=300),
-        Step(kind="wait", selector=CHIP, text="Ready", timeout_s=900),
-        # The triggers view: fire the trigger the story names (the newest
-        # trigger whose slug or name holds the story's trigger_match).
-        Step(kind="goto", selector="#/w/{wid}?overlay=triggers"),
-        Step(kind="wait", selector="triggers-table", timeout_s=60),
-        Step(kind="fire_now", selector="trigger-row-fire-{match_trigger}",
-             timeout_s=120),
-        # The run session the fire started, opened and waited on. The
-        # goto waits out the claim (the run's row lands a moment after
-        # the fire), so it gets a wide timeout of its own.
-        Step(kind="goto", selector="#/w/{wid}?doc=session:{fired_session}",
-             timeout_s=120),
-        # The run may have settled before the goto lands, so the
-        # live-state wait accepts Running, Ready or Ended; the settle
-        # step then holds the take on Ready or Ended, whichever the run
-        # settles to, so the final answer is in the transcript.
-        Step(kind="wait", selector=CHIP,
-             texts=("Running", "Ready", "Ended"), timeout_s=300),
-        Step(kind="wait", selector=CHIP, texts=("Ready", "Ended"),
-             timeout_s=900),
-        # The run may live in a workspace the agent created, and the
-        # story ends by focusing that workspace so the run's row is in
-        # the rail.
-        Step(kind="goto", selector="#/w/{fired_ws}?doc=session:{fired_session}",
-             timeout_s=120),
-        # The rail shows a workspace's sessions only while its row is
-        # expanded (the rail's own state, empty in a fresh take), so the
-        # story clicks the workspace row to select and expand it, then
-        # opens the run's row.
-        Step(kind="click", selector="nv-rail-ws:{fired_ws}", timeout_s=60),
-        # End the take open on the result (the run session's row).
-        Step(kind="open_result", selector="nv-rail-ws-session:{fired_session}",
-             timeout_s=60),
+        Step(kind="ask_primer", text=ask, timeout_s=900),
+        Step(kind="goto", selector="/platform/triggers"),
+        Step(kind="fire_now", timeout_s=120),
+        Step(kind="goto", selector="/studio/w/{fired_ws}/s/{fired_session}"),
+        Step(kind="wait", selector="{fired_session}", timeout_s=900),
+        Step(kind="show", selector=CONSOLE["answer"], timeout_s=60),
+        Step(kind="expand", selector="{fired_ws}", timeout_s=60),
     ]
 
 

@@ -21,13 +21,13 @@ inside the app. The operator console links out to the published site (the
     `AppConfig.model_json_schema()` and the CLI reference from the typer
     command tree, and writes `tools/<toolset>.md`, `api/<tag-slug>.md`,
     `configuration.md` and `cli.md` into the site checkout.
-  - `scripts/docs/capture_media.py` captures the site's media from a live
-    console: `shots` takes the screenshot list (light and dark WebP per
-    shot) from a signed-in browser against a pinned primer instance,
-    `encode` runs the four ffmpeg encodes (MP4, WebM, GIF, poster) for a
-    story recording, and `speed` re-times a story recording to a target
-    duration with a Pillow-rendered label burned in (this ffmpeg build
-    has no drawtext).
+  - `scripts/docs/capture_media.py` captures media from a live console:
+    `shots` takes the README's four pictures (dark, one WebP each) from a
+    signed-in browser against a pinned primer instance, `encode` runs the
+    four ffmpeg encodes (MP4, WebM, GIF, poster) for a story recording,
+    and `speed` re-times a story recording to a target duration with a
+    Pillow-rendered label burned in (this ffmpeg build has no drawtext).
+    `scripts/docs/stories.py` drives the two recordings.
 - There is no OpenAPI snapshot in this repo: the app always serves its
   schema at `/v1/openapi.json`, and the reference export reads it live.
 
@@ -74,7 +74,12 @@ builds or deploys the site any more.
 ## The media pipeline
 
 Media is captured against one pinned primer commit served locally, after
-the story recordings have run, so the views hold real data:
+the story recordings have run, so the views hold real data. Record on an
+empty instance with its own home folder, and set `turn_continuation_steps`
+of its `primer` agent to 0, or every answer that used a tool shows twice.
+A take is a real run with text nobody has read yet: before it is published,
+read every picture of the cut for people's names, mail addresses, local
+paths and tokens.
 
 ```sh
 # Encode one story recording: the MP4 and WebM sources and the video's
@@ -83,16 +88,16 @@ the story recordings have run, so the views hold real data:
 uv run python -m scripts.docs.capture_media encode story-a.webm --name story-a --out <site>/public/media/
 ```
 
-The screenshots are shot the same way (the state file is a signed-in
-Playwright browser state, never committed); they land in the site
-checkout's src/assets/home/, and the README's pillar WebPs are copied
-from there to this repo's docs/assets/:
+The README's four pictures are taken after the recordings, straight into
+`docs/assets/`. `--server` is the server's root (the scripts add
+`/console`), and `--state` is a signed-in Playwright storage state of the
+pinned instance, never committed. `pillar-people` shows an open question, so
+ask for one in the main session first and take it alone:
 
 ```sh
 uv run python -m scripts.docs.capture_media shots \
-  --server http://<instance> --out <site>/src/assets/home/ --state browser-state.json
+  --server http://<instance> --out docs/assets/ --state browser-state.json \
+  --only pillar-people
 ```
 
-Both commands take the signed-in state of the pinned instance (a Playwright
-storage state file, never committed); the story recordings are the source of
-the real data the shots show.
+The other three are taken the same way, one `--only` each.
