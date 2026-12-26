@@ -63,7 +63,7 @@ WORKSPACE_ID_PATTERN = r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
 
 
 # The release tool moves this tag (``version_variables`` in pyproject.toml).
-DOCKER_RUNTIME_IMAGE = "ghcr.io/primerhq/primer-runtime:1.0.1"
+DOCKER_RUNTIME_IMAGE = "ghcr.io/primerhq/primer-runtime:1.0.4"
 # The default of earlier releases, a name for an image built by hand: it runs only where the host or the cluster's node already
 # has it, and is never pulled.
 OLD_DOCKER_RUNTIME_IMAGE = "primer/workspace-runtime:1.1"

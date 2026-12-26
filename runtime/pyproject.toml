@@ -1,6 +1,6 @@
 [project]
 name = "primer-runtime"
-version = "1.0.1"
+version = "1.0.4"
 description = "Workspace runtime server - persistent in-container WS process"
 readme = "README.md"
 license = "LicenseRef-MITNC-1.0"
