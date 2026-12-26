@@ -135,7 +135,7 @@ async def test_a_number_or_bool_compared_with_meta_is_right_or_refused(
     if first.status_code == 200:
         assert _ids(first) == _ids(second) == [seeded.doc(group, n) for n in expected]
     else:
-        problem(first, 502, "/errors/provider-error")
+        problem(first, 502, "/errors/provider-server-error")
 
 
 @pytest.mark.asyncio
@@ -184,6 +184,6 @@ async def test_a_cursor_walk_with_a_number_predicate_returns_each_match_once(
     predicate = _in_group(seeded, "score", (">=", "meta.score", 2))
     first = await _find(client, predicate)
     if first.status_code != 200:
-        problem(first, 502, "/errors/provider-error")
+        problem(first, 502, "/errors/provider-server-error")
         return
     assert await _walk(client, predicate) == [seeded.doc("score", n) for n in range(2, 6)]
