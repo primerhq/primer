@@ -377,7 +377,11 @@ async def test_a_confined_runtime_opens_only_its_own_terminals(machine: _Machine
                 assert "OPENED" not in out, out
 
             # Its own terminal is read both ways: as the controlling terminal and by its name.
-            own = 'echo ready; IFS= read -r a < /dev/tty && IFS= read -r b < "$(tty)" && echo "got:$a:$b"; tty'
+            # The shell then waits: macOS may throw away what nobody has read when the last program on it ends.
+            own = (
+                'echo ready; IFS= read -r a < /dev/tty && IFS= read -r b < "$(tty)" && echo "got:$a:$b"; tty'
+                "; read -r _"
+            )
             pty = await client.open_pty(cmd=["/bin/sh", "-c", own])
             text, sent = b"", False
             async with asyncio.timeout(30):
@@ -386,6 +390,9 @@ async def test_a_confined_runtime_opens_only_its_own_terminals(machine: _Machine
                     if not sent and b"ready" in text:
                         await pty.stdin(b"one\ntwo\n")
                         sent = True
+                    if b"/dev/ttys" in text or b"/dev/pts/" in text:
+                        break
+            await pty.close()
             assert b"got:one:two" in text and (b"/dev/ttys" in text or b"/dev/pts/" in text), text
     finally:
         os.close(master)
