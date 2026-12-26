@@ -1,7 +1,6 @@
 """import-linter contracts may only name packages that still exist.
 
-S9 section 4 makes the contract set part of the packaging sweep: a
-forbidden_modules entry for a deleted package passes vacuously forever
+A forbidden_modules entry for a deleted package passes vacuously forever
 and hides the day the rule stops being enforced.
 """
 
@@ -45,6 +44,6 @@ def test_ignore_imports_name_only_live_modules() -> None:
 
 
 def test_chat_dispatcher_seam_is_gone() -> None:
-    """S6 P5 deleted primer/channel/chat_dispatcher.py; its waiver goes too."""
+    """primer/channel/chat_dispatcher.py is gone, and so is its waiver."""
     raw = (REPO / "pyproject.toml").read_text(encoding="utf-8")
     assert "chat_dispatcher" not in raw

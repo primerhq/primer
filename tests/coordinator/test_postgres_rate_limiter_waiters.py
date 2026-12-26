@@ -148,7 +148,7 @@ async def test_a_release_between_the_failed_attempt_and_the_first_wait_is_not_mi
 @pytest.mark.asyncio
 async def test_a_coalesced_release_admits_as_many_waiters_as_slots(monkeypatch):
     """One wake for several freed slots (a coalesced release) admits as many waiters as there are
-    slots in a single pass, not one: the rest used to sit until the fallback poll (review 2026-11-23, G)."""
+    slots in a single pass, not one: the rest used to sit until the fallback poll."""
     monkeypatch.setattr(pg, "_WAIT_FALLBACK_SECONDS", 30.0)
     bus = InMemoryEventBus()
     limiter = _Limiter(bus, {"held": 3})  # a cap of 3, all three held
@@ -190,7 +190,7 @@ async def test_a_waiter_cancelled_in_the_tick_it_is_granted_hands_the_slot_back(
 
 @pytest.mark.asyncio
 async def test_a_caller_enqueuing_during_a_slow_multi_slot_pass_is_not_blocked_for_the_whole_pass(monkeypatch):
-    """X1 review M1: the admission pass holds the queue lock PER ADMISSION, not across the whole
+    """The admission pass holds the queue lock PER ADMISSION, not across the whole
     pass: a caller enqueuing on the same key while a coalesced multi-slot pass is running its
     (slow) inserts is not blocked behind the pass for all of them, so its short-timeout
     try_acquire is admitted by the pass's remaining slot instead of lapsing while a slot was

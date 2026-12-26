@@ -117,7 +117,7 @@ async def test_flag_on_tap_stashes_and_eager_flushes(monkeypatch) -> None:
     assert tap.coalesce_state.tool_call_record_name[scoped_id] == "tool_a"
 
 
-# ---- a drain that loses its writer still records the seqs it spent (review of #545, B3) --------------------------------------------
+# ---- a drain that loses its writer still records the seqs it spent --------------------------------------------
 
 
 class _HangingIO:

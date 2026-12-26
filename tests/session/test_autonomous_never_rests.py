@@ -1,4 +1,4 @@
-"""AG-M4: an autonomous session never rests WAITING after a turn.
+"""An autonomous session never rests WAITING after a turn.
 
 A trigger or webhook one-shot (or a graph) has no person to answer it, and a WAITING row with ``turn_no >= 1`` holds a
 ``parallelism="skip"`` gate shut for ever. The executor-set WAITING (the answer ended with "?") and the ``max_tokens`` /

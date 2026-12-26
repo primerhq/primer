@@ -1,6 +1,7 @@
 """An edit of an artifact-storage provider evicts the cached store in EVERY process.
 
-``ArtifactStorageRegistry`` caches one live store per provider row in each process. Both paths now go through ``registry.invalidate``, which publishes on the ``artifact_storage_provider`` topic.
+``ArtifactStorageRegistry`` caches one live store per provider row in each process. Both paths now go through
+``registry.invalidate``, which publishes on the ``artifact_storage_provider`` topic.
 """
 
 from __future__ import annotations

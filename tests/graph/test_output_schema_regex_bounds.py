@@ -2,7 +2,7 @@
 
 The End, FanIn and ToolCall nodes validate their output against the graph author's ``output_schema``. jsonschema ran its
 ``pattern`` keyword with stdlib ``re`` inside the executor coroutine, so ``{"pattern": "(a|aa)+$"}`` against a 37-character
-output stalled the worker's event loop for seconds (the hazard #764 refused for ask_user). Now the validation runs in a worker
+output stalled the worker's event loop for seconds. Now the validation runs in a worker
 thread, its patterns under the ``regex`` engine with one time budget, and a spent budget fails the node with its usual code.
 """
 

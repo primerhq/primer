@@ -1,4 +1,4 @@
-"""The soft_compaction setting on the agent (compaction controls, task 1).
+"""The soft_compaction setting on the agent.
 
 The setting is opt-in (``None`` by default), its trigger must sit in (0, 1)
 and strictly below the effective hard trigger (``compaction_trigger_ratio``,

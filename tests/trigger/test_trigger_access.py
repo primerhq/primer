@@ -1,6 +1,6 @@
-"""Triggers are owned and shareable; subscriptions inherit their trigger (access-control plan P3 Task 4, Decisions 3, 4, 8).
+"""Triggers are owned and shareable; subscriptions inherit their trigger.
 
-Levels (Decision 3): read sees a trigger and its subscriptions; full edits, fires now and manages subscriptions; owner
+Levels: read sees a trigger and its subscriptions; full edits, fires now and manages subscriptions; owner
 deletes, rotates the webhook token and shares. Out of access answers 404 (``trigger_not_found``, the missing-row answer), too
 low a level 403 ``access_denied``. Run-as is unchanged: whoever saves a trigger becomes its run-as owner (``Trigger.owner``),
 so a full grantee who edits acts as themselves. The minimal app: the error handlers, a test-only middleware turning an

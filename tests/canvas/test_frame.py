@@ -1,13 +1,14 @@
-"""The canvas frame shell (pivot P5, Task 13; design 8.6): one static page that inlines its own assets and is versioned by its content.
+"""The canvas frame shell: one static page that inlines its own assets and is versioned by its content.
 
-The frame's CSP header is the ONLY script control of the canvas (audit G8-06, the lead's ruling 5 on S6): the Html script check is an early
-warning, never a gate. So the shell must not carry a second control (a ``<meta>`` policy, a nonce, a hash) or load anything from elsewhere, and
-every Html element must be a ``srcdoc`` frame of the shell: an ``about:srcdoc`` document inherits the policy container of the document that
-made it (HTML Standard, "creating a new browsing context"), so the header governs each Html frame too. A frame made from a ``data:`` URL or a
-``blob:`` URL, or one given ``allow-same-origin``, would not be bound the same way, and the scan below refuses every file of the frame that
-names one. The browser pin (a script from a host that is not allowed raises a CSP violation inside an Html frame) is Task 26's journey.
+The frame's CSP header is the ONLY script control of the canvas: the Html script check is an early warning, never a
+gate. So the shell must not carry a second control (a ``<meta>`` policy, a nonce, a hash) or load anything from
+elsewhere, and every Html element must be a ``srcdoc`` frame of the shell: an ``about:srcdoc`` document inherits the
+policy container of the document that made it (HTML Standard, "creating a new browsing context"), so the header governs
+each Html frame too. A frame made from a ``data:`` URL or a ``blob:`` URL, or one given ``allow-same-origin``, would not
+be bound the same way, and the scan below refuses every file of the frame that names one. The browser pin (a script from
+a host that is not allowed raises a CSP violation inside an Html frame) is a browser journey.
 
-S7 (Task 17, Decision 10) adds the one policy the design allows besides the header: the renderer writes a ``<meta>`` media policy into each
+One more policy is allowed besides the header: the renderer writes a ``<meta>`` media policy into each
 Html element's srcdoc, before any agent content, and it can only narrow (a second policy is enforced alongside the header's, never instead
 of it; ``tests/ui/test_canvas_static_guards.py`` pins that every source it names is one the header already allows). So the renderer may
 name exactly that one policy, inside its own code; the shell's markup still carries none.
@@ -90,7 +91,7 @@ def test_the_repo_shell_builds():
 def test_the_header_is_the_shells_only_script_control():
     """Ruling 5 on S6, the template half: nothing in the shell adds, loosens or replaces the header's policy, and nothing loads from
     elsewhere into it (every script and style is inline). The shell's MARKUP (its scripts' code aside) carries no policy at all; its code
-    names one, the Html frame's narrowing media policy of S7 (Decision 10), and nothing else of ``_ESCAPES``."""
+    names one, the Html frame's narrowing media policy, and nothing else of ``_ESCAPES``."""
     body = build_frame_shell(_UI_DIR).body.decode("utf-8")
     markup = re.sub(r"(<script>).*?(</script>)", r"\1\2", body, flags=re.DOTALL)
     assert markup.count("<script></script>") == 3, "the bootstrap string, the renderer and the boot call"

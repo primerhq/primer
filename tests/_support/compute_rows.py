@@ -1,4 +1,4 @@
-"""Row builders for the agent / graph reference-block tests (finding A-09), shared by the REST and the system-tool suites so both seed
+"""Row builders for the agent / graph reference-block tests, shared by the REST and the system-tool suites so both seed
 EXACTLY the same blockers.
 
 Every row names its target by id only; nothing here requires the target to exist, which is the point: a block must hold on the

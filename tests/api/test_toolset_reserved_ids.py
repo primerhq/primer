@@ -1,6 +1,7 @@
 """A stored Toolset row cannot take an id that the registry answers without storage.
 
-``ProviderRegistry.get_toolset`` resolves the built-in providers BEFORE it reads storage. A row stored under any of those ids is a ghost.
+``ProviderRegistry.get_toolset`` resolves the built-in providers BEFORE it reads storage. A row stored under any of
+those ids is a ghost.
 """
 
 from __future__ import annotations

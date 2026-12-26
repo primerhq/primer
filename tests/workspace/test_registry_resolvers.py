@@ -42,7 +42,8 @@ class _ReattachBackend:
 @pytest.mark.asyncio
 async def test_materialise_passes_resolvers(fake_storage_provider, monkeypatch):
     backend = _RecordingBackend()
-    # A real storage provider: materialise reads the template's provider row (an unimplemented variant is refused there).
+    # A real storage provider: materialise reads the template's provider row (an unimplemented variant is refused
+    # there).
     reg = WorkspaceRegistry(
         storage_provider=fake_storage_provider,
         secret_provider=_StubSecretProvider(),

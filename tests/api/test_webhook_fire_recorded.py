@@ -119,9 +119,6 @@ async def test_recovery_refires_a_stale_pending_row_without_a_fire(fake_storage_
     assert (row.status, row.attempts) == ("done", 2)
 
 
-# --------------------------------------------------------------------------- W12
-
-
 async def test_W12_a_held_fire_outliving_the_grace_is_not_refired_by_recovery(
     client, fake_storage_provider, monkeypatch, app,
 ):

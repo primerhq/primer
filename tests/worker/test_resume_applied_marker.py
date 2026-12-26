@@ -54,7 +54,8 @@ def _warnings(caplog, needle: str) -> list[str]:
 
 class _World:
     """The production shape: the workspace ACCEPTS the TOOL_RESULT record write (``_FakeWorkspaceIO``), so the helper that persists it runs to the end. The
-    first version of these tests used ``_NoopPersist``, whose record write fails, and so never exercised what that write does to the row (#681 review, B1)."""
+    first version of these tests used ``_NoopPersist``, whose record write fails, and so never exercised what that write
+    does to the row."""
 
     def __init__(self, monkeypatch, *, abandon_releases: int = 0, executor=None, workspace=None) -> None:
         self.storage = _FakeStorageProvider()
@@ -293,7 +294,7 @@ async def test_a_marker_that_cannot_be_written_does_not_fail_the_resume(monkeypa
     assert any("resumed" in r.getMessage() and SID in r.getMessage() for r in caplog.records)
 
 
-# ---- the root fix: the TOOL_RESULT record write touches last_seq and nothing else ----------------------------------------------------------------
+# ---- the root fix: the TOOL_RESULT record write touches last_seq and nothing else ----------------
 
 
 @pytest.mark.asyncio
@@ -327,7 +328,7 @@ async def test_the_record_write_leaves_what_a_concurrent_writer_changed_alone(mo
     assert (await world.sessions.get(SID)).turn_status == "claimable"
 
 
-# ---- the skip's OUTCOME -------------------------------------------------------------------------------------------------------------------------
+# ---- the skip's OUTCOME --------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -399,7 +400,7 @@ async def test_a_pause_keeps_the_park_and_the_resume_after_it_skips_the_handler(
     assert (await world.sessions.get(SID)).parked_status is None
 
 
-# ---- the guard ----------------------------------------------------------------------------------------------------------------------------------
+# ---- the guard -----------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

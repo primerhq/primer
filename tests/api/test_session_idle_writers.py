@@ -597,7 +597,7 @@ async def test_a_freshly_queued_rest_steer_nudges_the_checkpoint_realizer(
 async def test_a_steer_s_response_format_stamp_does_not_put_back_a_turn_armed_after_its_read(
     client, sp, monkeypatch,
 ) -> None:
-    """Review of the G7-03 fix. The steer route reads an idle row, then stamps the per-turn schema on it before it wakes the session. A wake
+    """The steer route reads an idle row, then stamps the per-turn schema on it before it wakes the session. A wake
     on another process armed the turn in between (RUNNING, claimable, its records up to seq 9). The stamp used to write the idle row it read back
     over that: the armed turn was erased and ``last_seq`` regressed, so this steer's own USER_INPUT repeated a seq. The stamp is one metadata
     leaf now: the armed turn and its seq survive, and the steer is queued behind that turn."""

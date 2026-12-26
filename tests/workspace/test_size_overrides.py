@@ -1,5 +1,4 @@
-"""Which workspace provider can honour which per-workspace size, and the 422 for one it cannot (platform revamp 2026-10,
-),
+"""Which workspace provider can honour which per-workspace size, and the 422 for one it cannot.
 
 ``overrides.resources`` sizes one workspace (``cpu_cores``, ``memory_bytes``, ``disk_bytes``). Kubernetes takes all three. Docker
 takes CPU and memory but has no disk quota. A Local workspace runs on the server itself and can be sized by none. A size the
@@ -319,8 +318,8 @@ def test_a_stored_template_size_of_zero_or_less_is_refused_at_create():
 
 def test_a_local_or_docker_templates_unused_resources_are_not_capped_but_must_be_positive():
     """Local ignores ``resources`` and Docker reads ``backend.*``, so no cap applies to ``resources`` there; but it is copied into the
-    workspace's snapshot, whose model refuses zero or less, so a stored value of zero or less is refused at create (the review of #869,
-    F1: a Local template with ``cpu_cores: 0`` used to create a workspace whose snapshot the model refused)."""
+    workspace's snapshot, whose model refuses zero or less, so a stored value of zero or less is refused at create (a
+    Local template with ``cpu_cores: 0`` used to create a workspace whose snapshot the model refused)."""
     refuse_oversized_template_sizes(_stored(provider_id="loc", resources={"cpu_cores": 1e308}), None)
     for template, field in (
         (_stored(provider_id="loc", resources={"cpu_cores": 0}), "resources.cpu_cores"),

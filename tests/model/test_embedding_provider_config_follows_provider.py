@@ -42,9 +42,9 @@ def test_an_openai_row_whose_url_is_invalid_or_missing_is_refused_at_the_url(con
 
 @pytest.mark.parametrize("config", [{}, {"token": None}, {"token": ""}, {"url": "http://x.local/v1"}], ids=["empty", "null token", "empty token", "a stray url"])
 def test_a_huggingface_row_needs_no_token(config: dict) -> None:
-    """A local model such as all-MiniLM-L6-v2 is public: the token is for gated repos only (as ``HuggingFaceCrossEncoderConfig.token`` says), and the embedder already passes
-    ``token_value or None``. #645's validator enforced the field's old ``Field(...)`` at create, where main never validated the config at all: ``POST`` of a huggingface embedder
-    with ``config: {}`` answered 422 ``missing body.token`` (e2e: test_collection_documents_by_path and two more)."""
+    """A local model such as all-MiniLM-L6-v2 is public: the token is for gated repos only (as
+    ``HuggingFaceCrossEncoderConfig.token`` says), and the embedder passes
+    ``token_value or None``."""
     row = EmbeddingProvider.model_validate(_row("huggingface", config))
 
     assert type(row.config) is HuggingFaceConfig

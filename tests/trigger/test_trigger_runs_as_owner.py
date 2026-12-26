@@ -247,8 +247,9 @@ async def test_a_demoted_admin_is_ranked_by_the_role_they_hold_at_fire_time(
 
 
 async def _refused_fire(sp, sub: Subscription, deps: DispatchDeps) -> None:
-    """The fire is refused before any session is made (``owner_unresolvable``, review of #853 B1): the run would be the subscription owner's, and a
-    run of a gone creator is refused at its first turn, so the failure belongs on the subscription. These tests used to pin a session made at
+    """The fire is refused before any session is made (``owner_unresolvable``): the run would be the subscription
+    owner's, and a run of a gone creator is refused at its first turn, so the failure belongs on the subscription. These
+    tests used to pin a session made at
     ``user`` rank whose admin tool call was then refused; no session is made now."""
     res = await AgentFreshSessionDispatcher().dispatch(
         sub, rendered_payload="go", fire_context={"trigger_id": sub.trigger_id}, fire_id="fire-own-1", deps=deps,
@@ -340,7 +341,7 @@ async def test_an_expired_api_token_owner_fails_closed(fake_storage_provider, de
 
 
 # ---------------------------------------------------------------------------
-# A capped run cannot raise its own rank by re-saving (lead review of #491)
+# A capped run cannot raise its own rank by re-saving
 # ---------------------------------------------------------------------------
 
 

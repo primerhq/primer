@@ -194,7 +194,7 @@ async def test_a_printing_command_is_reaped_on_timeout(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Fix round 2: the omitted count is only the bytes actually discarded.
+# The omitted count is only the bytes actually discarded.
 # ---------------------------------------------------------------------------
 
 

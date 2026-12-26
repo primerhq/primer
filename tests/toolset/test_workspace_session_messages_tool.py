@@ -168,7 +168,8 @@ async def test_a_session_with_no_log_yet_reads_empty():
 
 
 async def test_session_messages_tool_reads_a_segmented_log_like_the_single_file():
-    """The tool shares the route's reader, so a log cut into segments pages as the single file does (every segment, in order)."""
+    """The tool shares the route's reader, so a log cut into segments pages as the single file does (every segment, in
+    order)."""
     from tests._support.segmented_log import PLANS, full_run, split_log
 
     ts, provider, io = await _setup()

@@ -1,4 +1,4 @@
-"""Gated integration smoke for the claude_code adapter (the claude_code plan, task 10).
+"""Gated integration smoke for the claude_code adapter.
 
 Skipped unless ``PRIMER_TEST_CLAUDE_CODE=1``: enabling it spends the
 operator's REAL Claude plan (one short haiku call on the CLI logged in on

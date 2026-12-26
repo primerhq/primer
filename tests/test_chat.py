@@ -399,13 +399,13 @@ class TestOutputToMessageToolCalls:
         assert msg.parts[0].arguments == {"a": 1}
 
     def test_tool_call_without_end_is_never_run(self):
-        # AG-M17: a tool call that never finished streaming is dropped, not run with empty arguments
+        # A tool call that never finished streaming is dropped, not run with empty arguments
         events = [ToolCallStart(id="tc_1", name="f", index=0)]
         with pytest.raises(ValueError, match="no convertible events"):
             output_to_message(events)
 
     def test_tool_call_without_end_with_deltas_is_never_run(self):
-        # AG-M17: deltas without the end event are an unfinished call; it is dropped, not run
+        # Deltas without the end event are an unfinished call; it is dropped, not run
         events = [
             ToolCallStart(id="tc_1", name="f", index=0),
             ToolCallDelta(id="tc_1", arguments_delta='{"a": 1}', index=0),

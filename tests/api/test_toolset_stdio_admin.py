@@ -1,6 +1,7 @@
 """Creating or changing an MCP ``stdio`` toolset requires an admin.
 
-A stdio toolset names a command that the primer process launches on the server host. The REST route now refuses a create or update that involves a stdio toolset unless the caller is an admin.
+A stdio toolset names a command that the primer process launches on the server host. The REST route now refuses a create
+or update that involves a stdio toolset unless the caller is an admin.
 """
 
 from __future__ import annotations

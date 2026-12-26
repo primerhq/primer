@@ -70,7 +70,7 @@ def test_channels_extra_survives_with_its_three_markers() -> None:
 
 
 def test_speech_added_no_extra() -> None:
-    """S4 decision: speech providers add NO packaging extra."""
+    """Speech providers add NO packaging extra."""
     assert "speech" not in EXTRA_MODULES
     assert "speech" not in _pyproject_extras()
 

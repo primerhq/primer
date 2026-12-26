@@ -1,12 +1,12 @@
 """A runtime connection that stops answering is noticed, and nothing waits on it without a bound.
 
-* W1: ``ping`` and ``inspect`` sent a HEALTH request with no timeout. On a client whose reconnects keep failing (a stopped
+* ``ping`` and ``inspect`` sent a HEALTH request with no timeout. On a client whose reconnects keep failing (a stopped
   container) the request waited for a connection that never came, so ``ping`` never returned.
-* W22: the heartbeat wrote a WebSocket PING frame and never checked that anything came back, so a half-open connection (a
+* the heartbeat wrote a WebSocket PING frame and never checked that anything came back, so a half-open connection (a
   runtime that went silent with the TCP connection still up) kept reading as connected. It now sends a HEALTH request with a
   timeout, and three unanswered in a row force a reconnect.
-* W55j: an idle stream woke ten times a second (``wait_for(q.get(), 0.1)``) to check its abort flag.
-* W55k: ``open_pty`` left its stream slot behind when the request could not be sent.
+* an idle stream woke ten times a second (``wait_for(q.get(), 0.1)``) to check its abort flag.
+* ``open_pty`` left its stream slot behind when the request could not be sent.
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ class _CountingQueue(asyncio.Queue):
         return await super().get()
 
 
-# ---- characterization: what stays as it was ---------------------------------------------------------------------------------------
+# ---- characterization: what stays as it was ------------------------------------------------------
 
 
 async def test_a_ping_that_is_answered_returns() -> None:
@@ -131,7 +131,7 @@ async def test_open_pty_sends_the_open_and_keeps_its_stream() -> None:
     assert client._streams == {}
 
 
-# ---- A request on a client that cannot connect gives up ----------------------------------------------------------------------
+# ---- A request on a client that cannot connect gives up ------------------------------------------
 
 
 async def test_a_ping_on_a_client_that_never_connects_answers_false(monkeypatch) -> None:
@@ -146,7 +146,7 @@ async def test_a_ping_on_a_client_that_never_connects_answers_false(monkeypatch)
         await client.aclose()
 
 
-# ---- The heartbeat notices a runtime that stopped answering -----------------------------------------------------------------
+# ---- The heartbeat notices a runtime that stopped answering --------------------------------------
 
 
 async def test_a_silent_runtime_is_reconnected_after_three_unanswered_heartbeats(monkeypatch) -> None:
@@ -202,7 +202,7 @@ async def test_three_heartbeats_that_cannot_be_sent_force_a_reconnect(monkeypatc
     assert ws.closed
 
 
-# ---- An idle stream is not polled -------------------------------------------------------------------------------------------
+# ---- An idle stream is not polled ----------------------------------------------------------------
 
 
 @pytest.mark.parametrize("with_abort", [True, False], ids=["abort", "no-abort"])
@@ -218,7 +218,7 @@ async def test_an_idle_stream_waits_without_waking(with_abort: bool) -> None:
     assert await asyncio.wait_for(task, timeout=2) == [{"event": "a"}]
 
 
-# ---- A PTY open that could not be sent leaves nothing behind -------------------------------------------------------------
+# ---- A PTY open that could not be sent leaves nothing behind -------------------------------------
 
 
 async def test_a_pty_open_that_could_not_be_sent_leaves_no_stream() -> None:

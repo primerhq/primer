@@ -1,4 +1,4 @@
-"""The agent docs do not say a yield sets a session WAITING (lead ruling 5 of ticket 01a16d72, from #896's source corrections).
+"""The agent docs do not say a yield sets a session WAITING.
 
 A park writes the park columns (``parked_status``, ``parked_event_key``, ...) and leaves ``status`` alone, so a parked session reads
 ``RUNNING`` (``primer/claim/adapters/sessions.py``, the park branch of ``on_release``; the state diagram in ``docs/dev/subsystems/sessions.md``).

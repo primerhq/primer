@@ -56,7 +56,7 @@ _REFUSED = {
         {"container_security_context_overrides": {"runAsNonRoot": {"x": 1}}}, "runAsNonRoot"),
     "a capabilities entry that is not add or drop": (
         {"container_security_context_overrides": {"capabilities": {"keep": ["NET_RAW"]}}}, "keep"),
-    # fix round 1 (CRITICAL 1): the allowlist binds admins too, so nothing that gives the pod root on the node passes.
+    # The allowlist binds admins too, so nothing that gives the pod root on the node passes.
     "a privileged container": ({"container_security_context_overrides": {"privileged": True}}, "privileged"),
     "privileged given as a truthy non-bool": ({"container_security_context_overrides": {"privileged": 1}}, "privileged"),
     "privilege escalation": (
@@ -163,7 +163,7 @@ def test_a_non_ascii_capability_name_is_refused_before_the_fold() -> None:
         ))
 
 
-# ---- the typed placement fields do not widen the allowlist -------------------------------------------------------------
+# ---- the typed placement fields do not widen the allowlist ---------------------------------------
 
 @pytest.mark.parametrize("overlay, key", [
     ({"nodeSelector": {"a": "b"}}, "nodeSelector"),

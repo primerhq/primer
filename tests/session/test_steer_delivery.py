@@ -1,8 +1,7 @@
 """One steer-delivery path for every machine entrypoint.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 3 (session_append)
-and section 5 (thread reply). Both routes go through this helper so the
-S1 routing rule is applied in exactly one place.
+A session_append and a thread reply both go through this helper, so the
+routing rule is applied in exactly one place.
 """
 
 from __future__ import annotations

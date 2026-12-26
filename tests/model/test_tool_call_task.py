@@ -1,9 +1,9 @@
 """Unit tests for primer.model.tool_call_task.ToolCallTask.
 
-Phase 3 stage 7a. Pins the record_seq ordering invariant
-(see the field's own docstring): a ToolCallTask cannot be constructed
-without a record_seq, because it cannot be constructed until the
-TOOL_CALL record it points at is already durable.
+Pins the record_seq ordering invariant (see the field's own docstring):
+a ToolCallTask cannot be constructed without a record_seq, because it
+cannot be constructed until the TOOL_CALL record it points at is already
+durable.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ def test_constructs_with_a_valid_record_seq() -> None:
     assert task.result_state is None
 
 
-# ---- executor bookkeeping fields (slice S1-B) -------------------------------------------------------
+# ---- executor bookkeeping fields -------------------------------------------------------
 
 
 def _task(**extra) -> ToolCallTask:

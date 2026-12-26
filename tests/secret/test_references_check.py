@@ -1,7 +1,7 @@
 """The write-time check: a credential field may only name a secret its writer can use.
 
-The shared helper the REST pre-write hooks and the system tools run before a write of any row kind in
-spec 2. Every placeholder in every ``SecretStr`` field (a whole-value reference and a mixed
+The shared helper the REST pre-write hooks and the system tools run before a write of any row kind
+with credentials. Every placeholder in every ``SecretStr`` field (a whole-value reference and a mixed
 literal-and-placeholder alike) is resolved with the WRITER's identity: a name with no store row and no
 process environment secret is refused, a row the writer holds no level on is refused, a name with no row
 but a ``PRIMER_SECRET_`` variable passes (the environment belongs to the operator), and admins pass for
@@ -123,7 +123,7 @@ async def test_a_mixed_literal_and_placeholder_is_checked_like_any_other_text(fa
 async def test_the_writers_own_secret_passes_and_returns_the_reference_map(fake_storage_provider) -> None:
     await _seed(fake_storage_provider)
     # The pass returns the reference map it checked (dotted field path to the names its value names,
-    # in field order): what the Task 2 referrer stamp diffs against the row being replaced.
+    # in field order): what the referrer stamp diffs against the row being replaced.
     assert await check_secret_references(_row(), person=OWNER, provider=_provider(fake_storage_provider)) == {
         "flat": ["OPEN_KEY"],
         "inner.key": ["OPEN_KEY"],
@@ -162,7 +162,7 @@ async def test_without_a_provider_the_check_is_a_noop(fake_storage_provider) -> 
 
 @pytest.mark.asyncio
 async def test_a_row_without_placeholders_passes(fake_storage_provider) -> None:
-    # No placeholder anywhere maps to nothing: the reference map the Task 2 referrer stamp diffs on is empty.
+    # No placeholder anywhere maps to nothing: the reference map the referrer stamp diffs on is empty.
     assert await check_secret_references(
         _row(flat="a literal", inner="another literal"), person=STRANGER, provider=_provider(fake_storage_provider)
     ) == {}

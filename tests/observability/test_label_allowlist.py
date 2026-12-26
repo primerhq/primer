@@ -1,4 +1,4 @@
-"""S7 cardinality guard (crosscheck m2): a label-name allowlist.
+"""Cardinality guard: a label-name allowlist.
 
 Every label on every instrument registered on the dedicated registry must
 be a reviewed name. session_id above all must never appear: session-scoped

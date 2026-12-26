@@ -180,7 +180,7 @@ async def test_update_with_full_ok(client, provider):
 
 
 async def test_update_ignores_access_in_body(client, provider):
-    # Review focus 2: a PUT carrying an access block leaves the stored
+    # A PUT carrying an access block leaves the stored
     # access unchanged.
     await client.post("/v1/widgets", json={"id": "w1", "name": "x"}, headers=_headers("u1"))
     await _grant(provider, "w1", Access(owners=["u1"], grants={"u2": "full"}))
@@ -277,7 +277,7 @@ async def test_find_ands_access_predicate(client, provider):
     await client.post("/v1/widgets", json={"id": "w-shared", "name": "shown"}, headers=_headers("u1"))
     await _grant(provider, "w-shared", Access(owners=["u1"], grants={"u2": "read"}))
 
-    # Review focus 3: a body predicate naming the PRIVATE row must not
+    # A body predicate naming the PRIVATE row must not
     # surface it for u2: the access predicate is ANDed, not replaced.
     r = await client.post(
         "/v1/widgets/find",

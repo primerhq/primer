@@ -1,6 +1,7 @@
 """How a session ended has ONE truth, the durable row, on every route that tells it.
 
-The second route serves the runtime-side slot as it is, with no look at the row, and the slot can disagree with the row. The row wins in every case: a slot is only what is left of the session on disk.
+The second route serves the runtime-side slot as it is, with no look at the row, and the slot can disagree with the row.
+The row wins in every case: a slot is only what is left of the session on disk.
 """
 
 from __future__ import annotations

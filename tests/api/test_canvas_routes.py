@@ -1,9 +1,8 @@
 """The console's canvas routes: read, apply, clear and click, through the real routers and auth middleware.
 
-The lead's rulings pinned here:
-1. ``POST .../canvas/events`` drives a session like a steer.
-2. ``GET .../canvas`` serves the values WITH their input to a holder of read.
-3. The cap on events that do not wake the agent answers 429.
+Pinned here: 1. ``POST .../canvas/events`` drives a session like a steer. 2.
+``GET .../canvas`` serves the values WITH their input to a holder of read. 3.
+The cap on events that do not wake the agent answers 429.
 """
 from __future__ import annotations
 
@@ -101,7 +100,7 @@ async def _platform(sp, event_type: str) -> list:
     return [e for e in await sp.get_event_store().read_after(0, limit=10_000) if e.event_type == event_type]
 
 
-# ---- reading -----------------------------------------------------------------------------------------------------------------------
+# ---- reading -------------------------------------------------------------------------------------
 
 
 async def test_a_new_session_has_an_empty_canvas(client, fake_storage_provider, ws):
@@ -128,7 +127,7 @@ async def test_ops_apply_and_read_back_as_a_program(app, client, fake_storage_pr
     [record] = ws.lines("s1")
     assert (record["kind"], record["payload"]["source"], record["payload"]["by"]) == ("canvas_op", "operator", "testuser")
     [updated] = await _platform(fake_storage_provider, "canvas.updated")
-    assert updated.actor == f"user:{await _user_id(app, 'testuser')}", "the standard actor label, not the username (review finding 6)"
+    assert updated.actor == f"user:{await _user_id(app, 'testuser')}", "the standard actor label, not the username"
 
 
 async def test_json_ops_apply_and_a_malformed_op_is_named(client, fake_storage_provider, ws):
@@ -187,7 +186,7 @@ async def test_delete_clears(client, fake_storage_provider, ws):
     assert (body["rev"], body["element_count"]) == (2, 0)
 
 
-# ---- clicks ------------------------------------------------------------------------------------------------------------------------
+# ---- clicks --------------------------------------------------------------------------------------
 
 
 async def test_a_click_on_an_idle_session_wakes_it(app, client, fake_storage_provider, ws):
@@ -300,7 +299,7 @@ async def test_a_retried_post_records_and_delivers_once(client, fake_storage_pro
 
 
 async def test_a_retry_whose_first_delivery_raised_delivers_the_click(client, fake_storage_provider, ws, monkeypatch):
-    """Review of #908, round 2: the click was recorded but its delivery raised, so the client retries with the same key. The event is
+    """The click was recorded but its delivery raised, so the client retries with the same key. The event is
     still unread and nothing queued it: the retry delivers it, once, and records nothing more. The retry is older than the redelivery
     grace, so the route takes it for a failed first delivery; a younger one lands while the first is still delivering and is not
     redelivered (the next test)."""
@@ -452,7 +451,7 @@ async def test_the_eleventh_click_of_a_minute_is_429(client, fake_storage_provid
 
 
 async def test_the_silent_events_of_a_minute_are_capped_with_429(client, fake_storage_provider, ws):
-    """The lead's ruling 3 on S6: past MAX_SILENT_EVENTS_PER_MINUTE the route answers 429 ``silent_rate_limited`` and records nothing."""
+    """Past MAX_SILENT_EVENTS_PER_MINUTE the route answers 429 ``silent_rate_limited`` and records nothing."""
     await _seed(fake_storage_provider)
     await _draw(client)
     for _ in range(MAX_SILENT_EVENTS_PER_MINUTE):
@@ -471,7 +470,7 @@ async def test_the_silent_events_of_a_minute_are_capped_with_429(client, fake_st
 
 
 async def test_the_event_body_is_bounded_before_it_is_read(client, fake_storage_provider, ws):
-    """The #790 review, binding for S6: a body over MAX_EVENT_BODY_BYTES is 413 before the service walks ``value`` or ``data``."""
+    """A body over MAX_EVENT_BODY_BYTES is 413 before the service walks ``value`` or ``data``."""
     await _seed(fake_storage_provider)
     await _draw(client)
     big = {"element": "viz", "kind": "emit", "name": "x", "data": {"blob": "y" * MAX_EVENT_BODY_BYTES}}
@@ -497,7 +496,7 @@ async def test_another_workspaces_session_is_404(client, fake_storage_provider, 
 
 
 async def test_the_read_does_not_fail_on_an_install_without_the_frame(client, fake_storage_provider, ws, tmp_path, monkeypatch):
-    """Review of #908, round 2: no ``ui/`` gives ``frame_url: null``, never a 500; the canvas reads as it is."""
+    """No ``ui/`` gives ``frame_url: null``, never a 500; the canvas reads as it is."""
     from primer.api import _app_middleware
 
     await _seed(fake_storage_provider)
@@ -517,11 +516,11 @@ async def test_file_urls_are_minted_for_referenced_files(client, fake_storage_pr
     assert referenced_files(body["elements"]) == {"assets/c.png"}
 
 
-# ---- the session read -----------------------------------------------------------------------------------------------------
+# ---- the session read ----------------------------------------------------------------------------
 
 
 async def test_any_user_reads_the_values_and_events_with_their_input_while_the_feed_hides_it(client, carol, fake_storage_provider, ws, app):
-    """The lead's ruling 2 on S6: GET .../canvas is a door of the session's read - values and the newest events WITH what was entered,
+    """GET .../canvas is a door of the session's read - values and the newest events WITH what was entered,
     served to every reader of the session's workspace; the REST event feed keeps removing the input for a non-admin."""
     await _seed(fake_storage_provider, status=SessionStatus.RUNNING, turn_status="running", by=ADMIN)
     # The workspace as a row the access layer can judge:
@@ -567,7 +566,7 @@ async def test_reads_never_mark_events_seen(client, fake_storage_provider, ws):
     assert (row.seen_event_seq, row.seen_ahead) == (0, [])
 
 
-# ---- the access gate -------------------------------------------------------------------------------------------------------
+# ---- the access gate -----------------------------------------------------------------------------
 
 #: action -> (method, tail, body, the answer of an accepted request).
 ACTIONS = {
@@ -647,7 +646,7 @@ async def test_a_reader_reads_a_session_they_cannot_drive(app, client, carol, fa
     assert r.status_code == 200 and r.json()["element_count"] == 8
 
 
-# ---- the session's delete -----------------------------------------------------------------------------------------------
+# ---- the session's delete ------------------------------------------------------------------------
 
 
 async def test_deleting_a_session_deletes_its_canvas(client, fake_storage_provider, ws, caplog):

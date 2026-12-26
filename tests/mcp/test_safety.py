@@ -1,4 +1,4 @@
-"""is_exposable — Spec §7 (revised).
+"""is_exposable.
 
 HARD_DENY is now empty: the operator owns the exposure decision.
 This file pins that the runtime constraints (yielding tools,

@@ -1,11 +1,8 @@
 """RuntimeClient tests for the protocol 1.8 client-side behaviour.
 
-exec output retained capped per stream while still
-fully drained), 5.5 (a timed-out exec raises a visible TimeoutError),
-5.9 (the write_file_cas round-trip), 5.11 (the walk/search round-trips),
-5.12 (read_file offset+limit goes on the wire only to a 1.8 runtime, and
-is sliced locally for an older one), and 5.13 (the reconnect loop is
-event-driven: zero idle wakeups, reconnection unchanged).
+Exec output is kept capped per stream while still fully drained; a timed-out exec raises a visible TimeoutError; the
+write_file_cas and the walk/search round-trips; read_file's offset and limit go on the wire only to a 1.8 runtime and
+are applied locally for an older one; the reconnect loop is event-driven, with no idle wakeups.
 
 The fake runtime below is self-contained (it reports its own protocol
 version and honours offset/limit only when it is new enough), so the
@@ -428,7 +425,7 @@ async def test_read_file_offset_limit_slices_locally_for_an_older_runtime(rt10):
 
 
 # ---------------------------------------------------------------------------
-# Fix round 1: the paged sandbox read is gated on the runtime version
+# The paged sandbox read is gated on the runtime version
 # ---------------------------------------------------------------------------
 
 

@@ -92,7 +92,7 @@ async def test_the_resolver_refuses_a_name_that_resolves_to_a_private_address() 
 
     with pytest.raises(BlockedDestinationError, match="internal.example is not a public address") as ei:
         await resolver.resolve("internal.example", 80)
-    # Lead review: the resolved address is not echoed back (the 422 detail would be an internal-DNS oracle).
+    # The resolved address is not echoed back (the 422 detail would be an internal-DNS oracle).
     assert "10.1.2.3" not in str(ei.value)
 
 
@@ -188,7 +188,7 @@ def test_an_ipv4_translated_public_address_is_judged_as_that_ipv4() -> None:
 
 
 async def test_a_slow_url_source_times_out(monkeypatch) -> None:
-    """Lead re-review of #473: a url source that never finishes must not hold materialisation; the whole fetch,
+    """A url source that never finishes must not hold materialisation; the whole fetch,
     redirects and body included, is bounded."""
     import asyncio
 
@@ -237,7 +237,7 @@ def test_the_fetch_timeout_is_a_minute() -> None:
     assert files._FETCH_TIMEOUT_S == 60.0
 
 
-# ---- CI e2e on #473: a refusal is a client error; operators may opt private sources back in ----------------------
+# ---- a refusal is a client error; operators may opt private sources back in ----------------------
 
 
 async def test_a_refusal_is_a_semantic_validation_error(monkeypatch) -> None:

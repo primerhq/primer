@@ -190,7 +190,7 @@ async def test_disabled_exposure_returns_empty_catalogue(
     assert payload["items"] == []
 
 
-# ---- Fixed, bounded, credential-safe outer errors (seam spec §4) -----------
+# ---- Fixed, bounded, credential-safe outer errors -----------
 #
 # The wire text of the OUTER failure paths is fixed and input-free: an
 # unknown name answers method-not-found with the same message no matter

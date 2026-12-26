@@ -1,6 +1,6 @@
 """The wiki version stamp: which build may replace the stored wiki.
 
-Pivot P1 task 10. A rolling deploy runs old and new pods at once and they all regenerate the
+A rolling deploy runs old and new pods at once and they all regenerate the
 wiki at boot; the stamp is what stops an old pod from putting the old wiki back. The decision
 table is pure; ``claim`` is the compare-and-set that makes one build the stored one, exercised
 here on the real SQLite storage (the Postgres twin is ``tests/storage/test_wiki_stamp_postgres.py``).

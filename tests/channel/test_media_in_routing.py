@@ -1,7 +1,4 @@
-"""Routed media lands in the session's workspace before the steer.
-
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 6.
-"""
+"""Routed media lands in the session's workspace before the steer."""
 
 from __future__ import annotations
 

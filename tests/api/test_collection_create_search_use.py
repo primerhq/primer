@@ -1,4 +1,4 @@
-"""A collection create whose ``search`` block names providers the saver may not use is refused (security review of P4, finding 2).
+"""A collection create whose ``search`` block names providers the saver may not use is refused.
 
 ``PUT /v1/collections/{id}/search`` checks provider use; a create carrying the block must run the same check and answer the same
 not-registered 409, storing nothing.

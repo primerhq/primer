@@ -82,7 +82,7 @@ class TestClassifyOpenaiException:
         assert result.code == "server_error"
 
     def test_other_4xx_api_status_error_maps_to_bad_request(self) -> None:
-        """AG-M19: a 4xx is the API refusing the request (a pool fails over on it), as on the other classifiers."""
+        """A 4xx is the API refusing the request (a pool fails over on it), as on the other classifiers."""
         sdk_exc = _make_openai_error(openai.APIStatusError, status_code=404)
         result = classify_openai_exception(sdk_exc)
         assert isinstance(result, BadRequestError)

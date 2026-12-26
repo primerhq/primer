@@ -1,6 +1,9 @@
 """The workspaces toolset's provider and template tools carry the REST routers' guards.
 
-The toolset's create / update / delete handlers had neither the reserved-row refusal nor the reference guard, so an agent could delete the reserved ``local`` provider or a provider in use. Pinned here, on a real sqlite store through the real toolset: a reserved id cannot be created, updated or deleted; a provider referenced by a template or a workspace cannot be deleted.
+The toolset's create / update / delete handlers had neither the reserved-row refusal nor the reference guard, so an
+agent could delete the reserved ``local`` provider or a provider in use. Pinned here, on a real sqlite store through the
+real toolset: a reserved id cannot be created, updated or deleted; a provider referenced by a template or a workspace
+cannot be deleted.
 """
 
 from __future__ import annotations
@@ -290,7 +293,7 @@ class TestWorkspaceTemplateGuards:
 
     @pytest.mark.asyncio
     async def test_create_workspace_rejects_an_id_that_fails_the_id_rule(self, world) -> None:
-        """The id names a directory under the workspace root (#680 N7): a traversal id is a validation error and no row is
+        """The id names a directory under the workspace root: a traversal id is a validation error and no row is
         written, on the tool path as on REST."""
         sp, toolset = world
         created, _ = await _call(toolset, "create_workspace_provider", entity=_provider_body())

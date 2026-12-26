@@ -1,10 +1,11 @@
 """A provider-controlled error ``code`` is a short identifier or nothing.
 
-The OpenResponses ``error`` event's ``code`` and the OpenAI SDK exception's ``code`` were passed through whole: unbounded, and with any character the
-provider chose. They reach the ERROR record, ``TurnStreamFailure.ended_detail_code``, the session's ``ended_detail``, ``last_turn_error.code``, the
-``session.turn_failed`` payload and, for a graph, the ``X-Primer-Graph-Ended-Detail`` git trailer. A code now survives only when it matches
-``[A-Za-z0-9_.:-]{1,64}``, else it becomes the fixed sentinel ``provider_error``. The rule is in two places every code passes: ``Error.code`` and
-``PrimerError.code``.
+The OpenResponses ``error`` event's ``code`` and the OpenAI SDK exception's ``code`` were passed through whole:
+unbounded, and with any character the provider chose. They reach the ERROR record,
+``TurnStreamFailure.ended_detail_code``, the session's ``ended_detail``, ``last_turn_error.code``, the
+``session.turn_failed`` payload and, for a graph, the ``X-Primer-Graph-Ended-Detail`` git trailer. A code now survives
+only when it matches ``[A-Za-z0-9_.:-]{1,64}``, else it becomes the fixed sentinel ``provider_error``. The rule is in
+two places every code passes: ``Error.code`` and ``PrimerError.code``.
 """
 
 from __future__ import annotations

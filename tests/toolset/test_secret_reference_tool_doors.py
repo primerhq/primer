@@ -42,14 +42,14 @@ async def _seed_secret(sp) -> None:
 
 
 def _trigger_toolset(sp) -> object:
-    """The trigger toolset with a real secret provider (finding 1's door), over the fake storage."""
+    """The trigger toolset with a real secret provider, over the fake storage."""
     return build_trigger_toolset_provider(
         storage_provider=sp, claim_engine=None, event_bus=None, secret_provider=StoreSecretProvider(sp, BOX),
     )
 
 
 def _workspace_toolset(sp, workspace_registry) -> object:
-    """The workspaces toolset with a real secret provider (finding 2's door), over the fake storage."""
+    """The workspaces toolset with a real secret provider, over the fake storage."""
     return build_workspaces_toolset(
         storage_provider=sp, workspace_registry=workspace_registry, secret_provider=StoreSecretProvider(sp, BOX),
     )

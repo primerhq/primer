@@ -313,7 +313,7 @@ async def test_unavailable_terminal_refuses_with_the_named_fix(
 def test_a_legacy_template_without_the_field_is_sandboxed(
     install_policy,
 ) -> None:
-    """Review Focus 5: a workspace created before the upgrade reads
+    """A workspace created before the upgrade reads
     ``privileged`` as false (the model default) and is sandboxed on its
     next command, with no migration."""
     install_policy()

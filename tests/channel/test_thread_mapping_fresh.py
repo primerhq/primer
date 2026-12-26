@@ -1,7 +1,4 @@
-"""A new thread fires the channel trigger and binds the session.
-
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 5.
-"""
+"""A new thread fires the channel trigger and binds the session."""
 
 from __future__ import annotations
 

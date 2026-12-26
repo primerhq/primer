@@ -1,8 +1,10 @@
-"""Local file operations on symlinks and new-file modes (review of workspaces, W15 and W55a).
+"""Local file operations on symlinks and new-file modes.
 
-* W15: deleting or moving a symlink acted on its TARGET (``delete_file('current', recursive=True)`` removed ``src`` and left a dangling link; a move
-  moved the target). The containment check stays on the resolved path; the operation is done on the link itself.
-* W55a: ``mkstemp`` made every new file 0600; a new file now gets ``0o666 & ~umask`` as a plain ``open`` would, and an overwritten file keeps its mode.
+* deleting or moving a symlink acted on its TARGET (``delete_file('current', recursive=True)`` removed ``src`` and left
+  a dangling link; a move moved the target). The containment check stays on the resolved path; the operation is done on
+  the link itself.
+* ``mkstemp`` made every new file 0600; a new file now gets ``0o666 & ~umask`` as a plain ``open`` would, and an
+  overwritten file keeps its mode.
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ async def ws(tmp_path):
     return await LocalWorkspace.materialise(workspace_id="ws-1", root=root, template=_tpl(), env={})
 
 
-# ---- A symlink is deleted or moved as a link ------------------------------------------------------------------------------------------
+# ---- A symlink is deleted or moved as a link -----------------------------------------------------
 
 
 async def test_deleting_a_symlink_to_a_directory_removes_the_link_and_keeps_the_target(ws):
@@ -129,7 +131,7 @@ async def test_a_path_through_a_symlinked_directory_that_leaves_the_workspace_is
     assert (outside / "f.txt").exists()
 
 
-# ---- characterization: regular files and directories behave as before ------------------------------------------------------------------------
+# ---- characterization: regular files and directories behave as before ----------------------------
 
 
 async def test_deleting_a_regular_file_and_a_directory_still_works(ws):
@@ -174,7 +176,7 @@ async def test_moving_a_regular_file_and_directory_still_works(ws):
     assert (ws.root / "sub" / "b.txt").read_text() == "a" and (ws.root / "e" / "x.txt").read_text() == "x"
 
 
-# ---- New files get the umask mode, overwritten files keep theirs ------------------------------------------------------------------------
+# ---- New files get the umask mode, overwritten files keep theirs ---------------------------------
 
 
 @pytest.mark.parametrize("umask, expected", [(0o022, 0o644), (0o077, 0o600), (0o002, 0o664)])

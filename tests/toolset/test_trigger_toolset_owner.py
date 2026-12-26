@@ -95,7 +95,7 @@ async def test_a_call_without_an_identity_records_no_owner(fake_storage_provider
 async def test_the_mcp_door_records_the_mcp_principal_as_owner(fake_storage_provider) -> None:
     """The MCP endpoint's own call (no ``ToolContext``) records the MCP person's actor, so what it saves fires at
     most at the person's rank. A call inside a delegated run (a subagent started over MCP, ``_RUN_ID`` set) is not the MCP person
-    holds none of the person's levels (it is unattributed, as the lead ruled on #927), so it cannot even see the person's trigger."""
+    holds none of the person's levels (it is unattributed), so it cannot even see the person's trigger."""
     from primer.agent.invoke import _RUN_ID
     from primer.mcp.server import current_actor
     from primer.model.principal import Principal
@@ -158,7 +158,7 @@ async def test_create_channel_binding_records_the_owner(fake_storage_provider) -
 
 
 # ---------------------------------------------------------------------------
-# The webhook token through the tools (lead review of #491, round 2)
+# The webhook token through the tools
 # ---------------------------------------------------------------------------
 
 MASK = "•••redacted•••"
@@ -216,7 +216,7 @@ async def test_a_user_run_cannot_update_an_admin_webhook_trigger(fake_storage_pr
 
 
 # ---------------------------------------------------------------------------
-# Lead review of #491, round 3
+# A caller that may not write the trigger
 # ---------------------------------------------------------------------------
 
 

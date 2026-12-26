@@ -1,6 +1,5 @@
 """Interactive is a config flag on webhook + channel triggers only.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md sections 2 and 3.
 Scheduled and delayed triggers are intrinsically non-interactive, so the
 field is not merely ignored on them: it is rejected.
 """

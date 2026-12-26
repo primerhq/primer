@@ -1,6 +1,9 @@
 """The system ``create_document`` / ``update_document`` / ``delete_document`` tools keep a document whole.
 
-A document is two rows that must stay in lockstep: the entity row and the content row, plus its chunks in the vector store. The generic CRUD tools wrote only the entity row, which left an agent-created document unreadable and unsearchable. The three tools delegate to :class:`~primer.knowledge.tree.DocumentTreeService`, the service the collections toolset and the REST tree routes use, and all three refuse system collections.
+A document is two rows that must stay in lockstep: the entity row and the content row, plus its chunks in the vector
+store. The generic CRUD tools wrote only the entity row, which left an agent-created document unreadable and
+unsearchable. The three tools delegate to :class:`~primer.knowledge.tree.DocumentTreeService`, the service the
+collections toolset and the REST tree routes use, and all three refuse system collections.
 """
 
 from __future__ import annotations

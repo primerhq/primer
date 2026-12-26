@@ -1,6 +1,7 @@
 """A url file source's password cannot be searched, sorted or sought through a cursor by a role=user caller.
 
-A predicate, an ``order_by`` or a cursor's seek key is compared with the STORED document, so a find predicate or order_by on the masked field answers 422 and names no password.
+A predicate, an ``order_by`` or a cursor's seek key is compared with the STORED document, so a find predicate or
+order_by on the masked field answers 422 and names no password.
 """
 
 from __future__ import annotations

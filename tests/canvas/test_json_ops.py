@@ -233,7 +233,7 @@ def test_statements_to_ops_refuses_what_is_not_a_statement():
         statements_to_ops([object()])
 
 
-# ---- the size of a batch (pivot P5, Task 9: the lead's ruling after S2) ----------------------------------------------------------------
+# ---- the size of a batch ----------------------------------------------------------------
 
 
 def test_the_caps_of_the_two_inputs_are_the_same():
@@ -327,7 +327,7 @@ def test_the_size_check_runs_before_any_op_is_built():
     assert error["msg"].startswith("ops hold ") and "the limit is 600000" in error["msg"]
 
 
-# ---- the malformed ops, by number --------------------------------------------------------------------------------------------------------
+# ---- the malformed ops, by number ----------------------------------------------------------------
 
 
 def _problems(*ops: object):

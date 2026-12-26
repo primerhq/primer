@@ -1,7 +1,6 @@
 """Unit tests for the confine() sandbox builder.
 
-Spec docs/superpowers/specs/2026-12-09-sandboxed-workspace-exec-design.md
-section 5.2. These tests pin the argv/profile construction and the env
+These tests pin the argv/profile construction and the env
 rewrite only; the live spawn tests live elsewhere
 (tests/workspace/test_sandbox_live.py).
 
@@ -342,8 +341,8 @@ def test_loader_settings_reach_the_command_and_not_the_sandbox_program(tmp_path,
 
 
 def test_confined_env_overrides_template_home_last(tmp_path):
-    """A template env that sets HOME gets the per-workspace HOME (Review
-    Focus 2), and TMPDIR is the workspace's; the rest of the env is unchanged
+    """A template env that sets HOME gets the per-workspace HOME, and TMPDIR is the workspace's; the rest of the env is
+    unchanged
     and the input is not mutated."""
     root = tmp_path / "ws"
     root.mkdir()

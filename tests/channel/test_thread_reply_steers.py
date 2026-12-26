@@ -1,7 +1,4 @@
-"""A reply in a mapped thread appends to that session.
-
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 5.
-"""
+"""A reply in a mapped thread appends to that session."""
 
 from __future__ import annotations
 

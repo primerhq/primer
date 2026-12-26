@@ -114,7 +114,7 @@ async def test_a_window_past_eof_returns_empty(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Fix round 2: bounded reading of a single huge line, encoded-byte cap.
+# Bounded reading of a single huge line, encoded-byte cap.
 # ---------------------------------------------------------------------------
 
 
@@ -202,7 +202,7 @@ async def test_the_cap_is_measured_in_encoded_bytes(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Fix round 3: limit honoured on the over-budget stop, CRLF / lone CR,
+# Limit honoured on the over-budget stop, CRLF / lone CR,
 # invalid-UTF-8 encoded bound.
 # ---------------------------------------------------------------------------
 
@@ -270,7 +270,7 @@ async def test_invalid_utf8_stays_within_the_cap_plus_notes(
 
 
 # ---------------------------------------------------------------------------
-# Fix round 4: an over-cap line AFTER other lines is cut to the REMAINING
+# An over-cap line AFTER other lines is cut to the REMAINING
 # room, not to the full cap.
 # ---------------------------------------------------------------------------
 

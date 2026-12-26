@@ -520,8 +520,7 @@ class TestProcessWideModelCache:
     Provider rows are per-connection objects, but the loaded
     sentence-transformers model is per (model name, token): the e2e
     lifecycle suite seeds 34 rows with the same model, and the per-row
-    cache re-paid the ~90MB load on every bootstrap (PR #835 capacity
-    recurrence). Two rows sharing a model + token load it once; different
+    cache re-paid the ~90MB load on every bootstrap. Two rows sharing a model + token load it once; different
     models or different tokens do not collide.
     """
 

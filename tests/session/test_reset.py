@@ -32,7 +32,7 @@ class _Storage:
         return row
 
     async def patch_if(self, sid, patch=None, *, where, set_paths=None, conn=None):
-        # The reopen decides and writes with guarded field patches (audit G7-03, review H2); the reference semantics.
+        # The reopen decides and writes with guarded field patches; the reference semantics.
         from primer.model.except_ import NotFoundError
         from tests.storage._patch_reference import patch_model
 

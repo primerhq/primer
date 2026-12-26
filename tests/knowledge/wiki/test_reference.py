@@ -1,6 +1,6 @@
 """Reference pages: one generated page per tool, plus the index pages above them.
 
-Pivot P1 task 9. The pages are built from tool entries (see ``_entries.py``); the
+The pages are built from tool entries (see ``_entries.py``); the
 production-shape sweep at the end renders every tool of the built-in toolsets.
 """
 from __future__ import annotations

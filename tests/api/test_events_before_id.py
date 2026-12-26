@@ -1,4 +1,4 @@
-"""GET /v1/events?before_id=: the log read backwards, so a filtered window can reach events older than the newest ids (review 8.2).
+"""GET /v1/events?before_id=: the log read backwards, so a filtered window can reach events older than the newest ids.
 
 The store only reads forward; the route walks the id space downward in bounded windows and hands back ``next_before_id`` when a
 page is short because the scan budget ran out.

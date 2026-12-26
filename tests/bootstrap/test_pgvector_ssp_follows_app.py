@@ -1,4 +1,5 @@
-"""GI-1: the reserved pgvector SSP is seeded from ALL of the app's Postgres settings (schema and pool too) and follows them afterwards.
+"""The reserved pgvector SSP is seeded from ALL of the app's Postgres settings (schema and pool too) and follows them
+afterwards.
 
 Two installs sharing one database (one schema each) must not share vector tables; a rotated app password must reach the reserved row; a row an operator
 pointed somewhere else, and the operator's tuning, are left alone; the schema moves only while the old schema's collection catalogue is empty.

@@ -49,7 +49,7 @@ async def _serve(app, fake_storage_provider, sid: str, ws) -> None:
     app.state.workspace_registry.get_workspace = _get  # type: ignore[assignment]
 
 
-# --- what is and is not an outage ----------------------------------------------------------------------------------------------
+# --- what is and is not an outage -----------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -95,7 +95,7 @@ async def test_a_bug_in_a_backend_is_not_passed_off_as_an_outage(fake_storage_pr
         await sessions_router._read_log_bytes(_RaisingWorkspace(KeyError("a bug")), ".state/x.jsonl", workspace_id="ws-1")
 
 
-# --- the graph turn-log routes read the same helper (survivor S2 of the #489 review) -----------------------------------------
+# --- the graph turn-log routes read the same helper -----------------------------------------
 
 
 @pytest.mark.asyncio
@@ -132,7 +132,7 @@ async def test_a_graph_turn_log_of_an_unreachable_workspace_is_a_typed_503(
     assert "runtime connection refused" not in body["detail"]
 
 
-# --- one traceback per outage --------------------------------------------------------------------------------------------------
+# --- one traceback per outage ---------------------------------------------------------------------
 
 
 def _warnings_with_traceback(caplog) -> list[logging.LogRecord]:

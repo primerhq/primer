@@ -75,7 +75,7 @@ async def _ok(node, arguments, bypass_approval=False):
     return ToolResultPart(id="x", output=node.id)
 
 
-# ---- AG-M7: drift ----------------------------------------------------------------------------------------------------
+# ---- drift ----------------------------------------------------------------------------------------------------
 
 
 def _drift_graph(with_c: bool) -> Graph:
@@ -156,7 +156,7 @@ async def test_a_deleted_pending_toolcall_node_ends_topology_drift_instead_of_ra
     assert [e.node_id for e in drift] == ["a"] and "no longer" in drift[0].message
 
 
-# ---- AG-M8: edge evaluation errors -----------------------------------------------------------------------------------
+# ---- edge evaluation errors -----------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -235,7 +235,7 @@ async def test_a_raising_callable_router_after_a_resume_ends_the_run_failed():
     assert "router exploded" in (ex2._last_failure_text or "")
 
 
-# ---- AG-M9: stale fan-out results after a loop-back ------------------------------------------------------------------
+# ---- stale fan-out results after a loop-back ------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -284,7 +284,7 @@ async def test_a_loop_back_fans_in_only_this_passes_results():
     assert ex._fanout_target_expected_count["t"] == 1
 
 
-# ---- AG-M10: on_max_iterations into a cycle --------------------------------------------------------------------------
+# ---- on_max_iterations into a cycle --------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

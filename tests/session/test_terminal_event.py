@@ -1,7 +1,7 @@
 """Every terminal turn exit announces itself on the bus.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 9 - the interactive
-webhook hold is an async wait on the completion event, never a poll.
+The interactive webhook hold is an async wait on the completion event,
+never a poll.
 """
 
 from __future__ import annotations

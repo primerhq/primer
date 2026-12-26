@@ -2,7 +2,7 @@
 
 ``coverage_projection`` derives every operation's state and tool ids from
 route metadata plus the compiled generated snapshot. This module pins that
-the projection equals the reviewed M0 manifest row-for-row (394/394), that
+the projection equals the reviewed manifest row for row, that
 the build is deterministic, that no ``gap`` row exists, and that no
 production module may import the inventory script or read the manifest.
 """
@@ -75,17 +75,6 @@ def test_the_script_side_classification_fields_are_pinned(manifest) -> None:
     parked, = (row for row in rows if row["declared_generated_tool_id"] == "sessions__set_parked_session_priority")
     assert (parked["method"], parked["path"]) == ("PUT", "/v1/workspaces/{workspace_id}/sessions/{session_id}/priority")
     assert (parked["mount_auth"], parked["rbac_class"]) == ("user", "user")
-    # Re-stamped after the services removal, the memory removal and the
-    # harnesses removal: ten admin-tier and five user-tier harness routes are
-    # gone from the console-only-skips surface; the secrets addition brings
-    # eight user-tier routes back in; the five self-repair routes are all
-    # admin tier; the secret-references read is a ninth user-tier secrets
-    # route; the graph node thread read is a user-tier graphs route (session
-    # audit view, Task 1); the two egress policy routes are admin tier (egress
-    # allowlist setting, Task 1); the two waits routes are user tier (the
-    # session's stored waits; non-blocking waits, Task 5); the three
-    # remote-machine admin routes are admin tier (remote workspace provider,
-    # Task 9), and so is the leftover delete.
     assert Counter(row["mount_auth"] for row in rows) == Counter(
         {"admin": 148, "user": 215, "settings-read": 21, "public": 14, "authenticated": 2}
     )

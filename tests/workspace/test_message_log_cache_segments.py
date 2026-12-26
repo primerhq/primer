@@ -1,4 +1,5 @@
-"""The message log cache over a segmented log: continues into new segments, starts a cold read at the newest marker's segment."""
+"""The message log cache over a segmented log: continues into new segments, starts a cold read at the newest marker's
+segment."""
 
 from __future__ import annotations
 

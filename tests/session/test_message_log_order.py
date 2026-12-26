@@ -193,7 +193,7 @@ async def test_a_compaction_turn_records_and_history(tmp_path, fake_storage_prov
         assert h.subjects()[: len(h.subjects()) - len(before)] == COMPACTION_SUBJECTS
 
 
-# AG-M2: a rewind takes the rewound answer out of the model's history too
+# A rewind takes the rewound answer out of the model's history too
 
 
 async def test_a_rewind_to_the_turns_input_drops_its_answer_from_the_llm_history(

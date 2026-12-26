@@ -1,4 +1,4 @@
-"""The local and sandbox workspaces tell the writer when the request is actually sent (review of #545, B4).
+"""The local and sandbox workspaces tell the writer when the request is actually sent.
 
 Both take the session's ``messages_lock`` before they write. That lock is held across a turn persist (read, rewrite, git commit), so a
 batch can legitimately wait for it for longer than the write bound; the writer's clock must start when the lock is taken, not when the

@@ -1,4 +1,5 @@
-"""A served SECRET mask is refused wherever there is nothing stored of its shape to restore it from, and the refusals say what they mean.
+"""A served SECRET mask is refused wherever there is nothing stored of its shape to restore it from, and the refusals
+say what they mean.
 
 ``preserve_masked_secrets`` restores a mask from the stored value of the SAME field. Three branches have no such value: the config class changed (the stored config is another class),
 a dict key is new, and a list changed length. They refused a URL password mask and stored a served SECRET mask as the literal value (an ``api_key`` of ``**********cdef`` next to a host of
@@ -87,7 +88,7 @@ def test_a_list_that_changed_length_with_typed_secrets_is_stored() -> None:
     assert [s.get_secret_value() for s in sent.secrets] == [NEW, "another-typed-secret"]
 
 
-# ---- the two safe-direction survivors the security review named ------------------------------------------------------------------------------------------
+# ---- the two safe-direction survivors the security review named ----------------------------------
 
 
 def test_the_host_of_a_postgres_shaped_config_compares_without_case() -> None:
@@ -107,7 +108,7 @@ def test_a_different_host_of_a_postgres_shaped_config_is_still_another_origin() 
         preserve_masked_secrets(sent, stored)
 
 
-# ---- the wording ----------------------------------------------------------------------------------------------------------------------------------------
+# ---- the wording ---------------------------------------------------------------------------------
 
 
 def test_the_key_refusal_says_the_whole_origin_not_only_the_host() -> None:

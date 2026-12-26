@@ -26,8 +26,7 @@ from tests._support.fake_engines import (
 
 
 
-# A platform-owned subscription: it fires as an ownerless legacy row used to (a fire of one with no owner is refused since
-# access-control P3 Task 4), so these tests keep testing what they test rather than ownership.
+# A platform-owned subscription: a fire of one with no owner is refused, and ownership is not tested here.
 _PLATFORM = PrincipalRef.system()
 
 class _FakeClient:

@@ -109,11 +109,6 @@ async def test_concurrent_webhook_fires_start_exactly_one_session_for_a_skip_sub
     )
 
 
-# ---------------------------------------------------------------------------
-# Round 1: M1
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
 async def test_fire_lock_eviction_never_drops_a_held_lock(monkeypatch):
     """The fire-lock map evicted by insertion order and could evict a

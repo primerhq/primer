@@ -1,4 +1,4 @@
-"""A recursive listing for a non-admin prunes the reserved trees WHILE it walks (review of workspaces, W55c).
+"""A recursive listing for a non-admin prunes the reserved trees WHILE it walks.
 
 The walk was capped (offset + limit entries) and only then filtered for a non-admin, so a workspace whose ``.state/.git`` holds thousands of objects
 could fill the whole capped walk with entries the page then dropped: the page came back short or empty while real files existed. ``list_files``

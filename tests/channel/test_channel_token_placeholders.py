@@ -1,4 +1,4 @@
-"""Spec 2.4 channel tokens: a value that is exactly one ``${secret:NAME}`` placeholder passes the model
+"""Channel tokens: a value that is exactly one ``${secret:NAME}`` placeholder passes the model
 validators, and the platform's prefix rule applies to the RESOLVED value at provider build - a wrong
 prefix is a ``ConfigError`` naming the secret, never the value. A literal token keeps the model's
 rule (a placeholder embedded in a longer value is judged on the value as written)."""

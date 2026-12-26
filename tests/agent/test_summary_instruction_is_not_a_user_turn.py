@@ -34,7 +34,7 @@ MARKER_REQUEST = "Redraw the canvas and then reply with the revision number"
 OLD_INSTRUCTION = "Now produce the summary as instructed. One dense paragraph; no headers, no lists."
 INSTRUCTION_PHRASES = ("Now produce the summary", "One dense paragraph", "no headers, no lists")
 
-# The boundary the lead's ruling requires both the system prompt and the trailing message to carry.
+# The boundary that both the system prompt and the trailing message carry.
 BOUNDARY_PHRASES = ("has ended", "the runtime's request, not the user's", "never be quoted")
 
 

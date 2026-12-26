@@ -80,7 +80,7 @@ async def test_a_non_admin_may_wait_on_the_kinds_the_feed_shows_it(sp, glob):  #
     assert [s.filter.event_types for s in await _subscriptions(sp)] == [[glob]]
 
 
-# ---- canvas events: a non-admin names the workspace or the session ---------------------------------------------------
+# ---- canvas events: a non-admin names the workspace or the session -------------------------------
 
 CANVAS_GLOBS = ["canvas.event", "canvas.updated", "canvas.*", "canvas.e?ent"]
 
@@ -102,7 +102,7 @@ CANVAS_GLOBS = ["canvas.event", "canvas.updated", "canvas.*", "canvas.e?ent"]
 async def test_a_non_admin_canvas_wait_without_a_workspace_or_session_is_refused(sp, who, glob, fields):  # noqa: F811
     """A canvas event carries what a user typed or clicked (a value, Html emit data, the name of who did it); without a scope a
     user-role run in one workspace would wake on any session's canvas in the install, and a scope naming ANOTHER workspace or
-    session (review B2 on #856) would let it pick which one."""
+    session would let it pick which one."""
     arguments: dict = {"event_types": ["session.ended", glob]}
     if fields is not None:
         arguments["fields"] = fields
@@ -127,8 +127,8 @@ async def test_a_non_admin_canvas_wait_scoped_to_a_workspace_or_session_parks(sp
     from primer.model.event import Event
     from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 
-    # The run's own workspace as a row the access layer can judge (Phase 2, Task 7:
-    # a non-admin pin must name a workspace the run's person can read).
+    # The run's own workspace as a row the access layer can judge (a
+    # non-admin pin must name a workspace the run's person can read).
     await sp.get_storage(Workspace).create(Workspace(
         id="w", template_id="t", provider_id="p",
         created_at=datetime.now(UTC),
@@ -182,7 +182,7 @@ def test_the_rule_is_the_event_feeds_own():
     assert any(visibility.user_safe(kind) for kind in kinds) and not all(visibility.user_safe(kind) for kind in kinds)
 
 
-# ---- expr and regex: admin runs only ------------------------------------------------------------------------------------------------------------------
+# ---- expr and regex: admin runs only -------------------------------------------------------------
 
 EXPR = 'package primer.event_filter\nmatch := input.payload.collection_id == "kb"\n'
 OPA_EXPRS = [
@@ -229,8 +229,8 @@ async def test_a_non_admin_may_use_eq_and_prefix_matchers(sp):  # noqa: F811
 
     assert isinstance(result, Yielded), result
     [stored] = await _subscriptions(sp)
-    # The subscription is also pinned to the run's own workspace (Phase 2, Task 7:
-    # a non-admin wait may only match workspaces the run's person can read).
+    # The subscription is also pinned to the run's own workspace (a
+    # non-admin wait may only match workspaces the run's person can read).
     assert [(m.path, m.op) for m in stored.filter.fields] == [
         ("payload.workspace_id", "eq"), ("payload.path", "prefix"), ("workspace_id", "eq"),
     ]

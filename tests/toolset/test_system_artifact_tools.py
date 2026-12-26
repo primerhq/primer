@@ -130,7 +130,7 @@ async def test_the_delete_descriptor_names_its_two_refusals(world) -> None:
 
 
 async def test_a_store_deleted_while_the_tool_checks_it_is_a_conflict(world, monkeypatch) -> None:
-    """The G5 audit, G5-06, through the tool: ``type=conflict`` naming the field, and the selection is unchanged."""
+    """Through the tool: ``type=conflict`` naming the field, and the selection is unchanged."""
     from primer.artifact.probe import ArtifactProbeResult
 
     sp, toolset, _ = world
@@ -149,7 +149,7 @@ async def test_a_store_deleted_while_the_tool_checks_it_is_a_conflict(world, mon
     assert current["provider_id"] == "artifact-storage-default"
 
 
-# ---- a create or an update through a tool prepares a filesystem root ----------------------------------------------------------
+# ---- a create or an update through a tool prepares a filesystem root -----------------------------
 
 
 async def test_a_tool_create_on_an_unusable_root_names_config_root(world, tmp_path) -> None:
@@ -168,7 +168,7 @@ async def test_a_tool_create_on_an_unusable_root_names_config_root(world, tmp_pa
 
 
 async def test_a_tool_create_on_a_root_with_a_nul_character_names_config_root(world, tmp_path) -> None:
-    """Review of #890, item 1: the NUL reached ``os.mkdir`` and the tool raised a bare ``ValueError``."""
+    """The NUL reached ``os.mkdir`` and the tool raised a bare ``ValueError``."""
     sp, toolset, _ = world
 
     is_error, answer = await _call(
@@ -205,7 +205,7 @@ async def test_a_tool_create_and_update_prepare_the_root(world, tmp_path) -> Non
 
 
 async def test_a_tool_resave_with_the_root_unchanged_only_checks_it(world, tmp_path) -> None:
-    """Review of #890, item 5, through the tool: an unchanged re-save on a process without the volume is refused and writes no marker."""
+    """Through the tool: an unchanged re-save on a process without the volume is refused and writes no marker."""
     import os
 
     sp, toolset, _ = world

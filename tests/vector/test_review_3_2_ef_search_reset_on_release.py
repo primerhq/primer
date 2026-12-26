@@ -1,4 +1,4 @@
-"""Review 2026-11-23 finding 3.2: ``hnsw.ef_search`` is undone after a pooled connection's first use.
+"""``hnsw.ef_search`` is undone after a pooled connection's first use.
 
 The GUC is set only in the asyncpg pool ``init`` hook (``_init_connection`` -> ``_apply_search_guc``,
 ``SET hnsw.ef_search = ...`` on every freshly OPENED connection). asyncpg's pool release resets a

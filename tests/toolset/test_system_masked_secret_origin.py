@@ -1,6 +1,7 @@
 """The system tools keep a masked secret only for the origin it was stored for, refuse a served mask on create, and answer a refusal.
 
-An update that moves ``url`` to another host and leaves the ``api_key`` mask alone is refused with ``type=validation-error`` and stores nothing; ``create_*`` refuses a body that carries a served mask.
+An update that moves ``url`` to another host and leaves the ``api_key`` mask alone is refused with
+``type=validation-error`` and stores nothing; ``create_*`` refuses a body that carries a served mask.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ def _error_type(result) -> str:
     return json.loads(result.output)["type"]
 
 
-# ---- part A: the api_key and the origin -------------------------------------------------------------------------------------------------------------------------------
+# ---- part A: the api_key and the origin ----------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -97,7 +98,7 @@ async def test_an_embedding_provider_follows_the_same_rule(system_toolset, sp) -
     assert sp.get_storage(EmbeddingProvider)._data["emb-o"].config.api_key.get_secret_value() == KEY
 
 
-# ---- part B: create ---------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- part B: create ------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -131,7 +132,7 @@ async def test_create_still_accepts_a_real_body(system_toolset, sp) -> None:
     assert "real" in sp.get_storage(LLMProvider)._data
 
 
-# ---- part B: update_toolset answers instead of raising ---------------------------------------------------------------------------------------------------------------------
+# ---- part B: update_toolset answers instead of raising -------------------------------------------
 
 
 def _toolset(url: str, token_endpoint: str, header: str | None = None) -> dict:
@@ -174,7 +175,7 @@ async def test_an_admin_who_moves_a_toolset_url_and_keeps_the_masked_header_is_r
     assert "re-enter the secret" in result.output and "abcdef" not in result.output
 
 
-# ---- nit N1: a served mask where there is nothing stored of its shape ----------------------------------------------------------------------------
+# ---- nit N1: a served mask where there is nothing stored of its shape ----------------------------
 
 
 @pytest.mark.asyncio
@@ -204,7 +205,7 @@ async def test_a_provider_type_switch_that_sends_the_served_key_is_refused(syste
     assert row.provider.value == "openchat" and row.config.api_key.get_secret_value() == KEY
 
 
-# ---- part B: the descriptor -------------------------------------------------------------------------------------------------------------------------------------------
+# ---- part B: the descriptor ----------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("tool_id", ["update_llm_provider", "update_embedding_provider", "update_toolset"])

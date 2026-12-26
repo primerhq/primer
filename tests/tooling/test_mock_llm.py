@@ -220,7 +220,7 @@ async def test_slow_turn_with_mid_stream_tool_call_produces_a_real_tool_call_the
         assert first_elapsed + second_elapsed >= 0.15
 
 
-# ---- multi-call responses (Phase 3 stage 7a, slice S1-D) -----------------------------------------------
+# ---- multi-call responses -----------------------------------------------
 
 
 def _calls(chunks):

@@ -35,7 +35,7 @@ def _fake_dns(monkeypatch, table: dict[str, list[str]]) -> None:
     monkeypatch.setattr(netguard, "_resolve", _resolve)
 
 
-# Review Focus 1 and 5: a CIDR wider than the floor (169.0.0.0/8, 0.0.0.0/0, ::/0) is
+# A CIDR wider than the floor (169.0.0.0/8, 0.0.0.0/0, ::/0) is
 # refused, not partly accepted, and so is the IPv4-mapped form of the metadata address.
 FLOOR_ENTRIES = [
     "169.254.0.0/16",
@@ -96,7 +96,7 @@ async def test_a_stored_host_name_skips_the_address_check(monkeypatch) -> None:
 
 
 async def test_a_malformed_stored_row_logs_and_uses_the_baseline_only(monkeypatch, caplog) -> None:
-    # Review Focus 3: a hand-edited bad entry does not crash the guard and is not partly
+    # A hand-edited bad entry does not crash the guard and is not partly
     # accepted: the guard logs it and the stored list stays empty (baseline only).
     netguard.configure_egress_allow(["10.0.0.0/8"])
     _fake_dns(monkeypatch, {"lan.example": ["10.1.2.3"], "cgnat.example": ["100.64.1.3"]})

@@ -28,8 +28,9 @@ from primer.worker.yield_runtime import ParkedState
 
 
 class _Storage:
-    """The pool's storage: handed to the subagent callables as it is, and asked once for the session creator's current role (lead ruling 2 of
-    the G7 fixes, G6-6: a resumed subagent runs at the role its session's creator holds NOW). Every account here still holds its role."""
+    """The pool's storage: handed to the subagent callables as it is, and asked once for the session creator's current
+    role (a resumed subagent runs at the role its session's creator holds NOW). Every account here still holds its
+    role."""
 
     def get_storage(self, model):
         return self

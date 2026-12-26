@@ -1,5 +1,5 @@
-"""The filesystem store through the API: the in-process twin of the e2e journey, the preparation of a root on a create, an
-edit and a draft Test, and the startup check that names every filesystem store this process cannot use.
+"""The filesystem store through the API: the in-process twin of the e2e journey, the preparation of a root on a create,
+an edit and a draft Test, and the startup check that names every filesystem store this process cannot use.
 
 Every root lives in the test's ``tmp_path``.
 """
@@ -76,7 +76,7 @@ async def test_creating_a_filesystem_provider_on_an_unusable_root_is_a_422(clien
 
 
 async def test_a_root_with_a_nul_character_is_a_named_422_on_create_and_edit(client, app, tmp_path: Path) -> None:
-    """Review of #890, item 1: the NUL reached ``os.mkdir``, whose bare ``ValueError`` was a 500."""
+    """The NUL reached ``os.mkdir``, whose bare ``ValueError`` was a 500."""
     bad = str(tmp_path / "x\x00y")
 
     created = await client.post(PROVIDERS, json={"id": "fs-nul", "provider": "filesystem", "config": {"root": bad}})
@@ -140,7 +140,7 @@ async def _a_pod_without_the_volume(client, tmp_path: Path) -> tuple[dict, Path]
 
 
 async def test_an_unchanged_resave_on_a_pod_without_the_volume_is_a_422_and_writes_no_marker(client, tmp_path: Path) -> None:
-    """Review of #890, item 5: an unchanged re-save prepared the root again, which wrote the marker into the pod's own empty mount point, after
+    """An unchanged re-save prepared the root again, which wrote the marker into the pod's own empty mount point, after
     which that pod passed every check and wrote files no other pod can read. An update that keeps the root only checks it."""
     body, root = await _a_pod_without_the_volume(client, tmp_path)
 
@@ -174,7 +174,7 @@ async def test_a_draft_test_of_a_saved_row_with_its_root_unchanged_does_not_prep
 
 
 async def test_creating_a_store_on_a_folder_that_already_holds_files_is_a_422(client, app, tmp_path: Path) -> None:
-    """Review of #890, item 5: the typo guard (a root of ``/``, ``/etc``, an application's data folder)."""
+    """The typo guard (a root of ``/``, ``/etc``, an application's data folder)."""
     taken = tmp_path / "taken"
     taken.mkdir()
     (taken / "unrelated.txt").write_text("keep me")
@@ -234,7 +234,7 @@ async def test_selecting_a_store_whose_root_lost_its_marker_is_refused(client, t
     assert (await client.get(ACTIVE)).json()["provider_id"] == "artifact-storage-default"
 
 
-# ---- the startup check (ruling 2: it never raises and never holds the boot) --------------------------------------------------------------------
+# ---- the startup check (it never raises and never holds the boot) --------------------------------
 
 
 @pytest.fixture
@@ -246,7 +246,7 @@ async def sp(tmp_path: Path):
 
 
 async def test_the_startup_check_names_every_unusable_filesystem_store(sp, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    """Review Focus 1: a pod that lacks the shared volume says so at boot, naming each store and its root."""
+    """A pod that lacks the shared volume says so at boot, naming each store and its root."""
     storage = sp.get_storage(ArtifactStorageProvider)
     prepare_root(str(tmp_path / "ok"))
     (tmp_path / "bare").mkdir()
@@ -272,7 +272,7 @@ async def test_the_startup_check_names_every_unusable_filesystem_store(sp, tmp_p
 
 
 async def test_the_startup_check_reads_every_filesystem_row_past_the_first_page(sp, tmp_path: Path) -> None:
-    """Review of #890, item 6: the check listed the first 200 provider rows of any kind, so a filesystem store at row 201 was never checked."""
+    """The check listed the first 200 provider rows of any kind, so a filesystem store at row 201 was never checked."""
     storage = sp.get_storage(ArtifactStorageProvider)
     for index in range(200):
         await storage.create(ArtifactStorageProvider(id=f"db-{index:03d}", provider="db"))
@@ -333,7 +333,7 @@ async def test_a_store_that_does_not_answer_is_reported_after_the_timeout(caplog
                 await asyncio.Event().wait()
             return provider_id
 
-        async def release_provider(self, store) -> None:   # the check returns the lease of a store it got (slice D round 2)
+        async def release_provider(self, store) -> None:   # the check returns the lease of a store it got
             return None
 
     rows = [

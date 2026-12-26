@@ -1,6 +1,7 @@
 """A PUT cannot move a channel onto another channel's (provider_id, external_id) pair.
 
-Create refused a second channel on a pair (409) from the start, but the update paths never looked at the pair. This pins the REST PUT behaviour change: 409 conflict where it was 200.
+Create refused a second channel on a pair (409) from the start, but the update paths never looked at the pair. This pins
+the REST PUT behaviour change: 409 conflict where it was 200.
 """
 
 from __future__ import annotations

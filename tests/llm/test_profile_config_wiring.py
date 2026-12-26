@@ -1030,7 +1030,7 @@ class TestAnAggregatedProfile:
 
 
 # --------------------------------------------------------------------------- #
-# OpenAI reasoning models get the request OpenAI accepts (audit G2-02/03/04)  #
+# OpenAI reasoning models get the request OpenAI accepts  #
 # --------------------------------------------------------------------------- #
 
 # A Responses stream the SDK parses: one completed event.

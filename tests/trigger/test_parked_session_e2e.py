@@ -36,7 +36,7 @@ from tests._support.clock import utc_now as _now
 
 
 
-# Who parks: a person the subscription is owned by (a fire of an ownerless subscription is refused, access-control P3 Task 4).
+# Who parks: a person the subscription is owned by (a fire of an ownerless subscription is refused).
 _PARKER = PrincipalRef.system()
 
 

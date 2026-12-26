@@ -192,7 +192,7 @@ async def test_logout_all_needs_a_session(client):
     assert r.status_code == 401
 
 
-# ---- review of #495: lost updates, bearer re-issue, SSO src, ep shapes ----------
+# ---- lost updates, bearer re-issue, SSO src, ep shapes ----------
 
 
 import asyncio  # noqa: E402

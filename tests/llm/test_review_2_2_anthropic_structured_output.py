@@ -196,13 +196,8 @@ async def test_approval_llm_judge_with_anthropic(
     assert out == {"required": False, "reason": "safe"}
 
 
-# ===========================================================================
-# Round 1 (review 2026-11-23, 2.2 round 1)
-# ===========================================================================
-
-
 class _OneToolManager:
-    """A tool manager with exactly ONE real tool (the round-1 case: tools
+    """A tool manager with exactly ONE real tool (tools
     present alongside a response schema)."""
 
     workspace_session_scope = (None, None)

@@ -192,7 +192,7 @@ def test_text_pattern_refuses_fuzzy_matching_comments_and_mid_pattern_flags(patt
         validate_text_pattern(pattern)
 
 
-# ---- round 2, B3: the budget is checked before compiling, compiles are charged, verdicts are cached ---------------------
+# ---- the budget is checked before compiling, compiles are charged, verdicts are cached ---
 
 
 def test_a_spent_budget_answers_before_compiling(monkeypatch):
@@ -271,8 +271,8 @@ def test_save_time_validation_precompiles_the_pattern_the_matcher_uses(monkeypat
     matcher = EventMatcher(event_type=NormalizedEventType.MESSAGE_POSTED, text_pattern=pattern)
     assert matches(matcher, _ev(text="precompiled-0123abcd once")) is True
     assert matches(matcher, _ev(text="nope")) is False
-    # The save path compiles once (same engine, same dialect) but never fills the verdict cache
-    # (#859 round 3, R2-8); the match path compiles once and caches it for every later event.
+    # The save path compiles once (same engine, same dialect) but never fills the verdict cache; the match path compiles
+    # once and caches it for every later event.
     assert compiled.count(pattern) == 2
 
 

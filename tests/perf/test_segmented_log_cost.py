@@ -1,4 +1,4 @@
-"""Seglog Task 13: the cost of a session's log stays flat as the log grows (segmented session log, design D3, section 6).
+"""The cost of a session's log stays flat as the log grows.
 
 A real local state repo (git) grows a log to 20 MiB in 200 turns of ~100 KB each, with append-only writes and a 1 MiB segment threshold. What is asserted is the point of
 segmentation, with thresholds generous for CI: what git STORES per commit is bounded by the threshold, not by the size of the log (a single file stores the whole log again
@@ -76,7 +76,9 @@ class _CountingSource(WorkspaceSource):
 
 
 def test_objects_bytes_tolerates_a_file_removed_between_the_is_file_and_the_stat(tmp_path, monkeypatch):
-    """The CI race (PR #1020, job 128860946502) in its deterministic form: git's background maintenance holds .git/objects/maintenance.lock during each auto-maintenance run and removes it on exit. The victim below survives the walker's is_file probe and is removed on the walker's own stat - exactly the interleaving that crashed the pre-fix walker with a FileNotFoundError."""
+    """A race in its deterministic form: git's background maintenance holds .git/objects/maintenance.lock during each
+    auto-maintenance run and removes it on exit. The victim below survives the walker's is_file probe and is removed on
+    the walker's own stat - exactly the interleaving that crashed the pre-fix walker with a FileNotFoundError."""
     objects = tmp_path / ".git" / "objects"
     (objects / "ab").mkdir(parents=True)
     keep = objects / "ab" / "cd01"

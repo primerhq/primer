@@ -1,6 +1,8 @@
 """Where the Inbox preview allowlist is DECLARED.
 
-Two layers carry the declaration: the TOOL (``make_tool(preview_args=...)``) and the operator's POLICY (``ToolApprovalPolicy.preview_args``). Both are dotted paths into the tool's argument object. ``None`` means "nothing declared here"; an empty list means "show no value at all".
+Two layers carry the declaration: the TOOL (``make_tool(preview_args=...)``) and the operator's POLICY
+(``ToolApprovalPolicy.preview_args``). Both are dotted paths into the tool's argument object. ``None`` means "nothing
+declared here"; an empty list means "show no value at all".
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ def _tool(**extra) -> Tool:
     return make_tool(id="t", toolset_id="ts", purpose="Do it.", when="Use when testing.", args_schema=SCHEMA, examples=EXAMPLES, **extra)
 
 
-# ---- the tool's own declaration ---------------------------------------------------------------------------------------------------------------------------------
+# ---- the tool's own declaration ------------------------------------------------------------------
 
 
 def test_a_tool_declares_nothing_by_default() -> None:
@@ -85,7 +87,7 @@ def test_a_wire_tool_has_no_declaration() -> None:
     assert wire.preview_args is None
 
 
-# ---- the operator's policy --------------------------------------------------------------------------------------------------------------------------------------
+# ---- the operator's policy -----------------------------------------------------------------------
 
 
 def _policy(**fields) -> ToolApprovalPolicy:

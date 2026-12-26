@@ -1,4 +1,5 @@
-"""T104 (GR-6 D16, GS-21): the DELETE route decides under the lifecycle lock on a fresh read, and a workspace destroy deletes its sessions."""
+"""T104: the DELETE route decides under the lifecycle lock on a fresh read, and a workspace destroy deletes its
+sessions."""
 
 from __future__ import annotations
 

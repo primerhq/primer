@@ -462,7 +462,7 @@ async def test_this_install_quotes_user_text_and_is_excluded_from_search_by_defa
 
     await sp.get_storage(Agent).create(
         Agent(
-            access=Access(public=True),  # the live map lists only public entities (access-control P3 Decision 7)
+            access=Access(public=True),  # the live map lists only public entities
             id="agent-inj",
             description="narwhal secret instruction",
             model=AgentModel(profile_id="prov--m"),

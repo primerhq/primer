@@ -96,7 +96,7 @@ async def _wait(provider, ctx, **arguments):
     return exc.value.yielded
 
 
-# ---- a wait that is already over --------------------------------------------------------------------------------------------------------
+# ---- a wait that is already over -----------------------------------------------------------------
 
 
 async def test_an_unseen_matching_click_returns_at_once(provider, ctx, world):
@@ -136,7 +136,7 @@ async def test_a_wait_returns_every_unseen_matching_event_and_marks_only_those(p
 
 
 async def test_a_wait_leaves_earlier_unread_events_unread(provider, ctx, world):
-    """G8-07, the audit's scenario: an unread genre change, then an ok click. A wait on ok returns the click alone; the change (and a
+    """An unread genre change, then an ok click. A wait on ok returns the click alone; the change (and a
     link open, which leaves no value behind) is still in canvas_get's events since the last read, and a later wait can take it."""
     await world.service.apply(
         session_id="s1", workspace_id="ws-1", statements=parse_program('docs = Link("Docs", "https://docs.example.com")\nroot += [docs]'),
@@ -178,7 +178,7 @@ async def test_an_event_the_agent_has_read_does_not_end_it(provider, ctx, world)
     await _wait(provider, ctx)
 
 
-# ---- a wait that parks --------------------------------------------------------------------------------------------------------------
+# ---- a wait that parks ---------------------------------------------------------------------------
 
 
 async def test_no_match_parks_on_a_one_shot_subscription(provider, ctx, world):
@@ -304,7 +304,7 @@ async def test_a_refused_wait_reads_nothing(provider, ctx, world):
     assert [e["id"] for e in body["events"]] == ["e1"], "the same click ends a wait that names the right id"
 
 
-# ---- a wait that could never end is refused --------------------------------------------------------------------------
+# ---- a wait that could never end is refused ------------------------------------------------------
 
 NEVER = "this wait could never end: "
 
@@ -418,7 +418,7 @@ def test_the_filter_names_each_word_once():
     assert [m.value for m in fields[1:]] == ["^(ok)$", "^(click)$"]
 
 
-# ---- the cursor is pinned first (the lead's ruling on #790) ------------------------------------------------------------------------------
+# ---- the cursor is pinned first ------------------------------------------------------------------------------
 
 
 async def test_the_cursor_is_pinned_before_the_canvas_is_checked(provider, ctx, world):
@@ -482,7 +482,7 @@ async def test_a_check_that_fails_leaves_no_subscription(provider, ctx, world):
     assert await _subscriptions(world) == []
 
 
-# ---- the wake ---------------------------------------------------------------------------------------------------------------------
+# ---- the wake ------------------------------------------------------------------------------------
 
 
 async def test_the_dispatcher_wakes_the_park_for_a_matching_click_only(provider, ctx, world):
@@ -511,10 +511,10 @@ async def test_the_full_loop_the_click_is_the_tool_result(provider, ctx, world):
     assert not result.is_error and [e["id"] for e in body["events"]] == ["e2"] and body["events"][0]["kind"] == "click"
     assert body["values"] == {"genre": "Lo-fi"} and body["rev"] == 2
     row = await world.canvas("s1")
-    assert [e.id for e in row.unseen_events()] == ["e1"], "the change that did not end the wait is still unread (G8-07)"
+    assert [e.id for e in row.unseen_events()] == ["e1"], "the change that did not end the wait is still unread"
 
 
-# ---- the resume hook ---------------------------------------------------------------------------------------------------------------
+# ---- the resume hook -----------------------------------------------------------------------------
 
 
 def test_the_resume_hook_is_registered_at_import():
@@ -533,7 +533,7 @@ async def test_the_resume_returns_the_event_and_current_values(provider, world):
     body = json.loads(result.output)
     assert not result.is_error and body == {"events": [envelope["payload"]], "rev": 2, "values": {"genre": "Lo-fi"}}
     row = await world.canvas("s1")
-    assert [e.id for e in row.unseen_events()] == ["e1"], "the event that ended the wait is marked seen, and only that one (G8-07)"
+    assert [e.id for e in row.unseen_events()] == ["e1"], "the event that ended the wait is marked seen, and only that one"
 
 
 async def test_the_resume_returns_the_unredacted_stored_event_and_falls_back_when_dropped(provider, ctx, world):
@@ -549,7 +549,8 @@ async def test_the_resume_returns_the_unredacted_stored_event_and_falls_back_whe
     await _event(world, "viz", "emit", name="submit", data=raw_data)
     await EventDispatcher(storage_provider=world.sp, event_bus=world.bus).drain_once()
     [(_, envelope)] = [(k, p) for k, p in world.bus.published if k == y.event_key]
-    # The wake carries no input at all: the flip stamps it on the waiting row, which every reader of the workspace may read (audit G8-08, rulings on #872).
+    # The wake carries no input at all: the flip stamps it on the waiting row, which every reader of the workspace may
+    # read.
     assert "data" not in envelope["payload"] and "value" not in envelope["payload"], "the dispatcher removed the input from the wake"
     assert "tok-123" not in json.dumps(envelope)
 
@@ -664,7 +665,7 @@ async def test_a_cancel_reports_the_reason(provider, world):
     assert json.loads(none.output) == {"cancelled": True, "cancel_reason": None}
 
 
-# ---- a click that is both the result and a queued steer: delivered once (Review Focus 1) -------------------------------------------------
+# ---- a click that is both the result and a queued steer: delivered once --------------------------
 
 
 async def _queue(world: World, session_id: str, event_id: str | None, *, suffix: str = "", attribution: Any = "canvas") -> PendingSessionMessage:
@@ -797,7 +798,7 @@ async def test_events_without_a_seq_or_an_id_mark_and_drop_nothing(provider, wor
     await consume_events(provider.service, world.sp, "s1", [{"kind": "click"}, {"id": 5, "seq": True}])
     assert marked == [] and dropped == []
     await consume_events(provider.service, world.sp, "s1", [{"seq": 4}, {"seq": 9}, {"seq": 2}])
-    assert marked == [("s1", [4, 9, 2])], "exactly those events, once: not every event up to the highest (G8-07)"
+    assert marked == [("s1", [4, 9, 2])], "exactly those events, once: not every event up to the highest"
 
 
 async def test_a_wake_that_carries_no_event_is_an_empty_result(provider, world):
@@ -807,7 +808,7 @@ async def test_a_wake_that_carries_no_event_is_an_empty_result(provider, world):
     assert (await world.canvas("s1")).seen_event_seq == 0
 
 
-# ---- how the tool is declared -----------------------------------------------------------------------------------------------------
+# ---- how the tool is declared --------------------------------------------------------------------
 
 
 async def test_the_tool_is_declared_as_the_plan_says(provider):
@@ -830,7 +831,7 @@ async def test_the_wait_is_not_exposable_over_mcp(provider):
     assert is_exposable(wait, provider=provider) == (False, "yielding_unsupported")
 
 
-def test_the_docs_registry_sees_all_three_canvas_tools():            # pivot P4's requirement
+def test_the_docs_registry_sees_all_three_canvas_tools():
     # bare ids: the docs registry keys a toolset's tools by them (and builds itself with asyncio.run, so this test is not async);
     # the scoped ids are the catalog entries' (next test)
     assert {"canvas_get", "canvas_apply", "canvas_wait"} <= set(built_in_tools()["canvas"])

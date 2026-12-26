@@ -206,7 +206,7 @@ async def test_an_interactive_turn_that_ran_tools_gets_one_finish_check() -> Non
 async def test_a_reply_to_the_check_without_tool_work_is_a_normal_completion() -> None:
     # Autonomous: the check fires after the tool round, and the reply to the
     # check runs no tool - no work after the last check, so the turn ends on
-    # the model's own stop reason (Review Focus 3: the console would otherwise
+    # the model's own stop reason (the console would otherwise
     # say the checks ran out on every checked turn).
     llm = _RecordingLLM(_tool_round(1), _answer_round("working"), _answer_round("done"))
     events, _, continuations, _ = await _drive(llm, steps=1)

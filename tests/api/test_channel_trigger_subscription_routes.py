@@ -108,7 +108,7 @@ async def test_dm_sender_is_refused_on_create_and_update_and_an_explicit_target_
 
 @pytest.mark.asyncio
 async def test_an_explicit_reply_target_names_a_real_channel(client):
-    """Round 2 of #932, item 3: an explicit ``{channel_id, anchor}`` target is validated at save time. An unknown channel is refused
+    """An explicit ``{channel_id, anchor}`` target is validated at save time. An unknown channel is refused
     with a not-found (422) the same way ``set_reply_binding`` refuses one, and a Discord anchor must be a numeric thread id. Nothing
     is stored on a refusal, on create or update."""
     r = await client.post("/v1/triggers", json={"slug": "ch-rt", "name": "Channel", "config": {"kind": "channel", "provider_id": "cp-1"}})

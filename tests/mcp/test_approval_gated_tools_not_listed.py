@@ -1,6 +1,6 @@
-"""Review 2026-11-23 (MCP gated listing): a tool whose approval policy is
-statically required is withheld from discovery, while a tool whose policy
-an LLM judge decides per call must stay listed.
+"""A tool whose approval policy is statically required is withheld from
+discovery, while a tool whose policy an LLM judge decides per call must
+stay listed.
 
 ``authorized_catalogue`` applies only the gate it can decide without a
 model call: the ``required`` type refuses every call, so advertising it

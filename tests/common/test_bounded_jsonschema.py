@@ -148,7 +148,7 @@ async def test_output_schema_validation_runs_on_the_interactive_executor(monkeyp
     assert names and names[0].startswith("user-regex-interactive"), names
 
 
-# ---- Part 3 Task 109: the whole validation is bounded, not only its regexes ----------------------------------
+# ---- the whole validation is bounded, not only its regexes ----------------------------------
 
 
 def _counting(monkeypatch, owner, name: str) -> list[int]:
@@ -311,7 +311,7 @@ def _dumps_encoded_bytes(x) -> int:
 
 
 def test_the_chunk_sum_matches_dumps_encode_on_the_hand_cases():
-    # review 2026-11-23, X3.6.2: the size check now sums the stdlib encoder's
+    # The size check sums the stdlib encoder's
     # chunks (iterencode, never materializing the whole JSON); the total must
     # be byte-identical to the old dumps + encode measurement, on mixed
     # ASCII/CJK/escaped-control/surrogate strings, scalars (nan/inf
@@ -384,7 +384,7 @@ def test_the_chunk_sum_matches_dumps_encode_on_random_structures():
 
 
 def test_the_size_bound_is_checked_byte_exactly():
-    # review 2026-11-23, X3.6.2: exactly at the bound validates; one byte
+    # Exactly at the bound validates; one byte
     # over refuses with the pinned message (the chunk sum keeps the old
     # measurement's boundary, no off-by-one from the early exit).
     inst = "a" * 9  # its compact JSON is the quotes plus 9: 11 bytes
@@ -398,7 +398,7 @@ def test_the_size_bound_is_checked_byte_exactly():
 
 
 def test_a_32_mib_instance_is_refused_via_the_size_path():
-    # review 2026-11-23, X3.6.2: the MCP path passes the 32 MiB app cap; an
+    # The MCP path passes the 32 MiB app cap; an
     # instance over it refuses with the pinned message via the size check
     # (not the depth check, not a RecursionError arm).
     inst = "a" * (32 * 1024 * 1024)
@@ -410,7 +410,7 @@ def test_a_32_mib_instance_is_refused_via_the_size_path():
 
 
 def test_the_size_measurement_does_not_materialize_the_whole_instance():
-    # review 2026-11-23, X3.6.2: the old json.dumps + encode held ~2x the
+    # A json.dumps + encode held ~2x the
     # instance's JSON size per validation thread (the string, then its
     # UTF-8 encoding); the chunk sum peaks far below the JSON it measures.
     import tracemalloc

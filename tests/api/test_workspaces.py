@@ -60,7 +60,7 @@ from primer.model.workspace import (
 
 
 async def _set_user_default(sp, workspace_id: str) -> None:
-    """Make ``workspace_id`` the default workspace of the ``client`` fixture's user (``is_default`` is per person, access-control P2 T8)."""
+    """Make ``workspace_id`` the default workspace of the ``client`` fixture's user (``is_default`` is per person)."""
     from primer.model.user import User
 
     users = sp.get_storage(User)
@@ -1453,7 +1453,8 @@ class TestWorkspaceRouter:
 
     @pytest.mark.asyncio
     async def test_list_filters_by_retention_and_q_matches_literally(self, client) -> None:
-        """GET /v1/workspaces takes retention and q (a case-insensitive match on name and purpose); q matches literally (review focus 3)."""
+        """GET /v1/workspaces takes retention and q (a case-insensitive match on name and purpose); q matches
+        literally."""
         await client.post("/v1/workspace_providers", json=_provider().model_dump(mode="json"))
         await client.post("/v1/workspace_templates", json=_template().model_dump(mode="json"))
         await client.post(
@@ -1478,7 +1479,7 @@ class TestWorkspaceRouter:
 
     @pytest.mark.asyncio
     async def test_update_refuses_read_only_access(self, client, sp, app) -> None:
-        """Review focus 2: a person with read but not full access cannot change purpose or retention."""
+        """A person with read but not full access cannot change purpose or retention."""
         from primer.model.storage import FieldRef, OffsetPage, Op, Predicate, Value
         from primer.model.user import User
         from primer.model.workspace import Workspace as WorkspaceRow
@@ -1524,7 +1525,7 @@ class TestWorkspaceRouter:
 
     @pytest.mark.asyncio
     async def test_create_rejects_an_id_that_escapes_the_root_with_422(self, client) -> None:
-        """The id names a directory under the workspace root (#680 N7): a traversal id is a 422, and nothing is written."""
+        """The id names a directory under the workspace root: a traversal id is a 422, and nothing is written."""
         await client.post(
             "/v1/workspace_providers", json=_provider().model_dump(mode="json")
         )

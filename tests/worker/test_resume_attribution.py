@@ -190,7 +190,7 @@ async def test_resume_historical_row_without_initiated_by_fails_closed_to_an_ord
 async def test_graph_build_of_an_unattributed_row_fails_closed_to_an_ordinary_user(tmp_path) -> None:
     """The graph builder's fallback (``build_graph_executor``) matches the agent builder's: a graph session with no
     ``initiated_by`` hands its executor (and every per-node tool manager) an ordinary-user identity, never the system
-    principal (security review A-20)."""
+    principal."""
     from primer.model.graph import Graph, _AgentNodeRef, _BeginNode, _EndNode, _StaticEdge
     from primer.model.workspace_session import GraphSessionBinding, SessionStatus
     from primer.workspace.local.state import LocalStateRepo

@@ -1,4 +1,4 @@
-"""Phase 0 of the prompt-size accounting work: how far is our estimate from what the provider counted?
+"""How far is our estimate from what the provider counted?
 
 Every model call at the agent-loop seam that comes back with a provider ``Usage`` records the ratio
 ``usage.input_tokens / our estimate of the prompt that was sent`` on ``llm_prompt_estimate_ratio{provider_id}``, and

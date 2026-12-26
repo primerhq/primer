@@ -1,4 +1,5 @@
-"""The sandbox state repo rotates the session log by whole-file writes: no runtime protocol change, the closed segment is not sent again."""
+"""The sandbox state repo rotates the session log by whole-file writes: no runtime protocol change, the closed segment
+is not sent again."""
 
 from __future__ import annotations
 

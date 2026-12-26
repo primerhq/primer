@@ -1,4 +1,4 @@
-"""The process-wide registry of resolved secret values (review C-1, fix round 1): register, skip empty, replace on rotation, snapshot, reset."""
+"""The process-wide registry of resolved secret values: register, skip empty, replace on rotation, snapshot, reset."""
 
 from primer.secret.registry import all_pairs, register_pairs, reset
 

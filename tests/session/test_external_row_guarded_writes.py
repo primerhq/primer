@@ -430,7 +430,7 @@ async def test_apply_tool_results_names_and_completes_the_call_row_the_pending_e
     assert ((await calls.get("etool-fixed-1")).status, (await calls.get("etool-stale")).status) == ("completed", "pending")
 
 
-# apply_tool_results: round 3 of the review
+# apply_tool_results
 
 
 def _external_wait(node: str, tcid: str, key: str, row_id: str) -> dict:

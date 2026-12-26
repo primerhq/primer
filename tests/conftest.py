@@ -610,7 +610,7 @@ async def seed_model_profile(
             model_name=model_name,
             context_length=context_length,
             config=config or ModelProfileConfig(),
-            access=Access(public=True),  # a test fixture stands in for a platform-written row (access-control P4)
+            access=Access(public=True),  # a test fixture stands in for a platform-written row
         )
     )
 
@@ -656,7 +656,7 @@ class _FakeStorageProvider:
                 provider_id=provider_id,
                 model_name=model_name,
                 context_length=128_000,
-                # The standard vocabulary stands in for platform-written and pre-existing rows, which are public (access-control P4).
+                # The standard vocabulary stands in for platform-written and pre-existing rows, which are public.
                 access=Access(public=True),
             )
 
@@ -784,7 +784,7 @@ class _FakeStorageProvider:
     async def migration_lock(self):
         # Serialize like the real backends (Postgres advisory lock / SQLite
         # sidecar flock): one holder at a time, so a concurrent first
-        # registration waits out the winner (review 4.8).
+        # registration waits out the winner.
         async with self._migration_lock:
             yield
 
@@ -1009,7 +1009,7 @@ async def async_closers():
 
 @pytest.fixture(autouse=True)
 def _forget_routed_channel_events():
-    """Clear the channel router's process-wide set of routed events (W33) after each test.
+    """Clear the channel router's process-wide set of routed events after each test.
 
     Production never sees one provider message id twice except as a redelivery; tests reuse ids like ``ev-1`` across
     tests, so a test must not inherit what an earlier one routed.

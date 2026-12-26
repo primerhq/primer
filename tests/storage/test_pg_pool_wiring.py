@@ -89,7 +89,7 @@ async def test_the_pgvector_init_runs_the_keepalive_then_the_codec_and_the_pool_
 
     await _open_pgvector(PoolConfig())
     await captured["init"](_Conn())
-    # The search GUC is the pool's per-acquire ``setup`` hook (asyncpg's release RESET ALLs it), not part of ``init`` (review 3.2).
+    # The search GUC is the pool's per-acquire ``setup`` hook (asyncpg's release RESET ALLs it), not part of ``init``.
     assert order == ["keepalive", "register_vector"]
     await captured["setup"](_Conn())
     assert order == ["keepalive", "register_vector", "search_guc"]

@@ -206,7 +206,7 @@ async def test_delete_collection_of_an_empty_or_unknown_collection_is_a_noop(con
 
 @pytest.mark.asyncio
 async def test_list_pages_by_keyset_and_defaults_to_complete(content_store: DocumentContentStore) -> None:
-    """Review 3.8: ``limit``/``after_path`` page a listing in path order; with neither, every entry comes back."""
+    """``limit``/``after_path`` page a listing in path order; with neither, every entry comes back."""
     paths = [f"docs/{n:03d}.md" for n in range(7)]
     for i, path in enumerate(reversed(paths)):
         await content_store.upsert(document_id=f"d{i}", collection_id="c", path=path, content="x")
@@ -225,7 +225,7 @@ async def test_list_pages_by_keyset_and_defaults_to_complete(content_store: Docu
 
 @pytest.mark.asyncio
 async def test_list_size_is_the_utf8_byte_length(content_store: DocumentContentStore) -> None:
-    """Review 3.8: the size comes from the byte length (no body detoast), identically on both backends."""
+    """The size comes from the byte length (no body detoast), identically on both backends."""
     await content_store.upsert(document_id="d1", collection_id="c", path="a.md", content="héllo €")
     (entry,) = await content_store.list("c")
     assert entry.size == len("héllo €".encode())

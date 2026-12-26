@@ -1803,7 +1803,6 @@ async def test_seq_strictly_increases_across_invoke_and_restart(
             binding=AgentSessionBinding(agent_id="ag1"),
             status=SessionStatus.CREATED,
             # Every clean turn ends the session; the follow-up message (turn 2) restarts it.
-
             autonomous=False,
             created_at=_now(),
             turn_status="idle",

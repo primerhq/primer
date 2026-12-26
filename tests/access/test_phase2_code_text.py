@@ -1,4 +1,4 @@
-"""Code text that agents and maintainers read states the Phase 2 rules, not the ones they replaced.
+"""Code text that agents and maintainers read states the access rules in force.
 
 Tool descriptions reach the model, so a tool that says it is refused outside prime, or finds only the caller's own workspace, misleads
 it; field and function docs that describe the reach or rank rule mislead the next maintainer. The unused pieces of those rules (the

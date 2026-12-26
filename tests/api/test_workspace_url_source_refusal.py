@@ -1,4 +1,4 @@
-"""A url file source the SSRF guard refuses is a client error, not a 500 (CI e2e on #473, test_seed_url_file[local]).
+"""A url file source the SSRF guard refuses is a client error, not a 500.
 
 The guard raised a bare ``RuntimeError`` from inside materialisation, so ``POST /v1/workspaces`` answered 500
 ``/errors/internal`` for what is the caller's own bad input. It is a 422 ``/errors/validation-error`` problem now, and

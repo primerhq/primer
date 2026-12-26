@@ -1,4 +1,4 @@
-"""Two editors holding one etag cannot both write (review of workspaces, W55b).
+"""Two editors holding one etag cannot both write.
 
 The read computed its etag AFTER reading the bytes (a write in between left an etag newer than the content the client holds), and the write checked
 the precondition OUTSIDE any lock (two requests with one etag both passed it). Now the etag comes from ``file_info`` taken BEFORE the read, and a per

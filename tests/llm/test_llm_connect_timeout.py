@@ -1,4 +1,4 @@
-"""Connect timeout on every adapter (Part 2 T50, AG-M16).
+"""Connect timeout on every adapter.
 
 ``connect_timeout_seconds`` did nothing on OpenChat and OpenRouter (``create()`` was not bounded) nor on Ollama and Gemini
 (their SDKs send the request on the first iteration, which only the stall timeout bounded).

@@ -1,6 +1,5 @@
-"""The reconcile guard fails a test on ANY ERROR from session_reconcile -
-not just the query-failure line it first caught (#718 nit: widen
-reconcile_guard). A patch that raises ("failed to reconcile session") or a
+"""The reconcile guard fails a test on ANY ERROR from session_reconcile,
+not only on a query failure. A patch that raises ("failed to reconcile session") or a
 refusal whose re-read fails turns the reconcile into a partial quiet no-op
 for the affected session, which in a test means the storage fake does not
 behave like a backend.
@@ -48,8 +47,7 @@ def _record(name: str, levelno: int, message: str) -> logging.LogRecord:
 
 def test_the_guard_fails_on_a_non_query_error_from_session_reconcile() -> None:
     """A patch-level ERROR from the module (no "failed to query sessions"
-    in the text) did not trip the old substring check - this is the
-    #718 widen."""
+    in the text) trips the guard too."""
     from tests._support.reconcile_guard import reconcile_error_records
 
     caplog = _CapLog()

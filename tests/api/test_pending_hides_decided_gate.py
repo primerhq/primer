@@ -2,7 +2,7 @@
 
 A respond stamps the decision on the session row (``parked_status='resumable'`` plus the wake under the gate's own event key) and leaves the gate in
 ``parked_state`` until a worker claims the row. The pending reads used to keep serving the DECIDED gate in that window, so a poller answered it again:
-409 ``already_decided`` while the row was still resumable, 404 ``gate_not_pending`` once a worker had claimed it (#877's e2e, run 40068966570).
+409 ``already_decided`` while the row was still resumable, 404 ``gate_not_pending`` once a worker had claimed it.
 
 These tests use the real routers and real SQLite storage, with no worker claiming the resumable row between the respond and the next read: the window a
 poller used to see the decided gate in.
@@ -94,7 +94,7 @@ async def _listed(client: httpx.AsyncClient, url: str, **params: str) -> list[tu
     return [(item["session_id"], item["tool_call_id"], item["gate_id"]) for item in response.json()["items"]]
 
 
-# ---- a single gate -----------------------------------------------------------------------------------------------------------------------------
+# ---- a single gate -------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -139,7 +139,7 @@ async def test_an_answered_question_is_absent_from_every_pending_read(
     assert await _listed(sqlite_client, "/v1/yields/pending", workspace_id="ws-g") == []
 
 
-# ---- a graph park with several gates -----------------------------------------------------------------------------------------------------------
+# ---- a graph park with several gates -------------------------------------------------------------
 
 
 @pytest.mark.asyncio

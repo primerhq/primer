@@ -1,4 +1,5 @@
-"""An AGENT session parked on a child graph with two sibling gates resumes the sibling that was ANSWERED, not the child's primary.
+"""An AGENT session parked on a child graph with two sibling gates resumes the sibling that was ANSWERED, not the
+child's primary.
 
 An agent session that invoked a child graph parks on the child's PRIMARY projection. The resume used
 to key the child's resume on the leaf, A, so B's approval ran A's gated call. The FIRED key from the
@@ -222,7 +223,7 @@ async def test_a_sibling_answer_does_not_cross_approver_routing(monkeypatch) -> 
     assert still == ["A"], f"bob's approval of the open gate B ran A, which only alice may approve: pending {still}"
 
 
-# ---- the controls: the primary, and a row with no fired key -----------------------------------------------------------------------------------------
+# ---- the controls: the primary, and a row with no fired key --------------------------------------
 
 
 @pytest.mark.asyncio

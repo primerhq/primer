@@ -119,7 +119,7 @@ async def test_a_directory_swapped_in_after_the_stat_is_still_eisdir(tmp_path: P
 
 async def test_a_symbolic_link_swapped_in_after_the_stat_is_not_followed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The path is resolved, and contained in the root, before the read; a link swapped in after that would take the open outside the
-    root, so the open does not follow one (O_NOFOLLOW; the review of #869, F7)."""
+    root, so the open does not follow one (O_NOFOLLOW)."""
     root = tmp_path / "root"
     root.mkdir()
     outside = tmp_path / "outside-secret"

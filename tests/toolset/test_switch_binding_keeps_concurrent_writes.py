@@ -1,4 +1,4 @@
-"""``switch_binding`` (and ``switch_to_agent``) keep what lands on the session row while they queue a switch (AG-M13).
+"""``switch_binding`` (and ``switch_to_agent``) keep what lands on the session row while they queue a switch.
 
 The tool read the session row mid-turn and wrote it whole: a Stop, a Cancel or a seq a steer reserved between the read and the
 write was erased. As the REST twin, it now writes ``pending_binding_switch`` alone under the lifecycle lock, fenced on the
@@ -48,7 +48,7 @@ async def sp(tmp_path: Path):
     await provider.aclose()
 
 
-# --- switch_binding (AG-M13) --------------------------------------------------------------------------------------------
+# --- switch_binding --------------------------------------------------------------------------------------------
 
 
 async def _session_world(sp):

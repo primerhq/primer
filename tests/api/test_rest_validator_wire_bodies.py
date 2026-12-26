@@ -1,6 +1,7 @@
 """The REST pre-write validators answer with byte-identical problem bodies.
 
-Each adapter must re-raise EXACTLY the exception the router raised before, so the wire body cannot change. ``GOLDEN`` was captured by running these exact requests against the code BEFORE the change.
+Each adapter must re-raise EXACTLY the exception the router raised before, so the wire body cannot change. ``GOLDEN``
+was captured by running these exact requests against the code BEFORE the change.
 """
 
 from __future__ import annotations

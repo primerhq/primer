@@ -1,4 +1,5 @@
-"""The Postgres event store's batched cursor read and write: one statement each, same results as the single-row methods."""
+"""The Postgres event store's batched cursor read and write: one statement each, same results as the single-row
+methods."""
 from __future__ import annotations
 
 import pytest

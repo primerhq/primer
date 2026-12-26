@@ -29,7 +29,7 @@ DEV_DOCS = sorted(p for p in (REPO / "docs" / "dev").rglob("*.md") if "vision" n
 TOOL_DOCS = [*WIKI_DOCS, *DEV_DOCS]
 
 
-# ---- tools ----------------------------------------------------------------------------------------------------------------------
+# ---- tools ---------------------------------------------------------------------------------------
 
 
 @lru_cache(maxsize=1)
@@ -102,13 +102,12 @@ def test_the_wiki_is_scanned_for_tool_names() -> None:
     assert any("docs/wiki" in p.as_posix() for p in TOOL_DOCS)
 
 
-# The citation rule (docs/wiki/runbooks/conventions.md): a tool is cited by its exact scoped id AND
-# linked to its exact generated reference page, e.g. [`system__describe_tool`](reference/tools/system/describe_tool).
-# Two halves are enforced on every reference-page link: the target is the page reference_path(toolset, tool)
-# of a tool the live catalogue has (a target the catalogue no longer has is a stale citation, a red suite,
-# W1-08b), and, when the label backticks a scoped id, the target is that id's OWN page (a real id linked to
-# another real tool's page is still a wrong citation). A label that cites no tool ([reference](...)) is
-# checked for target existence only.
+# The citation rule (docs/wiki/runbooks/conventions.md): a tool is cited by its exact scoped id AND linked to its exact
+# generated reference page, e.g. [`system__describe_tool`](reference/tools/system/describe_tool). Two halves are
+# enforced on every reference-page link: the target is the page reference_path(toolset, tool) of a tool the live
+# catalogue has (a target the catalogue no longer has is a stale citation), and, when the label backticks a scoped id,
+# the target is that id's OWN page (a real id linked to another real tool's page is still a wrong citation). A label
+# that cites no tool ([reference](...)) is checked for target existence only.
 _REF_LINK = re.compile(
     r"\[(?P<label>[^\]]*)\]\(\s*reference/tools/(?P<toolset>[a-z0-9_]+)/(?P<tool>[a-z0-9_]+)(?:#[^)\s]*)?\s*\)"
 )
@@ -212,7 +211,7 @@ def test_a_cited_id_linked_to_a_different_real_page_is_reported() -> None:
     assert _mismatched_pairs_in(text) == [(1, "system__create_agent", "agents/get_access")]
 
 
-# ---- endpoints ------------------------------------------------------------------------------------------------------------------
+# ---- endpoints -----------------------------------------------------------------------------------
 
 # One or more methods, joined by "," "/" "and" "or" or "&" and optionally backticked ("`GET` and `POST /v1/x`"), then the path they share.
 _METHOD = r"\b(?:GET|POST|PUT|PATCH|DELETE)\b"
@@ -306,7 +305,7 @@ def test_the_route_reference_scan_finds_references_at_all() -> None:
     assert total > 80, f"only {total} endpoint references found in the docs"
 
 
-# ---- the scans themselves -------------------------------------------------------------------------------------------------------
+# ---- the scans themselves ------------------------------------------------------------------------
 
 
 def test_both_spellings_of_a_scoped_tool_are_found() -> None:

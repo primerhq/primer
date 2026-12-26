@@ -1,4 +1,4 @@
-"""One address rule for both SSRF modules (review of gaps-security, GS-44; lead ruling D19).
+"""One address rule for both SSRF modules.
 
 ``primer.common.netguard`` (agent web tools, MCP save and connect, the egress allowlist) and ``primer.common.ssrf`` (workspace url sources and the
 MCP OAuth endpoints) each carried their own idea of "a public address": netguard did not unwrap the IPv4-compatible (``::7f00:1``) and SIIT
@@ -93,7 +93,7 @@ def test_the_table_covers_every_embedded_form_it_names():
     assert all(count >= 4 for count in kinds.values()), kinds
 
 
-# ---- the reasons ssrf logs stay what they were ---------------------------------------------------------------------------------------------
+# ---- the reasons ssrf logs stay what they were ---------------------------------------------------
 
 
 @pytest.mark.parametrize("address, reason", [
@@ -105,7 +105,7 @@ def test_ssrf_reasons(address, reason):
     assert ssrf.blocked_reason(address) == reason
 
 
-# ---- the operator allowlist (netguard) still matches embedded forms of an allowed v4 --------------------------------------------------------
+# ---- the operator allowlist (netguard) still matches embedded forms of an allowed v4 -------------
 
 
 def test_the_egress_allowlist_is_honoured_for_an_address_and_its_embedded_forms():
@@ -115,7 +115,7 @@ def test_the_egress_allowlist_is_honoured_for_an_address_and_its_embedded_forms(
     assert not _netguard_public("192.168.0.1") and not _netguard_public("::c0a8:1")
 
 
-# ---- The url-source opt-in never reaches link-local or metadata -------------------------------------------------------------------------
+# ---- The url-source opt-in never reaches link-local or metadata ----------------------------------
 
 
 @pytest.mark.parametrize("address", ["10.0.0.5", "127.0.0.1", "192.168.1.1", "::1", "fd00::5", "100.64.0.1", "::ffff:10.1.2.3"])

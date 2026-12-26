@@ -365,7 +365,7 @@ def test_unknown_property_names_the_common_props():
 def test_script_problems_become_line_warnings_and_the_batch_applies():
     r = apply_batch(S, parse_program('root = Column([v])\nv = Html("<script>x</script>")'), limits=L,
                     script_check=lambda html: ["script 1 does not parse: Unexpected token ';'"])
-    assert r.errors == () and r.state is not None, "the check is an early warning, never a gate (ruling G8-06)"
+    assert r.errors == () and r.state is not None, "the check is an early warning, never a gate"
     assert r.warnings == ("v: script 1 does not parse: Unexpected token ';'",)
 
 

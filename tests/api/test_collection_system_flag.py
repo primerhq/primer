@@ -1,6 +1,7 @@
 """A client cannot create a system collection, or turn the flag on or off.
 
-``Collection.system`` was an ordinary writable field of the generic CRUD routes. The routes now refuse any write that sets the flag on create or changes it on update.
+``Collection.system`` was an ordinary writable field of the generic CRUD routes. The routes now refuse any write that
+sets the flag on create or changes it on update.
 """
 
 from __future__ import annotations

@@ -44,7 +44,7 @@ def _toolset(world):
 
 
 async def _world(**kwargs):
-    """The peer-fakes world, plus the ``ws-1`` row the steer names, owned by u1 (access-control P2 T6: the steer needs full there)."""
+    """The peer-fakes world, plus the ``ws-1`` row the steer names, owned by u1 (the steer needs full there)."""
     world = make_world(**kwargs)
     await seed_workspace(world, owners=["u1"])
     return world
@@ -83,7 +83,7 @@ def _woken_keys(world) -> list[str]:
     return [key for key, _ in world.bus.published if key != EVENTS_APPENDED_KEY]
 
 
-# ---- a session with a turn open --------------------------------------------------------------------------------------------------
+# ---- a session with a turn open ------------------------------------------------------------------
 
 
 async def test_steering_a_running_session_queues_it_instead_of_a_second_turn():
@@ -190,7 +190,7 @@ async def test_every_other_state_with_a_turn_open_queues_and_changes_nothing_els
     assert [e.payload["delivery"] for e in await _steered_events(world)] == ["queued"]
 
 
-# ---- a paused session -------------------------------------------------------------------------------------------------------------
+# ---- a paused session ----------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -218,7 +218,7 @@ async def test_steering_a_paused_session_queues_the_instruction_and_leaves_it_pa
     assert [e.payload["delivery"] for e in await _steered_events(world)] == ["queued"]
 
 
-# ---- an ended session -------------------------------------------------------------------------------------------------------------
+# ---- an ended session ----------------------------------------------------------------------------
 
 
 async def test_steering_an_ended_restartable_session_reopens_it():
@@ -252,7 +252,7 @@ async def test_steering_an_ended_session_that_cannot_reopen_is_a_conflict_and_st
     assert (await world.sessions.get("ses-b")).status == SessionStatus.ENDED
 
 
-# ---- an ended session that still carries its park ------------------------------------------------------------------------------------
+# ---- an ended session that still carries its park ------------------------------------------------
 # Cancel of a paused or waiting row and the workspace_lost reconcile end a session and leave its park columns set. A steer must never be queued behind
 # that park (nothing would ever deliver it, and the session would stay ended): the old tool called wake_session, which reopens such a session or refuses it.
 
@@ -266,7 +266,7 @@ _STALE_PARKS = {
 @pytest.mark.parametrize(
     ("ended_reason", "phase", "reopens"),
     [
-        # A tool call is no person: it does not reopen a session an operator cancelled (ruling 1 of the G7 fixes; this param used to reopen it).
+        # A tool call is no person: it does not reopen a session an operator cancelled.
         pytest.param("cancelled", "ready", False, id="cancelled: a tool call does not reopen it"),
         pytest.param("completed", "ready", True, id="completed"),
         pytest.param("workspace_lost", "running", True, id="workspace lost, the workspace is back"),
@@ -295,7 +295,7 @@ async def test_steering_an_ended_session_with_its_park_still_set_reopens_it_or_r
 
 
 async def test_the_real_cancel_of_a_paused_parked_session_then_a_tool_steer_is_refused_and_a_persons_steer_reopens_it():
-    """Re-pinned (ruling 1 of the G7 fixes): the tool's steer used to reopen the session the operator had just cancelled. A tool call (here with no
+    """The tool's steer used to reopen the session the operator had just cancelled. A tool call (here with no
     calling session: the MCP endpoint) is no person, so it is refused; a person's steer (``human_intent=True``, the REST route's) reopens it."""
     from primer.session.steer_delivery import DELIVERED_WOKEN, deliver_steer
     from primer.workspace.session_factory import SessionCancelDeps, cancel_session
@@ -343,7 +343,7 @@ async def test_the_real_workspace_lost_reconcile_of_a_parked_session_then_a_stee
         assert result.is_error and body["type"] == "conflict"
 
 
-# ---- the workspace is removed while the steer is delivered -------------------------------------------------------------------------
+# ---- the workspace is removed while the steer is delivered ---------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -387,7 +387,7 @@ async def test_a_conflict_from_the_slot_of_a_live_session_is_answered_as_a_confl
     assert await _pending(world) == [] and await _steered_events(world) == []
 
 
-# ---- a created or graph-bound session, and the answer ------------------------------------------------------------------------------
+# ---- a created or graph-bound session, and the answer --------------------------------------------
 
 
 async def test_steering_a_created_session_starts_it():
@@ -417,11 +417,12 @@ async def test_the_answer_keeps_every_key_of_the_session_row_and_adds_delivery()
     assert body["id"] == "ses-b" and body["workspace_id"] == "ws-1"
 
 
-# ---- the event ---------------------------------------------------------------------------------------------------------------------
+# ---- the event -----------------------------------------------------------------------------------
 
 
 async def test_session_steered_names_the_target_and_the_caller_and_carries_the_delivery():
-    """A steer from inside a session is a message from it (lead ruling 3, ``tests/toolset/test_steer_tool_peer_guards.py``), so the calling session
+    """A steer from inside a session is a message from it (``tests/toolset/test_steer_tool_peer_guards.py``), so the
+    calling session
     must exist and the event names it. This used to steer from a session id that was never seeded, as an unattributed instruction."""
     world = await _world(with_bus=True)
     await seed_session(world, sid="ses-a", binding=AgentSessionBinding(agent_id="planner"), initiated_by=USER)
@@ -461,7 +462,7 @@ async def test_session_steered_on_the_mcp_endpoint_is_attributed_to_the_requests
     assert [e.actor for e in await _steered_events(world)] == ["user:u1"]
 
 
-# ---- the tool's declaration -------------------------------------------------------------------------------------------------------
+# ---- the tool's declaration ----------------------------------------------------------------------
 
 
 async def test_a_blank_instruction_is_a_validation_error_and_stores_nothing():
@@ -495,7 +496,7 @@ async def test_the_tool_says_what_a_steer_does_for_each_state_and_what_it_return
     assert tool.interruptible is False and tool.requires_workspace is False
     assert is_exposable(tool, provider=toolset) == (True, None)
     assert set(tool.args_schema["required"]) == {"workspace_id", "session_id", "instruction"}
-    # "in any workspace" was dropped (lead ruling 3 of the G7 fixes): from a session outside the default workspace only its own is reachable.
+    # "in any workspace" was dropped: from a session outside the default workspace only its own is reachable.
     # The wording moved to the registry doc (description batch 1); the same facts stay pinned:
     # the redirect purpose, the pause/resume exclusion, the owner's-steer-answers-ask_user rule, the state-based delivery, the returns.
     for sentence in (

@@ -5,7 +5,7 @@ written once at create and its constructor rejected any later
 disagreement, so a session that switched agents could fail to rehydrate
 after a restart: the row said agent B, the slot still said agent A.
 
-The DB row is sole truth for the binding (amendment M14). The slot's
+The DB row is sole truth for the binding. The slot's
 agent_id survives as a historical artefact of how the session started,
 not as an assertion about what it is running now.
 """

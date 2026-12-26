@@ -267,7 +267,7 @@ async def test_a_value_yielding_call_whose_hook_raises_is_answered_with_an_error
     assert [(r["payload"]["call_id"], r["payload"]["error"]) for r in _results(written)] == [(call["payload"]["id"], True)]
 
 
-# ---- review of #712, round 2: pins for the parts of the second-phase and inner-id handling that no case told apart --------------------------------------------------------------------------------------------
+# ---- pins for the parts of the second-phase and inner-id handling that no case told apart --------
 
 
 @pytest.mark.asyncio

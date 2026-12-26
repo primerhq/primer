@@ -218,7 +218,7 @@ async def test_a_zip64_record_is_honoured_when_the_classic_record_lies_small(tre
     assert f"{huge} entries" in exc.value.message
 
 
-# ---- review round 3 (3.9): per-entry body cap + off-loop inflation ---------------
+# ---- per-entry body cap + off-loop inflation ---------------
 
 
 async def test_an_entry_over_the_body_cap_is_read_bounded_and_soft_rejected(tree, monkeypatch):

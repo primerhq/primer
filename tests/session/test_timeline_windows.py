@@ -1,4 +1,4 @@
-"""S7 section 6 (crosscheck m4): seq windows by terminal counting.
+"""Seq windows by terminal counting.
 
 A DONE whose stop_reason is "tool_use" closes a tool ROUND, not the turn:
 the agent loop runs one llm.stream per round and every stream ends with

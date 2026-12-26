@@ -1,6 +1,8 @@
 """steer_workspace_session called from inside a workspace session is a message from that session, and gets the peer guards.
 
-An AGENT in a session that calls the tool is another session putting a message into the target, so it goes through ``send_peer_message``, the service ``message_session`` uses: the target sees who sent it, the hop count and the per-sender rate limit apply, and the sender's person needs full on the target's workspace.
+An AGENT in a session that calls the tool is another session putting a message into the target, so it goes through
+``send_peer_message``, the service ``message_session`` uses: the target sees who sent it, the hop count and the
+per-sender rate limit apply, and the sender's person needs full on the target's workspace.
 """
 
 from __future__ import annotations
@@ -46,8 +48,8 @@ def _as_person(user_id: str):
 
 
 async def _world():
-    """A world with the calling session ``ses-a``: an agent session of ``ws-1`` that rests, started by a user who owns the workspace (access-control
-    P2 T6: the run's person needs full on the target's workspace)."""
+    """A world with the calling session ``ses-a``: an agent session of ``ws-1`` that rests, started by a user who owns
+    the workspace (the run's person needs full on the target's workspace)."""
     world = make_world(with_bus=True)
     await seed_workspace(world, "ws-1", owners=["u1"])
     await seed_session(world, sid="ses-a", binding=AgentSessionBinding(agent_id="planner"), initiated_by=USER, created_at=T0)
@@ -93,7 +95,7 @@ async def _fill_queue(world, target: str = "ses-b") -> None:
         )
 
 
-# ---- the message is attributed ----------------------------------------------------------------------------------------------------
+# ---- the message is attributed -------------------------------------------------------------------
 
 
 async def test_a_steer_from_inside_a_session_is_a_message_from_that_session():
@@ -174,7 +176,7 @@ async def test_the_answer_keeps_every_key_of_the_session_row_and_adds_delivery()
     assert body["id"] == "ses-b" and body["workspace_id"] == "ws-1"
 
 
-# ---- the guards --------------------------------------------------------------------------------------------------------------------
+# ---- the guards ----------------------------------------------------------------------------------
 
 
 async def test_a_steer_carries_the_senders_hop_count_and_stops_at_the_limit():
@@ -268,7 +270,7 @@ async def test_the_text_cap_of_a_message_applies_to_a_steer_from_a_session_and_t
     assert not result.is_error and body["delivery"] == "woken", result.output
 
 
-# ---- the lead's rulings that are keyed on a peer message ------------------------------------------------------------------------------
+# ---- the rules that are keyed on a peer message --------------------------------------------------
 
 
 async def test_r1_a_steer_from_a_session_never_evicts_a_persons_queued_steer():
@@ -295,7 +297,7 @@ async def test_r4_a_steer_from_a_session_never_reopens_a_session_an_operator_can
     row = await world.sessions.get("ses-b")
     assert row.status == SessionStatus.ENDED and records(world, "ses-b") == [] and slot(world, "ses-b").reopened is False
     await _assert_nothing_stored(world)
-    # A call with no calling session (the MCP endpoint) does not reopen it either: no person stands behind a tool call (ruling 1 of the G7 fixes;
+    # A call with no calling session (the MCP endpoint) does not reopen it either: no person stands behind a tool call (
     # this used to reopen it). A person reopens it through the REST steer or restart route (``human_intent=True``).
     with _as_person("u1"):
         result, body = await _steer(world, "ses-b")
@@ -306,11 +308,12 @@ async def test_r4_a_steer_from_a_session_never_reopens_a_session_an_operator_can
     assert out.outcome == DELIVERED_WOKEN and (await world.sessions.get("ses-b")).status == SessionStatus.RUNNING
 
 
-# ---- the scope is one of the guards (lead ruling 3 of the G7 fixes) ------------------------------------------------------------------
+# ---- the scope is one of the guards ------------------------------------------------------------------
 
 
 async def test_a_steer_into_a_workspace_the_senders_person_holds_no_level_on_is_not_found():
-    """A workspace the sender's person holds no level on answers exactly as an id that does not exist (access-control P2 T6: which workspace the
+    """A workspace the sender's person holds no level on answers exactly as an id that does not exist (which workspace
+    the
     sending session sits in is no longer part of the rule), and nothing is written."""
     world = await _world()
     await seed_session(world, sid="ses-x", workspace_id="ws-2", turn_no=1, created_at=T0 + timedelta(minutes=5))
@@ -323,7 +326,8 @@ async def test_a_steer_into_a_workspace_the_senders_person_holds_no_level_on_is_
 
 
 async def test_a_steer_reaches_a_workspace_the_senders_person_holds_full_on_from_anywhere():
-    """The sender's workspace is no longer part of the rule (access-control P2 T6: the default workspace no longer reaches everything): the person's
+    """The sender's workspace is no longer part of the rule (the default workspace no longer reaches everything): the
+    person's
     level on the target's workspace decides, from whatever workspace the sending session sits in."""
     world = make_world(with_bus=True)
     await world.sp.set_default_workspace_id("ws-prime")
@@ -348,7 +352,7 @@ async def test_a_session_that_is_not_on_the_named_workspace_is_still_not_found_b
     await _assert_nothing_stored(world, target="ses-x", workspace_id="ws-2")
 
 
-# ---- a call that is not from a session is unchanged ---------------------------------------------------------------------------------
+# ---- a call that is not from a session is unchanged ----------------------------------------------
 
 
 @pytest.mark.parametrize(

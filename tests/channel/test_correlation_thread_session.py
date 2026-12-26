@@ -1,8 +1,7 @@
 """The correlation store maps threads to sessions.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 5. A record with
-kind="session" and tool_call_id=None is a thread mapping; the same record
-with tool_call_id set additionally names an OPEN gate.
+A record with kind="session" and tool_call_id=None is a thread mapping;
+the same record with tool_call_id set additionally names an OPEN gate.
 """
 
 from __future__ import annotations

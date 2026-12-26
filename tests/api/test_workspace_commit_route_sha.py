@@ -1,4 +1,4 @@
-"""The commit route only accepts a hex object name (review of workspaces, W13): an option-shaped sha answers 422 before any workspace is touched."""
+"""The commit route only accepts a hex object name: an option-shaped sha answers 422 before any workspace is touched."""
 
 import pytest
 

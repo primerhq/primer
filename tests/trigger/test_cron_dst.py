@@ -1,4 +1,4 @@
-"""A fixed-time cron fires once a day across a clock change (review of workspaces, W11).
+"""A fixed-time cron fires once a day across a clock change.
 
 When clocks fall back, 01:30 happens twice (EDT then EST). Classic cron runs a job with a fixed hour once; a wildcard-hour job (hourly) runs in both
 passes. When clocks spring forward, a time that does not exist runs once, at the shifted time. ``next_fire_at``, ``iter_missed_fires``,

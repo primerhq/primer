@@ -2,8 +2,7 @@
 
 Outside ``/v1`` and with no auth dependency: the console's navigation of its iframe here is same-site and carries the Lax session cookie,
 which the route ignores (the shell is the same for everyone), and the requests made from the sandboxed, opaque-origin frame carry none. It carries
-its own CSP, which is the canvas's only script control (audit G8-06, the lead's ruling 5 on S6), and it is never mounted in WORKER mode
-(the lead's ruling 6 on S6).
+its own CSP, which is the canvas's only script control, and it is never mounted in WORKER mode.
 """
 
 from __future__ import annotations
@@ -103,7 +102,7 @@ def test_a_worker_never_mounts_the_public_canvas_routes(monkeypatch):
 
 
 async def test_an_install_without_the_frame_answers_404(raw_client, tmp_path, monkeypatch):
-    """Review of #908, round 2: no ``ui/`` (or a broken ``ui/canvas``) is a 404 on the frame route, not a 500."""
+    """No ``ui/`` (or a broken ``ui/canvas``) is a 404 on the frame route, not a 500."""
     from primer.api import _app_middleware
 
     monkeypatch.setattr(_app_middleware, "_UI_DIR", tmp_path / "no-ui")

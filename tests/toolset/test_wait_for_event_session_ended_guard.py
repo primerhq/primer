@@ -1,6 +1,8 @@
 """wait_for_event refuses session.ended on a session that cannot end.
 
-An interactive session never ends by itself, so a wait whose ONLY wake is one such session's end can never fire. The handler refuses it before anything is stored, with a validation-error naming session.replied, the event that CAN wake it.
+An interactive session never ends by itself, so a wait whose ONLY wake is one such session's end can never fire. The
+handler refuses it before anything is stored, with a validation-error naming session.replied, the event that CAN wake
+it.
 """
 
 from __future__ import annotations

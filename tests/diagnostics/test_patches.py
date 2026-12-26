@@ -272,7 +272,7 @@ def test_revert_unknown_id_is_refused(root: Path, tmp_path: Path) -> None:
 
 
 def test_refusals_carry_their_kind(root: Path, tmp_path: Path) -> None:
-    """The routes and the tools map their shapes on the kind, not the words (review A, Minor 3)."""
+    """The routes and the tools map their shapes on the kind, not the words."""
     store = _store(root, tmp_path)
     record = store.apply(DIFF, VERIFICATION, None)
 

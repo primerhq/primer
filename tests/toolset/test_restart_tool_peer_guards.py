@@ -1,6 +1,8 @@
 """restart_workspace_session called from inside a workspace session is a message from that session.
 
-The tool used to reopen and re-invoke any ENDED session in any workspace with no guard at all. Called from a session it now goes through ``send_peer_message``, the service ``message_session`` uses: every guard and the attribution apply, and a cancelled target is refused.
+The tool used to reopen and re-invoke any ENDED session in any workspace with no guard at all. Called from a session it
+now goes through ``send_peer_message``, the service ``message_session`` uses: every guard and the attribution apply, and
+a cancelled target is refused.
 """
 
 from __future__ import annotations
@@ -71,7 +73,7 @@ async def _assert_untouched(world, sid: str, before: dict, *, workspace_id: str 
     assert await _ledger(world) == [] and await _events(world) == []
 
 
-# ---- the reviewer's scenario -------------------------------------------------------------------------------------------------------
+# ---- the reviewer's scenario ---------------------------------------------------------------------
 
 
 async def test_a_hop_limited_user_agent_cannot_restart_an_admins_cancelled_session_in_another_workspace():
@@ -129,7 +131,7 @@ async def test_each_guard_the_restart_bypassed_refuses_it_on_its_own(sender_hops
     await _assert_untouched(world, "ses-b", before, workspace_id=target_ws)
 
 
-# ---- a restart from a session is a message from it ---------------------------------------------------------------------------------
+# ---- a restart from a session is a message from it -----------------------------------------------
 
 
 async def test_a_restart_from_a_session_reopens_the_target_with_the_senders_attribution_and_hop_count():
@@ -235,7 +237,7 @@ async def test_a_session_cannot_restart_itself():
     assert result.is_error and body == {"type": "bad-request", "message": "a session cannot message itself"}
 
 
-# ---- a call with no calling session (the MCP endpoint) -----------------------------------------------------------------------------
+# ---- a call with no calling session (the MCP endpoint) -------------------------------------------
 
 
 async def test_a_restart_with_no_calling_session_is_a_plain_restart_that_never_reopens_a_cancelled_session():

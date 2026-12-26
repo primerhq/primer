@@ -337,7 +337,7 @@ class TestResolveLlmAggregated:
     async def test_repeated_calls_return_the_same_cached_instance(
         self, sp: StorageProvider
     ) -> None:
-        """01a067c4 gate finding #2 (ROUND_ROBIN rotation lost): resolve_llm
+        """resolve_llm
         must delegate instance construction to provider_registry.
         get_aggregated_llm, NOT build a fresh AggregatedLLM per call --
         a fresh instance every call would reset AggregatedLLM._cursor to

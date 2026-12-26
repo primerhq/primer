@@ -1,6 +1,7 @@
 """REST routing for concurrent graph approval gates.
 
-A graph superstep can suspend on SEVERAL approval gates in the same park. These tests drive a hand-built two-gate graph checkpoint through both REST surfaces.
+A graph superstep can suspend on SEVERAL approval gates in the same park. These tests drive a hand-built two-gate graph
+checkpoint through both REST surfaces.
 """
 
 from __future__ import annotations

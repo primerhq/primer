@@ -2,10 +2,10 @@
 and ``list_workspace_files`` (``required_role="user"``) do not serve the
 runtime's ``.state`` / ``.tmp`` trees unless the CALLER is an admin.
 
-The caller is judged by ONE predicate (``_caller_is_admin``) under the floor's rule (``primer.authz._role_allows``): a call
-with a ToolContext by that run's ``initiated_by`` alone (no initiator is an unknown caller, not the MCP request's), a call without one (the
-MCP endpoint dispatches without one) by the request's actor, and with neither a reserved path fails closed. Paths are normalised before
-the check.
+The caller is judged by ONE predicate (``_caller_is_admin``) under the floor's rule (``primer.authz._role_allows``): a
+call with a ToolContext by that run's ``initiated_by`` alone (no initiator is an unknown caller, not the MCP request's),
+a call without one (the MCP endpoint dispatches without one) by the request's actor, and with neither a reserved path
+fails closed. Paths are normalised before the check.
 """
 
 from __future__ import annotations
@@ -114,7 +114,7 @@ async def test_an_admin_or_internal_actor_may_read_reserved_paths(ctx):
     assert "Traceback" in json.loads(result.output)["content"]
 
 
-# ---- the MCP endpoint (no ToolContext): the request's actor decides -----------------------------------------------------
+# ---- the MCP endpoint (no ToolContext): the request's actor decides ------------------------------
 
 RESERVED_FILE = "./.state/sessions/s1/messages.jsonl"
 ALL_ENTRIES = ["src", "src/main.py", ".state", ".state/sessions/s1/messages.jsonl", ".tmp", ".tmp/s1/tool_1.txt"]
@@ -153,7 +153,7 @@ async def test_a_tool_context_with_no_initiator_does_not_inherit_the_mcp_admin(t
     assert registry.ws.reads == []
 
 
-# ---- the admin side of the listing filter: the runtime's own trees ARE listed ------------------------------------------------------------
+# ---- the admin side of the listing filter: the runtime's own trees ARE listed --------------------
 
 
 async def _list(ts, ctx, **extra):

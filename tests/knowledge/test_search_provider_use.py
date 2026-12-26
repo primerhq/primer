@@ -157,7 +157,7 @@ async def _owned_kb(sp, search: CollectionSearchConfig) -> Collection:
 
 
 async def test_indexing_refuses_a_provider_no_owner_may_use(sp):
-    """Security review finding 2, defence in depth: indexing never embeds through a provider no owner of the collection may use."""
+    """Defence in depth: indexing never embeds through a provider no owner of the collection may use."""
     from primer.knowledge.indexing import index_document
     from primer.model.collection import Document
     from primer.model.except_ import PrimerError

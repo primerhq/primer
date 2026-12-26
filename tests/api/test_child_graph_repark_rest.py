@@ -1,5 +1,5 @@
 """Through the REAL REST route: after a NON-primary sibling of an agent session's child graph is answered, the console still judges every remaining gate by its
-own approvers (C-033 round 4, from the #683 round 3 review).
+own approvers.
 
 The post-repark row is the one the real resume writes (``tests/worker/test_child_graph_repark_three_gates.py``'s scenario, step 1). ``repark_continuation`` used
 to write no top-level ``graph_checkpoint``, so the only pending entry the routes saw was the PROJECTION of the primary, and the projection of a ToolCall primary

@@ -1,6 +1,8 @@
 """The workspaces toolset applies the REST rule on admin-only template fields.
 
-``create_workspace_template`` and ``update_workspace_template`` are user-tier tools, so a role=user caller could write a template with host mounts, a Kubernetes overlay or a secret file source that REST refuses. The tools take the caller from the tool context or, over MCP, from the request's actor; with neither, they fail closed.
+``create_workspace_template`` and ``update_workspace_template`` are user-tier tools, so a role=user caller could write a
+template with host mounts, a Kubernetes overlay or a secret file source that REST refuses. The tools take the caller
+from the tool context or, over MCP, from the request's actor; with neither, they fail closed.
 """
 
 from __future__ import annotations
@@ -318,7 +320,7 @@ async def test_a_user_run_cannot_mount_a_secret_through_workspace_overrides(worl
 
 @pytest.mark.asyncio
 async def test_a_user_run_cannot_update_a_template_that_holds_admin_only_settings(world) -> None:
-    """Lead review of #473: keeping the admin's mount but swapping the image is still running user code with it."""
+    """Keeping the admin's mount but swapping the image is still running user code with it."""
     sp, toolset = world
     body = _PRIVILEGED["extra_mounts"]
     assert not (await _call(toolset, "create_workspace_template", ctx=_ctx("admin"), entity=body))[0]

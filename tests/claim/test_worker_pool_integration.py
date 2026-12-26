@@ -302,7 +302,7 @@ async def test_pool_pushes_lease_ttl_to_engine():
 
 @pytest.mark.asyncio
 async def test_a_claim_ready_wake_claims_at_once_whatever_the_poll_interval():
-    """Perf plan Task 3 (H4), characterization: the poll interval is only the fallback. The ``claim_ready`` hint sets the pool's wake event
+    """The poll interval is only the fallback. The ``claim_ready`` hint sets the pool's wake event
     (``_engine_bus_loop``), and an idle claim loop claims on it immediately, so a longer poll interval costs no latency."""
     dispatched: list[str] = []
     engine = InMemoryClaimEngine(adapters=platform_adapters(ClaimKind.SESSION, ClaimKind.TRIGGER))

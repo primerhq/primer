@@ -1,6 +1,8 @@
 """``system__reset_prime_instructions``: rewrite prime's agents.md with the shipped version.
 
-The admin tool twin of ``POST /v1/setup/reset_prime_instructions``. It takes no arguments: the file is always ``agents.md`` in the default workspace, and the bytes are always the platform's. The run's role must be admin and the caller's person must hold full on the default workspace.
+The admin tool twin of ``POST /v1/setup/reset_prime_instructions``. It takes no arguments: the file is always
+``agents.md`` in the default workspace, and the bytes are always the platform's. The run's role must be admin and the
+caller's person must hold full on the default workspace.
 """
 
 from __future__ import annotations
@@ -93,7 +95,7 @@ async def _call(provider, ctx=None, arguments=None):
     return await provider.call(tool_name=TOOL, arguments=arguments if arguments is not None else {}, ctx=ctx)
 
 
-# ---- the declaration ----------------------------------------------------------------------------------------------------------------
+# ---- the declaration -----------------------------------------------------------------------------
 
 
 async def test_the_tool_is_admin_only(provider):
@@ -131,7 +133,7 @@ async def test_the_tool_is_absent_without_a_workspace_registry(fake_storage_prov
     assert TOOL not in names
 
 
-# ---- what it does -------------------------------------------------------------------------------------------------------------------
+# ---- what it does --------------------------------------------------------------------------------
 
 
 async def test_the_tool_rewrites_the_file(provider, ws):
@@ -224,7 +226,7 @@ async def test_a_session_with_no_known_workspace_is_refused(provider, ws):
     assert ws.writes == []
 
 
-# ---- failures -----------------------------------------------------------------------------------------------------------------------
+# ---- failures ------------------------------------------------------------------------------------
 
 
 async def test_no_default_workspace_is_not_found(fake_storage_provider):
@@ -321,7 +323,7 @@ async def test_an_argument_is_refused(provider, ws):
     assert ws.writes == []
 
 
-# ---- over MCP -----------------------------------------------------------------------------------------------------------------------
+# ---- over MCP ------------------------------------------------------------------------------------
 
 
 class _OneToolsetRegistry:

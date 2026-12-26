@@ -2,8 +2,7 @@
 
 Uses the in-memory event bus (which is the same EventBus protocol) so
 this test exercises the wrapper without needing a real Postgres bus.
-End-to-end Postgres-bus verification will happen in the Task 15
-distributed smoke; the wrapper is bus-agnostic by design.
+The wrapper is bus-agnostic by design.
 """
 
 from __future__ import annotations

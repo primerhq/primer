@@ -1,4 +1,4 @@
-"""``/console/canvas/*`` answers 404 (the lead's ruling 3 on S8).
+"""``/console/canvas/*`` answers 404.
 
 The canvas frame's source (``ui/canvas/*``: renderer.js, html-bootstrap.js, frame.css) is served
 ONLY via ``GET /canvas/frame``, which sets the frame's CSP - the canvas's only script control. The

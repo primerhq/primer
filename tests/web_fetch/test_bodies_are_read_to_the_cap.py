@@ -59,7 +59,7 @@ def _client(body: _Body, *, status: int = 200, content_type: str = "text/plain")
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
 
-# ---- http_request ------------------------------------------------------------------------------------------------------------------------------
+# ---- http_request --------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -101,7 +101,7 @@ async def test_http_request_marks_a_body_truncated_only_when_more_followed_the_c
     assert len(payload["body"]) == min(size, CAP)
 
 
-# ---- the local web fetch -----------------------------------------------------------------------------------------------------------------------
+# ---- the local web fetch -------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -141,7 +141,7 @@ async def test_the_local_fetch_does_not_read_the_body_of_an_error_status(status,
     assert body.pulled <= 2 * CHUNK, f"{body.pulled} bytes of an error page were read"
 
 
-# ---- compressed bodies: the cap bounds each DECODE STEP, not only the bytes kept (review of this PR) -----------------------------------------------
+# ---- compressed bodies: the cap bounds each DECODE STEP, not only the bytes kept -----------------
 
 
 def _gzip(data: bytes) -> bytes:
@@ -280,7 +280,7 @@ async def test_both_tools_ask_only_for_encodings_they_can_bound():
     )
 
 
-# ---- stacked encodings, redirects, download, the PDF branch, and the timeout log (second review of this PR) ------------------------------------------
+# ---- stacked encodings, redirects, download, the PDF branch, and the timeout log -----------------
 
 
 @pytest.mark.asyncio
@@ -461,7 +461,7 @@ async def test_the_http_request_timeout_is_logged_like_a_transport_failure(caplo
     assert (record.url, record.method, record.timeout_seconds) == ("https://example.com/slow", "GET", 0.2)
 
 
-# ---- the end of a compressed stream, the download cap, empty bodies, a raw ceiling, a bad Location (security review of this PR) ----------------------
+# ---- the end of a compressed stream, the download cap, empty bodies, a raw ceiling, a bad Location ---
 
 TOOLS = ["http_request", "local_fetch", "download"]
 END_OF_STREAM = "data after the end of the compressed body"

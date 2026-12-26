@@ -1,7 +1,6 @@
-"""S6 P1 / crosscheck M15: S6 adds no park logic; pin what S1 guarantees.
+"""A trigger that waits on a parked session is fenced by the park's epoch.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 3 (parked_session
-keeper). The wake runs against S1's epoch-fenced parked state: when the
+The wake runs against the epoch-fenced parked state: when the
 abandon chokepoint clears parked_status/parked_state, or the park moved on,
 the subscription must skip AND delete itself rather than wake a session that
 is no longer waiting.

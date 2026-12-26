@@ -1,4 +1,4 @@
-"""Payload templates render bounded and off the event loop (W24, ruling D8: 10 s, 1 MiB, a repetition bound)."""
+"""Payload templates render bounded and off the event loop (10 s, 1 MiB, a repetition bound)."""
 
 from __future__ import annotations
 

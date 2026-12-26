@@ -1,6 +1,8 @@
 """The toolset side doors the access review found.
 
-A toolset, a workspace template and a channel are owned rows: read access is the floor for listing, calling or describing a toolset's tools and reading its sign-in status, for materialising a workspace from a template, and for binding a workspace's replies to a channel. A row the caller holds no level on now answers exactly like a missing id.
+A toolset, a workspace template and a channel are owned rows: read access is the floor for listing, calling or
+describing a toolset's tools and reading its sign-in status, for materialising a workspace from a template, and for
+binding a workspace's replies to a channel. A row the caller holds no level on now answers exactly like a missing id.
 """
 
 from __future__ import annotations

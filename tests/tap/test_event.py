@@ -26,7 +26,7 @@ class TestTapEventClass:
     def test_graph_transition_is_shared_kind(self) -> None:
         """``graph_transition`` is now a first-class SessionMessageKind that
         also mirrors into TapEventClass (the graph runtime emits these node
-        enter/exit records into the session log; spec §2.6 / plan Task 3.1)."""
+        enter/exit records into the session log)."""
         assert TapEventClass.GRAPH_TRANSITION == "graph_transition"
         assert SessionMessageKind.GRAPH_TRANSITION == "graph_transition"
         # It IS a SessionMessageKind value now, and the mirror still holds.
@@ -96,8 +96,7 @@ def test_record_to_tap_event_maps_each_kind(kind: SessionMessageKind) -> None:
 
 def test_tap_mirrors_steer() -> None:
     """record_to_tap_event maps a STEER record to TapEventClass.STEER rather
-    than raising on the unmirrored kind (mid-turn steering, plan Task 1,
-    spec 5.4). Every tap stream that reads a steer row depends on this."""
+    than raising on the unmirrored kind. Every tap stream that reads a steer row depends on this."""
     record = _make_record(SessionMessageKind.STEER, seq=4)
     event = record_to_tap_event(
         record,

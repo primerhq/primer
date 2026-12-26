@@ -67,7 +67,7 @@ async def test_two_concurrent_records_land_in_the_file_in_their_reservation_orde
 
 @pytest.mark.asyncio
 async def test_the_record_is_skipped_and_none_returned_while_a_turn_runs():
-    """Characterization (kept with W57d): a reservation may not number a seq a running turn has already
+    """A reservation may not number a seq a running turn has already
     taken, so while ``turn_status`` is running the record is skipped and nothing is appended or reserved."""
     world = make_world()
     await seed_session(world, turn_status="running")

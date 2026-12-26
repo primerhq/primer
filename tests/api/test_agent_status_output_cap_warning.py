@@ -1,6 +1,7 @@
 """``GET /v1/agents/{id}/status`` WARNS about an output cap that fills the model's window.
 
-With ``max_output_tokens >= context_length`` no prompt fits beside the cap. The status endpoint carries a ``warnings`` list next to ``issues``: a warning does not make ``ok`` false.
+With ``max_output_tokens >= context_length`` no prompt fits beside the cap. The status endpoint carries a ``warnings``
+list next to ``issues``: a warning does not make ``ok`` false.
 """
 
 from __future__ import annotations
@@ -71,7 +72,7 @@ async def test_a_cap_below_the_window_or_unset_warns_of_nothing(client, fake_sto
 
 @pytest.mark.asyncio
 async def test_an_aggregated_cap_between_the_windows_warns_of_nothing(client, fake_storage_provider) -> None:
-    """8192 < 10000 < 32768: the larger member can take it (the executor's guard reads the MIN window, see #434)."""
+    """8192 < 10000 < 32768: the larger member can take it (the executor's guard reads the MIN window)."""
     profile = await _seed(fake_storage_provider, 8192, 32768, aggregated=True)
 
     body = await _status(client, profile, 10_000)

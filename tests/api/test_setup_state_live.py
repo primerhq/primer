@@ -1,7 +1,4 @@
-"""GET /v1/setup/state - the five live setup predicates (R5, uiv2 notes
-section 4/5; docs/superpowers/uiv2/03-backend-gap-map.md:162,
-BACKEND-GAP #13: 2 of 6 predicates were presence-only, not live).
-"""
+"""GET /v1/setup/state: the five setup predicates are live, not mere presence."""
 from __future__ import annotations
 
 from primer.model.provider import (

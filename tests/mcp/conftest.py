@@ -163,7 +163,7 @@ def fake_provider_registry_with_yielding(
 def system_actor() -> Principal:
     """A system-type Principal (the auth-disabled bypass).
 
-    Clears the Task 3 ``required_role`` RBAC gate unconditionally
+    Clears the ``required_role`` RBAC gate unconditionally
     (:func:`primer.mcp.dispatch._role_allows`), regardless of the
     fixture provider's fail-closed ``"admin"`` default. Tests in this
     package that predate the per-tool RBAC gate and aren't themselves

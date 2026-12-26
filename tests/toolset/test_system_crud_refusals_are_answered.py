@@ -1,4 +1,5 @@
-"""The generic ``create_`` / ``update_`` tools ANSWER a refusal of the secret rules instead of raising it out of the tool.
+"""The generic ``create_`` / ``update_`` tools ANSWER a refusal of the secret rules instead of raising it out of the
+tool.
 
 ``update_`` runs ``admin_when`` (the entity's "only an admin may make this write" predicate) before the write, and a predicate that restores a served mask to decide (``update_toolset``) can refuse it:
 the tool answers ``type=validation-error`` with the reason, as the REST route answers a 422. ``create_`` refuses a body that carries a mask a ``get_`` served (the copy-a-row move). An entity with no

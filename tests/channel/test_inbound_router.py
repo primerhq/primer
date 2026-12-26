@@ -1,8 +1,7 @@
 """The inbound router is event-only.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 7. The chat-surface
-``route`` path and the ``has_matching_rule`` pre-pass are gone: every
-inbound message is a routed event.
+The chat-surface ``route`` path and the ``has_matching_rule`` pre-pass
+are gone: every inbound message is a routed event.
 """
 
 from __future__ import annotations

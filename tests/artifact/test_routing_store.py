@@ -1,4 +1,4 @@
-"""The routing store behind ``ArtifactStorageRegistry.get_default()`` (plan 09, Task 2; design section 15.2).
+"""The routing store behind ``ArtifactStorageRegistry.get_default()``.
 
 Every consumer keeps calling ``get_default()`` and gets one object that routes by a per-artifact record:
 
@@ -97,7 +97,7 @@ async def _put(world: World, data: bytes = b"x", *, mime_type: str = "text/plain
     return await world.routing.put(data=data, mime_type=mime_type, filename=filename)
 
 
-# ---- put ------------------------------------------------------------------------------------------------------------------------------------------
+# ---- put -----------------------------------------------------------------------------------------
 
 
 async def test_with_no_active_setting_a_put_goes_to_the_database_and_records_nothing(world: World) -> None:
@@ -317,7 +317,7 @@ async def test_a_put_in_flight_when_its_provider_is_deleted_records_nothing_and_
 
 
 async def test_a_put_whose_store_no_longer_serves_its_row_records_nothing_and_fails(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Review of #890, item 3: the row still exists at the re-read but now names another location (a move that landed while the put was in
+    """The row still exists at the re-read but now names another location (a move that landed while the put was in
     flight, before any record made the move check refuse it). The store asks the row (``serves``); a store that no longer serves it gets its record
     and bytes removed and the put fails with a 409, as for a deleted provider."""
     monkeypatch.setattr(world.mem, "serves", lambda row: False)
@@ -342,7 +342,7 @@ async def test_a_put_whose_provider_still_exists_after_the_record_returns_its_id
     assert (await world.locations.get(aid)).provider_id == "mem-1" and aid in world.mem.blobs
 
 
-# ---- get ------------------------------------------------------------------------------------------------------------------------------------------
+# ---- get -----------------------------------------------------------------------------------------
 
 
 async def test_an_id_with_no_record_is_read_from_the_database(world: World) -> None:
@@ -382,7 +382,7 @@ async def test_a_record_whose_provider_is_gone_reads_as_missing(world: World, ca
     assert await world.locations.get(aid) is not None, "the record stays: the bytes may be reachable again when the provider is back"
 
 
-# ---- delete ---------------------------------------------------------------------------------------------------------------------------------------
+# ---- delete --------------------------------------------------------------------------------------
 
 
 async def test_a_delete_follows_the_record_and_drops_it(world: World) -> None:
@@ -438,7 +438,7 @@ async def test_a_failed_store_delete_keeps_the_record_so_a_retry_can_finish(worl
     assert world.mem.blobs == {} and await world.locations.get(aid) is None
 
 
-# ---- lifecycle ------------------------------------------------------------------------------------------------------------------------------------
+# ---- lifecycle -----------------------------------------------------------------------------------
 
 
 async def test_the_routing_store_holds_no_resources_and_closes_nothing_it_routes_to(world: World) -> None:
@@ -459,7 +459,7 @@ def test_the_flags_say_which_backends_need_a_record() -> None:
     assert RoutingArtifactStorage.needs_location_record is False, "the router writes the records itself; it is never wrapped in another"
 
 
-# ---- every resolved store is handed back (slice D ruling 6) --------------------------------------------------------------------------------------
+# ---- every resolved store is handed back ---------------------------------------------------------
 #
 # The registry may resolve a provider to a store it did not cache (one built while an eviction raced the build). Only the caller can say when it is
 # done with it, so the routing store hands back, through ``release``, every store ``resolve`` gave it, once its call is over; the registry closes an
@@ -538,7 +538,7 @@ async def test_a_failed_release_does_not_fail_the_call(world: World, caplog: pyt
     assert len(released) == 2 and "release failed" in caplog.text
 
 
-# ---- count_artifacts_held -------------------------------------------------------------------------------------------------------------------------
+# ---- count_artifacts_held ------------------------------------------------------------------------
 
 
 async def test_count_artifacts_held_counts_only_that_provider(world: World) -> None:

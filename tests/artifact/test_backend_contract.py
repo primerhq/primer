@@ -1,8 +1,8 @@
-"""The contract every artifact backend keeps, run against each backend that builds: ``db``, ``filesystem`` (plan 09, Task 8) and ``s3`` (Task 9, on
-moto's S3 server in this process, ``tests/artifact/conftest.py``).
+"""The contract every artifact backend keeps, run against each backend that builds: ``db``, ``filesystem`` and ``s3``
+(on moto's S3 server in this process, ``tests/artifact/conftest.py``).
 
 A consumer never knows which store holds its file, so each backend must hand back exactly what it was given: the bytes, the MIME type and the
-filename, whatever characters the filename holds (Review Focus 4: accents, quotes, a newline and CJK), and ``None`` for a missing one.
+filename, whatever characters the filename holds (accents, quotes, a newline and CJK), and ``None`` for a missing one.
 """
 
 from __future__ import annotations

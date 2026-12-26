@@ -1,8 +1,4 @@
-"""The per-wire model settings catalogue and its validator.
-
-Spec: docs/superpowers/specs/2026-11-26-profile-model-settings-design.md,
-sections 3 and 5 (the table is the catalogue's content).
-"""
+"""The per-wire model settings catalogue and its validator."""
 
 from __future__ import annotations
 

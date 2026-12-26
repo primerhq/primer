@@ -1,8 +1,8 @@
 """The OAuth protocol client of an MCP toolset's shared sign-in.
 
 Pure HTTP, against respx routes and, at the end, the hermetic mock server. The security properties pinned on their own:
-an error text never carries the response body or a secret the request carried; metadata that names another issuer or holds a
-non-http(s) endpoint is never used; a rate limit keeps its refresh token; no secret shows in a ``repr``.
+an error text never carries the response body or a secret the request carried; metadata that names another issuer or
+holds a non-http(s) endpoint is never used; a rate limit keeps its refresh token; no secret shows in a ``repr``.
 """
 
 from __future__ import annotations
@@ -84,7 +84,7 @@ async def _refresh(http: httpx.AsyncClient, client: ClientAuth = PUBLIC, refresh
     return await refresh_grant(token_endpoint=TOKEN, client=client, refresh_token=refresh_token, resource=None, http=http, now=NOW)
 
 
-# ---- WWW-Authenticate and the discovery URL lists ------------------------------------------------------------------------------------------------------------------------
+# ---- WWW-Authenticate and the discovery URL lists ------------------------------------------------
 
 
 def test_www_authenticate_is_parsed():
@@ -131,7 +131,7 @@ def test_auth_server_metadata_urls_order():
     assert auth_server_metadata_urls("https://idp.example/tenant1/") == auth_server_metadata_urls(ISSUER)
 
 
-# ---- discovery -----------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- discovery -----------------------------------------------------------------------------------
 
 
 async def test_discover_uses_the_www_authenticate_metadata_first(http):
@@ -169,7 +169,8 @@ async def test_discover_without_protected_resource_metadata_uses_the_server_orig
 
 
 async def test_a_protected_resource_document_for_another_server_is_refused(http):
-    """Audit G4-07, RFC 9728 section 3.3: an MCP server may not aim its 401 at another server's metadata. A document whose ``resource`` is not this
+    """RFC 9728 section 3.3: an MCP server may not aim its 401 at another server's metadata. A document whose
+    ``resource`` is not this
     server is not used, and the authorization server it names is never asked."""
     other = {**PRM_DOC, "resource": "https://another-server.example/mcp"}
     with respx.mock(assert_all_called=False) as router:
@@ -278,7 +279,7 @@ async def test_an_unreachable_authorization_server_is_a_network_error(http):
             await discover(MCP, www_authenticate=None, http=http)
 
 
-# ---- PKCE, the resource and the authorize URL ----------------------------------------------------------------------------------------------------------------------------
+# ---- PKCE, the resource and the authorize URL ----------------------------------------------------
 
 
 def test_s256_is_required():
@@ -327,7 +328,7 @@ def test_authorization_url_needs_an_authorization_endpoint():
                           code_challenge="ch", resource=None)
 
 
-# ---- registration --------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- registration --------------------------------------------------------------------------------
 
 
 async def test_register_client_posts_rfc7591_metadata(http):
@@ -354,7 +355,7 @@ async def test_a_refused_registration_names_the_status_and_the_error_only(http):
     assert str(caught.value) == "registration endpoint answered 400: invalid_redirect_uri: no"
 
 
-# ---- token grants --------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- token grants --------------------------------------------------------------------------------
 
 
 async def test_the_code_exchange_sends_the_verifier_the_redirect_and_the_resource(http):
@@ -500,7 +501,7 @@ async def test_probe_challenge_reads_the_401_header(http):
         assert await probe_challenge(MCP, headers={}, http=http) is None
 
 
-# ---- answer bodies are read to a cap ------------------------------------------------------------------------------------------------------------------------
+# ---- answer bodies are read to a cap -------------------------------------------------------------
 
 MIB = 1024 * 1024
 
@@ -589,7 +590,7 @@ def test_no_secret_shows_in_a_repr():
         assert "plain" not in repr(value), repr(value)
 
 
-# ---- against the hermetic mock -------------------------------------------------------------------------------------------------------------------------------------------
+# ---- against the hermetic mock -------------------------------------------------------------------
 
 
 async def test_discovery_and_a_grant_against_the_mock(mock_oauth_mcp, http):

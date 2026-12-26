@@ -318,7 +318,7 @@ class TestBootRecovery:
         must NOT be re-armed on every restart, nor must a merely-CREATED
         or idle-PAUSED row that never had a lease to begin with. A parked
         row with nothing to resume (s-parked-idle) is left out too, while a
-        parked row whose parked_until is due (s-parked-due) keeps its lease
+        parked row whose parked_until is due (s-parked-due) keeps its lease.
         """
         monkeypatch.setenv("HOME", str(tmp_path))
         db_path = tmp_path / "recovery2.sqlite"

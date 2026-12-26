@@ -61,7 +61,7 @@ def _answer_of(row: WorkspaceSession | None):
 
 
 # ---------------------------------------------------------------------------
-# finding 1: a slow unwind outlives the drain's follow-up plain cancel
+# A slow unwind outlives the drain's follow-up plain cancel
 # ---------------------------------------------------------------------------
 
 
@@ -203,7 +203,7 @@ async def test_a_real_turn_cut_by_the_drain_keeps_its_lease_when_its_unwind_is_s
 
 
 # ---------------------------------------------------------------------------
-# finding 2: a hanging heartbeat counts as a failure in time
+# A hanging heartbeat counts as a failure in time
 # ---------------------------------------------------------------------------
 
 
@@ -275,7 +275,7 @@ async def test_a_hanging_heartbeat_cancels_the_local_turn_before_a_peer_can_clai
 
 
 # ---------------------------------------------------------------------------
-# finding 3: the self-cancel hands the lease back
+# The self-cancel hands the lease back
 # ---------------------------------------------------------------------------
 
 

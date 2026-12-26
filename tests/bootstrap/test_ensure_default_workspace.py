@@ -82,7 +82,7 @@ async def _ids(sp) -> list[str]:
     return sorted(w.id for w in page.items)
 
 
-# ---- a fresh install ---------------------------------------------------------------------------------------------------------
+# ---- a fresh install -----------------------------------------------------------------------------
 
 
 async def test_a_fresh_install_creates_prime_and_records_it(fake_storage_provider):
@@ -150,7 +150,7 @@ async def test_missing_declared_template_defers_rather_than_falls_back(fake_stor
     assert await _recorded(fake_storage_provider) is None
 
 
-# ---- an install that predates the record --------------------------------------------------------------------------------------
+# ---- an install that predates the record ---------------------------------------------------------
 
 
 async def test_a_baselined_install_adopts_the_legacy_row_instead_of_creating_prime(fake_storage_provider):
@@ -208,7 +208,7 @@ async def test_a_recorded_id_is_never_replaced_by_the_pass(fake_storage_provider
     assert (await fake_storage_provider.get_storage(Workspace).get("primer")).name == "primer", "a recorded install is never re-adopted"
 
 
-# ---- several processes at once ------------------------------------------------------------------------------------------------
+# ---- several processes at once -------------------------------------------------------------------
 
 
 class _YieldingRegistry(_Registry):
@@ -259,7 +259,7 @@ async def test_two_concurrent_passes_adopt_the_legacy_row_once(fake_storage_prov
     assert (await ws_store.get("primer")).name == "prime"
 
 
-# ---- the delete guard can name the default at every instant (#770 review, binding) ---------------------------------------------
+# ---- the delete guard can name the default at every instant ---------------------------------------------
 
 
 class _GuardProbe:
@@ -340,7 +340,7 @@ async def test_a_create_conflict_is_a_concurrent_creator_not_an_error(fake_stora
     assert await _recorded(fake_storage_provider) == "prime"
 
 
-# ---- concurrent first boots (review 7.4) -------------------------------------------------------------------------------------
+# ---- concurrent first boots -------------------------------------------------------------------------------------
 
 
 async def test_a_failed_materialise_releases_the_claim_so_the_next_boot_retries(fake_storage_provider):

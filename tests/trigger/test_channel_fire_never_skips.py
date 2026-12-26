@@ -1,7 +1,7 @@
-"""S6 P3 / crosscheck M7: channel thread dispatch never busy-skips.
+"""Channel thread dispatch never busy-skips.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 5. A skip here
-would silently drop a user's first message in a brand-new thread.
+A skip here would silently drop a user's first message in a brand-new
+thread.
 """
 
 from __future__ import annotations

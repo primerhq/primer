@@ -1,6 +1,8 @@
 """Tests for the ``subscribe_to_channel_event`` yielding tool.
 
-This generalizes ``subscribe_to_trigger`` to a channel trigger gated by an :class:`EventMatcher`: the calling session parks, and only a matching channel event resumes it. The matcher is persisted on the one-shot :class:`Subscription` so the channel dispatch loop can honour it before resuming.
+This generalizes ``subscribe_to_trigger`` to a channel trigger gated by an :class:`EventMatcher`: the calling session
+parks, and only a matching channel event resumes it. The matcher is persisted on the one-shot :class:`Subscription` so
+the channel dispatch loop can honour it before resuming.
 """
 
 from __future__ import annotations
@@ -34,7 +36,7 @@ def _ctx() -> ToolContext:
         tool_call_id="call-1",
         session_id="sess-1",
         workspace_id="ws-1",
-        # The seeded channel trigger is provider-wide, which only an admin may park on (access-control P3 Decision 5).
+        # The seeded channel trigger is provider-wide, which only an admin may park on.
         initiated_by=PrincipalRef(type="user", id="admin-1", display="admin", role="admin", source="local", user_id="admin-1"),
     )
 
@@ -42,7 +44,7 @@ def _ctx() -> ToolContext:
 async def _seed_channel_trigger(
     fake_storage_provider, *, trigger_id: str = "trg-ch-1", enabled: bool = True,
 ) -> Trigger:
-    # Parking on a channel trigger needs READ on its channel (access-control P3 SEC, finding 6): a public one the parking caller reads.
+    # Parking on a channel trigger needs READ on its channel: a public one the parking caller reads.
     await fake_storage_provider.get_storage(Channel).create(Channel(
         id="ch-open", provider_id="prov-1", provider="slack", external_id=f"ext-{trigger_id}", access=Access(public=True),
     ))

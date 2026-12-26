@@ -123,7 +123,8 @@ async def test_the_local_backend_refuses_a_reattach_that_escapes_the_root(
 async def test_reattach_loads_a_workspace_directory_that_is_a_symlink_outside_the_root(
     backend: LocalWorkspaceBackend,
 ) -> None:
-    """An operator who moved a big workspace to another disk and left a link must not get ValidationError on every call (a regression #685 introduced): re-attach checks the id lexically, not the directory's link-ness."""
+    """An operator who moved a big workspace to another disk and left a link must not get ValidationError on every call:
+    re-attach checks the id lexically, not the directory's link-ness."""
     alpha = await backend.create(_template(), workspace_id="alpha")
     marker = alpha.root / "moved.txt"
     await asyncio.to_thread(marker.write_text, "here")

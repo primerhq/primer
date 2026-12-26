@@ -1,8 +1,4 @@
-"""S6 P5 / crosscheck C4: the chat subscription kinds are gone.
-
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 8. S1 P7 carved
-these out; they die here, after the thread-mapped replacement landed.
-"""
+"""The chat subscription kinds are gone."""
 
 from __future__ import annotations
 
@@ -40,7 +36,7 @@ def test_no_dispatcher_is_registered(kind):
     "primer.channel.commands",
     "primer.trigger.subscribers.chat_message",
     "primer.trigger.subscribers.start_chat",
-    # [CROSSPLAN 2026-08-16, F30, F47] the CHAT claim lane goes with them
+    # The CHAT claim lane goes with them
     "primer.claim.adapters.chats",
 ])
 def test_deleted_modules_are_unimportable(module):
@@ -49,7 +45,7 @@ def test_deleted_modules_are_unimportable(module):
 
 
 def test_the_chat_claim_lane_is_gone():
-    """[CROSSPLAN 2026-08-16, F30, F47]
+    """
 
     The lane's only reason to exist was the relay this task deletes, and
     ``run_engine_chat`` imports ``primer.channel.chat_dispatcher``, which

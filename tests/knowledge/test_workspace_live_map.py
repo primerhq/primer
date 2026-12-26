@@ -1,4 +1,4 @@
-"""A workspace made private leaves the public live map at once (access-control P3 SEC, finding 10).
+"""A workspace made private leaves the public live map at once.
 
 ``converge_entity`` handles the workspace kind, and the seeded ``system-cdc`` subscription listens to the workspace CRUD events (not to
 ``workspace.file_changed``, which would converge on every file write).

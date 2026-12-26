@@ -479,7 +479,7 @@ async def test_on_message_thread_lookup_error_falls_through(monkeypatch):
         discord_factory, "_route_channel_event", AsyncMock(return_value=False))
     await client.on_message(_message(_fake_thread(777, 999), content="c", mid=3))
     # lookup failed -> rec None -> the message still routes as an event
-    # (S6 section 5: there is no chat dispatch to fall through to).
+    # (there is no chat dispatch to fall through to).
     discord_factory._route_channel_event.assert_awaited_once()
 
 

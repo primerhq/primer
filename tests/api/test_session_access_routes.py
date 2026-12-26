@@ -1,6 +1,8 @@
 """Access gates on the session REST surface.
 
-A session inherits the access of the workspace it lives in, and the rank rule is replaced by that access check: a stranger to the workspace answers the session's missing-row 404 on every route, a holder of a level below the route's need answers 403 with the level named, and a holder of the level acts.
+A session inherits the access of the workspace it lives in, and the rank rule is replaced by that access check: a
+stranger to the workspace answers the session's missing-row 404 on every route, a holder of a level below the route's
+need answers 403 with the level named, and a holder of the level acts.
 """
 
 from __future__ import annotations
@@ -438,7 +440,7 @@ async def test_an_approval_decision_needs_full_and_keeps_the_approver_spec(world
 
 
 # ===========================================================================
-# Review Focus 1: no own-session bypass; admins keep the role floor
+# No own-session bypass; admins keep the role floor
 # ===========================================================================
 
 

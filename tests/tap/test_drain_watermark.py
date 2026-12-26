@@ -1,4 +1,4 @@
-"""Review round 1 (I2-3): the MCP drain's token is bounded.
+"""The MCP drain's token is bounded.
 
 A watermark (``TapCursor.drained_as_of``) moves only when a WORKSPACE-WIDE
 drain (no ``sessions`` predicate) read every session to the end (the

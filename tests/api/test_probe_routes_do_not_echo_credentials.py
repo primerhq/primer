@@ -1,6 +1,7 @@
 """The draft ``_test`` routes of the speech and web providers do not echo a credential back.
 
-``POST /v1/stt_providers/_test`` and ``/v1/tts_providers/_test`` answered with the whole request URL, userinfo included. These four go through the same cleaning as the LLM and embedding probes.
+``POST /v1/stt_providers/_test`` and ``/v1/tts_providers/_test`` answered with the whole request URL, userinfo included.
+These four go through the same cleaning as the LLM and embedding probes.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ def _assert_clean(error: str, password: str) -> None:
     assert "[REDACTED]" in error, f"the credential should be masked, not dropped silently: {error!r}"
 
 
-# ---- the probe itself fails with the credentialed URL in its text -----------------------------------------------------------------------------------------------------------
+# ---- the probe itself fails with the credentialed URL in its text --------------------------------
 
 
 @pytest.mark.asyncio
@@ -68,7 +69,7 @@ async def test_a_probe_error_with_no_credential_reads_as_it_did(client, monkeypa
     assert r.json() == {"ok": False, "error": "RuntimeError: connection refused"}
 
 
-# ---- the draft does not validate: pydantic's input is not printed -----------------------------------------------------------------------------------------------------
+# ---- the draft does not validate: pydantic's input is not printed --------------------------------
 
 
 # Longer than 50 characters on purpose: pydantic cuts a long ``input_value`` to its first 25 and last 24 characters, which is all that hides a middle slice; a URL of 50 or fewer is
@@ -108,7 +109,7 @@ async def test_a_web_draft_that_does_not_validate_does_not_print_what_it_was_giv
     assert "SECRETKEY123" not in error and "pw0rd" not in error and "0123456789" not in error, error
 
 
-# ---- the adapter factory runs inside the probe's try ---------------------------------------------------------------------------------------------------------------------
+# ---- the adapter factory runs inside the probe's try ---------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -141,7 +142,7 @@ async def test_a_web_fetch_factory_that_raises_is_a_failed_probe_with_the_text_c
     assert "pw0rd" not in error and "SECRETKEY123" not in error, error
 
 
-# ---- the web providers -------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- the web providers ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

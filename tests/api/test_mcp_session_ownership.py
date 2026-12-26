@@ -1,6 +1,8 @@
 """An MCP session must be bound to the credential that opened it.
 
-The SDK's per-session owner check compares ``authorization_context(scope["user"])`` against the session owner, and an unbound owner is ``None`` for every caller. The gate now sets ``scope["user"]`` to a synthetic SDK user keyed on the opening credential.
+The SDK's per-session owner check compares ``authorization_context(scope["user"])`` against the session owner, and an
+unbound owner is ``None`` for every caller. The gate now sets ``scope["user"]`` to a synthetic SDK user keyed on the
+opening credential.
 """
 
 from __future__ import annotations

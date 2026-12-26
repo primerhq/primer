@@ -155,5 +155,5 @@ def test_carries_mask_says_whether_the_userinfo_is_the_served_mask(url: str, exp
     ("not a url", "not a url"),
 ])
 def test_strip_userinfo_removes_the_whole_userinfo(url, served):
-    """What a non-admin's read of a global setting serves (security review of P4, finding 6)."""
+    """What a non-admin's read of a global setting serves."""
     assert strip_userinfo(url) == served

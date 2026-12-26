@@ -1,4 +1,5 @@
-"""Review 2026-11-23 6.6: the SSE cursor token stays bounded however many sessions a stream sees, and an oversized Last-Event-ID resets cleanly."""
+"""The SSE cursor token stays bounded however many sessions a stream sees, and an oversized Last-Event-ID resets
+cleanly."""
 
 from __future__ import annotations
 

@@ -191,7 +191,7 @@ def _random_value(r: random.Random) -> Any:
 
 def _has_a_float_past_the_limit(value: Any) -> bool:
     """A float of magnitude 1e15 or more anywhere in ``value``: the one refusal the parser has no part in (a database that keeps numbers as
-    numerics gives a float of 1e16 or more back as an int, #790 review), so it is stated here and not worked out from the parser."""
+    numerics gives a float of 1e16 or more back as an int), so it is stated here and not worked out from the parser."""
     if isinstance(value, float):
         return abs(value) >= MAX_FLOAT
     if isinstance(value, (list, tuple)):

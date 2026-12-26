@@ -1,8 +1,7 @@
 """The interactive webhook hold.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md sections 4 and 9. The wait
-is an async bus subscription opened BEFORE the fire, so a run that finishes
-while fire_trigger is still returning cannot be missed.
+The wait is an async bus subscription opened BEFORE the fire, so a run that
+finishes while fire_trigger is still returning cannot be missed.
 """
 
 from __future__ import annotations

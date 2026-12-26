@@ -2,8 +2,8 @@
 
 This runs the REAL ``WorkspaceGraphExecutor`` under the real ``run_one_session_turn`` with a model that streams and then
 never answers, flags the row, and cancels the turn task the way the pool's ``cancel_once`` does. What must hold: the
-cancel is absorbed into the cancelled exit (no ``CancelledError`` reaches the pool), the node's partial text is a durable
-record ahead of CANCELLED, and the node's blocked model call is actually cancelled.
+cancel is absorbed into the cancelled exit (no ``CancelledError`` reaches the pool), the node's partial text is a
+durable record ahead of CANCELLED, and the node's blocked model call is actually cancelled.
 
 If the explicit cancel is missing, the turn hangs in an ``await``: the tests use ``_finished``, which waits without
 cancelling and fails by name when the turn does not finish by itself.

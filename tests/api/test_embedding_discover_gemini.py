@@ -1,6 +1,7 @@
 """Embedding provider discovery lists a Gemini key's embedding models.
 
-Gemini's ListModels names the methods each model supports, so the catalogue that backs the LLM form also backs the embedding form: one probe, two methods.
+Gemini's ListModels names the methods each model supports, so the catalogue that backs the LLM form also backs the
+embedding form: one probe, two methods.
 """
 
 from __future__ import annotations

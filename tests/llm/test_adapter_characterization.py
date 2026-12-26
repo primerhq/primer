@@ -1,4 +1,4 @@
-"""Characterization of every provider adapter through its real SDK (Part 2 T50, T51).
+"""Characterization of every provider adapter through its real SDK.
 
 Each adapter is driven through the SDK it wraps, with an in-process transport in place of the network, and the test pins
 what is observable today: the request body on the wire, the translated stream (text and one tool call), the error class

@@ -47,7 +47,7 @@ SECRETS = {
     "tts-1": "tts-secret-4",
     "as-s3-1": ("as-access-5", "as-secret-6"),
 }
-# URL userinfo a non-admin read must not carry at all (security review of P4, finding 6); admins keep today's view.
+# URL userinfo a non-admin read must not carry at all; admins keep today's view.
 STT_URL = "http://svc:stt-url-pw-7@asr.local:8006/v1"
 S3_ENDPOINT = "http://minio:s3-url-pw-8@minio.local:9000"
 
@@ -77,7 +77,7 @@ READ_ROUTES = [
 ]
 
 # Exposure administration, not a global setting: the catalogue lists (and contacts) every toolset row, private ones
-# included, so it stays admin-only (security review of P4, finding 4).
+# included, so it stays admin-only.
 ADMIN_READS = ["GET /v1/mcp_exposure/available"]
 
 # Every global-settings write stays admin: a user (and a restricted user)
@@ -218,7 +218,7 @@ async def test_user_reads_every_global_setting_with_secrets_masked(gs, app, clie
     assert ws["config"]["api_key"] == "**********"
     wf = bodies["GET /v1/web_fetch_providers/wf-jina-1"]
     assert wf["config"]["api_key"] == "**********"
-    # A non-admin sees no trailing characters of a key, and no userinfo on a URL (security review of P4, finding 6).
+    # A non-admin sees no trailing characters of a key, and no userinfo on a URL.
     stt = bodies["GET /v1/stt_providers/stt-1"]
     assert stt["config"]["api_key"] == "**********"
     assert stt["config"]["url"] == "http://asr.local:8006/v1"

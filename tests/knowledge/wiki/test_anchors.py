@@ -1,6 +1,6 @@
 """Heading anchors: the ``#anchor`` form of a page's markdown headings.
 
-Runbooks work, task 1. ``page_anchors`` is the one implementation the
+``page_anchors`` is the one implementation the
 ``runbook.parts`` validation and ``system__wiki_read``'s anchor reads
 share, so a heading's anchor is stable across both.
 """

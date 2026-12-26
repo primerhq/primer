@@ -1,4 +1,4 @@
-"""Tests for the graceful self restart (self-repair plan, Task 4)."""
+"""Tests for the graceful self restart."""
 
 from __future__ import annotations
 

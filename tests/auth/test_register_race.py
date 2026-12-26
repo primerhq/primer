@@ -1,4 +1,4 @@
-"""Review 4.8: the first-boot registration is atomic.
+"""The first-boot registration is atomic.
 
 Before the fix the route checked "no user yet", then awaited the password
 hash, then created, with no lock or compare-and-set, so two concurrent

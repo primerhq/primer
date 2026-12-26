@@ -152,7 +152,7 @@ async def test_a_backend_that_cannot_be_resolved_puts_the_phase_back(sp, wsr, wi
 
 @pytest.mark.asyncio
 async def test_the_phase_put_back_is_the_one_read_at_the_mark(sp, wsr, wid, monkeypatch) -> None:  # noqa: F811
-    """Round 2 of #917, item 8: the probe failed the workspace after destroy's first read and before the mark, and the backend then could
+    """The probe failed the workspace after destroy's first read and before the mark, and the backend then could
     not be resolved: the phase put back is the one the mark replaced (``failed``), not the stale ``running``."""
     real_mark = wsr._mark_terminating
 
@@ -189,7 +189,7 @@ async def test_the_delete_tool_reports_the_failure_and_the_row_reads_failed(sp, 
     assert got["phase"] == "failed" and "the container would not stop" in got["failure_reason"]
 
 
-# ---- the probe does not put back what changed while it pinged ------------------------------------------------------------------------------
+# ---- the probe does not put back what changed while it pinged ------------------------------------
 
 
 async def _tick_while(sp, wsr, wid, change, *, ok: bool) -> None:  # noqa: F811
@@ -231,7 +231,7 @@ async def test_the_probe_writes_only_its_own_fields(sp, wsr, wid) -> None:  # no
 
 @pytest.mark.asyncio
 async def test_a_slower_probe_never_overwrites_a_newer_result(sp, wsr, wid) -> None:  # noqa: F811
-    """Round 2 of #917, item 5: the fence also holds ``last_probe_at`` as read, so a probe whose ping outlived a newer probe's write (another
+    """The fence also holds ``last_probe_at`` as read, so a probe whose ping outlived a newer probe's write (another
     process, same phase) drops its older verdict instead of writing it over the newer one."""
     newer = "2099-01-01T00:00:00Z"
     await _tick_while(sp, wsr, wid, {"last_probe_at": newer, "last_probe_ok": True}, ok=False)

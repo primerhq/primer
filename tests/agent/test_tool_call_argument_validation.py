@@ -375,11 +375,6 @@ async def test_openresponses_broken_arguments_not_run(
     assert _assistant_text(messages_out) == "ok, retrying"
 
 
-# ===========================================================================
-# Round 1 (review 2026-11-23, 2.5 round 1)
-# ===========================================================================
-
-
 def _anthropic_two_call_events() -> list[NS]:
     """Round 1 with TWO tool_use blocks: index 0 well-formed, index 1
     truncated mid-JSON. The well-formed one must run, the truncated one is

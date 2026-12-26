@@ -42,7 +42,7 @@ def _embedding(url: str) -> EmbeddingProvider:
     })
 
 
-# ---- which dump masks ----------------------------------------------------------------------------------------------------------------------------------------------
+# ---- which dump masks ----------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -79,7 +79,7 @@ def test_a_lone_token_in_the_username_slot_is_masked_whole() -> None:
     assert _llm("https://ghp_abcdefghij@proxy.local/v1").model_dump(mode="json")["config"]["url"] == f"https://{MASK}@proxy.local/v1"
 
 
-# ---- storage keeps the credential, and the storage form sees a password-only change --------------------------------------------------------------------------------
+# ---- storage keeps the credential, and the storage form sees a password-only change --------------
 
 
 @pytest.mark.asyncio
@@ -116,7 +116,7 @@ def test_an_http_url_still_compares_equal_after_a_round_trip_through_the_storage
     assert again.config.url == row.config.url and str(again.config.url) == str(row.config.url)
 
 
-# ---- a full-replace PUT of the served body ----------------------------------------------------------------------------------------------------------------------
+# ---- a full-replace PUT of the served body -------------------------------------------------------
 
 
 def _put(stored: LLMProvider, served_url: str) -> LLMProvider:
@@ -265,7 +265,7 @@ def test_a_non_str_stored_value_for_a_str_url_field_is_refused_not_a_type_error(
         preserve_masked_secrets(incoming, stored)
 
 
-# ---- a python-mode dump must not warn (the warning printed the URL, password included, to stderr) ---------------------------------------------------------------------------
+# ---- a python-mode dump must not warn (the warning printed the URL, password included, to stderr) ---
 
 _CONFIGS = [
     pytest.param(OpenResponsesConfig(url=PROXY), id="LLM openresponses"),
@@ -299,7 +299,7 @@ def test_no_dump_of_a_row_with_a_config_union_warns() -> None:
         dump_for_storage(row)
 
 
-# ---- the storage context is exactly the storage context ---------------------------------------------------------------------------------------------------------------
+# ---- the storage context is exactly the storage context ------------------------------------------
 
 
 @pytest.mark.parametrize("context", [{"storage": False}, {"other": True}, {}, "storage", None, {"storage": 1.5}])
@@ -318,7 +318,7 @@ def test_the_serialization_schema_of_the_field_is_still_a_uri_string() -> None:
     assert properties["type"] == "string" and properties["format"] == "uri"
 
 
-# ---- the pins the review of #691 predicted would survive ---------------------------------------------------------------------------------------------------------------
+# ---- what the mask leaves alone ------------------------------------------------------------------
 
 
 def test_a_mask_in_an_optional_url_field_with_nothing_stored_is_refused() -> None:

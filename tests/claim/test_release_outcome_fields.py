@@ -1,4 +1,4 @@
-"""ReleaseOutcome.entity_update and claim_token (Phase 3 stage 7a, slice S1-B).
+"""ReleaseOutcome.entity_update and claim_token.
 
 The fields are inert data on the outcome; what an adapter does with them is tested with the adapter
 (test_tool_call_adapter.py). Here: they default to "absent", and no other adapter's release changes.

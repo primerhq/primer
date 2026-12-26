@@ -1,6 +1,7 @@
 """``GET /canvas/sessions/{session_id}/files/{token}``: a workspace file the canvas shows, by capability URL.
 
-The frame is sandboxed into an opaque origin, so the requests it makes carry no cookie: the URL is the credential. The URL is unguessable (signed), scoped to ONE session's workspace file, expires (900 s).
+The frame is sandboxed into an opaque origin, so the requests it makes carry no cookie: the URL is the credential. The
+URL is unguessable (signed), scoped to ONE session's workspace file, expires (900 s).
 """
 
 from __future__ import annotations
@@ -143,7 +144,8 @@ async def test_refusals_are_404(world, raw_client, case):
 
 
 async def test_a_served_file_is_cached_no_longer_than_its_url_lives(world, raw_client, monkeypatch):
-    """Review of #908, round 2: the URL's time is its window's start, so it has 600 to 900 s left when minted, and the cache gets what is left."""
+    """The URL's time is its window's start, so it has 600 to 900 s left when minted, and the cache gets what is
+    left."""
     window = 1_700_000_100 - 1_700_000_100 % 300
     monkeypatch.setattr(time, "time", lambda: window + 120)
     url = _url(world, "s1", "assets/c.png")

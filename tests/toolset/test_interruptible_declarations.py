@@ -54,7 +54,8 @@ CONFIRMED_NOT_INTERRUPTIBLE = {
     (WORKSPACES_TOOLSET_ID, "restart_workspace_session"),
     # The row write, then the enqueue and the claim lease (the REST resume's path), with no transaction
     (WORKSPACES_TOOLSET_ID, "resume_workspace_session"),
-    # pivot P3: the delivery (the pending row, or the USER_INPUT record, the row and the claim), then the ledger row, then two events, with no transaction
+    # The delivery (the pending row, or the USER_INPUT record, the row and the claim), then the ledger row, then two
+    # events, with no transaction
     (WORKSPACES_TOOLSET_ID, "message_session"),
     # entities with an invalidation hook (model_profile, artifact_storage_provider, tool_approval_policy,
     # + secret): a row write THEN a registry cache eviction
@@ -68,7 +69,7 @@ CONFIRMED_NOT_INTERRUPTIBLE = {
     },
     # the toolset row, then the registry's cached adapter evicted
     (CRUD_TOOLSET_ID, "update_python_toolset_source"),
-    # pivot P5 (design 8.3): the canvas snapshot row, then the canvas_op record and canvas.updated on other stores; a cancel between
+    # The canvas snapshot row, then the canvas_op record and canvas.updated on other stores; a cancel between
     # leaves a canvas the transcript and the event feed do not show
     (CANVAS_TOOLSET_ID, "canvas_apply"),
     # revamp 09 (Tasks 4-7, active artifact store): the probe writes, then deletes, a temporary object on the provider's
@@ -101,13 +102,13 @@ EXAMINED_AND_INTERRUPTIBLE = {
     (WORKSPACES_TOOLSET_ID, "pause_workspace_session"),
     # one guarded row write, then a best-effort publish (the flag is durable and polled)
     (WORKSPACES_TOOLSET_ID, "interrupt_workspace_session"),
-    # pivot P5: a read, and a mark of the events it showed as seen (one fenced patch of one field); a cancel loses at worst the mark,
-    # and the events are shown again
+    # A read, and a mark of the events it showed as seen (one fenced patch of one field); a cancel loses at worst the
+    # mark, and the events are shown again
     (CANVAS_TOOLSET_ID, "canvas_get"),
-    # pivot P5: a one-shot subscription and its pinned cursor (the shape of wait_for_event), then the park; a cancel leaves an orphan
-    # subscription the dispatcher collects
+    # A one-shot subscription and its pinned cursor (the shape of wait_for_event), then the park; a cancel leaves an
+    # orphan subscription the dispatcher collects
     (CANVAS_TOOLSET_ID, "canvas_wait"),
-    # pivot P3: one read of the caller's workspace, nothing written
+    # One read of the caller's workspace, nothing written
     (WORKSPACES_TOOLSET_ID, "list_my_sessions"),
     # revamp 09 (Tasks 4-7): one read of the setting row
     (SYSTEM_TOOLSET_ID, "get_active_artifact_store"),

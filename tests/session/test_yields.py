@@ -151,7 +151,7 @@ async def test_respond_accepts_resumable_state(fake_storage_provider):
     assert len(bus.published) == 1
 
 
-# tool_wait_event_key (01a0518b review, mixed-park wake seam)
+# tool_wait_event_key
 
 
 def test_tool_wait_event_key_chat_workspace_surface() -> None:

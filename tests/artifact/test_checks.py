@@ -68,9 +68,9 @@ def test_the_buildable_set_is_the_one_the_factory_dispatches_on(monkeypatch) -> 
 
 
 def test_a_new_buildable_kind_must_not_relax_the_reserved_database_rule() -> None:
-    """#784 review tripwire: a new backend must extend the tests above while the reserved row remains the database fallback.
+    """A new backend must extend the tests above while the reserved row remains the database fallback.
 
-    ``filesystem`` shipped with plan 09 Task 8 and ``s3`` with Task 9, so every kind the enum names builds now, and
+    Every kind the enum names builds, and
     ``test_the_default_must_stay_db`` refuses every kind but ``db`` for the reserved row (its params are read from the enum). A new kind joins
     both by being added to the enum and given a builder."""
     from primer.artifact.factory import BUILDABLE_KINDS
@@ -109,7 +109,7 @@ def test_a_built_filesystem_store_uses_the_rows_root() -> None:
     assert store.root == "/nonexistent/primer-artifacts"
 
 
-# ---- preparing a filesystem root on a create or an edit (plan 09 Task 8) --------------------------------------------------------------------------
+# ---- preparing a filesystem root on a create or an edit ------------------------------------------
 
 
 async def test_prepare_maps_an_unusable_root_to_config_root(tmp_path) -> None:
@@ -154,7 +154,7 @@ async def test_prepare_runs_off_the_event_loop(tmp_path, monkeypatch) -> None:
 
 
 def test_only_a_new_filesystem_root_is_prepared() -> None:
-    """Review of #890, item 5: a create, a kind change or a root change prepares; the root a stored row already names is only checked."""
+    """A create, a kind change or a root change prepares; the root a stored row already names is only checked."""
     from primer.artifact.checks import filesystem_root_is_new
 
     fs = _row("filesystem", id="fs-1")
@@ -192,7 +192,7 @@ async def test_prepare_does_nothing_for_another_kind(kind, monkeypatch) -> None:
     await checks.prepare_artifact_provider(_row(kind, id="other"))
 
 
-# ---- the check and the system toolset import on their own (B1 of the #708 review) ----------------------------------------------------------------
+# ---- the check and the system toolset import on their own ----------------------------------------
 
 _ROOT = Path(primer.__file__).resolve().parents[1]
 

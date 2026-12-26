@@ -262,7 +262,7 @@ async def test_a_rejected_call_tool_inner_gate_fails_the_node_and_does_not_read_
     assert [e["payload"].get("code") for e in _errors(written)] == ["tool_approval_rejected"], _errors(written)
 
 
-# ---- round 2 of the #724 review (security): siblings that share an event key, what the operator is shown, the production shape ------------------------------------------------------------------
+# ---- siblings that share an event key, what the operator is shown, the production shape ----------
 
 
 async def _park_yield(executor: WorkspaceGraphExecutor) -> tuple[dict, Any, YieldToWorker]:
@@ -364,7 +364,8 @@ async def test_one_approval_runs_only_the_inner_call_of_the_gate_it_decided_when
 
 @pytest.mark.asyncio
 async def test_what_the_operator_is_shown_is_the_call_that_runs(tmp_path: Path) -> None:
-    """B2 of the review: the park's projection (the top-level ``yielded`` the Inbox row reads, and the ``pending_dispatch`` entry the channel prompt is built from) baked the NODE's tool and arguments,
+    """The park's projection (the top-level ``yielded`` the Inbox row reads, and the ``pending_dispatch`` entry the
+    channel prompt is built from) baked the NODE's tool and arguments,
     while an approval of an inner gate runs the INNER call: 'Approve _y__outer(...)?' for a run of _y__inner(...). Both project the call the gate gates, with who may decide it and why it gated."""
     provider = _GateInGateProvider()
     manager = ToolExecutionManager(toolset_providers={"_y": provider}, workspace_session=_workspace_session(), initiated_by=PrincipalRef.system())  # type: ignore[dict-item,arg-type]
@@ -399,7 +400,7 @@ async def test_what_the_operator_is_shown_for_a_call_tool_gate_is_the_inner_tool
         assert meta["via_call_tool"]["toolset_id"] == SYSTEM_TOOLSET_ID, where
 
 
-# ---- The approved inner tool re-runs as the graph run, with the inner role checked again --------------------------------------------------------------------------------------------
+# ---- The approved inner tool re-runs as the graph run, with the inner role checked again ---------
 
 
 @pytest.fixture

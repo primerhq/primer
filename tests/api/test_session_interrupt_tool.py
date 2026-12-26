@@ -1,6 +1,8 @@
 """Stop (interrupt) as a system tool: ONE code path with the REST route.
 
-``POST /v1/workspaces/{wid}/sessions/{sid}/interrupt`` and ``workspaces__interrupt_workspace_session`` both call ``primer.workspace.session_factory.interrupt_session``. This file runs the SAME table of session states through BOTH surfaces.
+``POST /v1/workspaces/{wid}/sessions/{sid}/interrupt`` and ``workspaces__interrupt_workspace_session`` both call
+``primer.workspace.session_factory.interrupt_session``. This file runs the SAME table of session states through BOTH
+surfaces.
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ from primer.toolset.workspaces import build_workspaces_toolset
 
 WID = "ws-stop-parity"
 TOOL = "interrupt_workspace_session"
-#: The person the tool acts as: the owner of the workspace (a Stop needs full, access-control P2 T6).
+#: The person the tool acts as: the owner of the workspace (a Stop needs full).
 OWNER = PrincipalRef(type="user", id="u-user", display="user", role="user", source="local", user_id="u-user")
 OWNER_TOKEN = Principal(type="user", id="u-user", display="user", role="user", source="local", user_id="u-user")
 
@@ -259,7 +261,7 @@ async def test_a_stopped_session_stays_alive_and_takes_a_cancel_which_an_ended_o
 async def test_the_route_and_the_tool_call_the_one_shared_helper(client, toolset, fake_storage_provider, monkeypatch):
     """One implementation, not two: both surfaces reach ``session_factory.interrupt_session`` (imported at call time, as Cancel's). The route's
     refusal is the workspace access gate and the tool's is its own access check (the caller's person's full on the workspace, asked
-    before the row, access-control P2 T6), so neither passes a guard to the helper."""
+    before the row), so neither passes a guard to the helper."""
     import primer.workspace.session_factory as session_factory
 
     await _seed(fake_storage_provider, sid="s-one", status=SessionStatus.RUNNING)

@@ -1,9 +1,9 @@
 """The operator's map covers workspaces, providers and how-to.
 
-Slice 6 moved the live map under ``this-install/`` and the generated roots
-(``index``, ``reference``) behind the wiki stamp, so every pass here runs
+The live map is under ``this-install/`` and the generated roots
+(``index``, ``reference``) are behind the wiki stamp, so every pass here runs
 with a one-page hand-written wiki: without one the wiki pass is degraded
-(lead ruling (b)) and those roots are not written.
+and those roots are not written.
 """
 from __future__ import annotations
 
@@ -103,7 +103,7 @@ async def test_providers_subtree_tracks_registry_state(sp, wiki):
 
 
 async def test_aggregated_profile_renders_its_pool_not_none_on_none(sp, wiki):
-    """01a067c4 gate finding #4: an aggregated profile has no model_name/
+    """An aggregated profile has no model_name/
     provider_id/context_length -- the single-profile label used to
     render this literally as "None on None, context None"."""
     await sp.get_storage(ModelProfile).create(

@@ -1,8 +1,7 @@
 """The session_append dispatcher.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 3. The dispatcher
-owns only the result envelope; the routing decision lives in
-primer.session.steer_delivery.
+The dispatcher owns only the result envelope; the routing decision lives
+in primer.session.steer_delivery.
 """
 
 from __future__ import annotations
@@ -27,8 +26,7 @@ from tests.conftest import _FakeStorageProvider
 
 
 
-# A platform-owned subscription: it fires as an ownerless legacy row used to (a fire of one with no owner is refused since
-# access-control P3 Task 4), so these tests keep testing dispatch rather than ownership.
+# A platform-owned subscription: a fire of one with no owner is refused, and ownership is not tested here.
 _PLATFORM = PrincipalRef.system()
 
 def _sub(parallelism: str = "queue") -> Subscription:

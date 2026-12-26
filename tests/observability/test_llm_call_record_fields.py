@@ -1,7 +1,7 @@
-"""What the ``llm_call`` record carries so the Phase 0 decision rule can be applied to records alone.
+"""What the ``llm_call`` record carries so the decision rule can be applied to records alone.
 
-The Phase 0 histogram has a ``provider_id`` label only, so it mixes tokenizers behind one provider and the members of an
-aggregated profile. The decision rule (docs/superpowers specs, native-token-counting v3.4, section 8) groups ``llm_call``
+The histogram has a ``provider_id`` label only, so it mixes tokenizers behind one provider and the members of an
+aggregated profile. The decision rule groups ``llm_call``
 records by ``(provider_id, model)`` and needs, per call: the provider's figure, our estimate, the model's context window
 (to recompute the trigger without joining a profile that may have changed), whether a prompt guard (a replay) was
 involved, and the cached share the provider reported. Nothing here changes a decision: it only records.

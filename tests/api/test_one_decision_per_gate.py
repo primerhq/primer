@@ -1,6 +1,7 @@
 """A human gate takes ONE decision: a second one is refused with 409 ``already_decided``.
 
-Two decisions on one gate, made before the worker claims the row, used to behave by park shape. Driven through the real respond routes of an app on ``SqliteStorageProvider``.
+Two decisions on one gate, made before the worker claims the row, used to behave by park shape. Driven through the real
+respond routes of an app on ``SqliteStorageProvider``.
 """
 
 from __future__ import annotations
@@ -53,7 +54,7 @@ async def _async_return(value: Any) -> Any:
     return value
 
 
-# ---- the app: real routes over SQLite, the engine the worker claims from -------------------------------------------------------------------
+# ---- the app: real routes over SQLite, the engine the worker claims from -------------------------
 
 
 @pytest_asyncio.fixture
@@ -118,7 +119,7 @@ def _answer(resp: httpx.Response) -> tuple[int, str | None]:
 
 
 def _refusal_message(resp: httpx.Response) -> str | None:
-    """The RFC7807 ``detail`` of a refusal: the human message text the fence's ``message`` carries (the #740 r1 pin)."""
+    """The RFC7807 ``detail`` of a refusal: the human message text the fence's ``message`` carries."""
     return resp.json().get("detail") if resp.status_code >= 400 else None
 
 
@@ -143,7 +144,7 @@ async def _claim_and_run(pool: WorkerPool, engine: InMemoryClaimEngine, sid: str
     await pool._run_engine_session(lease)
 
 
-# ---- a graph session parked at a gated ToolCall node (the probe's park) ---------------------------------------------------------------------
+# ---- a graph session parked at a gated ToolCall node (the probe's park) --------------------------
 
 
 class _Tool:
@@ -269,7 +270,7 @@ async def test_a_retried_identical_decision_on_a_graph_gate_is_accepted_again_an
     assert (_answer(first), _answer(retry), tool.ran, await _records(sp, sid)) == ((202, None), (202, None), ["t"], [("approved", "testuser")])
 
 
-# ---- an agent session parked at an approval gate ---------------------------------------------------------------------------------------------
+# ---- an agent session parked at an approval gate -------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -307,7 +308,7 @@ async def test_a_second_decision_on_an_agent_gate_is_refused_with_409_and_the_fi
     }
 
 
-# ---- a question (ask_user) answered twice -----------------------------------------------------------------------------------------------------
+# ---- a question (ask_user) answered twice --------------------------------------------------------
 
 
 def _graph_question(sid: str) -> WorkspaceSession:

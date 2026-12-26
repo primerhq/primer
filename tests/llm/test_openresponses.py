@@ -1486,7 +1486,7 @@ class TestStream:
     async def test_an_openai_reasoning_model_drops_the_sampling_knobs(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """o3 and gpt-5 refuse ``temperature`` and ``top_p`` on the Responses API too (audit G2-04; the whole body is pinned at
+        """o3 and gpt-5 refuse ``temperature`` and ``top_p`` on the Responses API too (the whole body is pinned at
         the transport in tests/llm/test_profile_config_wiring.py)."""
         llm = OpenResponsesLLM(_make_provider())
         client = _patched_client(monkeypatch)

@@ -1,11 +1,11 @@
 """Channel provider inbound handlers.
 
-* W36: a Telegram quote-reply that answers no open question and no reject prompt was dropped.
-* W56a: Telegram entity offsets count UTF-16 code units, and a caption's entities are ``caption_entities``.
-* W56c: a Discord reject modal was decided twice (its ``on_submit`` and the ``on_interaction`` fallback).
-* W56d: a Slack reject in a thread lost the tool and args blocks (``conversations.history`` has no thread replies).
-* W56e: a Slack ``thread_broadcast`` reply was dropped by the subtype filter.
-* W56f: a Slack DM is ``surface="dm"``, so the DM continues one session, as on Discord and Telegram.
+* a Telegram quote-reply that answers no open question and no reject prompt was dropped.
+* Telegram entity offsets count UTF-16 code units, and a caption's entities are ``caption_entities``.
+* a Discord reject modal was decided twice (its ``on_submit`` and the ``on_interaction`` fallback).
+* a Slack reject in a thread lost the tool and args blocks (``conversations.history`` has no thread replies).
+* a Slack ``thread_broadcast`` reply was dropped by the subtype filter.
+* a Slack DM is ``surface="dm"``, so the DM continues one session, as on Discord and Telegram.
 
 The handlers are driven through the platform test fakes; no live Slack, Discord or Telegram.
 """
@@ -53,7 +53,7 @@ def _corr(monkeypatch, rec):
     monkeypatch.setattr("primer.channel.correlation.CorrelationStore", Corr)
 
 
-# ---- characterization ------------------------------------------------------------------------------------------------
+# ---- characterization ----------------------------------------------------------------------------
 
 
 async def test_a_correlated_telegram_reply_answers_the_question_and_is_not_routed(monkeypatch):

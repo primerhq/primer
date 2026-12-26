@@ -1,4 +1,4 @@
-"""ClaimEngine.lease_exists and prune_dead_leases (Phase 3 stage 7a, slice S1-B).
+"""ClaimEngine.lease_exists and prune_dead_leases.
 
 ``lease_exists`` is the batch form of ``has_lease``: which of these entities still have a lease ROW, so
 the arm step can give the others one. ``prune_dead_leases`` deletes the unheld lease rows of a kind
@@ -137,8 +137,8 @@ async def test_prune_never_deletes_a_lease_a_worker_holds():
     """A held lease of a finished task is its holder's to release (the release is fenced on claimed_by);
     deleting it from under them would turn that release into a silent no-op.
 
-    The tasks are claimed while running and finished under the claim (a done task is not claimable, on either engine
-    since ticket 01a16e79): the window between the handler finishing the task and its release."""
+    The tasks are claimed while running and finished under the claim (a done task is not claimable, on either
+    engine): the window between the handler finishing the task and its release."""
     engine = await _engine_with(_task("held", ToolCallTaskState.RUNNING), _task("lapsed", ToolCallTaskState.RUNNING))
     await engine.upsert(ClaimKind.TOOL_CALL, "held")
     await engine.upsert(ClaimKind.TOOL_CALL, "lapsed")
@@ -201,7 +201,7 @@ async def test_a_lease_claimed_while_prune_awaits_the_entity_is_not_deleted():
 
     The prune reads the task under its own snapshot (done) and is suspended; meanwhile a writer resets the task to
     queued (the window the Postgres prune's docstring names) and a claim, which reads the task as it is now, takes the
-    lease. Since ticket 01a16e79 ``claim_due`` reads the entity too, so a done task's lease is not claimable at all."""
+    lease. ``claim_due`` reads the entity too, so a done task's lease is not claimable at all."""
     import asyncio
 
     class _Storage(_InMemoryStorage):

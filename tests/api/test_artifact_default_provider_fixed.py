@@ -92,7 +92,7 @@ async def test_a_default_that_was_already_switched_can_be_switched_back(client, 
     assert (await client.get(URL)).json()["provider"] == "db"
 
 
-# ---- a create of the reserved default (B2 of the #708 review) -----------------------------------------------------------------------------------
+# ---- a create of the reserved default ------------------------------------------------------------
 
 
 @pytest.mark.asyncio

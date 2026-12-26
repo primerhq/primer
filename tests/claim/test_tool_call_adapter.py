@@ -800,8 +800,7 @@ async def test_is_dead_without_storage_says_no() -> None:
 
 
 # ---------------------------------------------------------------------------
-# on_release: last-sibling wake signal (01a0518b review, mixed-park wake
-# seam) - PostReleaseWake is returned, never acted on directly (the
+# on_release: last-sibling wake signal of a mixed park - PostReleaseWake is returned, never acted on directly (the
 # adapter must not call durably_mark_session_resumable itself - see that
 # class's own docstring for the transactional-visibility hazard this
 # split avoids).

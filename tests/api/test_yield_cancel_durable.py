@@ -90,9 +90,6 @@ async def test_a_cancel_answers_202_and_resumes_with_the_cancelled_payload(
     assert _cancelled(row.parked_state["resume_event_payload"]) == {"__yield_cancelled__": True, "reason": "skip"}
 
 
-# --------------------------------------------------------------------------- GS-6
-
-
 @pytest.mark.parametrize("tool_name", ["ask_user", "_approval"])
 async def test_a_cancel_lands_without_a_listener(fake_storage_provider, fake_provider_registry, tool_name: str) -> None:
     responses, store = await _run(

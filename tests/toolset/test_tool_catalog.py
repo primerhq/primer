@@ -1,6 +1,8 @@
 """The tool catalog: every tool an agent can call, in one list.
 
-``primer.toolset.tool_catalog`` is what the generated wiki reference pages and ``system__describe_tool`` read, and says for each tool who may run it, whether it pauses the turn, whether it needs a workspace, which approval gate ships on it and whether ``call_tool`` can reach it.
+``primer.toolset.tool_catalog`` is what the generated wiki reference pages and ``system__describe_tool`` read, and says
+for each tool who may run it, whether it pauses the turn, whether it needs a workspace, which approval gate ships on it
+and whether ``call_tool`` can reach it.
 """
 
 from __future__ import annotations
@@ -51,7 +53,7 @@ def registry(fake_storage_provider) -> ProviderRegistry:
     )
 
 
-# ---- the session and client scopes ---------------------------------------------------------------------------------------------------------------------
+# ---- the session and client scopes ---------------------------------------------------------------
 
 
 def test_the_session_tools_are_the_seven_workspace_tools():
@@ -82,7 +84,7 @@ async def test_the_client_tool_is_the_client_toolsets_vocabulary():
     assert tools[0].toolset_id == "client" and tools[0].required_role == "user"
 
 
-# ---- the shipped gate ----------------------------------------------------------------------------------------------------------------------------------
+# ---- the shipped gate ----------------------------------------------------------------------------
 
 
 def test_the_crud_tools_and_their_twins_are_gated_by_default_and_nothing_else_is():
@@ -119,7 +121,7 @@ async def test_the_default_gate_is_what_the_seed_gates(fake_storage_provider):
     }
 
 
-# ---- the whole catalog ---------------------------------------------------------------------------------------------------------------------------------
+# ---- the whole catalog ---------------------------------------------------------------------------
 
 
 async def test_the_catalog_covers_every_builtin_toolset_and_both_direct_scopes():
@@ -175,7 +177,7 @@ async def test_the_roles_and_pauses_come_from_the_provider_and_the_descriptor():
     assert (by_id["plain"].pauses_turn, by_id["waits"].pauses_turn, by_id["flagged"].pauses_turn) == (False, True, True)
 
 
-# ---- the lookup ----------------------------------------------------------------------------------------------------------------------------------------
+# ---- the lookup ----------------------------------------------------------------------------------
 
 
 async def test_find_tool_entry_reaches_every_scope(registry):
@@ -227,7 +229,7 @@ async def test_find_tool_entry_does_not_wait_forever_for_a_toolset(monkeypatch):
     assert await asyncio.wait_for(find_tool_entry(Registry({"rec": Scripted([scripted_tool("go")], block=True)}), "rec", "go"), timeout=5) is None
 
 
-# ---- one toolset's entries -----------------------------------------------------------------------------------------------------------------------------
+# ---- one toolset's entries -----------------------------------------------------------------------
 
 
 async def test_list_toolset_entries_gives_every_tool_of_one_toolset(registry):

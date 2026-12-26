@@ -1,7 +1,4 @@
-"""session_append is a first-class subscription kind.
-
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 3.
-"""
+"""session_append is a first-class subscription kind."""
 
 from __future__ import annotations
 

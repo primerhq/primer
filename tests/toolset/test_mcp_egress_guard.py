@@ -1,6 +1,8 @@
 """A user cannot point an MCP toolset at an internal address.
 
-An http / sse MCP toolset is user-tier, and its server POSTs JSON-RPC to the URL on create and on every listing. SAVE reserves an internal address literal to an admin; CONNECT goes through the egress guard, which refuses any internal answer at connect time. ``PRIMER_EGRESS_ALLOW`` still opts internal servers in.
+An http / sse MCP toolset is user-tier, and its server POSTs JSON-RPC to the URL on create and on every listing. SAVE
+reserves an internal address literal to an admin; CONNECT goes through the egress guard, which refuses any internal
+answer at connect time. ``PRIMER_EGRESS_ALLOW`` still opts internal servers in.
 """
 
 from __future__ import annotations
@@ -129,7 +131,7 @@ async def test_the_sse_transport_is_guarded_too():
         await _list(provider)
 
 
-# ---- the doors: the system tools, the REST route, the registry -------------------------------------------------------------------------------
+# ---- the doors: the system tools, the REST route, the registry -----------------------------------
 
 import json  # noqa: E402
 

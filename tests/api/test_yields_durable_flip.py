@@ -472,7 +472,8 @@ async def test_flip_never_arms_a_lease_on_a_row_that_already_ended(app):
 async def test_flip_rejects_a_row_ended_after_the_caller_snapshotted_it(app):
     """The narrower TOCTOU: a row that ends IN THE GAP between a caller's read and this write.
 
-    The fix is the flip's one `patch_if`, guarded on a status that is not ENDED, which the backend evaluates against the row's CURRENT value at write time.
+    The fix is the flip's one `patch_if`, guarded on a status that is not ENDED, which the backend evaluates against the
+    row's CURRENT value at write time.
     """
     sess = _make_ask_user_parked_session(session_id="d-race", tool_call_id="tcz")
     storage = app.state.storage_provider.get_storage(WorkspaceSession)

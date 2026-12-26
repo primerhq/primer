@@ -1,4 +1,4 @@
-"""ApiToken model + token helpers — Spec §3, §4."""
+"""ApiToken model + token helpers."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def test_hash_token_is_deterministic_sha256():
 
 
 def test_extract_prefix_is_the_8_characters_after_the_fixed_prefix():
-    """Every token starts ``primer_pat_``, so the first 8 characters were the same for every token (review of gaps-security, GS-43): the display prefix
+    """Every token starts ``primer_pat_``, so the first 8 characters were the same for every token: the display prefix
     is the first 8 characters of the random part, which tell two tokens apart."""
     assert extract_prefix("primer_pat_abcdefghij") == "abcdefgh"
     assert extract_prefix("primer_pat_abc") == "abc"

@@ -1,4 +1,4 @@
-"""Platform revamp 2026-10 (plan 08, task 1): the template and override fields behind per-workspace size, Kubernetes
+"""The template and override fields behind per-workspace size, Kubernetes
 placement and the Docker image default.
 
 * ``WorkspaceTemplateOverrides.resources`` carries a per-workspace CPU, memory and disk size; every number is positive.
@@ -178,7 +178,7 @@ def test_gpu_defaults_and_bounds():
             K8sGpu(**bad)
 
 
-# ---- lead ruling 17 of plan 08 (from the review of #782): sane maxima on a size ----------------------------------------------
+# ---- sane maxima on a size ----------------------------------------------
 #
 # 1e308 cores, 10**30 bytes and 10**30 GPUs were accepted and came back as a generic 500 after the create had been rolled back
 # (the cluster refused the manifest). The fields born with the revamp now carry the cap, so the request is a 422 with the field

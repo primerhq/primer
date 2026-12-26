@@ -1,4 +1,4 @@
-"""``POST /v1/toolsets`` and the create-time probe of an MCP server at an internal address (review of workspaces, W25).
+"""``POST /v1/toolsets`` and the create-time probe of an MCP server at an internal address.
 
 A literal internal URL is reserved to an admin (403 ``forbidden_role``, the text says why); a NAME that resolves internal is refused by the probe
 for a caller below admin (it connects through the egress guard); an admin keeps every option, ``PRIMER_EGRESS_ALLOW`` included.
@@ -60,8 +60,9 @@ async def test_a_name_that_resolves_internal_is_refused_for_a_plain_user(raw_cli
     resp = await raw_client.post("/v1/toolsets", json=_body("http://mcp.rebound.example/mcp"))
 
     assert resp.status_code == 403, resp.text
-    # Refused at SAVE time now (the name is resolved for a caller below admin, W25 follow-up) before the probe runs; the probe's own refusal
-    # (a name re-bound between the save check and the probe) is pinned at the provider, tests/toolset/test_mcp_egress_guard.py.
+    # Refused at SAVE time now (the name is resolved for a caller below admin) before the probe runs; the probe's own
+    # refusal (a name re-bound between the save check and the probe) is pinned at the provider,
+    # tests/toolset/test_mcp_egress_guard.py.
     assert "internal address" in resp.json()["detail"]
     assert (await raw_client.get("/v1/toolsets/ts-int")).status_code == 404
 
@@ -78,7 +79,7 @@ async def test_the_probe_does_not_guard_an_admin(raw_client, app, monkeypatch):
     assert resp.status_code != 403, resp.text  # unreachable (nothing listens), but not refused as internal
 
 
-# ---- a FULL grantee of an ADMIN-owned toolset (W25 follow-up) --------------------------------------------------------------------------------
+# ---- a FULL grantee of an ADMIN-owned toolset ----------------------------------------------------
 
 
 async def _admin_owns_and_shares_full(raw_client, app, url: str) -> None:

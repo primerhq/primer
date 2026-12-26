@@ -1,6 +1,7 @@
 """The three Python-toolset tools say what their handlers do, and refuse what they cannot handle.
 
-An edit that changes the source moves ``source_version``, and a call parked in one of the toolset's tools is then refused when it is answered. The descriptions now say what happens.
+An edit that changes the source moves ``source_version``, and a call parked in one of the toolset's tools is then
+refused when it is answered. The descriptions now say what happens.
 """
 
 from __future__ import annotations
@@ -105,7 +106,7 @@ async def _provider(fake_storage_provider, toolset_id: str) -> PythonToolsetProv
     return PythonToolsetProvider(toolset_id=toolset_id, config=row.config.model_copy(deep=True), runner=LocalHardenedRunner())
 
 
-# ---- The result shape each description shows is the one the handler returns ----------------------------------------------------------------------
+# ---- The result shape each description shows is the one the handler returns ----------------------
 
 
 async def test_each_description_shows_the_keys_its_handler_returns(tools) -> None:
@@ -144,7 +145,7 @@ async def test_the_described_registration_failure_is_the_one_returned(tools, nam
     assert _described_failure(tools[name][0].description) == set(body)
 
 
-# ---- A toolset that is not a Python toolset is a typed refusal, never a crash -------------------------------------------------------------------
+# ---- A toolset that is not a Python toolset is a typed refusal, never a crash --------------------
 
 
 @pytest.mark.parametrize("name, extra", [("list_python_tools", {}), ("update_python_toolset_source", {"source": GREET})])
@@ -166,7 +167,7 @@ def test_the_descriptions_name_the_refusal(tools, name) -> None:
     assert "not a Python toolset" in description and "``type=validation-error``" in description
 
 
-# ---- ruling 5 (and ruling 1's words): what a parked call gets after an update ----------------------------------------------------------------------------
+# ---- ruling 5 (and ruling 1's words): what a parked call gets after an update --------------------
 
 
 async def _park(fake_storage_provider) -> dict:

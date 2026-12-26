@@ -1,7 +1,4 @@
-"""Steer routing and title derivation.
-
-Spec: docs/superpowers/ux-revamp/02-s1-design.md section 4 (M5 rule).
-"""
+"""Steer routing and title derivation."""
 
 import json
 from datetime import UTC, datetime
@@ -70,7 +67,8 @@ class TestRouteSteer:
 
     @pytest.mark.parametrize("turn_status", ["running", "claimable", "idle"])
     def test_an_ended_row_wakes_whatever_its_turn_status_says(self, turn_status):
-        """Pinned choice (lead note on #761): an ENDED row has no turn to wait behind, so a stale ``running`` or ``claimable`` flag does not make a steer
+        """Pinned choice: an ENDED row has no turn to wait behind, so a stale ``running`` or ``claimable`` flag does not
+        make a steer
         queue. It is woken, which reopens the session and resets the flag; queued, it would wait for a turn that is never going to end."""
         row = _row(status=SessionStatus.ENDED, ended_reason="cancelled", turn_status=turn_status)
         assert route_steer(row, raw_lines=[]) == ROUTE_WAKE

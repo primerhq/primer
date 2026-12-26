@@ -1,4 +1,4 @@
-"""A naive ``expires_at`` is read as UTC, not a 500 (review of gaps-infra, GI-23).
+"""A naive ``expires_at`` is read as UTC, not a 500.
 
 ``body.expires_at <= now`` compared a naive client value with an aware clock and raised ``TypeError``: ``"expires_at": "2099-01-01T00:00:00"`` answered
 500. Triggers already read a time with no zone as UTC; this was the one client-supplied datetime that did not.

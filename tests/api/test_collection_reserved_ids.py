@@ -1,6 +1,7 @@
 """A client cannot create a collection under an id the platform reserves.
 
-``check_collection_id`` checked only the slug format, which admits a leading underscore. The same check now refuses, on create, every id that starts with ``_internal_`` and the platform wiki's id with a 422.
+``check_collection_id`` checked only the slug format, which admits a leading underscore. The same check now refuses, on
+create, every id that starts with ``_internal_`` and the platform wiki's id with a 422.
 """
 
 from __future__ import annotations

@@ -352,9 +352,9 @@ async def test_nothing_to_summarise_is_a_422_that_names_the_reason(client, app, 
 
 @pytest.mark.asyncio
 def _expected_fixed(system_prompt: str | None, agents_md: str | None = None, base_prompt: str | None = None) -> int:
-    """What the executor renders as the system prompt (the launch-time base prompt when the row has one, Wiki First
-    W4, then the agent's own, the workspace fragment, and the workspace's agents.md part when the file exists),
-    sized by the strategy's own estimate. The tool schemas are not part of it:
+    """What the executor renders as the system prompt (the launch-time base prompt when the row has one, then the
+    agent's own, the workspace fragment, and the workspace's agents.md part when the file exists), sized by the
+    strategy's own estimate. The tool schemas are not part of it:
     the route has no executor to ask."""
     from primer.agent.compaction import CompactionStrategy
     from primer.agent.prompt_render import render_system_prompt_or_raw
@@ -395,7 +395,7 @@ async def test_the_markers_figures_count_what_the_route_can_see_of_the_fixed_par
 async def test_the_markers_figures_count_the_launch_base_prompt_as_fixed(
     client, app, fake_storage_provider, monkeypatch,
 ):
-    """Wiki First W4 (risk R1): the route re-renders the session's system message on its own; it must prepend the
+    """The route re-renders the session's system message on its own; it must prepend the
     row's launch-time base prompt too, or its ``fixed_overhead_tokens`` undercounts the prompt the next turn's
     executor actually sends. The compactor's own request correctly never carries the base prompt (system slot),
     so only the marker's figure can pin the undercount."""

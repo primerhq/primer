@@ -4,8 +4,7 @@
   (``entity_noop``: the release would advance a scheduled trigger past the tick, or disable a delayed one, as if it had fired), requeued to
   the tick.
 * A claim that fired is released requeued to the trigger's next tick; a trigger with no next tick (a delayed one that fired) drops its lease.
-  Without that, the in-memory claim engine, which did not evaluate the adapter's eligibility then (it does now), claimed
-  a released trigger again at once: on a SQLite deployment every scheduled trigger re-fired in a loop, firing its future ticks early.
+  Otherwise a released trigger could be claimed again at once and fire its future ticks early.
 """
 
 from __future__ import annotations

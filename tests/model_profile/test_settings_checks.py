@@ -1,7 +1,7 @@
-"""check_profile_settings: a profile's config.extended is validated against its provider's wire on both write doors (PMS task 4).
+"""check_profile_settings: a profile's config.extended is validated against its provider's wire on both write doors.
 
 The REST router and the system tools share these checks; this file unit-drives the shared functions over a
-two-row storage so the message forms (spec section 6 and the plan's Global Constraints) are pinned where
+two-row storage so the message forms are pinned where
 they are raised. The door wiring itself (the router's _on_pre_create / _on_pre_update and the tools'
 pre-create / pre-update hooks) is pinned in tests/api/test_model_profile_settings_validation.py.
 """

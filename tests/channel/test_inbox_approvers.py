@@ -159,7 +159,7 @@ async def test_a_reply_for_a_session_that_does_not_exist_is_published_as_before(
     assert event is not None and event.event_key == "tool_approval:chat-1:tc-1"
 
 
-# ---- each gate by its OWN spec, and the publish bound to the gate that was checked (follow-up of #536) -----------------------------
+# ---- each gate by its OWN spec, and the publish bound to the gate that was checked -----------------------------
 
 
 def _gate_metadata(tool_call_id: str, approvers: dict | None) -> dict:
@@ -249,7 +249,7 @@ async def test_the_reply_is_published_to_the_event_key_of_the_gate_that_was_chec
     )
 
 
-# ---- a reply is judged by a gate it can read, or refused (follow-up of #540 review) -----------------------------------------------
+# ---- a reply is judged by a gate it can read, or refused -----------------------------------------------
 
 
 @pytest.mark.asyncio

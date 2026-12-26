@@ -56,7 +56,7 @@ def test_the_file_publishes_the_renderer_on_window(ctx):
     assert js(ctx, "CV.PROTOCOL") == 1 and js(ctx, "CV.EMIT_BUDGET") == 3
 
 
-# --- the media policy ---------------------------------------------------------------------------------------------------------------
+# --- the media policy -----------------------------------------------------------------------------
 
 
 def test_media_decisions_follow_the_policy(ctx):
@@ -96,7 +96,7 @@ def test_files_load_their_minted_url_under_every_policy_and_data_loads(ctx):
 
 
 def test_the_allowlist_refuses_a_port_its_policy_cannot_name(ctx):
-    """The review of #925: an allowlist entry is ``https://<host>`` in an Html frame's policy (port 443 only), so a URL naming another
+    """An allowlist entry is ``https://<host>`` in an Html frame's policy (port 443 only), so a URL naming another
     port is refused by the renderer too, listed host or not, and the two agree."""
     allow = {"media_policy": "allowlist", "media_allowlist": ["a.example.com", "*.cdn.example"]}
     assert call(ctx, "mediaDecision", "https://a.example.com:8443/x.png", allow, {}, "") == {"kind": "blocked", "host": "a.example.com:8443"}
@@ -130,7 +130,7 @@ def test_media_is_keyed_on_the_file_path_not_the_url(ctx):
     assert call(ctx, "mediaKey", "https://x.example/a.mp3") == "https://x.example/a.mp3"
 
 
-# --- text, links, theme and options ----------------------------------------------------------------------------------------------------
+# --- text, links, theme and options ---------------------------------------------------------------
 
 
 def test_inline_markup(ctx):
@@ -170,7 +170,7 @@ def test_links_are_http_or_https_only(ctx):
     ("a 'b", False),
 ])
 def test_theme_quotes_are_parsed_not_counted(ctx, value, ok):
-    """The review of #925: ``"'"'`` has two of each quote and still leaves a string open. The console's fonts are quoted, so quotes
+    """``"'"'`` has two of each quote and still leaves a string open. The console's fonts are quoted, so quotes
     stay allowed, and each must close."""
     assert call(ctx, "themeCss", {"--cv-font": value}) == (f":root{{--cv-font:{value};}}" if ok else "")
 
@@ -195,7 +195,7 @@ def test_select_options(ctx):
     assert call(ctx, "selectOptions", "A,B") == []
 
 
-# --- the console's messages ------------------------------------------------------------------------------------------------------------
+# --- the console's messages -----------------------------------------------------------------------
 
 
 def test_host_messages_are_validated(ctx):
@@ -228,7 +228,7 @@ def test_an_oversized_state_is_dropped(ctx):
 
 
 def test_an_over_long_value_is_refused_before_it_is_scanned_or_serialised(ctx):
-    """The review of #925: the size bound runs before the walk's regex, JSON.stringify and the byte count, so a huge string or array
+    """The size bound runs before the walk's regex, JSON.stringify and the byte count, so a huge string or array
     costs nothing to refuse."""
     ctx.eval("var S = " + json.dumps(STATE) + ";")
     ctx.eval("""
@@ -290,14 +290,14 @@ def test_the_state_keeps_only_what_the_renderer_reads(ctx):
 
 
 def test_run_html_is_true_only_when_the_console_says_so(ctx):
-    """The lead's ruling 5 on S7: ``run_html`` (the protocol field S8 sets) is read as true only when it is exactly true."""
+    """``run_html`` (a protocol field) is read as true only when it is exactly true."""
     assert call(ctx, "validateHostMessage", {**STATE, "run_html": True})["run_html"] is True
     for value in (False, None, 1, "true"):
         assert call(ctx, "validateHostMessage", {**STATE, "run_html": value})["run_html"] is False
 
 
 def test_only_the_parents_handshake_is_accepted(ctx):
-    """The lead's ruling 4 on S7, the handshake: from window.parent (the console), the exact shape, exactly one port."""
+    """The handshake: from window.parent (the console), the exact shape, exactly one port."""
     ctx.eval("var P = {name: 'console'}, SELF = {name: 'frame'}, OTHER = {name: 'html'}, PORT = {};")
     ok = '{type: "primer.canvas.connect", protocol: 1}'
     assert js(ctx, f"CV.acceptsHandshake({ok}, P, P, SELF, [PORT])") is True
@@ -310,7 +310,7 @@ def test_only_the_parents_handshake_is_accepted(ctx):
     assert js(ctx, 'CV.acceptsHandshake({type: "primer.html.connect", protocol: 1}, P, P, SELF, [PORT])') is False
 
 
-# --- the Html frames' messages ---------------------------------------------------------------------------------------------------------
+# --- the Html frames' messages --------------------------------------------------------------------
 
 
 def test_html_messages_are_validated(ctx):
@@ -333,11 +333,11 @@ def test_html_messages_are_validated(ctx):
         assert v(bad) is None, bad
 
 
-# --- the machines --------------------------------------------------------------------------------------------------------------------
+# --- the machines ---------------------------------------------------------------------------------
 
 
 def test_the_click_gate_passes_three_per_activation_and_none_without_one(ctx):
-    """Audit G8-05, the lead's ruling 1 on S7, the gate itself (a stubbed userActivation; the wiring is in the DOM tests)."""
+    """The gate itself (a stubbed userActivation; the wiring is in the DOM tests)."""
     ctx.eval("var act = {isActive: false}; var g = CV.makeEmitGate(act, 3);")
     assert js(ctx, "[g.allow('a'), g.allow('a')]") == [False, False]
     ctx.eval("act.isActive = true;")
@@ -356,7 +356,7 @@ def test_the_click_gate_fails_closed_without_the_activation_api(ctx):
 
 
 def test_the_first_frame_to_pass_owns_the_activation(ctx):
-    """The review of #925 (b): a frame that took the focus during another frame's activation gets nothing from it."""
+    """A frame that took the focus during another frame's activation gets nothing from it."""
     ctx.eval("var act = {isActive: true}; var g = CV.makeEmitGate(act, 3);")
     assert js(ctx, "[g.allow('a'), g.allow('b'), g.allow('a'), g.allow('b')]") == [True, False, True, False]
     ctx.eval("act.isActive = false; g.observe(); act.isActive = true;")
@@ -364,7 +364,7 @@ def test_the_first_frame_to_pass_owns_the_activation(ctx):
 
 
 def test_input_on_the_renderer_claims_the_activation_until_it_ends(ctx):
-    """The review of #925 (a): a click on a native control or a Tab press makes an activation no Html frame may use."""
+    """A click on a native control or a Tab press makes an activation no Html frame may use."""
     ctx.eval("var act = {isActive: true}; var g = CV.makeEmitGate(act, 3); g.claimForRenderer();")
     assert js(ctx, "[g.allow('a'), g.allow('b'), g.watching(), g.observe()]") == [False, False, True, True]
     ctx.eval("act.isActive = false;")

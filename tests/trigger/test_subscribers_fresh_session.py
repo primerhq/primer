@@ -1,4 +1,4 @@
-"""fresh_session dispatchers — Spec §5.2, §5.3, Plan §5.3."""
+"""fresh_session dispatchers."""
 
 from __future__ import annotations
 

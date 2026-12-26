@@ -1,10 +1,9 @@
 """The inbound channel path carries live session collaborators.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 5. A thread that
-creates a session needs a workspace_registry to allocate its on-disk slot,
-and a thread that steers one needs it again to append the instruction. The
-adapters used to carry neither, so the whole thread path would have failed
-with dispatch_failed in production while every unit test injected a stub.
+A thread that creates a session needs a workspace_registry to allocate its
+on-disk slot, and a thread that steers one needs it again to append the
+instruction. Every adapter must carry it, or the whole thread path fails
+with dispatch_failed.
 """
 
 from __future__ import annotations

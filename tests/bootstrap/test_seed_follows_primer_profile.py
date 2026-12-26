@@ -1,4 +1,5 @@
-"""GI-2: a re-created seeded agent binds to the profile the install's primer agent uses, and only an install that was never seeded publishes a profile."""
+"""A re-created seeded agent binds to the profile the install's primer agent uses, and only an install that was never
+seeded publishes a profile."""
 
 from __future__ import annotations
 

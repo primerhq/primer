@@ -1,17 +1,8 @@
-"""primer's own git runs with
-hooks and the fsmonitor disabled, and without the API process environment.
+"""primer's own git runs with hooks and the fsmonitor disabled, and without the API process environment.
 
-The reserved ``.state/.git`` tree is agent-writable through ``exec`` (the
-agent's file tools now refuse it, but a shell can plant there). Primer's
-per-turn commit (``LocalStateRepo._run_git_once``) used to run ``git`` with
-no overrides and the full process environment, so a planted hook ran as the
-API process. Every git call now passes
-``-c core.hooksPath=/dev/null -c core.fsmonitor=false
--c commit.gpgsign=false`` (a -c value
-outranks any planted repo config) and a curated environment.
-
-These tests plant the hooks/config DIRECTLY ON DISK -- not through the
-agent tools -- so they prove the git-side half of the fix on its own.
+Every git call of ``LocalStateRepo`` passes ``-c core.hooksPath=/dev/null -c core.fsmonitor=false
+-c commit.gpgsign=false`` (a -c value outranks the repository's own config) and a curated environment. These tests
+write the hooks and the config on disk, so they prove the git side on its own.
 """
 
 from __future__ import annotations

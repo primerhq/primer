@@ -70,7 +70,8 @@ async def test_the_active_store_cannot_be_deleted(client) -> None:
 
 @pytest.mark.parametrize("role", ["user", "restricted"])
 async def test_the_selection_gate_by_role(raw_client, app, role: str) -> None:
-    """Re-pinned The active selection is global settings, so a full user reads it; the PUT stays the admin's, and restricted gets nothing."""
+    """The active selection is global settings, so a full user reads it; the PUT stays the admin's, and
+    restricted gets nothing."""
     from tests.api.test_require_user_admin import _login, _seed
 
     await _seed(app, uid=f"u-active-{role}", username=role, role=role)
@@ -83,7 +84,7 @@ async def test_the_selection_gate_by_role(raw_client, app, role: str) -> None:
 
 
 async def test_a_store_deleted_while_it_is_checked_is_a_409_and_is_not_selected(client, app, monkeypatch) -> None:
-    """The G5 audit, G5-06: the selection is written only if the provider still exists after the probe."""
+    """The selection is written only if the provider still exists after the probe."""
     from primer.model.provider import ArtifactStorageProvider
 
     await _create_db(client)

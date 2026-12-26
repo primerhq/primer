@@ -1,7 +1,4 @@
-"""Interactive webhooks hold, cap, and stay backward compatible.
-
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 4.
-"""
+"""Interactive webhooks hold, cap, and stay backward compatible."""
 
 from __future__ import annotations
 

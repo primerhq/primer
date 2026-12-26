@@ -1,6 +1,7 @@
 """Characterization test for the production lifespan teardown + backfill seams.
 
-Building the app in ``API_PLUS_WORKER`` and running the full startup -> teardown cycle must never leak an exception out of the reverse-order ``finally`` block.
+Building the app in ``API_PLUS_WORKER`` and running the full startup -> teardown cycle must never leak an exception out
+of the reverse-order ``finally`` block.
 """
 
 from __future__ import annotations
@@ -68,7 +69,8 @@ async def test_lifespan_mcp_mount_starts_and_stops_in_one_task_and_pins_nothing(
 ) -> None:
     """Production check for the leak the test ``app`` fixture had.
 
-    The lifespan guards each teardown step, which means a cross-task exit does NOT raise out of it: it is logged as "mcp session manager teardown failed" at ERROR.
+    The lifespan guards each teardown step, which means a cross-task exit does NOT raise out of it: it is logged as "mcp
+    session manager teardown failed" at ERROR.
     """
     import asyncio
     import gc

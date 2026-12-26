@@ -1,6 +1,8 @@
 """``system__search_tools`` ranks the live tool catalogue for a few words of query.
 
-This tool answers "which tool does X" in one call, reading the same catalogue ``describe_tool`` reads (``tool_catalog``). Tools that score zero are dropped and the rest sort by score, then call name. No regex from the user: plain words only.
+This tool answers "which tool does X" in one call, reading the same catalogue ``describe_tool`` reads
+(``tool_catalog``). Tools that score zero are dropped and the rest sort by score, then call name. No regex from the
+user: plain words only.
 """
 
 from __future__ import annotations
@@ -97,7 +99,7 @@ def test_a_non_matching_word_scores_zero():
     assert _score_entry(entry, _query_words("memory")) == 0
 
 
-# ---- the tool over the live built-in catalogue ----------------------------------------------------------------------
+# ---- the tool over the live built-in catalogue ---------------------------------------------------
 
 
 async def test_the_result_rows_carry_the_contract_keys(system_toolset):
@@ -179,7 +181,7 @@ async def test_it_works_without_a_run_context(system_toolset):
     assert json.loads(result.output)["tools"][0]["tool"] == "workers__delete_worker"
 
 
-# ---- the removed read_doc_content tool is gone from the live catalogue (commit 2) -----------------------------------
+# ---- the removed read_doc_content tool is gone from the live catalogue (commit 2) ----------------
 
 
 async def test_the_removed_read_doc_content_tool_is_not_in_the_catalogue(reserved_provider_registry):

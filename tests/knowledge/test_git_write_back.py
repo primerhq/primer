@@ -382,7 +382,7 @@ async def test_github_repo_parses_github_removes_only():
 async def test_push_refuses_meta_paths_that_escape_the_repository(env):
     """meta.git.path is client-writable; an absolute, parent-climbing, or any-casing .git path
     fails the push with a bad-request naming the document, and no file outside the repository
-    (or in its .git) changes (fix round 2: a casefolded .GIT component is the metadata dir on a
+    (or in its .git) changes (a casefolded .GIT component is the metadata dir on a
     case-insensitive file system, and it is not only the first component that counts)."""
     await env.syncer.sync(CID)
     outside = env.cache.parent / "evil.md"

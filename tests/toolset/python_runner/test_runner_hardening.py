@@ -1,6 +1,5 @@
 """The python tool shim's hardening: no fork, capped output, prints off the response, finite timeouts.
 
-Inverted from the coverage-gap probes (``review-gaps-security.md`` GS-10, GS-11, GS-35, GS-36).
 """
 
 from __future__ import annotations

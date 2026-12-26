@@ -3,7 +3,7 @@
 These tests call the handlers DIRECTLY with a real git repo in a tmp dir --
 no container needed.
 
-Envelope shapes (matches what Task 2.3 RuntimeClient will expect):
+Envelope shapes (what RuntimeClient expects):
   state_commit  -> {"sha": "<40-hex>"}
   state_read    -> {"files": {path: content_b64_or_null}}
   state_history -> {"commits": [<record-dict>, ...]}

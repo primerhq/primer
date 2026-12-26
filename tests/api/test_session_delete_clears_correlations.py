@@ -1,7 +1,6 @@
 """Deleting a session drops its thread mappings.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md sections 5 and 9. A leaked
-mapping would steer a deleted session forever.
+A leaked mapping would steer a deleted session forever.
 """
 
 from __future__ import annotations

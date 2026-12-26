@@ -39,7 +39,7 @@ def _assert_hidden(got: str, secret: str) -> None:
     assert not leaked, f"{leaked} of {secret!r} still show in {got!r}"
 
 
-# --- the argv arrays that leaked --------------------------------------------------------------------------------------------------
+# --- the argv arrays that leaked ------------------------------------------------------------------
 
 _LEAKING = [
     pytest.param(["mysql", "-u", "root", "-phunter2", "db"], "hunter2", id="mysql attached -p"),
@@ -112,7 +112,7 @@ def test_a_rule_that_swallows_a_whole_word_still_gives_a_list() -> None:
     assert (got, changed) == (["Authorization:", "<redacted>", "<redacted>"], True)
 
 
-# --- command lines that hold no secret are left as they were -----------------------------------------------------------------------
+# --- command lines that hold no secret are left as they were --------------------------------------
 
 _CLEAN = [
     pytest.param(["git", "push", "-u", "origin", "main"], id="git push -u"),
@@ -169,7 +169,7 @@ def test_a_list_of_one_member_is_not_a_command_line() -> None:
     assert _redact(["-phunter2"]) == (["-phunter2"], False)
 
 
-# --- bounded work ------------------------------------------------------------------------------------------------------------------
+# --- bounded work ---------------------------------------------------------------------------------
 
 
 def test_an_argv_array_hands_the_scrubber_a_bounded_total(monkeypatch) -> None:
@@ -226,7 +226,7 @@ def test_an_argv_array_at_the_member_cap_exactly_is_not_marked() -> None:
     assert _redact(argv) == (argv, False)
 
 
-# ---- review of #618: the lead's probes (/var/tmp/rv618_probe/probe.py), each a secret that main's per-member scrub hid or the ticket's own shape ----------------------------
+# ---- the lead's probes (/var/tmp/rv618_probe/probe.py), each a secret that main's per-member scrub hid or the ticket's own shape ----------------------------
 
 _PROBES = [
     pytest.param(["bash", "-c", "mysql -u root -p'hunter2' db"], ["hunter2"], id="A1 sh -c mysql -p'quoted'"),
@@ -404,7 +404,7 @@ def test_an_argv_array_of_quote_heavy_words_is_linear_and_bounded(word: str, mon
     assert sum(seen) <= w._REDACT_BUDGET + 4000, f"{sum(seen)} characters were scrubbed"
 
 
-# ---- review of #618, round 3 (security): the per-word scrub is a FLOOR, and the line pass may only hide MORE ---------------------------------------------------------
+# ---- the per-word scrub is a FLOOR, and the line pass may only hide MORE -------------------------
 
 _MARK = "\ue003"
 
@@ -567,7 +567,7 @@ def test_a_word_with_a_secret_and_nothing_cross_word_keeps_what_main_shows_of_it
     assert _redact(["git", "clone", "https://user:hunter2@host/r.git"]) == (["git", "clone", "https://<redacted>@host/r.git"], True)
 
 
-# --- a JSON-document word that was cut is never shown whole ---------------------------------------------------------------------------
+# --- a JSON-document word that was cut is never shown whole ---------------------------------------
 
 
 def test_a_json_document_cut_at_the_ceiling_does_not_show_what_lies_past_the_cut() -> None:
@@ -591,7 +591,7 @@ def test_a_cut_word_is_shown_cut_even_when_what_is_left_is_a_document() -> None:
     assert got[2] == _bounded("[1] " + "x" * 50_000, _REDACT_MAX_TEXT)
 
 
-# --- the work is bounded by construction ------------------------------------------------------------------------------------------------
+# --- the work is bounded by construction ----------------------------------------------------------
 
 
 def _nested_bearer_lists(levels: int) -> list:
@@ -641,7 +641,7 @@ def test_a_first_word_that_fills_the_ceiling_enters_the_line_without_its_quotes(
     assert (got[0], got[-1], changed) == ("word " * 400, "<1 more>", True)
 
 
-# ---- follow-ups of #618 (the review that approved e091e937) ------------------------------------------------------------------------------------------------------------
+# ---- more argv shapes ----------------------------------------------------------------------------
 
 
 def test_a_token_the_budget_cuts_is_hidden_and_its_head_is_not_drawn() -> None:
@@ -731,7 +731,7 @@ def test_no_literal_private_use_character_is_written_in_the_scrubber_or_its_test
         assert not found, f"{path.name}: a literal private-use character on line(s) {found}"
 
 
-# ---- review of #636: a secret VALUE that starts with a dash (the regression the first version of the dash-word change introduced) -----------------------------------------
+# ---- a secret VALUE that starts with a dash (the regression the first version of the dash-word change introduced) -----------------------------------------
 
 
 _PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\nIBAAKCAQEA\n-----END RSA PRIVATE KEY-----"
@@ -783,7 +783,8 @@ def test_the_mysql_rule_sees_a_p_flag_behind_a_quote() -> None:
     ],
 )
 def test_a_cut_that_ends_inside_an_open_quote_is_scrubbed_with_the_quote_closed(text: str, budget: int, shown: str) -> None:
-    """The rules see the whole quoted value the cut left open and hide it; the closing quote that was added for them is not shown (review of #636, round 3: hiding the whole
+    """The rules see the whole quoted value the cut left open and hide it; the closing quote that was added for them is
+    not shown (hiding the whole
     value took the head of every harmless long command with it)."""
     assert _redact(text, 0, [budget]) == (shown, True)
 
@@ -825,7 +826,7 @@ def test_a_cut_that_leaves_every_quote_closed_keeps_what_it_kept() -> None:
     assert _redact("echo 'a b' c d e", 0, [10]) == ("echo 'a b'", True)
 
 
-# ---- review of #636, round 3: a quoted word that starts with -p is not the password, and a real -p<password> after it still hides ------------------------------------------------
+# ---- a quoted word that starts with -p is not the password, and a real -p<password> after it still hides ---
 
 
 _DECOY_COMMANDS = [
@@ -880,7 +881,7 @@ def test_the_dash_leading_value_misses_are_kept_on_purpose(argv, shown_word: str
     assert shown_word in shown, shown
 
 
-# ---- review of #636, round 4: a document is parsed before the open-quote branch looks at it, and that branch hands the scrubber at most the ceiling -------------------------------
+# ---- a document is parsed before the open-quote branch looks at it, and that branch hands the scrubber at most the ceiling -------------------------------
 
 
 _DOC_WITH_AN_ESCAPED_QUOTE = '{"auth": "s3cretZq1", "m": "a\\" "}'

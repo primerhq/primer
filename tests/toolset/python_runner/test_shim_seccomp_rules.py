@@ -188,16 +188,13 @@ def test_named_bypass_syscalls_get_denial_rules(tmp_path) -> None:
         assert _nr(name) in plain, name
     assert _nr("execve") in plain
     # The network fd is closed at creation: one rule refuses socket() for
-    # every family except AF_UNIX (round 1 of 2026-11-23; the earlier
-    # allow-list of AF_INET/AF_INET6 left the other families open).
+    # every family except AF_UNIX.
     socket_rules = {(e[4], e[5]) for e in calls
                     if e[0] == "rule_add_array" and e[1] == _nr("socket") and e[3] == 0}
     assert socket_rules == {(SCMP_CMP_NE, AF_UNIX)}
 
 
 def test_socket_is_denied_for_every_family_except_af_unix(tmp_path) -> None:
-    # Round 1 (review I1): AF_NETLINK, AF_PACKET and AF_VSOCK stayed
-    # creatable with network denied under the AF_INET/AF_INET6 allow-list.
     out, calls = _run_fake(_req(), tmp_path)
     assert out == {"ok": True, "value": "hello ada"}
     for family in (AF_INET, AF_INET6, AF_NETLINK, AF_PACKET, AF_VSOCK):

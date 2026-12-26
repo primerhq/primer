@@ -1,6 +1,8 @@
 """Tools act with the person's access, not with workspace reach.
 
-A run acts as its turn's person, and every workspace tool asks what that person holds on the named workspace: read tools need ``read``, write and session-control tools need ``full``, ``delete_workspace`` needs ``owner``. A workspace the person holds no level on answers ``type=not-found``; a level below the one the tool needs answers ``type=forbidden``.
+A run acts as its turn's person, and every workspace tool asks what that person holds on the named workspace: read tools
+need ``read``, write and session-control tools need ``full``, ``delete_workspace`` needs ``owner``. A workspace the
+person holds no level on answers ``type=not-found``; a level below the one the tool needs answers ``type=forbidden``.
 """
 
 from __future__ import annotations
@@ -193,7 +195,7 @@ def _refused(result, expected: str, what: str) -> None:
 
 
 async def test_default_workspace_no_longer_reaches_everything():
-    """Review focus 2: a run in the caller's own default workspace is refused on another user's private workspace."""
+    """A run in the caller's own default workspace is refused on another user's private workspace."""
     world = await _world()
     toolset, registry = _tools(world)
     out = await _call(toolset, "list_workspaces", {}, _ctx("ses-a", "ws-1", U1))
@@ -831,7 +833,7 @@ async def test_subscription_visibility_follows_the_callers_full_not_the_default_
 
 
 async def test_a_users_recursive_listing_asks_the_backend_to_skip_the_reserved_trees_and_an_admins_does_not():
-    """W55c through the tool: a non-admin's capped walk is pruned during the walk; an admin's lists the reserved trees."""
+    """Through the tool: a non-admin's capped walk is pruned during the walk; an admin's lists the reserved trees."""
     world = await _world()
     toolset, registry = _tools(world)
 

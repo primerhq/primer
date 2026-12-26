@@ -79,7 +79,7 @@ WIKI_FILES: dict[str, str] = {
     ),
 }
 
-# The live map lists only public entities (access-control P3 Decision 7): the rows it should show are public.
+# The live map lists only public entities: the rows it should show are public.
 _PUBLIC = Access(public=True)
 
 

@@ -867,8 +867,8 @@ async def test_a_session_starts_in_a_workspace_that_is_not_terminating(fake_stor
 async def test_a_session_start_in_a_workspace_another_process_is_deleting_is_refused(
     fake_storage_provider, fake_scheduler, fake_claim_engine,
 ):
-    """Round 2 of #917, item 10: the #874 D1 fence (no session starts in a workspace whose delete has ranked its open sessions) was
-    process-local (``is_being_destroyed``); a delete running in another process marks the row ``terminating``, and the start reads that too.
+    """``is_being_destroyed`` is process-local; a delete running in another process marks the row ``terminating``, and
+    the start reads that too.
     Answered as a workspace that no longer exists, which it is about to be, before anything is written."""
     await _seed_workspace(fake_storage_provider, phase="terminating")
     await _seed_agent(fake_storage_provider)

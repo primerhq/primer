@@ -98,7 +98,7 @@ async def _resumed(world: World, provider, yielded) -> dict:
     return json.loads(result.output)
 
 
-# ---- a write that removes the waited way out wakes the wait (the defect) --------------------------------------------------
+# ---- a write that removes the waited way out wakes the wait (the defect) -------------------------
 
 
 async def test_disabling_the_waited_button_ends_the_wait(provider, ctx, world):
@@ -183,7 +183,7 @@ async def test_a_post_park_write_that_turns_off_the_waited_wake_ends_it(provider
     assert (body["ended"], body["reason"], body["ids"]) == ("unanswerable", "element_removed", ["sel"])
 
 
-# ---- a write that leaves a way out keeps the wait --------------------------------------------------------------------------
+# ---- a write that leaves a way out keeps the wait ------------------------------------------------
 
 
 async def test_a_write_that_leaves_one_waking_element_keeps_the_wait(provider, ctx, world):
@@ -198,7 +198,7 @@ async def test_a_write_that_leaves_one_waking_element_keeps_the_wait(provider, c
 
 
 async def test_disable_then_reenable_in_one_batch_keeps_the_wait(provider, ctx, world):
-    """Judged on the written state alone (Review Focus 4): a batch that disables and re-enables leaves the button enabled."""
+    """Judged on the written state alone: a batch that disables and re-enables leaves the button enabled."""
     y = await _wait(provider, ctx, ids=["b1"])
     await _park(world, y)
     await _operator(world, "b1.disabled = true\nb1.disabled = false")
@@ -208,7 +208,7 @@ async def test_disable_then_reenable_in_one_batch_keeps_the_wait(provider, ctx, 
     assert len(await _subscriptions(world)) == 1
 
 
-# ---- a wait on a disabled element is refused before it parks -----------------------------------------------------------------
+# ---- a wait on a disabled element is refused before it parks -------------------------------------
 
 
 async def test_a_wait_on_a_disabled_button_is_refused_before_parking(provider, ctx, world):

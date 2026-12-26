@@ -1,4 +1,4 @@
-"""A tool call that never finished streaming is never run (Part 2 T51, AG-M17).
+"""A tool call that never finished streaming is never run.
 
 ``output_to_message`` filled ``{}`` for a call with a start and no end, and the agent loop ran it with those arguments: a
 mid-stream failover kept the failed member's half call, and a Chat Completions stream cut before its ``finish_reason``

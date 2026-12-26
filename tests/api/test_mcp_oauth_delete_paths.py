@@ -127,7 +127,7 @@ def _system_tools(app):
 
 
 async def test_the_system_tool_forgets_the_sign_in_before_it_deletes_the_row(oauth_app, monkeypatch) -> None:
-    """Review L3 of #852: as REST does, the sign-in goes first, so a delete never leaves a sign-in behind a deleted toolset."""
+    """As REST does, the sign-in goes first, so a delete never leaves a sign-in behind a deleted toolset."""
     storage_provider = oauth_app.state.storage_provider
     service: ToolsetOAuthService = oauth_app.state.mcp_oauth
     toolset = _toolset("kb")

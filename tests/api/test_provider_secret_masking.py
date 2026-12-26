@@ -1,6 +1,8 @@
 """HTTP-surface tests for mask-sentinel preservation on provider PUTs.
 
-``make_crud_router``'s PUT is a full replace, and GET serves every ``SecretStr`` field masked. Before ``on_pre_update=preserve_masked_secrets_on_update`` was wired onto these routers, a PUT that round-tripped the served mask would corrupt or erase the real credential.
+``make_crud_router``'s PUT is a full replace, and GET serves every ``SecretStr`` field masked. Before
+``on_pre_update=preserve_masked_secrets_on_update`` was wired onto these routers, a PUT that round-tripped the served
+mask would corrupt or erase the real credential.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""The web search active-config check and write, shared by the PUT route and the system tools (platform revamp 04, Task 1).
+"""The web search active-config check and write, shared by the PUT route and the system tools.
 
 ``primer/web_search/active_config.py`` holds the one "every id exists" check, its words and the singleton write. The REST PUT route
 (``primer/api/routers/web_search.py``) and the ``set_web_search_active_config`` tool both call them, so the two cannot drift. Everything

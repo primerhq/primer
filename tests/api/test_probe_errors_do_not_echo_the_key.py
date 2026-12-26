@@ -42,8 +42,9 @@ async def port():
 def _hermetic(monkeypatch, port):
     """The vendor probes (openrouter, anthropic, gemini) and the web adapters (exa, firecrawl, jina) are pointed at the loopback fixture.
 
-    httpcore opens the connection (DNS, TCP, TLS) BEFORE h11 validates the headers, so with the vendors' real hosts these tests opened real connections to
-    third parties: offline the LLM cases failed, and the web cases passed vacuously because they never asserted the failure reason (#672 review, B2).
+    httpcore opens the connection (DNS, TCP, TLS) BEFORE h11 validates the headers, so with the vendors' real hosts
+    these tests opened real connections to third parties: offline the LLM cases failed, and the web cases passed
+    vacuously because they never asserted the failure reason.
     """
     import primer.api.registries.web_fetch_registry as fetch_registry
     import primer.api.registries.web_search_registry as search_registry
@@ -160,7 +161,8 @@ class TestLlmDiscovery:
 
 class TestDraftTestRoutes:
     """The speech adapters send the padded key and the real h11 refuses it (``LocalProtocolError``). The header web adapters (exa, firecrawl) refuse it first
-    (#686, ``require_sendable_key``): no request is made, so their routes answer ``UNSENDABLE_KEY`` and h11 never sees the key."""
+    (``require_sendable_key``): no request is made, so their routes answer ``UNSENDABLE_KEY`` and h11 never sees the
+    key."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("route,extra", [("stt_providers", {}), ("tts_providers", {"default_voice": "af_heart"})])
@@ -233,7 +235,7 @@ class TestDraftTestRoutes:
         assert r.status_code == 200, r.text
         assert r.json()["ok"] is False
         _assert_clean(r.text)
-        assert UNSENDABLE_KEY in r.json()["error"], f"the route must refuse the padded key before sending it (#686), not vacuously: {r.json()['error']!r}"
+        assert UNSENDABLE_KEY in r.json()["error"], f"the route must refuse the padded key before sending it, not vacuously: {r.json()['error']!r}"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("provider_type", ["exa", "firecrawl"])
@@ -245,7 +247,7 @@ class TestDraftTestRoutes:
         assert r.status_code == 200, r.text
         assert r.json()["ok"] is False
         _assert_clean(r.text)
-        assert UNSENDABLE_KEY in r.json()["error"], f"the route must refuse the padded key before sending it (#686), not vacuously: {r.json()['error']!r}"
+        assert UNSENDABLE_KEY in r.json()["error"], f"the route must refuse the padded key before sending it, not vacuously: {r.json()['error']!r}"
 
 
 class TestAudioEnumeration:
@@ -272,7 +274,7 @@ class TestAudioEnumeration:
         assert "Illegal header value" in text
 
 
-# ---- An internal newline, an upstream body that holds the key across offset 200, and unchanged messages ----------------------------
+# ---- An internal newline, an upstream body that holds the key across offset 200, and unchanged messages ---
 
 
 class TestInternalNewline:

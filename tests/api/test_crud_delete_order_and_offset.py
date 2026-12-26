@@ -1,4 +1,4 @@
-"""The row is deleted before the on_delete hook runs. GS-24: an offset past a signed 64-bit integer is a 422."""
+"""The row is deleted before the on_delete hook runs. An offset past a signed 64-bit integer is a 422."""
 
 from __future__ import annotations
 

@@ -1,6 +1,7 @@
 """A respond for a gate that is no longer pending says so with a code: 404 ``gate_not_pending``.
 
-Only a 404 whose session is there and readable but whose gate is no longer pending carries ``extensions.code = "gate_not_pending"``.
+Only a 404 whose session is there and readable but whose gate is no longer pending carries ``extensions.code =
+"gate_not_pending"``.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ def _code(answer: Any) -> str | None:
     return (answer.json().get("extensions") or {}).get("code")
 
 
-# ---- the real parks -------------------------------------------------------------------------------------------------------------------------------
+# ---- the real parks ------------------------------------------------------------------------------
 
 
 def _approval_gate(sid: str, ids: list[str], gates: list[str]):
@@ -59,7 +60,8 @@ def _approval_gate(sid: str, ids: list[str], gates: list[str]):
 
 
 def _sleeping(sid: str, ids: list[str]):
-    """A second phase of an approval on a YIELDING tool: the approved re-dispatch runs the tool, which parks on its own timer (not an approval)."""
+    """A second phase of an approval on a YIELDING tool: the approved re-dispatch runs the tool, which parks on its own
+    timer (not an approval)."""
     async def sleep(node: Any, arguments: Any, bypass_approval: bool = False):
         ids.append(_call_id())
         raise YieldToWorker(Yielded(tool_name="sleep", event_key=f"timer:{sid}:{ids[-1]}", resume_metadata={"duration_s": 30}), tool_call_id=ids[-1])
@@ -150,7 +152,7 @@ def _assert_plain_404(answer: Any) -> None:
     assert _code(answer) is None, answer.json()
 
 
-# ---- tool_approval/respond ------------------------------------------------------------------------------------------------------------------------
+# ---- tool_approval/respond -----------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -248,7 +250,7 @@ async def test_only_a_gate_that_moved_on_carries_the_code_not_a_deleted_session_
     assert gone.json()["detail"] == f"Session {sid!r} does not exist"  # the access gate's missing-row text, as a hidden session's
 
 
-# ---- ask_user/respond -----------------------------------------------------------------------------------------------------------------------------
+# ---- ask_user/respond ----------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio

@@ -1,7 +1,5 @@
 """Session compaction: guards and the marker write.
 
-Spec: docs/superpowers/ux-revamp/02-s1-design.md section 5.
-
 The LLM seam is injected so these stay milliseconds long and need no
 provider. The endpoint supplies the real one.
 """

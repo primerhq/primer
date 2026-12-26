@@ -1,6 +1,7 @@
 """The /console static mount: strict CSP, asset caching, SPA fallback, config.json.
 
-Builds a minimal FastAPI app with the production installers against a tmp_path "build output", and checks the mount contract.
+Builds a minimal FastAPI app with the production installers against a tmp_path "build output", and checks the mount
+contract.
 """
 
 from __future__ import annotations

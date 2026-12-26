@@ -1,8 +1,7 @@
 """A delayed trigger with a session_append sub steers its target.
 
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 3. This is the
-fire-level contract's interactive hold reads: results carry the
-target session as the artefact_id.
+The interactive hold reads its results from the fire: they carry the target session as the
+artefact_id.
 """
 
 from __future__ import annotations

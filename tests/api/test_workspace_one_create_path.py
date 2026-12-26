@@ -79,7 +79,7 @@ async def _rows(sp) -> list[Workspace]:  # noqa: F811
     return list(page.items)
 
 
-# ---- The agent_sandbox refusal ---------------------------------------------------------------------------------------------------
+# ---- The agent_sandbox refusal -------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -147,7 +147,7 @@ async def test_the_tool_says_it_refuses_the_variant(toolset) -> None:
     assert "nothing is created" in description.split("agent_sandbox", 1)[1]
 
 
-# ---- One first phase -------------------------------------------------------------------------------------------------------------
+# ---- One first phase -----------------------------------------------------------------------------
 
 
 async def _local_template(sp) -> None:  # noqa: F811
@@ -231,7 +231,7 @@ async def test_a_new_workspace_that_never_answers_is_failed_and_its_sessions_end
     assert (session.status, session.ended_reason) == (SessionStatus.ENDED, "workspace_lost")
 
 
-# ---- round 2 of #917, item 10: a template whose provider is gone ------------------------------------------------------------------------------
+# ---- a template whose provider is gone -----------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -247,7 +247,7 @@ async def test_a_template_whose_provider_is_gone_is_not_found_from_both_doors(cl
     assert built == [] and await _rows(sp) == []
 
 
-# ---- final access review F2: the per-user default id space is reserved ----------------------------------------------------------------------
+# ---- final access review F2: the per-user default id space is reserved ---------------------------
 
 
 @pytest.mark.asyncio

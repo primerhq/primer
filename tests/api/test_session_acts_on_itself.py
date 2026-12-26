@@ -1,6 +1,7 @@
 """The session tools act by the run's person's level on the workspace, not on who started the session.
 
-A person who holds the workspace acts on every session in it, whatever the sessions' recorded creators, and a person who holds below full is refused.
+A person who holds the workspace acts on every session in it, whatever the sessions' recorded creators, and a person who
+holds below full is refused.
 """
 
 from __future__ import annotations
@@ -25,7 +26,8 @@ READER = PrincipalRef(type="user", id="u-user", display="user", role="user", sou
 
 
 async def _world_with_ws1():
-    """The rule-table world with the access row of #904's probe: ws-1 is u-ada's, u-user holds read on it (the level the tools ask on)."""
+    """The rule-table world with one access row: ws-1 is u-ada's, u-user holds read on it (the level the tools ask
+    on)."""
     world = _world()
     await world.sp.get_storage(Workspace).create(Workspace(
         id="ws-1", name="ws-1", template_id="tpl", provider_id="local-1", created_at=NOW, phase="running",

@@ -209,7 +209,7 @@ async def test_create_channel_binding_refuses_dm_sender(sp: _SP, system_toolset)
 
 @pytest.mark.asyncio
 async def test_create_channel_binding_explicit_target_validates_the_channel(sp: _SP, system_toolset):
-    """Round 2 of #932, item 3: an explicit ``{channel_id, anchor}`` target names a real channel, and a Discord anchor is a numeric id."""
+    """An explicit ``{channel_id, anchor}`` target names a real channel, and a Discord anchor is a numeric id."""
     from primer.model.channel import ChannelProviderType
 
     await _seed_channel_trigger(sp)
@@ -374,8 +374,8 @@ async def test_create_channel_binding_refuses_a_parked_session_config(
 async def test_create_channel_binding_refuses_a_bad_parallelism(
     sp: _SP, system_toolset
 ):
-    """#915 types every create path's parallelism argument as the skip/queue
-    literal; this pins the refusal on this tool: a bad value answers
+    """Every create path types its parallelism argument as the skip/queue
+    literal; on this tool a bad value answers
     validation-error and nothing is stored."""
     await _seed_channel_trigger(sp)
 
@@ -473,7 +473,7 @@ async def test_list_channel_bindings_hides_owner_details_from_a_non_manager(
     owner's display name and role, like trigger__list_subscriptions."""
     await _seed_channel_trigger(sp)
     await _create_binding(sp, system_toolset, _principal("u-owner"))
-    # The viewer holds full on the target workspace (access-control P2 T6: a subscription is listed only to who may write its target) but did
+    # The viewer holds full on the target workspace (a subscription is listed only to who may write its target) but did
     # not save the binding, so it is not its manager.
     ws = await sp.get_storage(Workspace).get("ws-1")
     ws.access = Access(owners=["u-owner"], grants={"u-other": "full"})

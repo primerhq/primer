@@ -158,7 +158,7 @@ async def test_a_vector_store_password_is_bound_to_its_host(client, sp) -> None:
     assert (await sp.get_storage(SemanticSearchProvider).get("ssp-o")).config.password.get_secret_value() == "s3cr3t-db-pw-0123"
 
 
-# ---- create ---------------------------------------------------------------------------------------------------------------------------------------------------------
+# ---- create --------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -184,13 +184,13 @@ async def test_a_post_of_a_url_that_carries_the_served_password_mask_is_a_422(cl
     assert await sp.get_storage(LLMProvider).get("m-1") is None
 
 
-# ---- a provider type that changed: there is no stored config of the new shape to restore the key from ---------------------------------------------------------
+# ---- a provider type that changed: there is no stored config of the new shape to restore the key from ---
 
 
 @pytest.mark.asyncio
 async def test_a_provider_type_switch_that_sends_the_served_key_is_a_422_and_the_row_is_untouched(client, sp) -> None:
     """openchat -> openresponses with the served ``api_key`` and another host: the config class differs from the stored one, so the key was not restored but the mask was STORED as the key
-    next to the new host (review of #711, nit N1). It is refused now."""
+    next to the new host. It is refused now."""
     path, model, row_id, served = await _create(client, "openchat")
     served["provider"] = "openresponses"
     served["config"]["url"] = AWAY

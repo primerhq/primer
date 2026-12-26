@@ -1,4 +1,4 @@
-"""Tool arguments that parse to something other than an object (Part 2 T51, AG-M18).
+"""Tool arguments that parse to something other than an object.
 
 The OpenAI-family translators handed a double-encoded JSON string, ``null`` or a list straight to ``ToolCallEnd``; pydantic
 refused it and the adapter reported a call that succeeded as a failed stream. Anthropic already coerced to ``{}``; now the

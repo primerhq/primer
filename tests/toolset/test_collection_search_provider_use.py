@@ -1,4 +1,4 @@
-"""The system toolset's collection doors check search provider use like the REST routes (security review of P4, findings 2 and 3).
+"""The system toolset's collection doors check search provider use like the REST routes.
 
 ``create_collection`` with a ``search`` block naming providers the caller may not use is refused with the not-registered answer
 ``enable_search`` gives, and stores nothing.

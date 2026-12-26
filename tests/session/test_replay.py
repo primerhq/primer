@@ -53,7 +53,7 @@ def test_compaction_folds_everything_visible_before_it():
 
 
 def test_rewind_into_a_compacted_span_leaves_nothing_visible():
-    """Why the API must refuse such a rewind (crosscheck amendment C2).
+    """Why the API must refuse such a rewind.
 
     Seq 1 was folded into the compaction at seq 2, so it is no longer in
     the visible set and a rewind to it cannot restore it: the marker

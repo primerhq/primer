@@ -3,7 +3,7 @@
 The old harness (capture_embeds.py, capture_fixtures.py, embed_harness/)
 shot the docs media from an offline JSX bundle. It is gone:
 scripts/docs/capture_media.py shoots the live console instead. These tests
-pin the encode interface (the story recordings, Task P3, consume it) and
+pin the encode interface (the story recordings consume it) and
 prove the deletion. This file sits in tests/tooling/ (the repo's package
 for tests of scripts/ modules): the package name must not shadow the
 repo's `scripts` package the tests import.

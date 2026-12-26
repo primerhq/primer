@@ -477,7 +477,7 @@ async def test_installing_an_extra_and_restarting_creates_its_default_rows(
     root_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Review 7.3: a slim boot stamps the marker with the extra-gated rows skipped;
+    """A slim boot stamps the marker with the extra-gated rows skipped;
     after the operator installs the extras, the next plain run() (no force) creates them."""
     import primer.common.optional as optional_mod
     from primer.model.provider import CrossEncoderProvider, EmbeddingProvider, SemanticSearchProvider

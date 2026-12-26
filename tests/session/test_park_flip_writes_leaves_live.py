@@ -225,7 +225,8 @@ async def test_two_wakes_of_a_parked_multi_event_park_that_read_one_snapshot_kee
 
 
 async def test_two_decisions_on_one_gate_that_read_one_snapshot_land_once_and_the_first_stands(provider) -> None:
-    """Two DIFFERENT decisions on the same gate read a freshly ``parked`` park and race on its row lock. The flip refuses a
+    """Two DIFFERENT decisions on the same gate read a freshly ``parked`` park and race on its row lock. The flip
+    refuses a
     wake whose key already holds a leaf, in the statement's own guard: B is refused, A's decision stands."""
     sessions = provider.get_storage(WorkspaceSession)
     n1, n2 = _gate("n1", "call_1"), _gate("n2", "call_2")

@@ -1,6 +1,8 @@
 """A session's access is the access of the workspace it lives in: the rank rule is gone.
 
-The gate now is the workspace access the session inherits: the caller must hold full on the workspace the session lives in. A stranger to that workspace answers the session's missing-row 404; a holder of a lower level answers 403 with the level named.
+The gate now is the workspace access the session inherits: the caller must hold full on the workspace the session lives
+in. A stranger to that workspace answers the session's missing-row 404; a holder of a lower level answers 403 with the
+level named.
 """
 
 from __future__ import annotations
@@ -139,14 +141,14 @@ async def test_an_unknown_session_is_still_a_404_for_everyone(world, carol):
 
 
 async def test_a_persons_steer_reopens_a_session_an_operator_cancelled(world, client, fake_storage_provider):
-    """Lead ruling 1 of the G7 fixes: a person's message reopens a cancelled session (a tool call, a trigger or a peer does not)."""
+    """A person's message reopens a cancelled session (a tool call, a trigger or a peer does not)."""
     await _seed(fake_storage_provider, "ses-c", by=USER, status=SessionStatus.ENDED, ended_reason="cancelled")
     r = await _steer(client, "ses-c")
     assert r.status_code == 200, r.text
     assert (r.json()["status"], r.json()["ended_reason"]) == ("running", None)
 
 
-# ---- the rank no longer decides: a demoted admin keeps her grant, a stranger gets the missing row ----------------------------------------
+# ---- the rank no longer decides: a demoted admin keeps her grant, a stranger gets the missing row ---
 
 
 @pytest.mark.parametrize("action", ["steer", "restart", "cancel", "resume"])

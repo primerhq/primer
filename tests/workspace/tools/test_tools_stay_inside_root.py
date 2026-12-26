@@ -1,4 +1,4 @@
-"""W16 (named triggers): glob, grep and edit answer a tool error or skip, never raise a non-PrimerError.
+"""Glob, grep and edit answer a tool error or skip, never raise a non-PrimerError.
 
 A non-``PrimerError`` from a workspace tool fails the whole turn. The triggers named by the review: a glob or grep
 hit through a symlink that leaves the root, ``glob("../*")``, a local edit of a non-UTF-8 file, and a sandbox grep

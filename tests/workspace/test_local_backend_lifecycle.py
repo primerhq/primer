@@ -1,11 +1,12 @@
 """Local workspace lifecycle: destroy without a cached handle, the create rollback, and re-attach.
 
-* W2: ``destroy`` answered ``NotFoundError`` on a cache miss (right after a boot, or a delete run in a worker process) and the
-  registry then deleted the row, so the directory and its ``.state`` history stayed; a later create of the same id (ids are
-  client-chosen) adopted them. A cache miss now removes the directory, never following a symlink or an escaping id.
-* W53: create adopts an existing directory, and its failure rollback deleted it, files and all. It now removes only a
+* ``destroy`` answered ``NotFoundError`` on a cache miss (right after a boot, or a delete run in a worker process) and
+  the registry then deleted the row, so the directory and its ``.state`` history stayed; a later create of the same id
+  (ids are client-chosen) adopted them. A cache miss now removes the directory, never following a symlink or an escaping
+  id.
+* create adopts an existing directory, and its failure rollback deleted it, files and all. It now removes only a
   directory it made itself.
-* W54: re-attach rebuilt the env from the template alone, so a workspace's own env overrides were gone after a restart and
+* re-attach rebuilt the env from the template alone, so a workspace's own env overrides were gone after a restart and
   in every worker process.
 """
 
@@ -37,7 +38,7 @@ def _template(**kwargs) -> WorkspaceTemplate:
     return WorkspaceTemplate(id="tpl", provider_id="local-1", description="", backend=LocalTemplateConfig(), **kwargs)
 
 
-# ---- characterization ------------------------------------------------------------------------------------------------------------
+# ---- characterization ----------------------------------------------------------------------------
 
 
 async def test_destroying_a_cached_workspace_removes_its_directory(tmp_path) -> None:
@@ -95,7 +96,7 @@ async def test_a_cache_miss_destroy_never_follows_an_escaping_id(tmp_path) -> No
     assert (tmp_path / "victim" / "keep.txt").exists()
 
 
-# ---- A destroy without a cached handle removes the directory -----------------------------------------------------------------
+# ---- A destroy without a cached handle removes the directory -------------------------------------
 
 
 async def test_a_destroy_in_a_fresh_backend_removes_the_directory_and_a_same_id_create_starts_empty(tmp_path) -> None:
@@ -110,7 +111,7 @@ async def test_a_destroy_in_a_fresh_backend_removes_the_directory_and_a_same_id_
     assert not (ws2.root / "secret.txt").exists()
 
 
-# ---- A failed create keeps a directory it adopted ---------------------------------------------------------------------------
+# ---- A failed create keeps a directory it adopted ------------------------------------------------
 
 
 async def test_a_failed_create_over_an_existing_directory_leaves_its_files(tmp_path) -> None:
@@ -122,7 +123,7 @@ async def test_a_failed_create_over_an_existing_directory_leaves_its_files(tmp_p
     assert (tmp_path / "proj" / "precious.txt").read_text() == "from an earlier install"
 
 
-# ---- Re-attach keeps the workspace's own env overrides ---------------------------------------------------------------------
+# ---- Re-attach keeps the workspace's own env overrides -------------------------------------------
 
 
 async def test_reattach_in_a_fresh_process_keeps_the_override_env(fake_storage_provider, tmp_path) -> None:

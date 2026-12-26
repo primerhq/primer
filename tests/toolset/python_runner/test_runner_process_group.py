@@ -1,7 +1,8 @@
 """The local python runner kills the shim's whole PROCESS GROUP on a timeout and on a cancel.
 
-Before, a CANCEL killed nothing and a timeout killed only the shim, so anything the shim had started outlived it. The shim now
-starts in its own session and a timeout or a cancel SIGKILLs that group; a process deliberately detached into its own session survives.
+Before, a CANCEL killed nothing and a timeout killed only the shim, so anything the shim had started outlived it. The
+shim now starts in its own session and a timeout or a cancel SIGKILLs that group; a process deliberately detached into
+its own session survives.
 """
 
 from __future__ import annotations

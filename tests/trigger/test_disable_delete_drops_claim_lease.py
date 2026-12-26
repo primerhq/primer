@@ -2,7 +2,7 @@
 
 The claim loop reads the stored row of every armed lease on every poll and decides eligibility from it. A disabled trigger's lease is
 ineligible forever, and a deleted trigger's lease outlives its row: without a ``delete_lease`` on the way out, both keep paying a per-poll
-read for nothing (the probe p7 of the review of #928 showed the reads). ``update_trigger(enabled=False)`` and ``delete_trigger`` must
+read for nothing. ``update_trigger(enabled=False)`` and ``delete_trigger`` must
 therefore call the claim engine's ``delete_lease`` (it is a no-op when the lease is missing, and works on both engines), and a re-enable
 re-arms the lease via the usual upsert.
 """

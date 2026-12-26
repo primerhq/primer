@@ -1,5 +1,4 @@
-"""The caution about admin-held templates names every privilege a user inherits by instantiating one (lead ruling 16 of plan 08,
-from the review of #782).
+"""The caution about admin-held templates names every privilege a user inherits by instantiating one.
 
 The held-template rule stops a non-admin from REWRITING or deleting a template that holds admin-only settings. It does not stop
 them creating a workspace FROM it, and the workspace pod runs as the template's service account, so the user's code holds that

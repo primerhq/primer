@@ -157,7 +157,7 @@ async def test_a_write_that_fails_does_not_keep_the_session_from_ending() -> Non
     assert outcome == "ENDED:failed" and pool.end_session_calls == ["failed"], "a lost end record has never been allowed to keep a session alive"
 
 
-# ---- resume_graph_tool_wait: the tool_wait sibling (round 3 of #701, B2) ------------------------------------------------------------------------------------------------
+# ---- resume_graph_tool_wait: the tool_wait sibling -----------------------------------------------
 #
 # Its six ends wrote no record either, so a graph resumed after its tool_wait batches finished (or failed) stayed an open window. They go through the same `end_graph`.
 
@@ -291,7 +291,7 @@ async def test_a_tool_wait_repark_the_turn_cannot_take_ends_the_turn_failed(monk
     _the_graph_end(io, "error", "failed")
 
 
-# ---- N3: a drained resume records how the graph REALLY ended ----------------------------------------------------------------------------------------------------------------
+# ---- N3: a drained resume records how the graph REALLY ended -------------------------------------
 #
 # The coordinator ends a drained resumed graph `completed` whatever the graph's own ended reason was (a known, separate ticket: the row's reason). The RECORD is the executor's truth, built with
 # `graph_end_for(executor.last_done_reason, executor)`, so a window never says `completed` for a graph that failed.

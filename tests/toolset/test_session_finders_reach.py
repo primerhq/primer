@@ -1,6 +1,8 @@
 """``find_sessions`` and ``list_workspace_sessions`` see only the workspaces the calling person can read.
 
-Visibility is keyed on the person behind the call and the level that person holds: a run finds the sessions of the workspaces its person reads, and a workspace the person holds no level on answers exactly as one that does not exist. Calls go through ``dispatch_inner_tool``, as ``system__call_tool`` reaches the tools.
+Visibility is keyed on the person behind the call and the level that person holds: a run finds the sessions of the
+workspaces its person reads, and a workspace the person holds no level on answers exactly as one that does not exist.
+Calls go through ``dispatch_inner_tool``, as ``system__call_tool`` reaches the tools.
 """
 
 from __future__ import annotations
@@ -70,7 +72,7 @@ def _ids(body: dict) -> list[str]:
     return [item["id"] for item in body["items"]]
 
 
-# ---- find_sessions -------------------------------------------------------------------------------------------------------------------
+# ---- find_sessions -------------------------------------------------------------------------------
 
 
 async def test_find_sessions_spans_only_the_workspaces_the_run_s_person_can_read():
@@ -107,7 +109,7 @@ async def test_find_sessions_with_no_session_finds_only_the_public_workspaces():
     assert _ids(body) == ["ses-x"]
 
 
-# ---- list_workspace_sessions ---------------------------------------------------------------------------------------------------------
+# ---- list_workspace_sessions ---------------------------------------------------------------------
 
 
 async def test_list_workspace_sessions_of_another_workspace_from_a_session_answers_as_an_unknown_workspace():

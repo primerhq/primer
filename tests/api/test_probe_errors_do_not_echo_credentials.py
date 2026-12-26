@@ -1,6 +1,7 @@
 """A provider probe's failure never carries the Base URL's password.
 
-``httpx`` prints the whole request URL, userinfo included, in an error. The fix is at the source: every message a probe raises goes through ``redact_url_secrets``.
+``httpx`` prints the whole request URL, userinfo included, in an error. The fix is at the source: every message a probe
+raises goes through ``redact_url_secrets``.
 """
 from __future__ import annotations
 

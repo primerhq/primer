@@ -57,7 +57,7 @@ class _RecordingBackend(_FakeBackend):
 class _Calls(list):
     """What the backends were asked to ``create`` (the list itself), plus ``built``: the provider ids the registry's factory was
     asked to build a backend for. A refused create must reach neither, because every check of ``WorkspaceRegistry.materialise``
-    runs before ``get_backend`` (review of #789, nit 1): ``create`` alone would stay empty even if a check moved after the backend
+    runs before ``get_backend``: ``create`` alone would stay empty even if a check moved after the backend
     had been built (a Docker daemon connected to, a cluster client opened)."""
 
     def __init__(self) -> None:
@@ -240,7 +240,7 @@ def test_the_fake_workspace_the_tests_build_is_the_one_the_other_api_tests_use()
     assert _FakeWorkspace("ws-x").id == "ws-x"
 
 
-# ---- lead ruling 17 of plan 08 (from the review of #782): absurd sizes and bad env names are a 422, not a 500 after a rollback ----
+# ---- absurd sizes and bad env names are a 422, not a 500 after a rollback ----
 
 
 @pytest.mark.parametrize("field, absurd", [("cpu_cores", 1e308), ("memory_bytes", 10**30), ("disk_bytes", 10**30)])
@@ -292,7 +292,7 @@ async def test_a_template_with_an_absurd_cpu_is_a_422_that_names_the_template_an
     assert ok.status_code == 201, ok.text     # the override replaces the absurd field
 
 
-#: What an ``invalid_env_name`` refusal says (lead ruling 17 of plan 08, FINAL from the review of #789).
+#: What an ``invalid_env_name`` refusal says.
 _INVALID_ENV_NAME = "An environment variable name is 1 to 256 characters of ASCII letters, digits, '_', '-' and '.'. It does not start with a digit or with '..', and it is not '.'. Rename or remove it."
 
 #: Names Kubernetes accepts that the first (POSIX-only) version of the rule refused, one that starts with an underscore, dots that
@@ -331,7 +331,7 @@ async def test_a_257_character_env_name_is_a_422_and_the_message_cuts_it(client,
 
 
 async def test_a_name_with_a_newline_is_shown_escaped_in_the_message(client, backend_calls):
-    """The message is logged; the name is the caller's own input, so it goes through ``ascii()`` (review of #789, nit 2)."""
+    """The message is logged; the name is the caller's own input, so it goes through ``ascii()``."""
     r = await client.post("/v1/workspaces", json={"template_id": "tpl-loc", "overrides": {"env": {"a\nb": "v"}}})
 
     assert r.status_code == 422, r.text

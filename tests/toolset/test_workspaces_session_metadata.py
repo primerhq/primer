@@ -1,4 +1,4 @@
-"""``create_workspace_session`` refuses caller metadata that names a system key (security review GS-1).
+"""``create_workspace_session`` refuses caller metadata that names a system key.
 
 The tool shares ``start_workspace_session`` with the REST route, so a forged ``reply_binding`` or ``subscription_id`` is refused
 here too, while ordinary keys are stored as sent.

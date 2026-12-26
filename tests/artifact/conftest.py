@@ -1,4 +1,4 @@
-"""Fixtures for the artifact-storage tests: an S3 server in this process (plan 09, Task 9).
+"""Fixtures for the artifact-storage tests: an S3 server in this process.
 
 The S3 store is tested against moto's threaded server on 127.0.0.1 (``moto[s3]``, ``flask`` and ``flask-cors`` in the dev group), never against a
 real AWS endpoint: no test needs network access. The server and its bucket are made once per session; a test that writes uses a key prefix of its

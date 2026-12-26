@@ -1,4 +1,4 @@
-"""The triggers REST routes record who saved each trigger and subscription (security review A-20).
+"""The triggers REST routes record who saved each trigger and subscription.
 
 A fired run is ranked by its owner (``primer.trigger.owner``), so every create and every update stamps ``owner`` from the
 request's resolved actor (``request.state.actor``). The owner is server-set: a body cannot choose it.
@@ -26,7 +26,7 @@ async def _login(client, username: str, password: str) -> None:
 
 
 async def _seed_plain_user(app) -> None:
-    # The workspace SUB_BODY targets: the plain user holds full on it (a subscription's owner must, access-control P2 T6).
+    # The workspace SUB_BODY targets: the plain user holds full on it (a subscription's owner must).
     await seed_sub_targets(app.state.storage_provider, owners=["user-own"])
     await app.state.storage_provider.get_storage(User).create(User(
         id="user-own", username="ownuser", password_hash=await hash_password("ownuserpass1"),

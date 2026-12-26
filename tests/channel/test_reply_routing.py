@@ -45,8 +45,7 @@ OTHER_ANCHOR = "1700000000.999999"    # a thread an explicit target or a workspa
 
 
 
-# A platform-owned subscription: it fires as an ownerless legacy row used to (a fire of one with no owner is refused since
-# access-control P3 Task 4), so these tests keep testing what they test rather than ownership.
+# A platform-owned subscription: a fire of one with no owner is refused, and ownership is not tested here.
 _PLATFORM = PrincipalRef.system()
 
 class _BoltApp:
@@ -222,7 +221,7 @@ async def test_a_session_started_from_a_thread_keeps_its_whole_conversation_in_t
 
 async def test_a_workspace_reply_binding_with_an_anchor_posts_into_that_thread(monkeypatch, sp) -> None:
     """``system__set_reply_binding``'s anchor was dropped when the binding was resolved, so every session opened its own thread.
-    Round 2, finding 1: the anchor is a SHARED one, so an ask_user question opens the session's own thread (with its own row) and only the
+    The anchor is a SHARED one, so an ask_user question opens the session's own thread (with its own row) and only the
     other posts go into the anchor."""
     world = _World(monkeypatch, sp)
     await world.seed(ws_binding=WorkspaceChannelLink(channel_id="ch-other", anchor=OTHER_ANCHOR))
@@ -315,7 +314,7 @@ async def test_discord_posts_every_message_of_a_thread_mapped_session_into_its_t
 
 
 async def test_discord_a_shared_anchor_question_opens_the_sessions_own_thread() -> None:
-    """Round 2, finding 1, on Discord: an ask_user on a shared anchor (an explicit reply target) opens the session's own thread;
+    """An ask_user on a shared anchor (an explicit reply target) opens the session's own thread;
     every other post goes into the shared anchor."""
     pytest.importorskip("discord")
     from primer.channel.dispatcher import ChannelDispatcher
@@ -449,7 +448,7 @@ async def _started_by(world, text: str, *, thread_ts: str | None = THREAD) -> Wo
 
 async def test_an_explicit_reply_target_takes_every_post_to_its_channel_and_thread(monkeypatch, sp) -> None:
     """The measurement found the target stored and never read: everything went to the source thread.
-    Round 2, finding 1: the target's anchor is a SHARED one, so the question opens the session's own thread in the target's channel."""
+    The target's anchor is a SHARED one, so the question opens the session's own thread in the target's channel."""
     world = _World(monkeypatch, sp)
     await world.seed(subscriptions=[_fresh(reply_target={"channel_id": "ch-other", "anchor": OTHER_ANCHOR})])
     session = await _started_by(world, "deploy please")

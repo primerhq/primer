@@ -1,4 +1,4 @@
-"""Password hashing is bounded: an anonymous login flood cannot starve the process (review of gaps-security, GS-15).
+"""Password hashing is bounded: an anonymous login flood cannot starve the process.
 
 ``login`` hashes the submitted password for an unknown, SSO-only or disabled account too (the timing equaliser), argon2id costs 64 MiB, and the throttle
 keys on (username, address), so a client that varies the username was never refused: 200 logins ran 200 hashes at once on the shared default thread pool.
@@ -113,7 +113,7 @@ async def test_the_gate_is_released_when_a_hash_fails(client, monkeypatch):
     assert resp.status_code == 200, "a leaked slot would leave the gate shut"
 
 
-# ---- the password length cap (4096): no stored password is longer --------------------------------------------------------------------------
+# ---- the password length cap (4096): no stored password is longer --------------------------------
 
 
 async def test_a_login_password_over_the_cap_answers_422(client):

@@ -3,11 +3,10 @@
 ``chat.Error.fatal`` is documented as "True if no further events will follow this one": ``fatal=False`` is a
 recoverable error the stream reports and then goes on from.
 
-The rule: an ERROR record with an EXPLICIT ``fatal: false`` is not a session terminal. A record with no ``fatal``
-(``fatal: true`` and ``fatal: null`` stay terminals: only an explicit false is a notice. All the readers share
-``is_session_terminal`` / ``closes_turn``,
-so one rule moves them all; the console's mirror (``SH_closesTurn``) is pinned against it in
-tests/ui/test_shell_turns.py.
+The rule: an ERROR record with an EXPLICIT ``fatal: false`` is not a session terminal. A record with no ``fatal``,
+``fatal: true`` or ``fatal: null`` stays a terminal: only an explicit false is a notice. All the readers share
+``is_session_terminal`` / ``closes_turn``, so one rule moves them all; the console's mirror (``SH_closesTurn``) is
+pinned against it in tests/ui/test_shell_turns.py.
 """
 
 from __future__ import annotations

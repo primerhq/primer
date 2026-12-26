@@ -1,9 +1,9 @@
 """A graph that parks and then FAILS inside its resume gets a failure end, through REAL executors.
 
-``end_graph`` writes the record that closes the graph's turn from ``graph_end_for(executor.last_done_reason, executor)``. The
-failure exits of ``resume_from_checkpoint`` saved ``ENDED/failed`` but never set the executor's outcome, so the record
-said ``done(stop, graph_ended, completed)``. Every test here builds the real executor, parks it, resumes
-a fresh one and reads the record in the log: ``done(error, graph_failed, failed)``.
+``end_graph`` writes the record that closes the graph's turn from ``graph_end_for(executor.last_done_reason,
+executor)``. The failure exits of ``resume_from_checkpoint`` saved ``ENDED/failed`` but never set the executor's
+outcome, so the record said ``done(stop, graph_ended, completed)``. Every test here builds the real executor, parks it,
+resumes a fresh one and reads the record in the log: ``done(error, graph_failed, failed)``.
 """
 
 from __future__ import annotations

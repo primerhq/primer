@@ -144,7 +144,7 @@ async def test_a_failed_resume_answers_the_message_queued_on_the_parked_session(
     assert await _pending(world) == []
 
 
-# ---- a peer message does not reopen a session an operator cancelled (lead ruling R4 on #788) ------------------------------------------------
+# ---- a peer message does not reopen a session an operator cancelled ------------------------------------------------
 
 
 async def _queue_peer(world: _World, text: str = PEER_STEER) -> None:

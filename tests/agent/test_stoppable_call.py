@@ -197,7 +197,7 @@ async def test_an_auth_error_before_any_stop_still_propagates() -> None:
 
 
 async def test_a_park_after_the_stop_propagates_for_the_loops_stop_handler() -> None:
-    """#364's handler in the loop ends a park that waits on no human as a Stop; the helper must not hide it."""
+    """The loop's stop handler ends a park that waits on no human as a Stop; the helper must not hide it."""
     started = asyncio.Event()
     park = YieldToWorker(Yielded(tool_name="sleep", event_key="timer:c1", resume_metadata={}), tool_call_id="c1")
 
@@ -530,7 +530,7 @@ def test_the_unwind_bound_has_a_margin_over_the_mcp_stdio_termination_timeout() 
     assert sc.UNWIND_BOUND_S >= PROCESS_TERMINATION_TIMEOUT + 0.5
 
 
-# --- the scope of a call: abandonment follows the call's task tree --------------------------------------------------------
+# --- the scope of a call: abandonment follows the call's task tree --------------------------------
 
 
 def test_a_scope_is_abandoned_when_any_enclosing_scope_is() -> None:

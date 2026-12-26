@@ -78,7 +78,7 @@ class TestOpenResponses:
         """VERIFIED against a live vLLM server: its Responses endpoint
         accepts every reasoning knob and honours none of them. The notice is
         logged once per process at DEBUG; it used to be a WARNING on every
-        call, which the review of #756 asked to stop."""
+        call."""
         caplog.set_level(logging.DEBUG, logger="primer.llm._reasoning")
         for _ in range(3):
             out = openresponses_extended(_cfg(ReasoningLevel.OFF), flavor="vllm")

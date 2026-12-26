@@ -1,4 +1,4 @@
-"""The private-destination guard on the OAuth endpoints an MCP server names (audit G4-08; :mod:`primer.toolset.oauth.egress`).
+"""The private-destination guard on the OAuth endpoints an MCP server names (:mod:`primer.toolset.oauth.egress`).
 
 No real network for the routing rules: the resolver of :mod:`primer.common.ssrf` is replaced and the client runs over a recording httpcore mock
 backend (the one the netguard tests use), so a test sees which address a connection was opened to. The last tests run the service against the
@@ -112,7 +112,8 @@ async def test_outside_any_toolset_nothing_is_direct(dns):
 
 
 async def test_another_port_of_the_mcp_host_is_vetted(dns):
-    """Review L5 of #852: direct routing is keyed on host AND port, so the MCP server cannot point primer at another service on its own machine
+    """Direct routing is keyed on host AND port, so the MCP server cannot point primer at another service on its own
+    machine
     (a Redis on 6379 beside an MCP server on 9). The default port of the scheme counts as named."""
     client, backend = _client()
     async with client:
@@ -191,7 +192,7 @@ async def test_respx_still_intercepts_the_routed_client(dns):
     assert dns == []
 
 
-# ---- through the service, against the mock server ----------------------------------------------------------------------------------------------------------------------
+# ---- through the service, against the mock server ------------------------------------------------
 
 
 async def test_a_sign_in_never_calls_server_named_endpoints_on_another_private_host(fake_storage_provider, mock_oauth_mcp):

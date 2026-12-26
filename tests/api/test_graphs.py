@@ -1,6 +1,7 @@
 """CRUD coverage for the /v1/graphs router with Begin/End topology.
 
-The REST surface accepts/rejects the new node shapes (Begin / End) and preserves conditional edges with :class:`BranchCondition` lists across save+load round-trips.
+The REST surface accepts/rejects the new node shapes (Begin / End) and preserves conditional edges with
+:class:`BranchCondition` lists across save+load round-trips.
 """
 
 from __future__ import annotations

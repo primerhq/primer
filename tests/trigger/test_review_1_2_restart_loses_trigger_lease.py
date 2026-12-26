@@ -1,4 +1,4 @@
-"""Review 2026-11-23 finding 1.2: with the in-memory claim engine, a process restart
+"""With the in-memory claim engine, a process restart
 loses the TRIGGER lease, so a cron trigger never fires again.
 
 Boot recovery re-arms SESSION leases (``recover_sessions``) and, since this finding's

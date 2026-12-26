@@ -78,7 +78,7 @@ async def test_put_reply_binding_sets_and_get_reflects(client, app):
 
 @pytest.mark.asyncio
 async def test_put_reply_binding_omitting_anchor_keeps_the_stored_anchor(client, app):
-    """Round 2 of #932, item 8: a re-save of the binding (the console's PUT sends the channel only) keeps the anchor a tool set;
+    """A re-save of the binding (the console's PUT sends the channel only) keeps the anchor a tool set;
     an explicit null clears it; an explicit value replaces it."""
     sp = app.state.storage_provider
     ws = _make_workspace("ws-t5")

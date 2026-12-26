@@ -219,7 +219,7 @@ def test_missing_mode_is_legacy_allowlist_but_explicit_new_mode_is_rbac() -> Non
     assert McpExposure.model_validate({**base, "mode": "rbac"}).mode == "rbac"
 
 
-# ---- Opaque versioned filter/query-bound cursors (seam spec §1) ------------
+# ---- Opaque versioned filter/query-bound cursors ------------
 
 
 def _bad_cursor(code="invalid_cursor") -> dict:
@@ -345,7 +345,7 @@ async def test_filter_and_cursor_combo(fake_storage_provider) -> None:
     assert page_two["next_cursor"] is None
 
 
-# ---- Bounded argument validation (review 7.1b) ----------------------------
+# ---- Bounded argument validation ----------------------------
 #
 # ``call_tool`` validates the target's arguments against the target's own
 # ``args_schema`` (a remote MCP server's, for an external toolset), so the

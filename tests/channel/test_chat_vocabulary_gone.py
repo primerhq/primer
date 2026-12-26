@@ -1,7 +1,4 @@
-"""No chat vocabulary survives in channel/.
-
-Spec: docs/superpowers/ux-revamp/10-s6-design.md section 7.
-"""
+"""No chat vocabulary survives in channel/."""
 
 from __future__ import annotations
 
