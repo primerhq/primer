@@ -22,7 +22,6 @@ from tests.docs._wiki import repo_wiki, tool_entries, wiki_dir
 from tests.docs._wiki_specs import (
     DRIFT_GUARDS,
     PLANNED_PATHS,
-    STRICT,
     PageSpec,
     all_specs,
     calls_in_body,
@@ -35,16 +34,6 @@ from tests.docs._wiki_specs import (
 
 SPECS = all_specs()
 PAGES = repo_wiki().pages
-
-
-def _page(path: str):
-    """The built page at ``path``; a skip while ``STRICT`` is False, a failure when it is True."""
-    page = PAGES.get(path)
-    if page is None:
-        if not STRICT:
-            pytest.skip(f"{path}: not written yet (STRICT is False)")
-        raise KeyError(path)
-    return page
 
 
 def _headings(body: str) -> list[str]:
@@ -140,7 +129,7 @@ def test_every_tool_a_spec_lists_exists(path):
 
 @pytest.mark.parametrize("path", sorted(SPECS))
 def test_a_page_follows_its_template(path):
-    spec, page = SPECS[path], _page(path)
+    spec, page = SPECS[path], PAGES[path]
     headings = _headings(page.body)
     if spec.kind == "feature":
         wanted = ["## What it is", "## Concepts"]
@@ -169,7 +158,7 @@ def test_a_feature_page_links_and_shows_every_tool_it_lists(path):
     spec = SPECS[path]
     if spec.kind != "feature":
         pytest.skip("feature specs only")
-    page = _page(path)
+    page = PAGES[path]
     body, called = page.body, calls_in_body(page.body)
     for tool in expected_tools(spec):
         toolset, _, name = tool.partition("__")
@@ -182,7 +171,7 @@ def test_a_recipe_calls_exactly_the_tools_it_lists_in_a_sound_order(path):
     spec = SPECS[path]
     if spec.kind != "recipe":
         pytest.skip("recipe specs only")
-    page = _page(path)
+    page = PAGES[path]
     assert sorted(set(calls_in_body(page.body))) == sorted(expected_tools(spec))
     assert order_violations(page.body) == []
 
@@ -194,20 +183,20 @@ def test_related_paths_resolve(path):
 
 @pytest.mark.parametrize("path", sorted(SPECS))
 def test_the_page_says_what_the_plan_requires(path):
-    page = _page(path)
+    page = PAGES[path]
     assert [m for m in SPECS[path].must if m not in page.body] == []
 
 
 @pytest.mark.parametrize("path", sorted(SPECS))
 def test_a_page_stays_readable(path):
-    page = _page(path)
+    page = PAGES[path]
     assert len(page.body) <= SPECS[path].max_chars
 
 
 @pytest.mark.parametrize("path", sorted(SPECS))
 def test_admin_tools_are_labelled(path):
     # a user-audience page that lists a tool whose required_role is admin must say "admin" (any case) in its body
-    spec, page = SPECS[path], _page(path)
+    spec, page = SPECS[path], PAGES[path]
     if spec.audience != "user":
         return
     roles = {e.scoped_id: e.required_role for e in tool_entries()}
@@ -253,5 +242,5 @@ def test_no_example_holds_a_credential():
 
 @pytest.mark.parametrize("guard", DRIFT_GUARDS, ids=lambda g: g.label)
 def test_the_page_names_everything_the_code_defines(guard):
-    body = _page(guard.page_path).body
+    body = PAGES[guard.page_path].body
     assert [n for n in guard.names() if n not in body] == []
