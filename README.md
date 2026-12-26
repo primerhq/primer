@@ -21,7 +21,7 @@ For long-horizon, always-on work. Agents run as sessions in real workspaces, wai
 
 ![Two agents argue. You get the answer. A researcher and a critic argue over the nightly report until the critic approves.](https://raw.githubusercontent.com/primerhq/primer/main/docs/assets/story-b.gif)
 
-**Two agents argue. You get the answer.** Ask for a nightly research report and the agent builds a researcher and a critic on a nightly cron. They argue over the report until the critic approves it, and the approved report is the session's final answer. A real run, sped up.
+**Two agents argue. You get the answer.** Ask for a nightly research report and the agent builds a researcher and a critic on a nightly cron. They argue over the report until the critic approves it, and the approved report is the session's final answer. Two takes of one real setup, cut together and sped up.
 
 ## Running in five minutes
 
@@ -43,11 +43,11 @@ For long-horizon, always-on work. Agents run as sessions in real workspaces, wai
 
 **Any model, kept in its lane.** Providers for Anthropic, OpenAI-compatible, Gemini, Ollama, OpenRouter and subscription logins, with lean context and compaction so small models do real work.
 
-![The Agent runtimes providers view with a Claude Code login](https://raw.githubusercontent.com/primerhq/primer/main/docs/assets/pillar-models.webp)
+![The form for a new model provider, with the list of backends open](https://raw.githubusercontent.com/primerhq/primer/main/docs/assets/pillar-models.webp)
 
 **Knowledge agents can use.** Collections, the wiki, runbooks, git-backed collections and semantic search, read and written by the agents.
 
-![The collections overlay with the platform wiki](https://raw.githubusercontent.com/primerhq/primer/main/docs/assets/pillar-knowledge.webp)
+![The platform wiki open in Collections, with its page tree](https://raw.githubusercontent.com/primerhq/primer/main/docs/assets/pillar-knowledge.webp)
 
 **People in the loop.** The console and the canvas, questions and approvals, and Stop waiting, so a person decides when the work needs one.
 
