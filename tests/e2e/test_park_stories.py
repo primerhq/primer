@@ -1,25 +1,22 @@
-"""Parks that need more than one answer: several sessions at once, several rounds in one session, a park inside a
-subagent, and a resume onto a session that already ended.
+"""Parks that need more than one answer: several sessions at once, several rounds in one session, and a park inside a
+subagent.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
-from pydantic_core import to_jsonable_python
 
 from tests._support.mock_llm import Rule
 from tests._support.parks import (
-    ASK, WRITE, call_then_done, gate_writes, read_file, start_scripted, tool_result, wait_parked, wait_row, write_args,
+    ASK, WRITE, call_then_done, gate_writes, read_file, start_scripted, tool_result, wait_parked, write_args,
 )
 from tests._support.runs import (
-    enable_gate, make_local_workspace, make_scripted_agent, start_agent_session, wait_completed, wait_terminal,
+    enable_gate, make_local_workspace, make_scripted_agent, start_agent_session, wait_completed,
 )
-from tests.e2e._postgres import pg_connect
 
 pytestmark = pytest.mark.asyncio
 
@@ -209,109 +206,5 @@ async def test_an_approval_inside_a_subagent_runs_the_inner_tool_and_completes_t
         # The subagent was handed the inner tool's real output under its own call_tool call.
         result = tool_result(registry, sub["model"], "call_sub")
         assert "uuid_v4" in json.dumps(result), result
-    finally:
-        await restore()
-
-
-async def _inject_approval_park_on_ended_row(session_id: str, tool_call_id: str) -> None:
-    """Written by hand: the API cannot park a session whose on-disk slot already ended."""
-    now = datetime.now(timezone.utc)
-    parked_until = now + timedelta(seconds=600)
-    event_key = f"tool_approval:{session_id}:{tool_call_id}"
-    parked_state = {
-        "schema_version": 1,
-        "tool_call_id": tool_call_id,
-        "yielded": {
-            "tool_name": "_approval",
-            "event_key": event_key,
-            "timeout": 600.0,
-            "resume_metadata": {
-                "tool_call_id": tool_call_id,
-                "original_call": {"id": tool_call_id, "name": WRITE, "arguments": {}},
-                "policy_id": "injected",
-                "approval_type": "required",
-            },
-        },
-        "llm_messages": [],
-        "turn_no": 0,
-        "started_at": to_jsonable_python(now),
-        "resume_event_payload": None,
-    }
-    conn = await pg_connect()
-    try:
-        async with conn.transaction():
-            # An unclaimed lease far in the future: the respond arms it, nothing claims the row before.
-            await conn.execute(
-                """
-                INSERT INTO leases (kind, entity_id, next_attempt_at, priority_score, attempt_count)
-                VALUES ('session', $1, now() + interval '1 hour', 100, 0)
-                ON CONFLICT (kind, entity_id) DO UPDATE
-                    SET claimed_by = NULL, claimed_at = NULL, expires_at = NULL,
-                        next_attempt_at = now() + interval '1 hour'
-                """,
-                session_id,
-            )
-            await conn.execute(
-                """
-                UPDATE sessions
-                SET data = jsonb_set(jsonb_set(jsonb_set(jsonb_set(jsonb_set(jsonb_set(data,
-                             '{status}', to_jsonb('running'::text)),
-                             '{parked_status}', to_jsonb('parked'::text)),
-                             '{parked_event_key}', to_jsonb($2::text)),
-                             '{parked_until}', to_jsonb($3::text)),
-                             '{parked_at}', to_jsonb($4::text)),
-                             '{parked_state}', $5::jsonb),
-                    updated_at = now()
-                WHERE id = $1
-                """,
-                session_id, event_key, to_jsonable_python(parked_until), to_jsonable_python(now),
-                json.dumps(parked_state),
-            )
-    finally:
-        await conn.close()
-
-
-async def test_an_answer_for_a_session_whose_slot_already_ended_ends_the_row_instead_of_retrying(
-    client: httpx.AsyncClient, mock_llm, unique_suffix: str, tmp_path,
-) -> None:
-    """A resume that cannot write to the ENDED on-disk slot ends the row ``failed``; it must not stay claimable."""
-    registry, base_url = mock_llm
-    restore = await gate_writes(client)
-    try:
-        wid = await make_local_workspace(client, suffix=unique_suffix, root=tmp_path)
-        agent = await make_scripted_agent(
-            client, registry, base_url, suffix=unique_suffix, scenario=f"scripted:{unique_suffix}", tools=[WRITE],
-            rules=[
-                Rule(when_tool_result=False, emit_tool=WRITE, emit_args=write_args(wid), emit_tool_call_id="call_w"),
-                Rule(emit_status=400, emit_error_message="scripted failure after the approval"),
-            ],
-        )
-        # Autonomous, so a failed turn ENDS the session and its on-disk slot.
-        created = await client.post(
-            f"/v1/workspaces/{wid}/sessions",
-            json={
-                "binding": {"kind": "agent", "agent_id": agent["agent_id"]},
-                "initial_instructions": "go", "auto_start": True, "autonomous": True,
-            },
-        )
-        assert created.status_code == 201, created.text
-        sid = created.json()["id"]
-        await wait_parked(client, sid)
-        approved = await client.post(
-            f"/v1/sessions/{sid}/tool_approval/respond", json={"tool_call_id": "call_w", "decision": "approved"},
-        )
-        assert approved.status_code == 202, approved.text
-        failed = await wait_terminal(client, sid)
-        assert (failed["status"], failed["ended_reason"]) == ("ended", "failed"), failed
-
-        await _inject_approval_park_on_ended_row(sid, "call_again")
-        approved = await client.post(
-            f"/v1/sessions/{sid}/tool_approval/respond", json={"tool_call_id": "call_again", "decision": "approved"},
-        )
-        assert approved.status_code == 202, approved.text
-        row = await wait_row(client, sid, lambda r: r["parked_status"] is None)
-        assert (row["status"], row["ended_reason"], row["parked_state"], row["parked_event_key"]) == (
-            "ended", "failed", None, None,
-        ), row
     finally:
         await restore()

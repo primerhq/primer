@@ -7,6 +7,7 @@ at once with a stored wait, and the result arrives later as a message.
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
 import httpx
 import pytest
@@ -73,7 +74,7 @@ async def test_a_park_says_what_it_waits_for_and_takes_one_answer(
         pending = response.json()
         gate_id = pending.pop("gate_id")
         assert re.fullmatch(GATE_ID_PATTERN, gate_id), gate_id
-        assert pending.pop("parked_at")
+        parked_at = datetime.fromisoformat(pending.pop("parked_at"))
         if kind == "ask_user":
             assert pending == {
                 "tool_call_id": _CALL, "prompt": "What is your name?", "response_schema": {"type": "string"},
@@ -81,10 +82,10 @@ async def test_a_park_says_what_it_waits_for_and_takes_one_answer(
             }
         else:
             assert pending.pop("policy_id")
+            assert datetime.fromisoformat(pending.pop("timeout_at")) > parked_at
             assert pending == {
                 "tool_call_id": _CALL, "tool_name": WRITE, "toolset_id": None, "arguments": write_args(wid),
-                "approval_type": "required", "gate_reason": None, "approvers": None, "timeout_at": None,
-                "status": "pending",
+                "approval_type": "required", "gate_reason": None, "approvers": None, "status": "pending",
             }
 
         # A wrong or stale answer is refused and leaves the park where it was.
