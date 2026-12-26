@@ -206,9 +206,9 @@ async def test_silence_between_messages_closes_nothing() -> None:
 
 
 async def test_the_unfinished_limit_starts_again_with_each_piece() -> None:
-    # Seven pieces 0.05 s apart take longer than the 0.2 s limit; no one gap does.
+    # Seven pieces 0.2 s apart take longer than the 1 s limit; no one gap does, with room for a slow machine.
     message = "x" * (6 * PIECE_BYTES + 1)
-    sock = PieceSocket(_FakeClientWs(*_frames(message), delay=0.05), unfinished_timeout=0.2)
+    sock = PieceSocket(_FakeClientWs(*_frames(message), delay=0.2), unfinished_timeout=1)
     assert (await sock.receive()).data == message
 
 
