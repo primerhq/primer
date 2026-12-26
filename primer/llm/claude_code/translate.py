@@ -217,7 +217,7 @@ class StreamTranslator:
             tool_id, _name = self._open_tools.pop(index)
             raw = "".join(self._fragments.pop(index, []))
             try:
-                args = json.loads(raw)
+                args = json.loads(raw or "{}")  # a call without arguments streams none
             except ValueError:
                 return []  # truncated JSON (e.g. cut off by max_tokens): no end, no garbage
             if not isinstance(args, dict):
