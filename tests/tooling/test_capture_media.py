@@ -1,30 +1,160 @@
-"""The media capture script (docs revamp P2) and the death of the fixtures harness.
+"""The media capture script: what it encodes, how it reads a run, and the console names it leans on.
 
-The old harness (capture_embeds.py, capture_fixtures.py, embed_harness/)
-shot the docs media from an offline JSX bundle. It is gone:
-scripts/docs/capture_media.py shoots the live console instead. These tests
-pin the encode interface (the story recordings consume it) and
-prove the deletion. This file sits in tests/tooling/ (the repo's package
-for tests of scripts/ modules): the package name must not shadow the
-repo's `scripts` package the tests import.
+No test starts a browser or a server. This file sits in tests/tooling/ (the repo's package for tests of
+scripts/ modules): the package name must not shadow the repo's `scripts` package the tests import.
 """
 from __future__ import annotations
 
 import asyncio
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 import scripts.docs.capture_media as capture_media
-from scripts.docs.capture_media import (Shot, Step, Story, _fired_session,
-                                        _match_trigger, _refs_for,
-                                        _run_step, _step_refs, _wait_pattern,
+from scripts.docs.capture_media import (CONSOLE, SHOTS, Step, Story, _fire,
+                                        _fired_session, _match_trigger,
+                                        _run_step, _wait_for_rest,
                                         ffmpeg_commands, speed_up_commands,
                                         speed_up_factor)
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _row(**over) -> dict:
+    """A session row at rest after its first turn."""
+    return {"id": "s1", "workspace_id": "ws", "status": "waiting", "turn_status": "idle", "turn_no": 1,
+            "parked_status": None, "ended_reason": None, "last_turn_error": None, **over}
+
+
+class Element:
+    """What a FakePage finds by role or test id; page.behind says how many "Load more" presses hide a name."""
+
+    def __init__(self, page, name: str):
+        self.page, self.name, self.first = page, name, self
+
+    def nth(self, index):
+        return Element(self.page, f"{self.name} #{index}")
+
+    def or_(self, other):
+        return self
+
+    async def wait_for(self, **kwargs):
+        return None
+
+    async def count(self):
+        return int(self.page.loads >= self.page.behind.get(self.name, 0))
+
+    async def click(self, **kwargs):
+        self.page.loads += self.name == "Load more"
+        self.page.done.append(f"click {self.name}")
+
+    async def fill(self, text):
+        self.page.done.append(f"fill {self.name} after {sum(self.page.reads.values())} reads")
+
+    async def press(self, key):
+        self.page.done.append(f"press {key}")
+
+
+class FakePage:
+    """A signed-in page whose fetches answer from a table; a path's last answer repeats."""
+
+    def __init__(self, answers: dict[str, list], behind: dict[str, int] | None = None):
+        self.answers = answers
+        self.behind = behind or {}
+        self.loads = 0
+        self.reads: Counter[str] = Counter()
+        self.done: list[str] = []
+
+    async def evaluate(self, expr, args):
+        path = args[0]
+        bodies = self.answers[path]
+        body = bodies[min(self.reads[path], len(bodies) - 1)]
+        self.reads[path] += 1
+        return {"status": 200, "body": body}
+
+    async def goto(self, url, **kwargs):
+        self.done.append(f"goto {url}")
+
+    async def wait_for_selector(self, selector, **kwargs):
+        self.done.append(f"wait {selector}")
+
+    async def wait_for_timeout(self, ms):
+        return None
+
+    async def screenshot(self, path, **kwargs):
+        self.done.append(f"shot {Path(path).name}")
+
+    def get_by_test_id(self, test_id):
+        return Element(self, test_id)
+
+    def get_by_role(self, role, name, exact=False):
+        return Element(self, name)
+
+    def expect_response(self, predicate, timeout=None):
+        """Around a click that the console answers: the fire's answer names the run it started."""
+        class Response:
+            async def json(self):
+                return {"results": [{"ok": True, "artefact_id": "sess-fired"}]}
+
+        class Info:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+            @property
+            def value(self):
+                return asyncio.sleep(0, Response())
+
+        return Info()
+
+
+def _fake_playwright(monkeypatch, page) -> dict:
+    """A browser whose context hands out `page` and saves a video on close; returns the context's options."""
+    options: dict = {}
+
+    class Context:
+        async def add_init_script(self, script):
+            return None
+
+        async def new_page(self):
+            return page
+
+        async def close(self):
+            (Path(options["record_video_dir"]) / "fake.webm").write_bytes(b"video")
+
+    class Browser:
+        async def new_context(self, **kwargs):
+            options.update(kwargs)
+            return Context()
+
+        async def close(self):
+            return None
+
+    class Chromium:
+        async def launch(self):
+            return Browser()
+
+    class Playwright:
+        chromium = Chromium()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(capture_media, "async_playwright", Playwright)
+    return options
+
+
+_SIGNED_IN = {"/v1/auth/status": [{"default_workspace_id": "ws"}],
+              "/v1/workspaces/ws/main_session": [{"id": "s1"}],
+              "/v1/sessions/s1": [_row()]}
 
 
 def test_ffmpeg_commands_produce_the_four_outputs_in_order(tmp_path):
@@ -44,28 +174,31 @@ def test_gif_is_800_wide_with_a_palette(tmp_path):
     assert "scale=800:-1" in gif and "palettegen" in gif
 
 
-def test_the_story_interfaces_take_the_documented_shapes():
-    shot = Shot(
-        name="pillar-any-model", path="#/w/{wid}?overlay=providers",
-        wait_for="nv-root", clip=None,
-    )
-    assert (shot.name, shot.path, shot.wait_for, shot.clip) == (
-        "pillar-any-model", "#/w/{wid}?overlay=providers", "nv-root", None,
-    )
-    step = Step(kind="ask_primer", text="set a daily report")
-    assert (step.selector, step.texts, step.timeout_s) == ("", (), 0)
-    story = Story(name="story-a", steps=[step, Step(kind="fire_now")])
-    assert [s.kind for s in story.steps] == ["ask_primer", "fire_now"]
+def test_the_shots_are_the_readme_pictures():
+    readme = (ROOT / "README.md").read_text()
+    assert {s.name for s in SHOTS} == set(re.findall(r"docs/assets/(pillar-\w+)\.webp", readme))
 
 
-def test_the_wait_pattern_matches_any_of_its_labels():
-    # The run's settle step accepts Ready or Ended, whichever the run's
-    # resting state is (an agent run rests, a graph run ends).
-    one = _wait_pattern("Ready", ())
-    assert one.fullmatch("Ready") and not one.search("Running")
-    pair = _wait_pattern("", ("Ready", "Ended"))
-    assert pair.search("Ended") and pair.search("Ready")
-    assert not pair.search("Running")
+def test_every_console_name_is_still_in_the_console():
+    # A console change that drops or renames one of these breaks the scripts, which no other check would see.
+    source = "".join(p.read_text() for p in (ROOT / "web/src").rglob("*.tsx")
+                     if not p.name.endswith(".test.tsx"))
+    for name in CONSOLE.values():
+        pattern = ".{0,40}?".join(re.escape(part) for part in name.split("{}"))
+        assert re.search(pattern, source), f"web/src no longer has {name!r}"
+
+
+def test_a_shot_is_dark_and_taken_after_its_clicks_and_wait(tmp_path, monkeypatch):
+    # The wiki page is two "Load more" presses down the tree.
+    page = FakePage(_SIGNED_IN, behind={"the-core-kit": 2})
+    options = _fake_playwright(monkeypatch, page)
+    shot = next(s for s in SHOTS if s.name == "pillar-knowledge")
+    written = asyncio.run(capture_media.shoot([shot], "http://x/", tmp_path))
+    assert written == [tmp_path / "pillar-knowledge.webp"]
+    assert (options["color_scheme"], options["timezone_id"]) == ("dark", "UTC")
+    assert page.done == ["goto http://x/console", f"goto http://x/console{shot.path}",
+                         "click Load more", "click Load more", "click the-core-kit", "click Documents",
+                         f"wait {shot.wait_for}", "shot pillar-knowledge.webp"]
 
 
 def test_match_trigger_picks_the_digest_over_a_newer_watch():
@@ -110,73 +243,58 @@ def test_the_fired_session_comes_from_the_fire_response():
     assert _fired_session({}) == ""
 
 
-def test_a_newer_unrelated_session_does_not_win_over_the_fired_one():
-    # The agent ran a watch check during setup whose row is NEWER than the
-    # fired digest run, so the newest session row is not the run; the
-    # fired session comes from the fire's own result (carried across
-    # steps), and its workspace from its own row.
-    sessions = [
-        {"id": "sess-fired-run", "workspace_id": "ws-digest",
-         "created_at": "2026-12-07T08:00:05Z"},
-        {"id": "sess-watch-check", "workspace_id": "ws-digest",
-         "created_at": "2026-12-07T08:00:09Z"},
-    ]
-
-    class FakePage:
-        async def evaluate(self, expr, *args):
-            return {"wid": "ws-default", "main": "sess-prime-main-1",
-                    "sessions": sessions, "triggers": []}
-
-    refs = asyncio.run(_step_refs(
-        FakePage(), 0, carried={"fired_session": "sess-fired-run"}))
-    assert refs["fired_session"] == "sess-fired-run"
-    assert refs["fired_ws"] == "ws-digest"
-    # Before the fire, nothing is carried, so the placeholders are empty.
-    refs = asyncio.run(_step_refs(FakePage(), 0))
-    assert refs["fired_session"] == "" and refs["fired_ws"] == ""
+_ERROR = {"code": "llm_error", "at": "2026-12-06T08:00:00Z"}
 
 
-def test_a_step_ref_is_re_read_until_filled(monkeypatch):
-    # The trigger the story fires exists only once the agent's setup
-    # turn has landed, so a step that names it re-reads the refs until
-    # the placeholder fills (bounded by the step timeout).
-    reads = [{"match_trigger": ""}, {"match_trigger": "tr-abc123def456"}]
+@pytest.mark.parametrize(("before", "rows", "asked", "error"), [
+    (_row(), [_row(), _row(turn_status="running"), _row(turn_no=2)], "", ""),
+    ({}, [_row(status="ended", ended_reason="completed", turn_no=0)], "", ""),
+    ({}, [_row(status="running", turn_no=0, parked_status="parked"), _row()], "parked", ""),
+    ({}, [_row(turn_no=0, parked_status="parked")], "ask", "waiting on you: Which day"),
+    (_row(), [_row(last_turn_error=_ERROR)], "", "failed: llm_error"),
+    ({}, [_row(status="ended", ended_reason="failed")], "", "ended: failed"),
+], ids=["the state from before the ask", "already ended", "waiting on a timer", "waiting on a question",
+        "failed turn", "failed run"])
+def test_a_wait_reads_the_run_state_from_the_server(before, rows, asked, error):
+    page = FakePage({
+        "/v1/sessions/s1": rows,
+        "/v1/yields/pending?workspace_id=ws&limit=500": [
+            {"items": [{"session_id": "s1", "kind": asked, "prompt": "Which day"}]}],
+    })
+    wait = _wait_for_rest(page, "s1", before, 60_000)
+    if error:
+        with pytest.raises(RuntimeError, match=error):
+            asyncio.run(wait)
+    else:
+        asyncio.run(wait)
+    assert page.reads["/v1/sessions/s1"] == len(rows)
 
-    async def fake_step_refs(page, start_ms, match="", carried=None):
-        return reads.pop(0)
 
-    class FakePage:
-        async def wait_for_timeout(self, ms):
-            return None
-
-    monkeypatch.setattr(capture_media, "_step_refs", fake_step_refs)
-    step = Step(kind="fire_now",
-                selector="trigger-row-fire-{match_trigger}", timeout_s=120)
-    got = asyncio.run(_refs_for(FakePage(), step, 0))
-    assert got["match_trigger"] == "tr-abc123def456"
+def test_an_ask_reads_the_turn_before_it_sends_and_waits_for_the_setup():
+    # The agent's own test run is still going when the trigger is there.
+    page = FakePage({"/v1/sessions/s1": [_row(), _row(), _row(turn_no=2)],
+                     "/v1/triggers": [{"items": []}, {"items": [{"id": "tr", "slug": "digest"}]}],
+                     "/v1/sessions?limit=200": [{"items": [_row()]}, {"items": [_row(), _row(turn_status="running")]},
+                                                {"items": [_row(), _row()]}]})
+    asyncio.run(_run_step(page, Step(kind="ask_primer", text="x"), {"main": "s1"}, "http://x", "digest"))
+    assert page.done == [f"fill {CONSOLE['composer']} after 1 reads", "press Enter"]
+    assert page.reads == {"/v1/sessions/s1": 5, "/v1/triggers": 3, "/v1/sessions?limit=200": 3}
 
 
-def test_a_step_that_cannot_resolve_its_refs_names_the_step_and_slugs(
-        monkeypatch):
-    # A placeholder that never fills fails the step with the step and the
-    # triggers seen named, instead of an opaque click timeout.
-    async def fake_step_refs(page, start_ms, match="", carried=None):
-        return {"match_trigger": "",
-                "trigger_slugs": "github-digest-daily, github-status-watch"}
-
-    class FakePage:
-        async def wait_for_timeout(self, ms):
-            return None
-
-    monkeypatch.setattr(capture_media, "_step_refs", fake_step_refs)
-    step = Step(kind="fire_now", selector="trigger-row-fire-{match_trigger}",
-                timeout_s=1)
-    # The error lists every slug seen, so the retake's ask can name a
-    # better match.
-    with pytest.raises(
-            RuntimeError,
-            match="triggers seen github-digest-daily, github-status-watch"):
-        asyncio.run(_refs_for(FakePage(), step, 0))
+def test_fire_and_expand_click_their_own_button_among_same_names():
+    # An earlier take left a trigger and a workspace of the same names: the wanted ones are second in their lists.
+    triggers = [{"id": "tr-old", "slug": "digest-1", "name": "Digest", "created_at": "2026-12-05T00:00:00Z"},
+                {"id": "tr-new", "slug": "digest-2", "name": "Digest", "created_at": "2026-12-06T00:00:00Z"}]
+    workspaces = [{"id": "ws-old", "name": "Digests"}, {"id": "ws-digest", "name": "Digests"}]
+    page = FakePage({"/v1/triggers": [{"items": triggers}],
+                       "/v1/workspaces?limit=100": [{"items": workspaces}],
+                       "/v1/sessions/sess-fired": [_row(id="sess-fired", workspace_id="ws-digest")]})
+    refs = asyncio.run(_fire(page, "digest", 1_000))
+    assert refs == {"fired_session": "sess-fired", "fired_ws": "ws-digest"}
+    asyncio.run(_run_step(page, Step(kind="expand", selector="{fired_ws}"), refs, "http://x"))
+    assert page.done == ["click Fire Digest now #1", "click Expand workspace Digests #1"]
+    with pytest.raises(RuntimeError, match="triggers seen digest-1, digest-2"):
+        asyncio.run(_fire(page, "nightly", 1_000))
 
 
 def test_speed_up_factor_and_command(tmp_path):
@@ -215,75 +333,13 @@ def test_speed_rejects_a_zero_target_before_ffmpeg_runs(tmp_path, monkeypatch):
     assert "Invalid value for '--target'" in output
 
 
-def test_a_click_or_open_result_step_without_a_selector_names_the_step():
-    # An empty selector used to reach Playwright and fail opaquely; the
-    # runner names the offending story step instead.
-    for kind in ("click", "open_result"):
-        with pytest.raises(ValueError, match=kind):
-            asyncio.run(_run_step(None, Step(kind=kind), {}, "http://x"))
-
-
 def test_a_failed_step_still_saves_the_take(tmp_path, monkeypatch):
-    # A step that raises still yields <name>.webm next to the error (the
-    # video is moved in the finally) and the error names the failing
-    # step.
-    class FakeLocator:
-        async def fill(self, text):
+    # The video is moved in the finally, and the error names the failing step.
+    class NoComposer(FakePage):
+        def get_by_test_id(self, test_id):
             raise RuntimeError("the composer is gone")
 
-        async def press(self, key):
-            return None
-
-    class FakePage:
-        async def goto(self, url, **kwargs):
-            return None
-
-        async def wait_for_selector(self, selector, **kwargs):
-            return None
-
-        async def evaluate(self, expr, *args):
-            if expr.strip() == "Date.now()":
-                return 0
-            return {"wid": "prime", "main": "sess-prime-main-1",
-                    "sessions": [], "triggers": []}
-
-        def get_by_test_id(self, test_id):
-            return FakeLocator()
-
-    class FakeContext:
-        def __init__(self, record_video_dir):
-            self.video_dir = Path(record_video_dir)
-
-        async def new_page(self):
-            return FakePage()
-
-        async def close(self):
-            # Closing the context finalizes the video.
-            self.video_dir.mkdir(parents=True, exist_ok=True)
-            (self.video_dir / "fake.webm").write_bytes(b"video")
-
-    class FakeBrowser:
-        async def new_context(self, **kwargs):
-            return FakeContext(kwargs["record_video_dir"])
-
-        async def close(self):
-            return None
-
-    class FakeChromium:
-        async def launch(self):
-            return FakeBrowser()
-
-    class FakePlaywright:
-        chromium = FakeChromium()
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            return False
-
-    monkeypatch.setattr(capture_media, "async_playwright",
-                        lambda: FakePlaywright())
+    _fake_playwright(monkeypatch, NoComposer(_SIGNED_IN))
     story = Story(name="story-x", steps=[Step(kind="ask_primer", text="x")])
     with pytest.raises(RuntimeError, match="step 1"):
         asyncio.run(capture_media.record(story, "http://x", tmp_path))

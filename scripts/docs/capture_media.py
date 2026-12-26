@@ -1,69 +1,85 @@
-"""Capture the docs site's media from a live console.
+"""Capture the README's pictures and the story recordings from a live console.
 
-The screenshots are shot from a signed-in browser against a pinned primer instance after the story recordings ran, so
-every view holds real data, in light and dark, and is regenerated each release. `shots` captures the SHOTS list;
-`encode` runs the four ffmpeg commands for one story recording; `speed` re-times one recording with a label burned in.
-Story steps (record) may also name {fired_session}, {fired_ws}, {newest_trigger} and {match_trigger}.
+The console runs at <server>/console against a pinned instance; take the pictures after the recordings, so they hold
+real data. `shots` takes the SHOTS list, `encode` runs the four ffmpeg commands for a recording, `speed` re-times one.
+A path or a step's selector may name {wid}, {main}, {fired_ws} and {fired_session}.
 """
 from __future__ import annotations
 
 import asyncio
-import re
+import json
 import shutil
 import subprocess
 import time
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
 import typer
-from playwright.async_api import Page, async_playwright, expect
+from playwright.async_api import Page, async_playwright
 
-app = typer.Typer(add_completion=False, help="Capture the docs site's media from a live console.")
+app = typer.Typer(add_completion=False, help="Capture the README's pictures and recordings from a live console.")
 
-# The recordings use the compact console window; the
-# docs screenshots are desktop-sized.
-RECORD_VIEWPORT = {"width": 960, "height": 600}
+# Below 1024 px the console starts with its left list shut, and the stories end on that list.
+RECORD_VIEWPORT = {"width": 1040, "height": 650}
 SHOT_VIEWPORT = {"width": 1280, "height": 800}
-SETTLE_MS = 600  # a beat for the panel to settle after its wait target appears
+SETTLE_MS = 600  # a beat for the page to settle after its wait target appears
+HOLD_MS = 3_000  # the take ends on the answer, not on the click before it
+POLL_MS = 1_000
 WAIT_TIMEOUT_MS = 30_000
-ROOT_TESTID = "nv-root"  # the shell's root: present once the console has booted
-COMPOSER_TESTID = "nv-composer-input"  # the composer textarea; Enter submits it
+
+# Every test id and fixed label the two scripts look for, so one test can tell when the console stops having one.
+# {} is where the console's source puts something of its own.
+CONSOLE = {
+    "composer": "composer-input",
+    "answer": "assistant-turn",
+    "question": "gate-card",
+    "page": "document-preview",
+    "new": "New {}",
+    "backend": "Provider backend",
+    "documents": "Documents",
+    "more": "Load more",
+    "fire": "Fire {} now",
+    "expand": "Expand{} workspace {}",
+    "toasts": "fixed bottom-4 right-4",
+}
+_MAIN = "/studio/w/{wid}/s/{main}"
+# A toast is never part of a story, so every page hides the toast stack.
+_TOAST_CSS = f'div[aria-live="polite"].{".".join(CONSOLE["toasts"].split())} {{ display: none !important }}'
+_HIDE_TOASTS = (
+    "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style');"
+    f" s.textContent = {json.dumps(_TOAST_CSS)}; document.head.append(s); }});"
+)
+
+
+def _by_test_id(test_id: str) -> str:
+    return f'[data-testid="{test_id}"]'
 
 
 @dataclass(frozen=True)
 class Shot:
-    """One docs screenshot.
+    """One README picture, written as <name>.webp.
 
-    name is the output base (the shot lands as <name>-light.webp and
-    <name>-dark.webp); path is the console URL fragment; wait_for is the
-    data-testid that must be visible before the shot; clip is a data-testid
-    to crop to (None for the full viewport). path and wait_for may name
-    {wid} (the default workspace) and {main} (its main session).
+    clicks are (role, name) pairs, run in order before wait_for, for views the console gives no address.
     """
 
     name: str
     path: str
     wait_for: str
-    clip: str | None
+    clicks: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
 class Step:
-    """One driven console action of a story recording.
+    """One driven action of a story recording.
 
-    kind names the action; text is the ask_primer prompt, or a substring a wait must find in its element's text; texts
-    is a set of labels a wait accepts; selector is a data-testid or, for goto, the console URL fragment to open;
-    timeout_s bounds waits and clicks (0 takes the default). A selector may name {wid}, {main}, {fired_session},
-    {fired_ws}, {newest_trigger} and {match_trigger}, read per step from the signed-in console. {fired_session} is the
-    session the story's fire_now step started, read from the fire_now response's artefact_id; the newest session row is
-    not authoritative, because the agent may have run a newer unrelated session during setup.
+    ask_primer sends text and waits until every session rests with the story's trigger made; goto opens the address in
+    selector; fire_now fires that trigger; wait waits for the session in selector to rest; show waits for that test
+    id; expand opens that workspace in the left list.
     """
 
-    kind: Literal["ask_primer", "wait", "click", "fire_now", "open_result", "goto"]
+    kind: Literal["ask_primer", "goto", "fire_now", "wait", "show", "expand"]
     text: str = ""
-    texts: tuple[str, ...] = ()
     selector: str = ""
     timeout_s: int = 0
 
@@ -72,11 +88,8 @@ class Step:
 class Story:
     """A recording: a named sequence of console steps.
 
-    trigger_match names the trigger the story fires. The agent may build
-    more than one (a daily digest and a */30 watch), and the newest is
-    not necessarily the one the story wants, so the runner fires the
-    newest trigger whose slug or name holds the match, and fails naming
-    the slugs seen when none matches.
+    The agent may build a second trigger (a watch) that is newer than the wanted one, so the story
+    fires the newest trigger whose slug or name holds trigger_match.
     """
 
     name: str
@@ -84,25 +97,16 @@ class Story:
     trigger_match: str = ""
 
 
-# The console views the docs show. The models pillar shot opens the Agent
-# runtimes class of the providers overlay (the all-classes view is not used
-# because it shows local paths), and the people pillar shot expects a pending
-# ask_user (a parked question) to be meaningful.
-def _shot(name: str, path: str, wait_for: str = ROOT_TESTID) -> Shot:
-    return Shot(name=name, path=path, wait_for=wait_for, clip=None)
-
-
+# pillar-people is last and needs an open question; take it alone with --only.
 SHOTS: list[Shot] = [
-    _shot("console-home", "#/w/{wid}"),
-    _shot("pillar-outlives-chat", "#/w/{wid}?doc=session:{main}", "nv-session-doc:{main}"),
-    _shot("pillar-any-model", "#/w/{wid}?overlay=providers:agent_runtime"),
-    _shot("pillar-knowledge", "#/w/{wid}?overlay=collections"),
-    _shot("pillar-people", "#/w/{wid}?doc=session:{main}", COMPOSER_TESTID),
-    _shot("guide-triggers", "#/w/{wid}?overlay=triggers", "triggers-table"),
-    _shot("guide-graphs", "#/w/{wid}?overlay=graphs"),
-    _shot("guide-workspaces", "#/w/{wid}?overlay=workspaces"),
-    _shot("guide-channels", "#/w/{wid}?overlay=channels"),
-    _shot("guide-toolsets", "#/w/{wid}?overlay=toolsets"),
+    Shot("pillar-sessions", _MAIN, _by_test_id(CONSOLE["answer"])),
+    # The open list is the picture: the kinds of model the console can talk to.
+    Shot("pillar-models", "/platform/providers", "role=option",
+         (("button", CONSOLE["new"].format("llm")), ("combobox", CONSOLE["backend"]))),
+    # The last click brings the page back to its top, where the reader is.
+    Shot("pillar-knowledge", "/platform/collections/system", _by_test_id(CONSOLE["page"]),
+         (("button", "the-core-kit"), ("tab", CONSOLE["documents"]))),
+    Shot("pillar-people", _MAIN, _by_test_id(CONSOLE["question"])),
 ]
 
 
@@ -112,6 +116,7 @@ def ffmpeg_commands(webm: Path, out_dir: Path, name: str) -> list[list[str]]:
     The MP4 (H.264, yuv420p, faststart) and WebM (VP9) are the site's
     <video> sources, the 800 px two-pass-palette GIF the README's, and the
     one-frame WebP the video's poster; every encode drops the audio track.
+    Ten pictures a second without dithering keep the GIF a third smaller.
     """
     out = Path(out_dir)
     return [
@@ -120,72 +125,67 @@ def ffmpeg_commands(webm: Path, out_dir: Path, name: str) -> list[list[str]]:
         ["ffmpeg", "-y", "-i", str(webm), "-an", "-c:v", "libvpx-vp9", "-crf", "32",
          "-b:v", "0", "-pix_fmt", "yuv420p", str(out / f"{name}.webm")],
         ["ffmpeg", "-y", "-i", str(webm),
-         "-vf", "scale=800:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];"
-                "[s1][p]paletteuse", str(out / f"{name}.gif")],
+         "-vf", "fps=10,scale=800:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];"
+                "[s1][p]paletteuse=dither=none:diff_mode=rectangle", str(out / f"{name}.gif")],
         ["ffmpeg", "-y", "-i", str(webm), "-frames:v", "1", "-q:v", "70",
          str(out / f"{name}-poster.webp")],
     ]
 
 
+async def _api(page: Page, path: str, method: str = "GET") -> dict:
+    """The server's JSON answer to `path`, asked from the signed-in page."""
+    got = await page.evaluate(
+        "async ([path, method]) => { const r = await fetch(path, { method });"
+        " return { status: r.status, body: await r.json() }; }", [path, method])
+    if got["status"] >= 400:
+        raise RuntimeError(f"{method} {path} answered {got['status']}: {got['body']}")
+    return got["body"]
+
+
 async def _refs(page: Page) -> dict[str, str]:
-    """The default workspace and its main session, read in the signed-in page.
+    """The default workspace and its main session, which is ENSURED so a re-run never adds one."""
+    wid = (await _api(page, "/v1/auth/status"))["default_workspace_id"]
+    main = await _api(page, f"/v1/workspaces/{wid}/main_session", "POST")
+    return {"wid": wid, "main": main["id"]}
 
-    The main session is ENSURED (an existing one is returned, not a new one
-    created), so a re-run never adds a session.
+
+async def _fail_on_question(page: Page, row: dict) -> None:
+    pending = await _api(page, f"/v1/yields/pending?workspace_id={row['workspace_id']}&limit=500")
+    for item in pending["items"]:
+        if item["session_id"] == row["id"] and item["kind"] in ("ask", "approval"):
+            asked = item.get("prompt") or (item.get("approval") or {}).get("tool_name")
+            raise RuntimeError(f"session {row['id']} is waiting on you: {asked}")
+
+
+async def _wait_for_rest(page: Page, sid: str, before: dict, timeout_ms: float) -> None:
+    """Poll the session's row until a turn after `before` has ended, or the session has ({} for a new run).
+
+    The screen is not read: right after an ask it still shows the state from before it.
     """
-    return await page.evaluate(
-        """
-        async () => {
-            const status = await fetch('/v1/auth/status').then((r) => r.json());
-            const main = await fetch(
-                '/v1/workspaces/' + status.default_workspace_id + '/main_session',
-                { method: 'POST' });
-            return { wid: status.default_workspace_id, main: (await main.json()).id };
-        }
-        """
-    )
-
-
-async def _boot(page: Page, base: str) -> None:
-    await page.goto(base, wait_until="domcontentloaded")
-    await page.wait_for_selector(f'[data-testid="{ROOT_TESTID}"]', timeout=WAIT_TIMEOUT_MS)
-
-
-def _timeout_ms(step: Step) -> int:
-    return step.timeout_s * 1000 if step.timeout_s else WAIT_TIMEOUT_MS
-
-
-def _wait_pattern(text: str, texts: tuple[str, ...]) -> re.Pattern:
-    """The wait's text pattern: one exact label, or any of the labels.
-
-    The run's settle step names a set (Ready or Ended), because an agent
-    run rests and a graph run ends, and either settles the story.
-    """
-    terms = texts or ((text,) if text else ())
-    return re.compile("|".join(re.escape(t) for t in terms))
-
-
-_STEP_PLACEHOLDERS = re.compile(r"\{(\w+)\}")
-
-
-def _ts_ms(row: str | None) -> int:
-    """A row's created_at as epoch milliseconds (0 when unset).
-
-    The page and the instance run on one machine, so created_at and
-    Date.now() share a clock.
-    """
-    if not row:
-        return 0
-    return int(datetime.fromisoformat(row).timestamp() * 1000)
+    deadline = time.monotonic() + timeout_ms / 1000
+    while True:
+        row = await _api(page, f"/v1/sessions/{sid}")
+        if row["parked_status"] == "parked":
+            await _fail_on_question(page, row)
+        error = row["last_turn_error"]
+        if error and error != before.get("last_turn_error"):
+            raise RuntimeError(f"a turn of session {sid} failed: {error['code']}")
+        if row["status"] == "ended" and before.get("status") != "ended":
+            if row["ended_reason"] not in (None, "completed"):
+                raise RuntimeError(f"session {sid} ended: {row['ended_reason']}")
+            return
+        turned = row["turn_no"] > before.get("turn_no", 0)
+        if turned and row["turn_status"] == "idle" and not row["parked_status"]:
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError(
+                f"session {sid} did not come to rest: status {row['status']}, "
+                f"turn {row['turn_status']}, parked {row['parked_status']}")
+        await page.wait_for_timeout(POLL_MS)
 
 
 def _match_trigger(triggers: list[dict], match: str) -> dict | None:
-    """The newest trigger whose slug or name holds `match`, case-insensitively.
-
-    The story names the trigger it wants fired, and the agent may also
-    build a second one (a watch), whose row is not necessarily the
-    newest.
-    """
+    """The newest trigger whose slug or name holds `match`, case-insensitively."""
     if not match:
         return None
     hits = [t for t in triggers
@@ -199,11 +199,7 @@ def _match_trigger(triggers: list[dict], match: str) -> dict | None:
 def _fired_session(body: dict) -> str:
     """The session a fire_now response started, or "" when it named none.
 
-    The response is {skipped, fire_id, results}; each result is a
-    dispatcher envelope whose artefact_id names the session the fresh-
-    session dispatch created (primer/trigger/subscribers). The newest
-    session row is not authoritative (the agent may have run a newer
-    unrelated session during setup), so the fire's own result wins.
+    The newest session row is not the answer: the agent may have run an unrelated one during setup.
     """
     for env in body.get("results") or []:
         if env.get("ok") and not env.get("skipped") and env.get("artefact_id"):
@@ -211,171 +207,110 @@ def _fired_session(body: dict) -> str:
     return ""
 
 
-async def _step_refs(page: Page, start_ms: int, match: str = "",
-                     carried: dict[str, str] | None = None) -> dict[str, str]:
-    """Per-step refs: the shot refs plus the run's session and trigger.
-
-    {fired_session} is the session the story's fire_now step started (the
-    fire_now response's artefact_id, carried across steps); {fired_ws} is
-    the workspace that session's row lives in (person-scoped list, no
-    workspace filter, because the agent may keep the run in a workspace of
-    its own). {newest_trigger} is the newest scheduled trigger created
-    after the story started, else the newest scheduled trigger.
-    {match_trigger} is the newest trigger whose slug or name holds the
-    story's trigger_match. trigger_slugs lists the rows the step's error
-    names when a placeholder cannot be resolved.
-    """
-    data = await page.evaluate(
-        """
-        async () => {
-            const status = await fetch('/v1/auth/status').then((r) => r.json());
-            const main = (await (await fetch(
-                '/v1/workspaces/' + status.default_workspace_id +
-                '/main_session', { method: 'POST' })).json()).id;
-            const sessions = (await (await fetch(
-                '/v1/sessions?limit=50')).json()).items;
-            const triggers = (await (await fetch('/v1/triggers')).json()).items;
-            return {
-                wid: status.default_workspace_id,
-                main: main,
-                sessions: sessions,
-                triggers: triggers,
-            };
-        }
-        """
-    )
-    sessions = data.get("sessions") or []
-    triggers = data.get("triggers") or []
-    fired = (carried or {}).get("fired_session", "")
-    fired_row = next((s for s in sessions if s.get("id") == fired), {})
-    scheduled = sorted((t for t in triggers
-                        if (t.get("config") or {}).get("kind") == "scheduled"),
-                       key=lambda t: t.get("created_at") or "", reverse=True)
-    fresh_sched = [t for t in scheduled
-                   if _ts_ms(t.get("created_at")) > start_ms]
-    newest_trigger = (fresh_sched or scheduled)[:1]
-    matched = _match_trigger(triggers, match)
-    seen = sorted(triggers, key=lambda t: t.get("created_at") or "",
-                  reverse=True)
-    return {
-        "wid": data["wid"],
-        "main": data["main"],
-        "fired_session": fired,
-        "fired_ws": fired_row.get("workspace_id", ""),
-        "newest_trigger": newest_trigger[0]["id"] if newest_trigger else "",
-        "match_trigger": matched["id"] if matched else "",
-        "trigger_slugs": ", ".join(
-            t.get("slug") or t.get("id") or "?" for t in seen) or "none",
-    }
+def _named(rows: list[dict], row_id: str) -> tuple[str, int]:
+    """A row's shown name, and which button of that name is its own: the console lists rows in the server's order."""
+    shown = {row["id"]: row.get("name") or row["id"] for row in rows}
+    twins = [key for key, name in shown.items() if name == shown[row_id]]
+    return shown[row_id], twins.index(row_id)
 
 
-async def _refs_for(page: Page, step: Step, start_ms: int,
-                    match: str = "",
-                    carried: dict[str, str] | None = None) -> dict[str, str]:
-    """The step's refs, re-read until every placeholder it uses is filled.
+async def _setup_done(page: Page, match: str) -> bool:
+    """The matching trigger exists and no session is in a turn: a run still going makes the trigger skip a fire."""
+    triggers = (await _api(page, "/v1/triggers"))["items"]
+    sessions = (await _api(page, "/v1/sessions?limit=200"))["items"]
+    return _match_trigger(triggers, match) is not None and all(s["turn_status"] == "idle" for s in sessions)
 
-    The fired run's row lands in the session list a moment after the fire,
-    so a step that names its workspace waits out the claim (bounded by the
-    step's timeout) instead of resolving it before the row exists. A
-    placeholder that is still empty at the deadline fails the step with the
-    step and the triggers seen named.
-    """
-    needed = _STEP_PLACEHOLDERS.findall(step.selector)
-    deadline = time.monotonic() + _timeout_ms(step) / 1000
-    while True:
-        refs = await _step_refs(page, start_ms, match, carried)
-        missing = [n for n in needed if not refs.get(n)]
-        if not missing:
-            return refs
-        if time.monotonic() >= deadline:
-            names = ", ".join("{" + n + "}" for n in missing)
-            raise RuntimeError(
-                f"the {step.kind} step could not resolve {names}; triggers "
-                f"seen {refs.get('trigger_slugs') or 'none'}")
-        await page.wait_for_timeout(2_000)
+
+async def _fire(page: Page, match: str, timeout_ms: float) -> dict[str, str]:
+    """Click the matching trigger's fire button; returns the started session and its workspace."""
+    triggers = (await _api(page, "/v1/triggers"))["items"]
+    hit = _match_trigger(triggers, match)
+    if hit is None:
+        seen = ", ".join(t.get("slug") or t["id"] for t in triggers) or "none"
+        raise RuntimeError(f"no trigger matches {match!r}; triggers seen {seen}")
+    name, index = _named(triggers, hit["id"])
+    button = page.get_by_role("button", name=CONSOLE["fire"].format(name), exact=True).nth(index)
+    async with page.expect_response(
+            lambda r: r.request.method == "POST" and r.url.endswith("/fire_now"), timeout=timeout_ms) as info:
+        await button.click(timeout=timeout_ms)
+    body = await (await info.value).json()
+    sid = _fired_session(body)
+    if not sid:
+        raise RuntimeError(f"the fire_now response named no started session: {body}")
+    row = await _api(page, f"/v1/sessions/{sid}")
+    return {"fired_session": sid, "fired_ws": row["workspace_id"]}
 
 
 async def _run_step(page: Page, step: Step, refs: dict[str, str], base: str,
-                    carried: dict[str, str] | None = None) -> None:
-    if step.kind == "goto":
-        await page.goto(base + step.selector.format(**refs),
-                        wait_until="domcontentloaded")
-    elif step.kind == "ask_primer":
-        composer = page.get_by_test_id(COMPOSER_TESTID)
+                    trigger_match: str = "") -> dict[str, str]:
+    """Run one step; returns the refs it adds."""
+    target = step.selector.format(**refs)
+    timeout_ms = step.timeout_s * 1000 or WAIT_TIMEOUT_MS
+    if step.kind == "ask_primer":
+        before = await _api(page, f"/v1/sessions/{refs['main']}")
+        composer = page.get_by_test_id(CONSOLE["composer"])
         await composer.fill(step.text)
         await composer.press("Enter")
-    elif step.kind == "wait":
-        if step.selector:
-            loc = page.get_by_test_id(step.selector.format(**refs)).first
-            if step.text or step.texts:
-                # The element is already on screen and only its label
-                # changes (the session state chip), so wait for the
-                # wanted wording instead of the appearance.
-                await expect(loc).to_have_text(
-                    _wait_pattern(step.text, step.texts),
-                    timeout=_timeout_ms(step))
-            else:
-                await loc.wait_for(state="visible", timeout=_timeout_ms(step))
-        elif step.timeout_s:
-            await page.wait_for_timeout(step.timeout_s * 1000)
+        await _wait_for_rest(page, refs["main"], before, timeout_ms)
+        # The agent may end a turn on a test run of its own and go on when that run reports back.
+        deadline = time.monotonic() + timeout_ms / 1000
+        while not await _setup_done(page, trigger_match):
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"the setup did not rest with a trigger that matches {trigger_match!r}")
+            await page.wait_for_timeout(POLL_MS)
+            await _wait_for_rest(page, refs["main"], {}, timeout_ms)
+    elif step.kind == "goto":
+        await page.goto(base + target, wait_until="domcontentloaded")
     elif step.kind == "fire_now":
-        target = (page.get_by_test_id(step.selector.format(**refs)) if step.selector
-                  else page.locator('[data-testid^="trigger-row-fire-"]').first)
-        # The fire-now control POSTs /v1/triggers/{id}/fire_now: intercept
-        # the click's own response and read the session the fire started
-        # (the dispatcher's envelope names it in artefact_id), because the
-        # agent may have run a newer unrelated session during setup, so the
-        # newest session row is not authoritative.
-        async with page.expect_response(
-                lambda r: r.request.method == "POST"
-                and r.url.endswith("/fire_now"),
-                timeout=_timeout_ms(step)) as info:
-            await target.click(timeout=_timeout_ms(step))
-        body = await (await info.value).json()
-        sid = _fired_session(body)
-        if not sid:
-            raise RuntimeError(
-                f"the fire_now response named no started session: {body}")
-        if carried is not None:
-            carried["fired_session"] = sid
-    else:  # click and open_result: click the named element; the story adds a wait to settle it
-        if not step.selector:
-            # An empty selector would reach Playwright as a bare
-            # get_by_test_id('') and fail opaquely; name the step instead.
-            raise ValueError(f"the story's {step.kind} step has no selector: {step!r}")
-        await page.get_by_test_id(step.selector.format(**refs)).first.click(
-            timeout=_timeout_ms(step))
+        return await _fire(page, trigger_match, timeout_ms)
+    elif step.kind == "wait":
+        await _wait_for_rest(page, target, {}, timeout_ms)
+    elif step.kind == "show":
+        await page.get_by_test_id(target).first.wait_for(timeout=timeout_ms)
+    else:  # expand
+        name, index = _named((await _api(page, "/v1/workspaces?limit=100"))["items"], target)
+        toggle = page.get_by_role("button", name=CONSOLE["expand"].format("", name), exact=True)
+        await toggle.nth(index).click(timeout=timeout_ms)
+    return {}
+
+
+async def _click(page: Page, role: str, name: str) -> None:
+    """Click the first element of that role and name; a paged list is read on until it holds one."""
+    target = page.get_by_role(role, name=name).first
+    more = page.get_by_role("button", name=CONSOLE["more"], exact=True)
+    await target.or_(more).first.wait_for(timeout=WAIT_TIMEOUT_MS)
+    while not await target.count() and await more.count():
+        async with page.expect_response(lambda r: "after_path=" in r.url, timeout=WAIT_TIMEOUT_MS):
+            await more.click()
+        await page.wait_for_timeout(POLL_MS)  # the new rows render after the answer
+    await target.click(timeout=WAIT_TIMEOUT_MS)
 
 
 async def shoot(shots: list[Shot], server: str, out_dir: Path,
                 storage_state: Path | None = None) -> list[Path]:
-    """Shoot every shot in light and dark; returns the written WebP paths."""
+    """Take every shot, dark; returns the written WebP paths."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    base = server.rstrip("/")
+    base = server.rstrip("/") + "/console"
     written: list[Path] = []
     async with async_playwright() as p:
         browser = await p.chromium.launch()
-        context = await browser.new_context(viewport=SHOT_VIEWPORT,
+        context = await browser.new_context(viewport=SHOT_VIEWPORT, color_scheme="dark", timezone_id="UTC",
                                             storage_state=storage_state)
+        await context.add_init_script(_HIDE_TOASTS)
         page = await context.new_page()
         try:
-            await _boot(page, base)
+            await page.goto(base, wait_until="domcontentloaded")
             refs = await _refs(page)
             for shot in shots:
-                target = f'[data-testid="{shot.wait_for.format(**refs)}"]'
-                for dark in (False, True):
-                    await page.emulate_media(color_scheme="dark" if dark else "light")
-                    await page.goto(base + shot.path.format(**refs),
-                                    wait_until="domcontentloaded")
-                    await page.wait_for_selector(target, timeout=WAIT_TIMEOUT_MS)
-                    await page.wait_for_timeout(SETTLE_MS)
-                    clip = None
-                    if shot.clip is not None:
-                        clip = await page.get_by_test_id(shot.clip).first.bounding_box()
-                    path = out / f"{shot.name}-{'dark' if dark else 'light'}.webp"
-                    await page.screenshot(path=str(path), type="webp", clip=clip)
-                    written.append(path)
+                await page.goto(base + shot.path.format(**refs), wait_until="domcontentloaded")
+                for role, name in shot.clicks:
+                    await _click(page, role, name)
+                await page.wait_for_selector(shot.wait_for, timeout=WAIT_TIMEOUT_MS)
+                await page.wait_for_timeout(SETTLE_MS)
+                path = out / f"{shot.name}.webp"
+                await page.screenshot(path=str(path), type="webp")
+                written.append(path)
         finally:
             await browser.close()
     return written
@@ -384,16 +319,13 @@ async def shoot(shots: list[Shot], server: str, out_dir: Path,
 async def record(story: Story, server: str, out_dir: Path,
                  storage_state: Path | None = None,
                  color_scheme: Literal["dark", "light"] = "dark") -> Path:
-    """Drive the story in a recording context; returns the saved WebM path.
+    """Drive the story in the default workspace's main session; returns the saved WebM path.
 
-    The story runs in the default workspace's main session. The fire_now step reads the started session from the fire's
-    own response, so the story opens the run the fire started, not merely the newest session. The context's color scheme
-    defaults to dark, because the docs site defaults to dark. A step that fails still saves the take and the error names
-    the failing step, because a failed run is the footage most worth inspecting.
+    A step that fails still saves the take, because a failed run is the footage most worth inspecting.
     """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    base = server.rstrip("/")
+    base = server.rstrip("/") + "/console"
     video_dir = out / f".{story.name}-video"
     video_dir.mkdir(exist_ok=True)
     dest: Path | None = None
@@ -401,38 +333,27 @@ async def record(story: Story, server: str, out_dir: Path,
         browser = await p.chromium.launch()
         context = await browser.new_context(
             viewport=RECORD_VIEWPORT, record_video_dir=str(video_dir),
-            record_video_size=RECORD_VIEWPORT, color_scheme=color_scheme,
+            record_video_size=RECORD_VIEWPORT, color_scheme=color_scheme, timezone_id="UTC",
             storage_state=storage_state)
+        await context.add_init_script(_HIDE_TOASTS)
         page = await context.new_page()
         try:
-            await _boot(page, base)
+            await page.goto(base, wait_until="domcontentloaded")
             refs = await _refs(page)
-            await page.goto(base + "#/w/{wid}?doc=session:{main}".format(**refs),
-                            wait_until="domcontentloaded")
-            await page.wait_for_selector(
-                f'[data-testid="{COMPOSER_TESTID}"]', timeout=WAIT_TIMEOUT_MS)
-            start_ms = await page.evaluate("Date.now()")
-            carried: dict[str, str] = {}
+            await page.goto(base + _MAIN.format(**refs), wait_until="domcontentloaded")
+            await page.wait_for_selector(_by_test_id(CONSOLE["composer"]), timeout=WAIT_TIMEOUT_MS)
             for number, step in enumerate(story.steps, 1):
                 try:
-                    await _run_step(
-                        page, step,
-                        await _refs_for(page, step, start_ms,
-                                        story.trigger_match, carried),
-                        base, carried)
+                    refs = {**refs, **await _run_step(page, step, refs, base, story.trigger_match)}
                 except Exception as err:
-                    # Name the failing step; the finally below still
-                    # moves the video out of the hidden folder.
                     raise RuntimeError(
-                        f"story {story.name} failed at step {number} "
-                        f"({step.kind}): {err}") from err
+                        f"story {story.name} failed at step {number} ({step.kind}): {err}") from err
+            await page.wait_for_timeout(HOLD_MS)
         finally:
             await context.close()  # closing the context saves the video
             await browser.close()
             videos = sorted(video_dir.glob("*.webm"))
             if videos:
-                # Save the take on a step failure too, so the footage
-                # shows the failure (the error still propagates).
                 dest = out / f"{story.name}.webm"
                 shutil.move(str(videos[0]), dest)
                 shutil.rmtree(video_dir)
@@ -463,9 +384,8 @@ def speed_up_commands(webm: Path, out: Path, label: Path, factor: float) -> list
 def _label_png(label: str, path: Path) -> None:
     """Render `label` as a PNG with a dark backing box, for the overlay.
 
-    The hero shows the clip at roughly half of the 960 px recording
-    width, so the type must read at half width, and 28 px type on a
-    960 px frame is about 16 px there.
+    The hero shows the clip at roughly half of the recording width, so
+    the type must still read at half size.
     """
     from PIL import Image, ImageDraw, ImageFont
 
@@ -519,7 +439,7 @@ def shots_cmd(server: str = typer.Option(..., "--server"),
                                                 help="Playwright storage_state of a signed-in browser"),
               only: str | None = typer.Option(None, "--only",
                                               help="shoot only this SHOTS entry (by name)")) -> None:
-    """Capture the SHOTS list, light and dark, from the live console."""
+    """Capture the README's pictures, dark, from the live console."""
     selected = SHOTS if only is None else [s for s in SHOTS if s.name == only]
     if not selected:
         raise typer.BadParameter(
