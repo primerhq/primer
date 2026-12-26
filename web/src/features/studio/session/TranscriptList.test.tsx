@@ -3,7 +3,13 @@
 // on that same identity, and answering one card never hands the next card
 // the state of the row that was answered.
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TranscriptList, gateIdentity, rowKey } from "./TranscriptList";
 import type { GateInfo } from "./GateCard";
@@ -191,5 +197,31 @@ describe("TranscriptList row identity (the state-bleed fix)", () => {
     expect(within(remaining).queryByTestId("approve-button")).not.toBeNull();
     expect(screen.queryByTestId("gate-resolved")).toBeNull();
     expect(screen.queryByText("Approved")).toBeNull();
+  });
+});
+
+describe("TranscriptList auto-follow", () => {
+  it("stops when the reader scrolls up, not when the content grows", () => {
+    const { wid, sid } = freshIds();
+    renderList(wid, sid, []);
+    const list = screen.getByTestId("transcript-scroll");
+    const scroll = (scrollHeight: number, scrollTop: number) => {
+      for (const [key, value] of Object.entries({
+        clientHeight: 400,
+        scrollHeight,
+        scrollTop,
+      }))
+        Object.defineProperty(list, key, {
+          value,
+          configurable: true,
+          writable: true,
+        });
+      fireEvent.scroll(list);
+      return screen.queryByRole("button", { name: "Jump to latest" });
+    };
+    expect(scroll(1000, 600)).toBeNull();
+    expect(scroll(1170, 600)).toBeNull();
+    expect(scroll(1170, 500)).not.toBeNull();
+    expect(scroll(1170, 770)).toBeNull();
   });
 });

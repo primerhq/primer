@@ -164,13 +164,18 @@ export function TranscriptList({
     if (el != null) el.scrollTop = el.scrollHeight;
   }, []);
 
-  // Passive scroll listener: pause auto-follow when the user scrolls away.
+  // Passive scroll listener: pause auto-follow when the user scrolls away. A
+  // scroll event on a content height not seen before is the list measuring its
+  // rows (or a new row), not the reader: the observer below re-pins it.
   useEffect(() => {
     const el = parentRef.current;
     if (el == null) return undefined;
+    let height = 0;
     const onScroll = (): void => {
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-      setFollow(distance <= FOLLOW_THRESHOLD_PX);
+      if (distance <= FOLLOW_THRESHOLD_PX) setFollow(true);
+      else if (el.scrollHeight === height) setFollow(false);
+      height = el.scrollHeight;
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     return () => el.removeEventListener("scroll", onScroll);
