@@ -14,9 +14,9 @@ ROOTS = ("primer", "runtime/primer_runtime")
 LONG_FUNCTION = 200
 LONG_FILE = 800
 LIMITS = {
-    "comment lines that name a ticket, review, plan step or pull request": 1934,
-    f"functions over {LONG_FUNCTION} lines": 59,
-    f"files over {LONG_FILE} lines": 83,
+    "comment lines that name a ticket, review, plan step or pull request": 7,
+    f"functions over {LONG_FUNCTION} lines": 42,
+    f"files over {LONG_FILE} lines": 63,
 }
 
 HISTORY = re.compile(

@@ -339,10 +339,6 @@ DRIFT_GUARDS = (
 """The code-defined sets a page must name in full, checked at test time against the live code:
 a new field, kind or state lands in the code and fails the page test until the page names it."""
 
-STRICT = True
-"""While False, a test that needs a page that is not written yet skips. Task 23 sets it True,
-Every required spec page is present; link checks have no planned-path allowance."""
-
 
 def call_name(call: dict) -> str:
     """The bare tool name a ``call_tool`` envelope runs (its ``tool`` scoped id after the last ``__``)."""
