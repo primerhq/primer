@@ -45,11 +45,6 @@ _DIRECT_KEYS = {"name", "arguments"}
 def _pages(*kinds): return {p: v for p, v in repo_wiki().pages.items() if v.kind in kinds}
 
 
-def _fenced_blocks(body: str) -> list[tuple[str, str]]:
-    """(info string, content) for every fenced block of ``body``."""
-    return [(match.group(2).strip(), match.group(3)) for match in _FENCED_RE.finditer(body)]
-
-
 def _json_objects(block: str) -> list[dict[str, Any]]:
     """Every object of the block's parsed JSON, nested ones included."""
     try:

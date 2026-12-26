@@ -18,7 +18,7 @@
 # executing anything (used by the regression test to assert the -v behaviour).
 #
 # The KILL sequence below is best-effort (whichever pid we have, SIGTERM
-# then SIGKILL) - but exiting 0 is NOT unconditional any more (01a08b6f).
+# then SIGKILL) - but exiting 0 is NOT unconditional.
 # Step 2 verifies teardown actually worked by checking the one property
 # that matters - is anything still listening on $PORT - rather than by
 # re-checking the same pid the kill sequence already used. A caller that
@@ -109,7 +109,7 @@ fi
 
 # ---- 1. Stop the primer server (best-effort KILL) ---------------------------
 #
-# 01a08b6f: the pid in PID_FILE is bringup.sh's own `$!` after backgrounding
+# The pid in PID_FILE is bringup.sh's own `$!` after backgrounding
 # `uv run primer api ...` — that pid is `uv run`'s OWN wrapper process, not
 # the `primer api` interpreter it launches. Verified empirically: `uv run`
 # FORKS a child for the real interpreter rather than exec-replacing itself
@@ -141,7 +141,7 @@ fi
 
 # ---- 2. Verify by PORT, not by pid ------------------------------------------
 #
-# 01a08b6f (the actual fix, not just a comment): whether step 1's kill
+# Whether step 1's kill
 # reached the real server or only its `uv run` wrapper, the property we
 # actually care about is "is $PORT free" — checking that directly is robust
 # to any process-tree shape (this pid, a grandchild, a future `uv` version

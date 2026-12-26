@@ -146,22 +146,6 @@ async def seed_llm_provider(
     return r
 
 
-def seed_llm_provider_sync(base_url: str, body: dict[str, Any]):
-    """Sync counterpart of :func:`seed_llm_provider` for the ui_e2e suite."""
-    models = body.pop("models", None) or []
-    with httpx.Client(base_url=base_url, timeout=30.0) as c:
-        r = c.post("/v1/llm_providers", json=body)
-        if r.status_code not in (200, 201):
-            return r
-        pid = body.get("id") or r.json().get("id")
-        for m in models:
-            seed_profile_with(
-                c, pid, m["name"],
-                context_length=m.get("context_length", DEFAULT_CONTEXT_LENGTH),
-            )
-    return r
-
-
 def seed_llm_provider_with(c: Any, body: dict[str, Any]):
     """:func:`seed_llm_provider` through an already-open sync client.
 
@@ -179,20 +163,3 @@ def seed_llm_provider_with(c: Any, body: dict[str, Any]):
             context_length=m.get("context_length", DEFAULT_CONTEXT_LENGTH),
         )
     return r
-
-
-def profile_manifests(provider_id: str, models: list[dict[str, Any]]):
-    """``(name, kind, spec)`` triples for one profile per declared model.
-
-    The cookbook tests declare a provider's models inline the way
-    they always did; this turns that declaration into the manifests they
-    now need, so each test keeps saying what it serves in one place.
-    """
-    out = []
-    for m in models:
-        body = profile_body(
-            provider_id, m["name"],
-            context_length=m.get("context_length", DEFAULT_CONTEXT_LENGTH),
-        )
-        out.append((body["id"].replace(":", "-"), "model_profile", body))
-    return out

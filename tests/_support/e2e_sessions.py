@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import json
 from collections.abc import AsyncIterator
@@ -11,22 +10,6 @@ from contextlib import asynccontextmanager
 import httpx
 
 from tests._support.default_workspace import default_workspace_id
-
-
-async def poll_session(
-    client: httpx.AsyncClient, session_id: str, *, timeout_s: float, until
-) -> dict:
-    """Poll the session row until ``until(row)`` is true; the last row on timeout."""
-    iters = max(1, int(timeout_s / 0.5))
-    last: dict = {}
-    for _ in range(iters):
-        r = await client.get(f"/v1/sessions/{session_id}")
-        if r.status_code == 200:
-            last = r.json()
-            if until(last):
-                return last
-        await asyncio.sleep(0.5)
-    return last
 
 
 async def start_session(

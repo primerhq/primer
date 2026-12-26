@@ -7,7 +7,7 @@ from pathlib import Path
 
 import httpx
 
-from tests._support.model_profiles import profile_id_for, seed_llm_provider
+from tests._support.model_profiles import profile_id_for
 from tests._support.testconfig import load_config
 
 
@@ -61,18 +61,6 @@ def local_workspace_provider_body(entity_id: str, root: Path) -> dict:
         "provider": "local",
         "config": {"kind": "local", "root_path": str(root)},
     }
-
-
-async def seed_ollama_provider(client: httpx.AsyncClient, pid: str) -> None:
-    r = await seed_llm_provider(client, {
-            "id": pid,
-            "provider": "ollama",
-            "config": {"url": "http://127.0.0.1:9999"},
-            "models": [{"name": "fake-model", "context_length": 4096}],
-            "limits": {"max_concurrency": 1},
-        },
-    )
-    assert r.status_code == 201, f"seed LLM failed: {r.text}"
 
 
 async def seed_workspace(

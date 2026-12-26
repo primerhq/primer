@@ -78,17 +78,17 @@ SHAPES = [
         [2], [[1, 2]],
     ),
     (
-        "a graph run with two failing nodes is ONE window: the node errors are inside it, the release marker is its only end (01a11f35)",
+        "a graph run with two failing nodes is ONE window: the node errors are inside it, the release marker is its only end",
         [_user(1), _stream_error(2, "node a failed", "a"), _stream_error(3, "node b failed", "b"), _marker(4)],
         [4], [[1, 2, 3, 4]],
     ),
     (
-        "the same words from two named nodes are both inside the window, and dispatch's failure exit ends it (01a11f35)",
+        "the same words from two named nodes are both inside the window, and dispatch's failure exit ends it",
         [_user(1), _stream_error(2, node_id="a"), _stream_error(3, node_id="b"), _dispatch_error(4)],
         [4], [[1, 2, 3, 4]],
     ),
     (
-        "a node's error is inside the window; dispatch's failure exit, which names no node, is the end of the turn (01a11f35)",
+        "a node's error is inside the window; dispatch's failure exit, which names no node, is the end of the turn",
         [_user(1), _stream_error(2, node_id="a"), _dispatch_error(3)],
         [3], [[1, 2, 3]],
     ),
@@ -128,7 +128,7 @@ SHAPES = [
         [2, 7], [[1, 2, 3, 4], [5, 6, 7]],
     ),
     (
-        "a log written before 01a11f35-ad20 holds the stream's message raw while dispatch's copy is the problem detail: it is still the same failure",
+        "an older log holds the stream's message raw while dispatch's copy is the problem detail: it is still the same failure",
         [_user(1), _stream_error(2, URL_MESSAGE), _dispatch_error(3, redact_url_secrets(URL_MESSAGE)), _marker(4)],
         [2], [[1, 2, 3, 4]],
     ),

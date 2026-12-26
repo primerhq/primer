@@ -199,22 +199,6 @@ def unique_suffix() -> str:
     return uuid.uuid4().hex[:12]
 
 
-@pytest.fixture
-def delegation_session(base_url: str, tmp_path: Path, unique_suffix: str) -> Iterator:
-    """An agent session for a journey that writes its own transcript (``_session_seed.py``), deleted afterwards.
-
-    A row that cannot be deleted fails the teardown, so leftovers on a shared install are not silent.
-    """
-    from tests.ui_e2e._session_seed import delete_seeded, seed_session
-
-    rows = seed_session(base_url, tmp_path, unique_suffix, description="delegation nesting probe")
-    try:
-        yield rows
-    finally:
-        left = delete_seeded(base_url, rows)
-        assert not left, f"seeded rows that could not be deleted: {left}"
-
-
 _ARTIFACTS_ROOT = Path(__file__).parent / ".state" / "artifacts"
 
 
@@ -337,18 +321,6 @@ def page(
     request.node._primer_failed_requests = failed_requests
     request.node._primer_artifacts = artifact_dir
     return page
-
-
-@pytest.fixture
-def drained_routes(page: "Page") -> Iterator[list]:
-    """Opt in when page callbacks call ``route.fetch`` or defer a response; it runs before the context closes.
-
-    Append deferred routes to the yielded list and remove them when answered.
-    """
-    from tests.ui_e2e._route_lifecycle import draining_page_routes
-
-    with draining_page_routes(page) as pending:
-        yield pending
 
 
 def assert_no_console_errors(

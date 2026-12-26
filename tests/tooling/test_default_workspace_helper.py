@@ -116,20 +116,6 @@ def test_the_sync_helper_reads_the_flagged_row_and_caches_it(monkeypatch):
     assert str(seen[0].url).startswith("http://127.0.0.1:8765/v1/workspaces?")
 
 
-def test_default_wid_strips_the_console_suffix(monkeypatch):
-    """The ui_e2e helper takes the console URL a journey has and asks the server root."""
-    pytest.importorskip("playwright.sync_api")
-    from tests.ui_e2e import _shell_helpers
-
-    asked: list[str] = []
-    monkeypatch.setattr(_shell_helpers, "default_workspace_id_sync", lambda base_url: asked.append(base_url) or "prime")
-
-    assert _shell_helpers.default_wid("http://127.0.0.1:8765/console/") == "prime"
-    assert _shell_helpers.default_wid("http://127.0.0.1:8765/console") == "prime"
-    assert _shell_helpers.default_wid("http://127.0.0.1:8765/") == "prime"
-    assert asked == ["http://127.0.0.1:8765"] * 3
-
-
 # ---- no journey names the legacy id -------------------------------------------------------------------------------------------------
 
 # A journey that opens a workspace by the literal "primer", reaches it by REST path, or deep-links it. An id such as "primer-2" is a different workspace,
@@ -152,7 +138,7 @@ def test_no_journey_names_the_legacy_id():
     ]
     assert offenders == [], (
         "these journeys name the default workspace 'primer'; a fresh install creates 'prime'. Read the id with "
-        "tests._support.default_workspace (default_workspace_id in e2e, default_wid in ui_e2e):\n  " + "\n  ".join(offenders)
+        "tests._support.default_workspace (default_workspace_id, or default_workspace_id_sync in ui_e2e):\n  " + "\n  ".join(offenders)
     )
 
 

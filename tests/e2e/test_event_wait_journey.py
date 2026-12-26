@@ -17,8 +17,6 @@ from tests._support.e2e_bodies import make_wait_agent as _make_agent
 from tests._support.e2e_sessions import start_session as _start_session
 from tests._support.yield_journeys import _wait_for_wait_shape
 
-_WAIT_NOTE = "This call returned without waiting"
-
 
 async def _wait_for(
     client: httpx.AsyncClient, session_id: str, needle: str, *, timeout_s: float = 120.0,

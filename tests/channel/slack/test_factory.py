@@ -167,8 +167,6 @@ async def test_route_channel_event_normalized_none(monkeypatch):
     router.route_event.assert_not_awaited()
 
 
-
-
 @pytest.mark.asyncio
 async def test_route_channel_event_match_dispatches(monkeypatch):
     router = SimpleNamespace(
@@ -280,12 +278,6 @@ async def test_action_reject_malformed_value_is_noop(monkeypatch):
     client.views_open.assert_not_awaited()
 
 
-
-
-
-
-
-
 # --------------------------------------------------------------------------- #
 # view: reject-modal submit
 # --------------------------------------------------------------------------- #
@@ -356,22 +348,6 @@ class _FakeExec:
         return SimpleNamespace(items=[{"agent_id": "a1", "label": "Agent 1"}])
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # --------------------------------------------------------------------------- #
 # event: message
 # --------------------------------------------------------------------------- #
@@ -433,10 +409,6 @@ async def test_event_message_session_reply(monkeypatch):
     adapter.handle_inbound_chat_message.assert_not_awaited()
 
 
-
-
-
-
 @pytest.mark.asyncio
 async def test_event_message_without_storage_is_noop(monkeypatch):
     adapter = _mock_adapter(sp=False)
@@ -444,35 +416,6 @@ async def test_event_message_without_storage_is_noop(monkeypatch):
     event = {"channel": "C123", "text": "hi", "user": "U", "ts": "1"}
     await app.events["message"](event, SimpleNamespace(), SimpleNamespace())
     adapter.handle_inbound_chat_message.assert_not_awaited()
-
-
-# --------------------------------------------------------------------------- #
-# view: agent-switch modal submit
-# --------------------------------------------------------------------------- #
-def _switch_view(chat="c1", agent="a1", meta="C123") -> dict:
-    return {
-        "private_metadata": meta,
-        "state": {"values": {
-            "chat_b": {"chat_s": {"selected_option": {"value": chat}}},
-            "agent_b": {"agent_s": {"selected_option": {"value": agent}}},
-        }},
-    }
-
-
-class _ExecSetAgent:
-    def __init__(self, *, storage_provider):
-        pass
-
-    async def set_agent(self, *, chat_id, agent_id, channel_id):
-        return SimpleNamespace(text=f"Switched to {agent_id}.")
-
-
-
-
-
-
-
-
 
 
 # --------------------------------------------------------------------------- #
@@ -889,4 +832,3 @@ async def test_view_reject_modal_with_no_adapter_to_relay_through_edits_nothing(
 
     client.chat_update.assert_not_awaited()
     client.chat_postEphemeral.assert_not_awaited()
-
