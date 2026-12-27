@@ -288,6 +288,27 @@ describe("an agent runtime", () => {
   });
 });
 
+it("shows no form while the saved provider is still answering", async () => {
+  let answer: (models: { models: Model[] }) => void = () => {};
+  vi.mocked(apiGet).mockImplementation(async (path: string) =>
+    path.endsWith("/discovered_models")
+      ? new Promise((resolve) => {
+          answer = resolve;
+        })
+      : { items: [] },
+  );
+  vi.mocked(apiPost).mockResolvedValue({});
+  renderWizard();
+  await saveTheProvider("http://llm.example/v1");
+  await screen.findByText("Asking the provider for its models.");
+  expect(screen.queryByPlaceholderText("model name")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Back" }),
+  ).not.toBeInTheDocument();
+  answer({ models: [] });
+  expect(await screen.findByPlaceholderText("model name")).toBeInTheDocument();
+});
+
 it("shows why a saved model server could not be asked, and picks no model", async () => {
   let probes = 0;
   vi.mocked(apiGet).mockImplementation(async (path: string) => {
@@ -319,5 +340,5 @@ it("shows why a saved model server could not be asked, and picks no model", asyn
   expect(
     await screen.findByText(/the server at that URL did not answer/),
   ).toBeInTheDocument();
-  expect(screen.getByPlaceholderText("model name")).toHaveValue("");
+  expect(await screen.findByPlaceholderText("model name")).toHaveValue("");
 });

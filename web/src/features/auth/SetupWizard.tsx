@@ -143,6 +143,9 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
   const [reasoning, setReasoning] = useState(MODEL_DEFAULT);
   const [savedProviderId, setSavedProviderId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Step 2 waits for the saved provider: its form would say that no models or
+  // window are reported, and Back could start a second question.
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<WizardError | null>(null);
 
   const program = RUNTIME_PROGRAM[type];
@@ -201,6 +204,7 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
 
   const readSaved = useCallback(
     async (providerId: string): Promise<void> => {
+      setAsking(true);
       const models = await askForModels(
         "Could not read that provider's models",
         () =>
@@ -209,6 +213,7 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
           ),
       );
       if (models) showModels(models);
+      setAsking(false);
     },
     [askForModels, showModels],
   );
@@ -460,6 +465,10 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
             </p>
           ) : null}
         </div>
+      ) : asking ? (
+        <p className="text-[13px] text-text-secondary">
+          Asking the provider for its models.
+        </p>
       ) : (
         <div className="flex flex-col gap-4">
           {discovered.length > 0 ? (
