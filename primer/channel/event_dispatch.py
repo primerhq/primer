@@ -97,11 +97,11 @@ async def _conversation_lock(key, locks: dict = _CONVERSATION_LOCKS):
             del locks[key]
 
 
-def _artefacts(result) -> list[tuple[str, str | None]]:
+def _artefacts(results: list[dict]) -> list[tuple[str, str | None]]:
     """``(session id, subscription id)`` of every session a fire started or fed, in the order the subscriptions ran."""
     return [
         (envelope["artefact_id"], envelope.get("subscription_id"))
-        for envelope in result.results
+        for envelope in results
         if envelope.get("ok") and not envelope.get("skipped") and envelope.get("artefact_id")
     ]
 
@@ -452,7 +452,6 @@ class ChannelEventRouter:
         """Fire the matched triggers and map the conversation to the first session they start or feed."""
         fire_ids: list[str] = []
         mapped_session_id: str | None = None
-        asked = False
 
         def binding_of(sub, *, maps_conversation: bool) -> dict | None:
             return outbound_binding(
@@ -464,11 +463,9 @@ class ChannelEventRouter:
                 subscription_id=getattr(sub, "id", None),
             )
 
-        def posts_answers(sub) -> bool:
-            """Whether the answers of the session ``sub`` is about to start are posted; the first one asked about has the conversation."""
-            nonlocal asked
-            first = not asked and mapped_session_id is None and anchor is not None
-            asked = True
+        def posts_answers(results: list[dict], sub) -> bool:
+            """Whether the answers of the session ``sub`` is about to start are posted; ``results`` is the fire's so far."""
+            first = mapped_session_id is None and anchor is not None and not _artefacts(results)
             return _posts_answers(binding_of(sub, maps_conversation=first))
 
         fire_deps = self._fire_deps if channel_id is None else replace(self._fire_deps, posts_answers=posts_answers)
@@ -494,7 +491,7 @@ class ChannelEventRouter:
                 if channel_id is None:
                     continue
                 by_id = {sub.id: sub for sub in subscriptions.get(trigger.id, [])}
-                for created, sub_id in _artefacts(result):
+                for created, sub_id in _artefacts(result.results):
                     # A conversation maps to exactly ONE session: only the first one a fire starts or feeds binds the thread.
                     maps_conversation = mapped_session_id is None and anchor is not None
                     binding = binding_of(by_id.get(sub_id), maps_conversation=maps_conversation)

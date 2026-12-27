@@ -9,6 +9,7 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from functools import partial
 
 from jinja2.exceptions import SecurityError
 
@@ -384,7 +385,10 @@ async def _fire_trigger_once(
                     fire_id=fire_id,
                     # Keep shared caller dependencies untouched across concurrent
                     # fires and isolate a subscriber replacing its metadata field.
-                    deps=replace(deps, fire_metadata=fire_metadata),
+                    deps=replace(
+                        deps, fire_metadata=fire_metadata,
+                        posts_answers=deps.posts_answers and partial(deps.posts_answers, results),
+                    ),
                 )
                 results.append({"subscription_id": sub.id, **res.model_dump()})
             except Exception as exc:  # noqa: BLE001 - isolate per-sub failures

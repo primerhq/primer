@@ -492,6 +492,14 @@ _SPLIT = [TextDelta(index=0, text=t) for t in ("**New ", "answer:** the ", "bett
             "\n\nNothing remains.\nNew answer: not needed.",
         ),
         (
+            _answer_round("New answer: not needed, the previous one stands."), "the answer", ["the answer"], ["stop"],
+            "\n\nNew answer: not needed, the previous one stands.",
+        ),
+        (
+            _answer_round("New answer: None of the earlier numbers was right."), "None of the earlier numbers was right.",
+            ["the answer", "None of the earlier numbers was right."], ["stop", "stop"], "",
+        ),
+        (
             _answer_round("You asked for this:\n> New answer: the better answer"), "the answer", ["the answer"], ["stop"],
             "\n\nYou asked for this:\n> New answer: the better answer",
         ),
@@ -503,7 +511,8 @@ _SPLIT = [TextDelta(index=0, text=t) for t in ("**New ", "answer:** the ", "bett
     ],
     ids=[
         "it stands", "a remark", "an empty new answer", "no text", "a new answer", "a new answer, split",
-        "a remark, then a new answer", "the words inside a sentence", "no new answer needed", "the words in a quote",
+        "a remark, then a new answer", "the words inside a sentence", "no new answer needed", "the earlier one stands",
+        "a new answer that starts with none", "the words in a quote",
         "the words in a code block", "tools",
     ],
 )

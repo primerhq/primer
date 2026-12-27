@@ -65,8 +65,9 @@ class DispatchDeps:
     # fire_trigger supplies an isolated bundle per subscriber. Direct/legacy
     # dispatcher callers have no trusted classification, rather than False.
     fire_metadata: TriggerFireMetadata | None = None
-    # Set by the channel router only: whether the answers of the session this subscription starts are posted.
-    posts_answers: Callable[[Subscription], bool] | None = None
+    # Set by the channel router only: whether the answers of the session this subscription starts are posted. The router's
+    # takes the fire's results so far first; fire_trigger binds them, so a dispatcher passes the subscription alone.
+    posts_answers: Callable[..., bool] | None = None
 
     def require_fire_metadata(self, trigger_id: str) -> TriggerFireMetadata:
         if self.fire_metadata is None or self.fire_metadata.trigger_id != trigger_id:
