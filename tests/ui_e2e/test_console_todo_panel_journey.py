@@ -65,9 +65,11 @@ def test_the_lists_appear_while_the_agent_works(
         composer.fill("Write the two lists.")
         composer.press("Enter")
 
+        # After the answer the lists must be there at once: the panel's 30-second read alone would come too late.
+        expect(page.get_by_text("Both lists are written.").first).to_be_visible(timeout=60_000)
         for kind, item in (("workspace", shared), ("session", own)):
             card = page.get_by_test_id(f"todo-card:{kind}")
-            expect(card).to_be_visible(timeout=60_000)
+            expect(card).to_be_visible(timeout=10_000)
             fold = card.locator("button[aria-expanded]").first
             if fold.get_attribute("aria-expanded") == "false":  # a narrow panel starts folded
                 fold.click()
