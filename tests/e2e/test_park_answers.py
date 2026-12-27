@@ -55,7 +55,7 @@ async def test_a_park_says_what_it_waits_for_and_takes_one_answer(
     kind: str, client: httpx.AsyncClient, mock_llm, unique_suffix: str, tmp_path,
 ) -> None:
     registry, _ = mock_llm
-    session, restore = await _start_park(kind, client, mock_llm, unique_suffix, tmp_path)
+    session, restore = await _start_park(kind, client, mock_llm, unique_suffix, tmp_path, timeout_s=600)
     sid, wid = session.id, session.workspace_id
     base = f"/v1/sessions/{sid}"
     other = "approval" if kind == "ask_user" else "ask_user"

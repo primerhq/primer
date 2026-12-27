@@ -10,8 +10,10 @@ from pathlib import Path
 
 import httpx
 import pytest
+import pytest_asyncio
 
 from tests._support.mock_llm import Rule
+from tests._support.parks import gate_writes
 from tests._support.runs import (
     make_local_workspace,
     make_scripted_agent,
@@ -59,32 +61,12 @@ def _call_names(transcript: str) -> list[str]:
     return [(p.get("name") or p.get("tool_name") or "") for p in _tool_calls(transcript)]
 
 
-async def _make_required_policy(client: httpx.AsyncClient, *, policy_id: str) -> str:
-    """A required policy on the deploy tool; a leftover for the pair is cleared first, or a re-run 409s."""
-    existing = await client.get("/v1/tool_approval_policies", params={"limit": 200})
-    if existing.status_code == 200:
-        for it in existing.json().get("items", []):
-            if (
-                it.get("toolset_id") == "workspaces"
-                and it.get("tool_name") == "write_workspace_file"
-            ):
-                await client.delete(f"/v1/tool_approval_policies/{it['id']}")
-    r = await client.post(
-        "/v1/tool_approval_policies",
-        json={
-            "id": policy_id,
-            "toolset_id": "workspaces",
-            "tool_name": "write_workspace_file",
-            "enabled": True,
-            "approval": {"type": "required"},
-            "timeout_seconds": 600,
-        },
-    )
-    assert r.status_code in (200, 201), r.text
-    # Invalidate: the worker caches policies.
-    r = await client.post("/v1/tool_approval_policies/invalidate")
-    assert r.status_code == 202, r.text
-    return policy_id
+@pytest_asyncio.fixture
+async def gated_deploy(authed_client):
+    """The deploy tool asks first; the server is shared, so the gate goes when the test ends."""
+    restore = await gate_writes(authed_client, timeout_s=600)
+    yield
+    await restore()
 
 
 def _release_conductor_rules(
@@ -216,14 +198,9 @@ async def _drive_to_approval_park(
 
 @smk("SMK-COOKBOOK-10")
 async def test_release_conductor_ask_user_then_gated_deploy(
-    authed_client, mock_llm, unique_suffix, tmp_path,
+    authed_client, mock_llm, unique_suffix, tmp_path, gated_deploy,
 ):
     registry, base_url = mock_llm
-
-    # One required policy on the deploy tool serves both runs.
-    policy_id = await _make_required_policy(
-        authed_client, policy_id=f"rc-pol-{unique_suffix}",
-    )
 
     # APPROVE: the gated deploy runs.
     wid_a, sid_a, tcid_a = await _drive_to_approval_park(
