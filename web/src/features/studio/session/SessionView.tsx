@@ -338,7 +338,7 @@ function EndedBanner({ session }: { session: SessionRow }) {
     reason != null && LIMIT_REASONS.has(reason) ? failureWords(reason) : null;
   if (limit != null) {
     return (
-      <Banner tone="warning" title="Session stopped before it was finished">
+      <Banner tone="warn" title="Session stopped before it was finished">
         <span>
           {limit.what.charAt(0).toUpperCase() + limit.what.slice(1)}; you can
           restart it by sending a message.
