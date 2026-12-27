@@ -115,4 +115,7 @@ def test_the_reranker_is_optional_and_the_seeded_one_is_named() -> None:
     text = PAGE.read_text()
     assert "optional" in text.lower(), "the page must say that the reranker stays optional"
     seeded = RESERVED_CROSS_ENCODERS[RESERVED_HUGGINGFACE_CROSS_ENCODER]["models"][0]["name"]
-    assert seeded in text, f"the install seeds the reranker {seeded!r}; the page must name it"
+    rows = [line for line in text.splitlines() if line.startswith(f"| `{seeded}` |")]
+    assert len(rows) == 1 and "Seeded on a new install" in rows[0], (
+        f"the install seeds the reranker {seeded!r}; its table row must say so, got {rows!r}"
+    )
