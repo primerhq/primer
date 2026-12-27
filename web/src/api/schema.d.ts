@@ -4236,18 +4236,17 @@ export interface paths {
          * @description Stop (interrupt) the running turn without ending the session.
          *
          *     RUNNING: flag ``interrupt_requested`` on the session row, then publish
-         *     ``session:{sid}:cancel``. The worker running the turn stops it at its next wait for
-         *     the model and lands the session in WAITING (alive). The bus message is the fast path
+         *     ``session:{sid}:cancel``. The worker running the turn, or resuming its park, stops it
+         *     at its next wait, at whatever depth of subagents and graphs, and lands the session in
+         *     WAITING (alive). The bus message is the fast path
          *     (milliseconds); the flag is the durable one, which the worker re-reads every couple of
          *     seconds while the turn runs (``primer.session.dispatch._INTERRUPT_POLL_S``). So a publish
          *     that fails here is logged and counted but still answers 200: the Stop is delayed, not lost.
          *     Non-running: 200 no-op. ENDED: 409. PARKED (waiting on an
          *     approval, an answer or a timer): 409, and nothing is recorded, because no turn is running
-         *     and a flag left on the row would kill the continuation after a later decision. RESUMABLE
-         *     (the event fired and a worker is resuming the parked turn): 409 as well, with its own
-         *     text, because a graph or subagent resume runs model calls inline. A session parked on a
-         *     round of tool jobs takes the Stop, and its jobs are ended (a graph's round that is
-         *     resumable is refused as resuming). Access:
+         *     and a flag left on the row would kill the continuation after a later decision. A park whose
+         *     event has fired is being resumed, so it takes the Stop. A session parked on a round of tool
+         *     jobs takes the Stop too, and its jobs are ended. Access:
          *     full on the session's workspace (it inherits its access), before anything is recorded
          *     or published; a stranger answers the session's missing-row text.
          */
