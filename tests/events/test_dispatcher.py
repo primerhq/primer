@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+import pytest
 import pytest_asyncio
 
 from tests.events._users import seed_account_of
@@ -142,6 +143,45 @@ async def test_failed_sink_holds_cursor_then_skips_after_n(sp):
     # Third pass hits max_failures: skipped, cursor moves on.
     assert await d.drain_once() == 0
     assert await store.get_cursor("sub-1") == event_id
+
+
+@pytest.mark.parametrize("waits", ["parked", "stored"])
+async def test_a_wake_a_session_waits_for_is_tried_until_it_lands(sp, monkeypatch, caplog, waits):
+    """A wait has no time limit, so a wake skipped after some failures would leave its session waiting for ever."""
+    from primer.model.yield_ import Yielded
+    from primer.session.waits import WaitDeps, create_wait
+
+    key = "evwait:s1:c1"
+    await _sub(sp, sink=SessionWakeSink(event_key=key, session_id="s1"))
+    await _park_session(sp, "s1", key)
+    if waits == "stored":
+        sessions = sp.get_storage(WorkspaceSession)
+        row = await sessions.get("s1")
+        await sessions.update(row.model_copy(update={"parked_status": None, "parked_event_key": None, "parked_at": None}))
+        await create_wait(
+            sp, session_id="s1", workspace_id="w", tool_call_id="c1",
+            yielded=Yielded(tool_name="wait_for_event", event_key=key, resume_metadata={"subscription_id": "sub-1"}),
+        )
+    judge, tries = EventDispatcher._read_blocked, []
+
+    async def away_at_first(self, row, event):
+        tries.append(event.id)
+        if len(tries) <= 5:
+            raise ConnectionError("storage is away")
+        return await judge(self, row, event)
+
+    monkeypatch.setattr(EventDispatcher, "_read_blocked", away_at_first)
+    d = _dispatcher(
+        sp, bus=_RecordingBus(), max_failures=2,
+        wait_deps=WaitDeps(storage_provider=sp, scheduler=None, claim_engine=None, workspace_registry=None, event_bus=None),
+    )
+    await d.drain_once()
+    await sp.get_event_store().append(event_type="session.steered")
+
+    assert [await d.drain_once() for _ in range(6)] == [0, 0, 0, 0, 0, 1]
+    assert await sp.get_storage(EventSubscription).get("sub-1") is None, "delivered, so the one-shot is complete"
+    logged = [r for r in caplog.records if "sink failed" in r.getMessage() and r.levelname == "WARNING"]
+    assert len(logged) == 2, "the tries after the limit are not logged on every tick"
 
 
 async def test_one_shot_wake_publishes_and_completes(sp):

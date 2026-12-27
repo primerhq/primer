@@ -23,7 +23,7 @@ from primer.model.chat import ToolCallResult
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.provider import SqliteConfig
 from primer.model.workspace_session import SessionStatus
-from primer.model.yield_ import YieldCancelled, Yielded
+from primer.model.yield_ import YieldCancelled, Yielded, with_wake_entry
 from primer.session.waits import (
     WaitDeps,
     cancel_wait,
@@ -248,6 +248,21 @@ async def test_fire_runs_the_resume_hook_and_delivers_once(world: World) -> None
     assert "(call call-fire)" in text, text
     # The message text helper agrees with what was delivered.
     assert wait_message_text(wait, json.loads(HOOK_RESULT), timed_out=False) == text
+
+
+@pytest.mark.asyncio
+async def test_a_wake_for_an_earlier_call_does_not_fire_a_later_wait_on_its_key(world: World) -> None:
+    """A provider can repeat a call id, so a late copy of an old wake can reach a new wait under the same key."""
+    sid = await _seed(world)
+    await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1", tool_call_id="call-again",
+        yielded=_yielded(event_keys=[f"probe:{sid}"], resume_metadata={"subscription_id": "sub-new"}),
+    )
+    fired = [
+        await fire_waits_for_key(_deps(world), event_key=f"probe:{sid}", payload=with_wake_entry({"x": 1}, entry))
+        for entry in ("sub-old", "sub-new")
+    ]
+    assert fired == [0, 1]
 
 
 @pytest.mark.asyncio

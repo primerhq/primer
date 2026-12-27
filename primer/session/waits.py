@@ -21,7 +21,7 @@ from typing import Any
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.session_wait import SessionWait
-from primer.model.yield_ import Yielded, YieldCancelled, YieldTimeout, wait_ends_at
+from primer.model.yield_ import WAKE_ENTRY_KEY, Yielded, YieldCancelled, YieldTimeout, entry_id_of, wait_ends_at
 
 logger = logging.getLogger(__name__)
 
@@ -271,9 +271,14 @@ async def waits_for_key(storage_provider: Any, event_key: str) -> list[SessionWa
 
 async def fire_waits_for_key(deps: WaitDeps, *, event_key: str, payload: Any) -> int:
     """Fire every waiting wait whose keys include ``event_key``; returns how many this call fired (a wait another caller
-    fired counts as 0)."""
+    fired counts as 0). A wake that names the entry it answers fires no other: a call id, and so a key, can come again.
+    """
     fired = 0
+    answers = payload.get(WAKE_ENTRY_KEY) if isinstance(payload, dict) else None
     for wait in await waits_for_key(deps.storage_provider, event_key):
+        entry = entry_id_of(wait.resume_metadata)
+        if answers and entry and answers != entry:
+            continue
         if await fire_wait(deps, wait, payload, timed_out=False):
             fired += 1
     return fired

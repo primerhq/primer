@@ -200,8 +200,8 @@ goes, and no fire refusal applies to it. While a session is still writing its pa
 can be called again. A disabled trigger keeps its waits.
 
 The resume result is `{ok, fire_context, payload}` for a fire, `{timed_out: true, ...}` at the cap and
-`{cancelled: true, ...}` for a cancel. A timed-out or cancelled subscription stays until a later fire reaches and
-removes it.
+`{cancelled: true, ...}` for a cancel. The resume hook deletes the subscription of a timed-out or cancelled wait; a row it
+could not delete goes with a later fire.
 
 ## 7. Persistence
 

@@ -444,8 +444,8 @@ class EventDispatcher(_BackgroundTask):
                         key = (sub.id, event.id)
                         count = self._fail_counts.get(key, 0) + 1
                         self._fail_counts[key] = count
-                        if count < self._max_failures:
-                            # Hold the cursor; the next tick retries.
+                        if count < self._max_failures or await self._waited_for(sub):
+                            # Hold the cursor; the next tick retries. A session that waits has no time limit, so its wake is never skipped.
                             self._pending_cursors[sub.id] = cursor
                             return delivered
                         logger.error(
@@ -504,6 +504,23 @@ class EventDispatcher(_BackgroundTask):
             )
         return True
 
+    async def _waited_for(self, sub: EventSubscription) -> bool:
+        """Whether a session still waits on this one-shot: a stored wait, or a park that does not hold its wake yet (the
+        session sweep finishes one that does)."""
+        from primer.session.waits import waits_for_key
+
+        sink = sub.sink
+        if not isinstance(sink, SessionWakeSink) or not sink.one_shot:
+            return False
+        if await waits_for_key(self._sp, sink.event_key):
+            return True
+        park, _parked_at, row = await self._park_state(sink, sub.id)
+        if park != "parked" or row is None:
+            return False
+        held = row.parked_state or {}
+        woken = [held.get("resume_event_key"), *(e.get("event_key") for e in (held.get("resume_event_payloads") or {}).values())]
+        return sink.event_key not in woken
+
     def _sub_completed(self, sub: EventSubscription) -> bool:
         sink = sub.sink
         if isinstance(sink, (SessionWakeSink, SessionReportSink)):
@@ -532,7 +549,10 @@ class EventDispatcher(_BackgroundTask):
                 return await self._deliver_flip(event)
             return await self._deliver_converge(event)
         except Exception:  # noqa: BLE001 - failure counted by caller
-            logger.warning(
+            # A wake that is tried for as long as its session waits is not logged on every tick.
+            known = self._fail_counts.get((sub.id, event.id), 0) >= self._max_failures
+            logger.log(
+                logging.DEBUG if known else logging.WARNING,
                 "event-dispatcher: sink failed for subscription %s "
                 "event %d", sub.id, event.id, exc_info=True,
             )
@@ -642,13 +662,6 @@ class EventDispatcher(_BackgroundTask):
             return False
         if row is not None and await self._read_blocked(row, event):
             return await self._pass_over(sub, sink, event)
-        if self._bus is None:
-            logger.warning(
-                "event-dispatcher: no bus to wake session %s "
-                "(subscription %s); the park's timeout will handle it",
-                sink.session_id, sub.id,
-            )
-            return False
         # The envelope becomes the agent's tool result: stored secrets are masked as GET /v1/events does, what a user entered
         # (canvas value and data) is removed from EVERY wake (any user can read the waiting row; canvas_wait restores it from
         # its own canvas), and it names the park read, so the flip refuses a late copy for a session parked again.
@@ -662,7 +675,7 @@ class EventDispatcher(_BackgroundTask):
             session_storage=self._sp.get_storage(WorkspaceSession),
             engine=self._claim_engine,
         )
-        if not _too_big_for_notify(sink.event_key, envelope):
+        if self._bus is not None and not _too_big_for_notify(sink.event_key, envelope):
             await self._bus.publish(sink.event_key, envelope)
         if sink.one_shot:
             await self._complete_one_shot(sub)

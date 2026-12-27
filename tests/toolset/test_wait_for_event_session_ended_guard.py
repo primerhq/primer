@@ -24,6 +24,7 @@ from primer.model.workspace_session import (
     WorkspaceSession,
 )
 from primer.model.yield_ import ToolContext, Yielded
+from primer.toolset import events_wait
 from primer.toolset.events_wait import make_wait_for_event_handler
 
 # Re-export: the real (sqlite) storage the neighbouring wait_for_event tests use.
@@ -108,10 +109,11 @@ async def test_session_ended_without_a_session_id_matcher_is_not_refused(sp):  #
     assert [s.filter.event_types for s in await _subscriptions(sp)] == [["session.ended"]]
 
 
-async def test_the_end_of_a_session_that_has_ended_is_answered_at_once(sp):  # noqa: F811
+@pytest.mark.parametrize("event_types", [["session.ended", "session.replied"], ["session.replied"]])
+async def test_a_session_that_has_ended_is_answered_at_once(sp, event_types):  # noqa: F811
     await _seed_session(sp, binding=GraphSessionBinding(graph_id="g-a"), status=SessionStatus.ENDED)
     result = await make_wait_for_event_handler(sp)(
-        {"event_types": ["session.ended", "session.replied"], "fields": [SESSION_ID_MATCHER]},
+        {"event_types": event_types, "fields": [SESSION_ID_MATCHER]},
         ctx=_ctx(),
     )
 
@@ -120,8 +122,28 @@ async def test_the_end_of_a_session_that_has_ended_is_answered_at_once(sp):  # n
     assert await _subscriptions(sp) == [], "nothing is left to wait for"
 
 
+async def test_a_session_that_ends_while_the_wait_is_made_still_wakes_it(sp, monkeypatch):  # noqa: F811
+    await _seed_session(sp, binding=GraphSessionBinding(graph_id="g-a"))
+    store, read, ended = sp.get_event_store(), events_wait.require_session, []
+
+    async def then_it_ends(*args):
+        session = await read(*args)
+        ended.append(await store.append(event_type="session.ended", session_id=WAITED))
+        return session
+
+    monkeypatch.setattr(events_wait, "require_session", then_it_ends)
+    result = await make_wait_for_event_handler(sp)(
+        {"event_types": ["session.ended"], "fields": [SESSION_ID_MATCHER]},
+        ctx=_ctx(),
+    )
+
+    assert isinstance(result, Yielded), result
+    assert await store.get_cursor(result.resume_metadata["subscription_id"]) < ended[0], "the end is still ahead of the wait"
+
+
+@pytest.mark.parametrize("event_type", ["session.ended", "session.replied"])
 @pytest.mark.parametrize("exists", [False, True], ids=["missing", "unreadable"])
-async def test_the_end_of_a_session_the_run_cannot_see_reads_as_missing(sp, exists):  # noqa: F811
+async def test_a_session_the_run_cannot_see_reads_as_missing(sp, exists, event_type):  # noqa: F811
     if exists:
         # The run's own workspace row, owned by somebody else: the run's person holds no level on it.
         await sp.get_storage(Workspace).create(Workspace(
@@ -132,7 +154,7 @@ async def test_the_end_of_a_session_the_run_cannot_see_reads_as_missing(sp, exis
         ))
         await _seed_session(sp, binding=AgentSessionBinding(agent_id="agent-a"))
     result = await make_wait_for_event_handler(sp)(
-        {"event_types": ["session.ended"], "fields": [SESSION_ID_MATCHER]},
+        {"event_types": [event_type], "fields": [SESSION_ID_MATCHER]},
         ctx=_ctx(USER),
     )
 

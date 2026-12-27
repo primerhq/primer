@@ -196,6 +196,8 @@ class WatcherManager(_BackgroundTask):
         self._poll = poll_interval_seconds
         # event_key → live watcher
         self._watchers: dict[str, EventDrivenWatcher] = {}
+        # Keys logged as not watchable: a watch has no time limit, so it is said once, not on every scan.
+        self._skipped: set[str] = set()
 
     async def stop(self) -> None:
         await super().stop()
@@ -249,35 +251,32 @@ class WatcherManager(_BackgroundTask):
                 # forever, so restart it.
                 await self._stop_watcher(park["event_key"])
             await self._start_watcher(park)
+        self._skipped &= seen_keys
         # Stop watchers for parks that have disappeared / flipped.
         stale = set(self._watchers.keys()) - seen_keys
         for key in stale:
             await self._stop_watcher(key)
 
+    def _skip(self, event_key: str, reason: str) -> None:
+        if event_key not in self._skipped:
+            logger.warning("watcher-manager: not watching for %s: %s", event_key, reason)
+            self._skipped.add(event_key)
+
     async def _start_watcher(self, park: dict) -> None:
         event_key: str = park["event_key"]
         workspace_id: str | None = park.get("workspace_id")
         if workspace_id is None:
-            logger.warning(
-                "watcher-manager: skipping park %s (no workspace_id)",
-                event_key,
-            )
+            self._skip(event_key, "it names no workspace")
             return
         probe = await self._resolve(workspace_id)
         if probe is None:
-            logger.warning(
-                "watcher-manager: workspace %s has no probe; "
-                "skipping watch park %s",
-                workspace_id, event_key,
-            )
+            self._skip(event_key, f"workspace {workspace_id} cannot be watched now")
             return
         paths = park.get("paths") or []
         if not paths:
-            logger.warning(
-                "watcher-manager: watch park %s has empty paths; skipping",
-                event_key,
-            )
+            self._skip(event_key, "it names no paths")
             return
+        self._skipped.discard(event_key)
         batch_window_ms = int(park.get("batch_window_ms") or DEFAULT_BATCH_WINDOW_MS)
 
         # Bind event_key into the on_change closure so the publish

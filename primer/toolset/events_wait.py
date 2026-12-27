@@ -160,9 +160,13 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
         refusal = _non_admin_refusal(ctx, args)
         if refusal is not None:
             return _err(refusal, error_type="forbidden")
-        # A wait has no time limit of its own, so one for the end of a session that has ended, cannot end or is not there
-        # would last for ever: answer it now. A session the run may not read reads as missing.
-        if "session.ended" in args.event_types:
+        # The head is read BEFORE the session: a session that ends in between leaves its event above the cursor.
+        # Nothing earlier replays, and an event that commits late with a lower id is not skipped.
+        store = storage_provider.get_event_store()
+        head = await stable_head(store)
+        # A wait has no time limit of its own, so one for the end or the reply of a session that has ended, cannot end or
+        # is not there would last for ever: answer it now. A session the run may not read reads as missing.
+        if {"session.ended", "session.replied"} & set(args.event_types):
             target = next(
                 (m.value for m in args.fields or [] if m.path == "session_id" and m.op == "eq" and m.value),
                 None,
@@ -247,10 +251,7 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
         )
         subs = storage_provider.get_storage(EventSubscription)
         created = await subs.create(subscription)
-        store = storage_provider.get_event_store()
-        # Pin the cursor at the stable head: nothing earlier replays, and an event that commits late with a
-        # lower id is not skipped.
-        await store.set_cursor(created.id, await stable_head(store))
+        await store.set_cursor(created.id, head)
         return Yielded(
             tool_name="",  # stamped by the provider
             event_key=event_key,

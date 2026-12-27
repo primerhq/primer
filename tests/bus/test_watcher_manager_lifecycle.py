@@ -107,6 +107,15 @@ async def test_a_dead_watcher_is_restarted_on_the_next_scan():
         await mgr.stop()
 
 
+@pytest.mark.asyncio
+async def test_a_workspace_that_cannot_be_watched_is_logged_once(caplog):
+    mgr = await _manager_with(None)
+    for _ in range(3):
+        await mgr._scan_once()
+
+    assert len([r for r in caplog.records if "not watching for" in r.getMessage()]) == 1
+
+
 class _EndlessProbe:
     """A probe whose stream never yields and never ends: it stands in
     for a live runtime websocket."""
