@@ -23,7 +23,7 @@ import pytest
 from pydantic import BaseModel as PydanticBaseModel
 from pydantic import HttpUrl, SecretStr
 
-from primer.llm.openchat import OpenChatLLM, _POLICY_BY_FLAVOR
+from primer.llm.openchat import OpenChatLLM
 from primer.model.chat import (
     Error as ChatError,
     Message,
@@ -43,14 +43,12 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenChatConfig,
-    OpenChatFlavor,
 )
 from tests._support.async_waits import aiter_items as _aiter
 
 
 def _make_provider(
     *,
-    flavor: OpenChatFlavor = OpenChatFlavor.OPENAI,
     api_key: str | None = "sk-test",
     models: list[str] | None = None,
     max_concurrency: int = 4,
@@ -67,7 +65,6 @@ def _make_provider(
         config=OpenChatConfig(
             url=HttpUrl(url),
             api_key=SecretStr(api_key) if api_key is not None else None,
-            flavor=flavor,
         ),
         limits=Limits(
             max_concurrency=max_concurrency,
@@ -118,46 +115,13 @@ def _simple_seq(model: str = "gpt-4o-mini") -> list[Any]:
     ]
 
 
-class TestFlavorPolicy:
-    @pytest.mark.parametrize(
-        "flavor, requires",
-        [
-            (OpenChatFlavor.OPENAI, True),
-            (OpenChatFlavor.LMSTUDIO, False),
-            (OpenChatFlavor.OLLAMA, False),
-            (OpenChatFlavor.VLLM, False),
-            (OpenChatFlavor.OTHER, False),
-        ],
-    )
-    def test_policy_table(self, flavor: OpenChatFlavor, requires: bool) -> None:
-        assert _POLICY_BY_FLAVOR[flavor].require_api_key is requires
-
-    def test_policy_frozen(self) -> None:
-        with pytest.raises(Exception):
-            _POLICY_BY_FLAVOR[OpenChatFlavor.OPENAI].require_api_key = False  # type: ignore[misc]
-
-
 class TestConstructor:
-    def test_valid_openai(self) -> None:
-        llm = OpenChatLLM(_make_provider())
-        assert llm._policy is _POLICY_BY_FLAVOR[OpenChatFlavor.OPENAI]
-        assert llm._client is None
+    def test_valid_provider(self) -> None:
+        assert OpenChatLLM(_make_provider())._client is None
 
-    def test_lmstudio_no_key_ok(self) -> None:
-        llm = OpenChatLLM(
-            _make_provider(flavor=OpenChatFlavor.LMSTUDIO, api_key=None, url="http://localhost:1234/v1/")
-        )
-        assert llm._policy.require_api_key is False
-
-    def test_empty_key_openai_raises(self) -> None:
-        with pytest.raises(ConfigError, match="api_key is required"):
-            OpenChatLLM(_make_provider(api_key=""))
-
-    def test_missing_key_other_flavor_ok(self) -> None:
-        llm = OpenChatLLM(
-            _make_provider(flavor=OpenChatFlavor.OTHER, api_key=None, url="https://api.example.com/v1/")
-        )
-        assert llm._policy.require_api_key is False
+    @pytest.mark.parametrize("api_key", [None, ""])
+    def test_a_missing_key_is_the_servers_401_not_an_error_here(self, api_key: str | None) -> None:
+        OpenChatLLM(_make_provider(api_key=api_key, url="http://localhost:1234/v1/"))
 
     def test_wrong_provider_type_raises(self) -> None:
         provider = _make_provider()
@@ -182,7 +146,6 @@ class TestConstructor:
         OpenChatLLM(_make_provider(models=["gpt-4o-mini", "gpt-4o"], max_concurrency=2))
         records = [r for r in caplog.records if "OpenChat adapter" in r.message]
         assert len(records) == 1
-        assert records[0].flavor == "openai"  # type: ignore[attr-defined]
 
 
 class TestGetClient:
@@ -193,9 +156,7 @@ class TestGetClient:
         assert str(client.base_url).rstrip("/").endswith("openai.com/v1")
 
     def test_client_no_key_uses_placeholder(self) -> None:
-        llm = OpenChatLLM(
-            _make_provider(flavor=OpenChatFlavor.LMSTUDIO, api_key=None, url="http://localhost:1234/v1/")
-        )
+        llm = OpenChatLLM(_make_provider(api_key=None, url="http://localhost:1234/v1/"))
         client = llm._get_client()
         assert client.api_key == "no-key-required"
 

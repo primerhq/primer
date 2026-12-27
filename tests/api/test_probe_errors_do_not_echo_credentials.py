@@ -57,7 +57,7 @@ class TestDraftProbe:
             "/v1/llm_providers/_discover_models",
             json={
                 "provider": provider,
-                "config": {"url": _url(userinfo), "flavor": "other"},
+                "config": {"url": _url(userinfo)},
             },
         )
         assert r.status_code == 400, r.text
@@ -100,7 +100,7 @@ class TestDraftProbe:
         """pydantic prints ``input_value='<the URL as typed>'``: the draft's detail is built without the input."""
         r = await client.post(
             "/v1/llm_providers/_discover_models",
-            json={"provider": "openchat", "config": {"url": url, "flavor": "other"}},
+            json={"provider": "openchat", "config": {"url": url}},
         )
         assert r.status_code == 400, r.text
         _assert_clean(r.text)

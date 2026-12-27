@@ -81,7 +81,7 @@ def _hermetic(monkeypatch, port):
 
 def _llm_cases(port: int, key: str) -> dict[str, dict]:
     return {
-        "openchat": {"url": f"http://127.0.0.1:{port}/v1", "flavor": "other", "api_key": key},
+        "openchat": {"url": f"http://127.0.0.1:{port}/v1", "api_key": key},
         "openresponses": {"url": f"http://127.0.0.1:{port}/v1", "flavor": "other", "api_key": key},
         "ollama": {"url": f"http://127.0.0.1:{port}", "api_key": key},
         "openrouter": {"api_key": key},
@@ -109,7 +109,7 @@ class TestLlmDiscovery:
     async def test_a_saved_provider_does_not_echo_the_key_in_the_answer_the_stored_row_or_the_setup_state(self, client, port) -> None:
         r = await client.post("/v1/llm_providers", json={
             "id": "saved-ws-key", "provider": "openchat", "limits": {"max_concurrency": 1},
-            "config": {"url": f"http://127.0.0.1:{port}/v1", "flavor": "other", "api_key": KEY + "\n"},
+            "config": {"url": f"http://127.0.0.1:{port}/v1", "api_key": KEY + "\n"},
         })
         assert r.status_code in (200, 201), r.text
 
@@ -152,7 +152,7 @@ class TestLlmDiscovery:
     async def test_an_error_that_carries_no_credential_is_reported_as_it_was(self, client) -> None:
         """Nothing listens on port 9: a refused connection says so, and the clean words are not touched."""
         r = await client.post("/v1/llm_providers/_discover_models", json={
-            "provider": "openchat", "config": {"url": "http://127.0.0.1:9/v1", "flavor": "other", "api_key": KEY},
+            "provider": "openchat", "config": {"url": "http://127.0.0.1:9/v1", "api_key": KEY},
         })
 
         assert r.status_code == 400, r.text
@@ -389,7 +389,7 @@ class TestRowsStoredBeforeTheFix:
 
         created = await client.post("/v1/llm_providers", json={
             "id": "legacy-last-error", "provider": "openchat", "limits": {"max_concurrency": 1},
-            "config": {"url": f"http://127.0.0.1:{port}/v1", "flavor": "other", "api_key": KEY + "\n"},
+            "config": {"url": f"http://127.0.0.1:{port}/v1", "api_key": KEY + "\n"},
         })
         assert created.status_code in (200, 201), created.text
         storage = app.state.storage_provider.get_storage(LLMProvider)
@@ -409,7 +409,7 @@ class TestRowsStoredBeforeTheFix:
 
         await client.post("/v1/llm_providers", json={
             "id": "legacy-clean-error", "provider": "openchat", "limits": {"max_concurrency": 1},
-            "config": {"url": f"http://127.0.0.1:{port}/v1", "flavor": "other", "api_key": KEY},
+            "config": {"url": f"http://127.0.0.1:{port}/v1", "api_key": KEY},
         })
         storage = app.state.storage_provider.get_storage(LLMProvider)
         row = await storage.get("legacy-clean-error")

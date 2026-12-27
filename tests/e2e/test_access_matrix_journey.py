@@ -98,7 +98,7 @@ async def infra(client, mock_llm, unique_suffix, tmp_path_factory) -> AsyncItera
         llm = f"mx-llm-{s}"
         seeded = await seed_llm_provider(client, {
             "id": llm, "provider": "openchat", "models": [{"name": "scripted:default", "context_length": 8192}],
-            "config": {"url": mock_url, "flavor": "lmstudio"}, "limits": {"max_concurrency": 1},
+            "config": {"url": mock_url}, "limits": {"max_concurrency": 1},
         })
         assert seeded.status_code in (200, 201), seeded.text
         made.append(("llm_providers", llm))

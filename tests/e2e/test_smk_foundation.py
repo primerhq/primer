@@ -106,7 +106,7 @@ async def test_persistence_survives_restart(authed_client, base_url, unique_suff
             "id": pid,
             "provider": "openchat",
             "models": [{"name": "m", "context_length": 8192}],
-            "config": {"url": "http://127.0.0.1:1/v1", "flavor": "lmstudio"},
+            "config": {"url": "http://127.0.0.1:1/v1"},
             "limits": {"max_concurrency": 1},
         },
     )

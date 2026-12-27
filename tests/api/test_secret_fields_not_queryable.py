@@ -177,7 +177,7 @@ async def test_admin_find_like_on_provider_api_key_is_refused(ctx) -> None:
             "id": "llm-a",
             "provider": "openchat",
             "models": [{"name": "m", "context_length": 8192}],
-            "config": {"url": "http://px.lan/v1", "api_key": "sk-live-0123456789", "flavor": "other"},
+            "config": {"url": "http://px.lan/v1", "api_key": "sk-live-0123456789"},
             "limits": {"max_concurrency": 1},
         },
     )

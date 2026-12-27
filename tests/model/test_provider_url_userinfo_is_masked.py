@@ -32,7 +32,7 @@ MASKED = f"http://svc:{MASK}@proxy.local:8080/v1"
 def _llm(url: str, api_key: str = "sk-live-abcdef") -> LLMProvider:
     return LLMProvider.model_validate({
         "id": "llm-a", "provider": "openchat", "models": [{"name": "m", "context_length": 8192}],
-        "config": {"url": url, "api_key": api_key, "flavor": "other"}, "limits": {"max_concurrency": 1},
+        "config": {"url": url, "api_key": api_key}, "limits": {"max_concurrency": 1},
     })
 
 

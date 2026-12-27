@@ -95,7 +95,7 @@ async def test_primer_answers_the_completion_check_after_tool_work(
                 {"name": tools_model, "context_length": 32000},
                 {"name": chat_model, "context_length": 32000},
             ],
-            "config": {"url": mock_url, "flavor": "lmstudio"},
+            "config": {"url": mock_url},
             "limits": {"max_concurrency": 4},
         },
     )

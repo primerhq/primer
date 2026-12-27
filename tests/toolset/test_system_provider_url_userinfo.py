@@ -23,7 +23,7 @@ MASKED = f"http://svc:{MASK}@proxy.local:8080/v1"
 def _llm_body(url: str = PROXY) -> dict:
     return {
         "id": "llm-px", "provider": "openchat", "models": [{"name": "m", "context_length": 8192}],
-        "config": {"url": url, "api_key": "sk-live-0123456789", "flavor": "other"}, "limits": {"max_concurrency": 1},
+        "config": {"url": url, "api_key": "sk-live-0123456789"}, "limits": {"max_concurrency": 1},
     }
 
 

@@ -245,7 +245,7 @@ class TestDiscoverOpenChat:
             "/v1/llm_providers/_discover_models",
             json={
                 "provider": "openchat",
-                "config": {"url": "http://oc-test.local/v1", "flavor": "lmstudio"},
+                "config": {"url": "http://oc-test.local/v1"},
             },
         )
         assert r.status_code == 200, r.text
@@ -281,7 +281,7 @@ class TestDiscoverOpenChat:
             "/v1/llm_providers/_discover_models",
             json={
                 "provider": "openchat",
-                "config": {"url": "http://oc-test.local/v1", "flavor": "lmstudio"},
+                "config": {"url": "http://oc-test.local/v1"},
             },
         )
         assert r.status_code == 200, r.text
@@ -301,7 +301,7 @@ class TestDiscoverOpenChat:
             "/v1/llm_providers/_discover_models",
             json={
                 "provider": "openchat",
-                "config": {"url": "http://oc-down.local/v1", "flavor": "lmstudio"},
+                "config": {"url": "http://oc-down.local/v1"},
             },
         )
         assert r.status_code >= 400
@@ -538,8 +538,8 @@ class TestTheProbeStampWritesOnlyItsOwnFields:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("outcome", ["ok", "refused"])
     @pytest.mark.parametrize("kind, config, rotated", [
-        ("openchat", {"url": "http://same.example/v1", "flavor": "other", "api_key": "sk-OLD-0000"},
-         {"url": "http://same.example/v1", "flavor": "other", "api_key": "sk-NEW-9999"}),
+        ("openchat", {"url": "http://same.example/v1", "api_key": "sk-OLD-0000"},
+         {"url": "http://same.example/v1", "api_key": "sk-NEW-9999"}),
         # A url with a password is compared as stored (the real password, not the mask a GET serves), so it still matches.
         ("ollama", {"url": "http://probe:s3cret@same.example:11434", "api_key": "sk-OLD-0000"},
          {"url": "http://probe:s3cret@same.example:11434", "api_key": "sk-NEW-9999"}),
@@ -588,8 +588,8 @@ class TestTheProbeStampWritesOnlyItsOwnFields:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("outcome", ["ok", "refused"])
-    @pytest.mark.parametrize("kind, flavor", [("openchat", "other"), ("ollama", None)])
-    async def test_a_url_change_during_the_probe_is_not_stamped(self, tmp_path, monkeypatch, outcome, kind, flavor) -> None:
+    @pytest.mark.parametrize("kind", ["openchat", "ollama"])
+    async def test_a_url_change_during_the_probe_is_not_stamped(self, tmp_path, monkeypatch, outcome, kind) -> None:
         """The probe ran against the OLD url, so its outcome says nothing about the new one. The stamp is guarded
         on the config's url as well as the kind: the edit is kept whole and the row keeps the probe state it had (none here)."""
         import asyncio
@@ -608,17 +608,14 @@ class TestTheProbeStampWritesOnlyItsOwnFields:
                 raise BadRequestError("upstream said no")
             return {"models": [{"name": "m-1"}]}
 
-        def _config(url: str) -> dict:
-            return {"url": url, **({"flavor": flavor} if flavor else {})}
-
         monkeypatch.setattr(provider_routes, "_dispatch_llm_probe", _held_probe)
         try:
-            body = {"id": "moved", "provider": kind, "limits": {"max_concurrency": 4}, "config": _config("http://old.example:8000/v1")}
+            body = {"id": "moved", "provider": kind, "limits": {"max_concurrency": 4}, "config": {"url": "http://old.example:8000/v1"}}
             assert (await client.post("/v1/llm_providers", json=body)).status_code == 201
             probe = asyncio.create_task(client.get("/v1/llm_providers/moved/discovered_models"))
             await asyncio.wait_for(started.wait(), 5)
             put = await client.put("/v1/llm_providers/moved", json={**body, "limits": {"max_concurrency": 9},
-                                                                    "config": _config("http://new.example:8000/v1")})
+                                                                    "config": {"url": "http://new.example:8000/v1"}})
             assert put.status_code == 200, put.text
             release.set()
             r = await asyncio.wait_for(probe, 5)
@@ -649,7 +646,7 @@ class TestTheProbeStampWritesOnlyItsOwnFields:
 
         monkeypatch.setattr(provider_routes, "_dispatch_llm_probe", _held_probe)
         try:
-            body = {"id": "gone", "provider": "openchat", "limits": {"max_concurrency": 1}, "config": {"url": "http://x.example/v1", "flavor": "other"}}
+            body = {"id": "gone", "provider": "openchat", "limits": {"max_concurrency": 1}, "config": {"url": "http://x.example/v1"}}
             assert (await client.post("/v1/llm_providers", json=body)).status_code == 201
             probe = asyncio.create_task(client.get("/v1/llm_providers/gone/discovered_models"))
             await asyncio.wait_for(started.wait(), 5)

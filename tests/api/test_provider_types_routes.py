@@ -18,7 +18,6 @@ from primer.model.provider import (
     EmbeddingProviderType,
     LLMProviderType,
     OpenAIEmbeddingFlavor,
-    OpenChatFlavor,
     OpenResponsesFlavor,
 )
 
@@ -42,7 +41,7 @@ async def test_llm_types_cover_every_enum_member(client) -> None:
 async def test_openchat_describes_its_connection_fields(client) -> None:
     body = (await client.get("/v1/llm_providers/_types")).json()
     fields = body[LLMProviderType.OPENCHAT.value]["config_fields"]
-    assert _keys(fields) == ["url", "api_key", "flavor"]
+    assert _keys(fields) == ["url", "api_key"]
     assert _field(fields, "url")["type"] == "url"
     assert _field(fields, "url")["required"] is True
     # A key box that echoes the secret back is a leak waiting to happen.
@@ -54,11 +53,9 @@ async def test_openchat_describes_its_connection_fields(client) -> None:
 async def test_flavor_options_come_from_the_enums(client) -> None:
     body = (await client.get("/v1/llm_providers/_types")).json()
     resp = body[LLMProviderType.OPENRESPONSES.value]["config_fields"]
-    chat = body[LLMProviderType.OPENCHAT.value]["config_fields"]
     assert _field(resp, "flavor")["options"] == [
         f.value for f in OpenResponsesFlavor
     ]
-    assert _field(chat, "flavor")["options"] == [f.value for f in OpenChatFlavor]
     # The drift this endpoint exists to end.
     assert "vllm" in _field(resp, "flavor")["options"]
 

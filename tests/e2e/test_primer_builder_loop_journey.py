@@ -227,7 +227,7 @@ async def test_primer_delegates_construction_and_invokes_the_result(
                     ("workspace_templates", {"id": template_id, "description": "S5 isolated template",
                                              "provider_id": "s5-local", "backend": {"kind": "local"}}),
                     ("llm_providers", {"id": provider_id, "provider": "openchat",
-                                       "config": {"url": mock_url, "flavor": "lmstudio"},
+                                       "config": {"url": mock_url},
                                        "limits": {"max_concurrency": 4}}),
                     # 64000 keeps the seeded primer's soft compaction (0.8)
                     # out of these small transcripts.

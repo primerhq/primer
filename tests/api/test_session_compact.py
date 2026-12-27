@@ -583,7 +583,7 @@ async def test_the_summariser_call_applies_the_profiles_config(client, app, fake
 
     from primer.llm.openchat import OpenChatLLM
     from primer.model.model_profile import ModelProfile, ModelProfileConfig, ReasoningLevel
-    from primer.model.provider import Limits, LLMProvider, LLMProviderType, OpenChatConfig, OpenChatFlavor
+    from primer.model.provider import Limits, LLMProvider, LLMProviderType, OpenChatConfig
     from tests.llm.test_openrouter import _sdk_http_module
 
     http = _sdk_http_module()
@@ -605,7 +605,7 @@ async def test_the_summariser_call_applies_the_profiles_config(client, app, fake
     )
     llm = OpenChatLLM(LLMProvider(
         id="openai-chat", provider=LLMProviderType.OPENCHAT,
-        config=OpenChatConfig(url=HttpUrl("https://api.openai.com/v1/"), api_key=SecretStr("sk-test"), flavor=OpenChatFlavor.OPENAI),
+        config=OpenChatConfig(url=HttpUrl("https://api.openai.com/v1/"), api_key=SecretStr("sk-test")),
         limits=Limits(max_concurrency=1),
     ))
     ws, _ = await _journey(app, fake_storage_provider, monkeypatch, llm=llm)

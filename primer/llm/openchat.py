@@ -2,8 +2,7 @@
 
 Subclasses :class:`primer.int.LLM` and translates the universal chat
 interface onto the legacy OpenAI ``/v1/chat/completions`` wire format.
-Targets real OpenAI, LM Studio, Ollama's OpenAI shim, vLLM, and any other
-compatible server via the :class:`OpenChatFlavor` discriminator."""
+Targets real OpenAI and any server that speaks the same format."""
 
 from __future__ import annotations
 
@@ -12,7 +11,6 @@ import json
 import logging
 import time
 from collections.abc import Iterable
-from dataclasses import dataclass
 from typing import Any
 
 from openai import AsyncOpenAI
@@ -44,7 +42,7 @@ from primer.llm._openai_compat import (
     _translate_chunk,
 )
 from primer.llm._trace import _serialize_messages
-from primer.llm.settings_catalogue import Catalogue, catalogue_for, wire_of
+from primer.llm.settings_catalogue import catalogue_for
 from primer.model.chat import (
     Error as ChatError,
     Message,
@@ -57,7 +55,6 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenChatConfig,
-    OpenChatFlavor,
 )
 from primer.model.token_count import TokenCount
 from primer.observability import tracing as _tracing
@@ -66,95 +63,40 @@ from primer.observability import tracing as _tracing
 logger = logging.getLogger(__name__)
 
 
-# Keys the openai SDK's ``create()`` does not know on one wire: they travel in
-# the request body through ``extra_body`` (the SDK refuses a keyword it does
-# not know). The shared Chat Completions keys and ``reasoning_effort`` are SDK
-# parameters on every openchat wire; the self-hosted extras are body fields,
-# per flavor.
-_BODY_KEYS_BY_FLAVOR: dict[OpenChatFlavor, frozenset[str]] = {
-    OpenChatFlavor.OPENAI: frozenset(),
-    OpenChatFlavor.VLLM: frozenset(
-        {
-            "chat_template_kwargs",
-            "thinking_token_budget",
-            "include_reasoning",
-            "top_k",
-            "min_p",
-            "repetition_penalty",
-            "min_tokens",
-            "priority",
-        }
-    ),
-    OpenChatFlavor.LMSTUDIO: frozenset(
-        {
-            "chat_template_kwargs",
-            "reasoning_tokens",
-            "ttl",
-            "draft_model",
-            "top_k",
-            "min_p",
-            "repeat_penalty",
-        }
-    ),
-    OpenChatFlavor.OLLAMA: frozenset(),
-    # Strata's own settings are not parameters of the SDK's create(): they
-    # travel in the request body. reasoning_effort and the shared Chat
-    # Completions keys are SDK parameters.
-    OpenChatFlavor.STRATA: frozenset(
-        {
-            "reasoning_budget_tokens",
-            "top_k",
-            "min_p",
-            "repetition_penalty",
-            "penalty_last_n",
-            "chat_template_kwargs",
-            "return_progress",
-        }
-    ),
-    OpenChatFlavor.OTHER: frozenset({"chat_template_kwargs"}),
-}
+# Keys the openai SDK's ``create()`` does not know: they travel in the request body through ``extra_body``
+# (the SDK refuses a keyword it does not know). Every other catalogue key is an SDK parameter.
+_BODY_KEYS: frozenset[str] = frozenset(
+    {
+        "chat_template_kwargs",
+        "thinking_token_budget",
+        "reasoning_tokens",
+        "reasoning_budget_tokens",
+        "include_reasoning",
+        "top_k",
+        "min_p",
+        "repetition_penalty",
+        "repeat_penalty",
+        "penalty_last_n",
+        "min_tokens",
+        "priority",
+        "ttl",
+        "draft_model",
+        "return_progress",
+    }
+)
 
 
-def _extract_extended_kwargs(
-    extended: dict[str, Any] | None,
-    *,
-    catalogue: Catalogue,
-    flavor: OpenChatFlavor,
-    provider_id: str,
-) -> dict[str, Any]:
+def _extract_extended_kwargs(extended: dict[str, Any] | None, *, provider_id: str) -> dict[str, Any]:
     """The wire's catalogue keys: SDK parameters as such, the rest in ``extra_body``."""
+    catalogue = catalogue_for("openchat")
     return _extract_compat_kwargs(
         extended,
         keys=catalogue.keys(),
-        body_keys=_BODY_KEYS_BY_FLAVOR[flavor],
+        body_keys=_BODY_KEYS,
         adapter="OpenChat",
         provider_id=provider_id,
         body_passthrough=catalogue.body_passthrough,
     )
-
-
-@dataclass(frozen=True)
-class _FlavorPolicy:
-    """Per-flavor behavioural knobs for the OpenChat adapter.
-
-    ``require_api_key``: when True, an absent or empty ``api_key`` raises
-    :class:`ConfigError` at construction time."""
-
-    require_api_key: bool
-
-
-_POLICY_BY_FLAVOR: dict[OpenChatFlavor, _FlavorPolicy] = {
-    OpenChatFlavor.OPENAI: _FlavorPolicy(require_api_key=True),
-    OpenChatFlavor.LMSTUDIO: _FlavorPolicy(require_api_key=False),
-    OpenChatFlavor.OLLAMA: _FlavorPolicy(require_api_key=False),
-    OpenChatFlavor.VLLM: _FlavorPolicy(require_api_key=False),
-    # Strata's server key is optional.
-    OpenChatFlavor.STRATA: _FlavorPolicy(require_api_key=False),
-    # OTHER is the catch-all for self-hosted OpenAI-compatible servers,
-    # which are commonly unauthenticated; a missing key surfaces as an
-    # upstream 401 at call time rather than blocking registration.
-    OpenChatFlavor.OTHER: _FlavorPolicy(require_api_key=False),
-}
 
 
 class OpenChatLLM(ClosesSdkClient, DetailedCountLLM):
@@ -179,20 +121,6 @@ class OpenChatLLM(ClosesSdkClient, DetailedCountLLM):
 
         self._provider = provider
         self._config: OpenChatConfig = provider.config
-        self._policy = _POLICY_BY_FLAVOR[provider.config.flavor]
-        self._catalogue = catalogue_for(
-            wire_of(provider.provider.value, provider.config.flavor.value)
-        )
-
-        key_present = (
-            provider.config.api_key is not None
-            and bool(provider.config.api_key.get_secret_value())
-        )
-        if self._policy.require_api_key and not key_present:
-            raise ConfigError(
-                f"api_key is required for flavor={provider.config.flavor.value}"
-            )
-
         self._client: AsyncOpenAI | None = None
         if rate_limiter is None:
             from primer.coordinator.in_memory import InMemoryRateLimiter
@@ -209,7 +137,6 @@ class OpenChatLLM(ClosesSdkClient, DetailedCountLLM):
             "OpenChat adapter initialized",
             extra={
                 "provider_id": provider.id,
-                "flavor": provider.config.flavor.value,
                 "max_concurrency": provider.limits.max_concurrency,
                 "request_timeout_seconds": provider.limits.request_timeout_seconds,
             },
@@ -246,9 +173,8 @@ class OpenChatLLM(ClosesSdkClient, DetailedCountLLM):
     def profile_extended(
         self, config: ModelProfileConfig, *, model: str | None = None,
     ) -> dict[str, Any]:
-        """The flavor picks the wire: ``reasoning_effort`` for OpenAI and Ollama, the
-        chat template's switch (and a family's own level) for the other self-hosted servers."""
-        return openchat_extended(config, flavor=self._config.flavor.value, model=model)
+        """The level goes in ``reasoning_effort``, with a value that depends on the model's name."""
+        return openchat_extended(config, model=model)
 
     async def stream(  # type: ignore[override]
         self,
@@ -287,17 +213,9 @@ class OpenChatLLM(ClosesSdkClient, DetailedCountLLM):
         rf_param = _response_format_to_param(response_format)
         if rf_param is not None:
             request["response_format"] = rf_param
-        request.update(
-            _extract_extended_kwargs(
-                extended,
-                catalogue=self._catalogue,
-                flavor=self._config.flavor,
-                provider_id=self._provider.id,
-            )
-        )
+        request.update(_extract_extended_kwargs(extended, provider_id=self._provider.id))
         fit_openai_reasoning_request(
             request,
-            flavor=self._config.flavor.value,
             target="chat_completions",
             adapter="OpenChat",
             provider_id=self._provider.id,

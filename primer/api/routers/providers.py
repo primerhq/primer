@@ -109,7 +109,6 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenAIEmbeddingFlavor,
-    OpenChatFlavor,
     OpenResponsesFlavor,
     OpenRouterConfig,
     Toolset,
@@ -411,16 +410,6 @@ async def list_llm_provider_types() -> dict[str, dict[str, Any]]:
             "config_fields": [
                 _base_url_field(),
                 _optional_api_key_field(),
-                _form_field(
-                    "flavor",
-                    "Flavor",
-                    "enum",
-                    options=[f.value for f in OpenChatFlavor],
-                    help_=(
-                        "The program that serves the models, also when a gateway sits in front of it. Choose vllm "
-                        "for a vLLM server. It decides how reasoning is switched on and off."
-                    ),
-                ),
             ],
             "row_fields": [],
             "discoverable": True,

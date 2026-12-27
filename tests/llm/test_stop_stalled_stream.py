@@ -29,7 +29,6 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenChatConfig,
-    OpenChatFlavor,
 )
 from primer.model_profile import ResolvedModel
 
@@ -84,7 +83,7 @@ def _openchat(port: int) -> OpenChatLLM:
     return OpenChatLLM(LLMProvider(
         id="openchat-stop", provider=LLMProviderType.OPENCHAT, models=_models("m"),
         config=OpenChatConfig(url=HttpUrl(f"http://127.0.0.1:{port}/v1/"),
-                              api_key=SecretStr("sk-test"), flavor=OpenChatFlavor.LMSTUDIO),
+                              api_key=SecretStr("sk-test")),
         limits=Limits(max_concurrency=1, request_timeout_seconds=None, total_timeout_seconds=300.0),
     ))
 

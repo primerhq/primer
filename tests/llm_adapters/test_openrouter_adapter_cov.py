@@ -211,7 +211,7 @@ class TestConstructor:
 
     def test_wrong_config_type_raises(self) -> None:
         from pydantic import HttpUrl
-        from primer.model.provider import OpenChatConfig, OpenChatFlavor
+        from primer.model.provider import OpenChatConfig
 
         provider = LLMProvider(
             id="x",
@@ -219,7 +219,6 @@ class TestConstructor:
             config=OpenChatConfig(
                 url=HttpUrl("https://x/v1/"),
                 api_key=SecretStr("sk-x"),
-                flavor=OpenChatFlavor.OPENAI,
             ),
             limits=Limits(max_concurrency=1),
         )

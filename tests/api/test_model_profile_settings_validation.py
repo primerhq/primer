@@ -19,7 +19,6 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenChatConfig,
-    OpenChatFlavor,
 )
 from tests._support.model_profiles import seed_profile
 from tests.toolset.test_system_crud_guards import _call, _profile, world  # noqa: F401  (world is a fixture)
@@ -33,14 +32,11 @@ async def _seed_provider(client, provider_id: str, provider: LLMProviderType, co
     assert r.status_code in (200, 201), r.text
 
 
-def _vllm(provider_id: str = "setv-vllm") -> LLMProvider:
+def _openchat(provider_id: str = "setv-vllm") -> LLMProvider:
     return LLMProvider(
         id=provider_id,
         provider=LLMProviderType.OPENCHAT,
-        config=OpenChatConfig(
-            url=HttpUrl("http://127.0.0.1:8000/v1/"),
-            flavor=OpenChatFlavor.VLLM,
-        ),
+        config=OpenChatConfig(url=HttpUrl("http://127.0.0.1:8000/v1/")),
         limits=Limits(max_concurrency=4),
     )
 
@@ -78,7 +74,7 @@ class TestRestSettingsValidation:
             client, "setv-anthropic", LLMProviderType.ANTHROPIC,
             AnthropicConfig(api_key=SecretStr("sk-test")),
         )
-        await _seed_provider(client, "setv-vllm", LLMProviderType.OPENCHAT, _vllm("setv-vllm").config)
+        await _seed_provider(client, "setv-vllm", LLMProviderType.OPENCHAT, _openchat("setv-vllm").config)
         pid = await seed_profile(
             client, "setv-anthropic", "m",
             config={"extended": {"thinking": {"type": "adaptive"}}},
@@ -90,7 +86,7 @@ class TestRestSettingsValidation:
         assert r.status_code == 422, r.text
         assert r.json()["extensions"]["error"] == "invalid_model_setting"
         assert r.json()["extensions"]["field"] == "config.extended.thinking"
-        assert "is not a setting for openchat/vllm" in r.json()["extensions"]["message"]
+        assert "is not a setting for openchat" in r.json()["extensions"]["message"]
 
 
 class TestAggregatedProfileHasNoConfig:
@@ -141,7 +137,7 @@ class TestSystemToolSettingsValidation:
     @pytest.mark.asyncio
     async def test_tool_update_revalidates_against_the_new_wire(self, world) -> None:
         sp, toolset, _ = world
-        await sp.get_storage(LLMProvider).create(_vllm("vllm-1"))
+        await sp.get_storage(LLMProvider).create(_openchat("vllm-1"))
         body = _profile("setv-tool-2").model_dump(mode="json")
         body["config"] = {"extended": {"thinking": {"type": "adaptive"}}}
         is_error, _ = await _call(toolset, "create_model_profile", entity=body)

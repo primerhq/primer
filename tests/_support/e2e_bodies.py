@@ -103,7 +103,7 @@ async def make_wait_agent(
         "/v1/llm_providers",
         json={
             "id": provider_id, "provider": "openchat",
-            "config": {"url": mock_url, "flavor": "lmstudio"},
+            "config": {"url": mock_url},
             "limits": {"max_concurrency": 4},
         },
     )

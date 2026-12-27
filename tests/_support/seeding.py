@@ -15,7 +15,7 @@ async def scripted_provider(client, mock_llm, unique_suffix):
     """Create an OpenChat LLM provider pointing at the mock; return its id.
 
     The mock serves /v1/chat/completions, so we register an ``openchat``
-    provider with ``flavor=lmstudio`` (no api_key required). The model name
+    provider (no api_key required). The model name
     ``scripted:default`` is the catch-all scenario; tests that need their own
     script register additional scenario models on the shared registry and set
     the agent's model to that scenario id.
@@ -26,7 +26,7 @@ async def scripted_provider(client, mock_llm, unique_suffix):
         "id": pid,
         "provider": "openchat",
         "models": [{"name": "scripted:default", "context_length": 8192}],
-        "config": {"url": base_url, "flavor": "lmstudio"},
+        "config": {"url": base_url},
         "limits": {"max_concurrency": 4},
     }
     r = await seed_llm_provider(client, body)

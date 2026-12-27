@@ -969,15 +969,16 @@ class OpenResponsesLLM(ClosesSdkClient, DetailedCountLLM):
             # Merge into the text dict primer already builds; never replace it
             # (the structured-output ``format`` stays, ``verbosity`` is added).
             request["text"] = {**(request.get("text") or {}), **extra_text}
-        fit_openai_reasoning_request(
-            request,
-            flavor=self._config.flavor.value,
-            target="responses",
-            adapter="OpenResponses",
-            provider_id=self._provider.id,
-            model=model,
-            log=logger,
-        )
+        # Only real OpenAI: another server takes the call's own sampling knobs at any effort.
+        if self._config.flavor is OpenResponsesFlavor.OPENAI:
+            fit_openai_reasoning_request(
+                request,
+                target="responses",
+                adapter="OpenResponses",
+                provider_id=self._provider.id,
+                model=model,
+                log=logger,
+            )
 
         logger.info(
             "OpenResponses stream starting",

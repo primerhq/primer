@@ -38,7 +38,6 @@ from primer.model.provider import (
     LLMProviderType,
     OllamaConfig,
     OpenChatConfig,
-    OpenChatFlavor,
     OpenResponsesConfig,
     OpenResponsesFlavor,
     OpenRouterConfig,
@@ -122,7 +121,7 @@ def _url(password: bool) -> HttpUrl:
 async def _openchat(monkeypatch, text, url_password, site):
     provider = _provider(
         LLMProviderType.OPENCHAT,
-        OpenChatConfig(url=_url(url_password), api_key=SecretStr(API_KEY), flavor=OpenChatFlavor.LMSTUDIO),
+        OpenChatConfig(url=_url(url_password), api_key=SecretStr(API_KEY)),
     )
     client = MagicMock()
     client.chat.completions.create = _raising(await _openai_sdk_error(500, {"error": {"message": text}}), site)
@@ -279,7 +278,7 @@ async def test_a_hostile_nested_body_is_still_a_classified_retryable_failure(ada
 
     exc = _hostile(cls, 5000)
     if adapter == "openchat":
-        provider = _provider(LLMProviderType.OPENCHAT, OpenChatConfig(url=_url(False), api_key=SecretStr(API_KEY), flavor=OpenChatFlavor.LMSTUDIO))
+        provider = _provider(LLMProviderType.OPENCHAT, OpenChatConfig(url=_url(False), api_key=SecretStr(API_KEY)))
         client = MagicMock()
         client.chat.completions.create = _raising(exc, site)
         monkeypatch.setattr("primer.llm.openchat.AsyncOpenAI", MagicMock(return_value=client))

@@ -81,7 +81,7 @@ async def test_two_sessions_in_one_workspace_message_each_other(
         json={
             "id": provider_id,
             "provider": "openchat",
-            "config": {"url": mock_url, "flavor": "lmstudio"},
+            "config": {"url": mock_url},
             "limits": {"max_concurrency": 4},
         },
     )

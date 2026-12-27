@@ -73,7 +73,7 @@ async def test_wiki_read_reads_a_section_a_line_window_and_matching_lines(
         provider_id = f"llm-wiki-parts-{unique_suffix}"
         made = await client.post("/v1/llm_providers", json={
             "id": provider_id, "provider": "openchat",
-            "config": {"url": mock_url, "flavor": "lmstudio"},
+            "config": {"url": mock_url},
             "limits": {"max_concurrency": 4},
         })
         assert made.status_code in (200, 201), made.text

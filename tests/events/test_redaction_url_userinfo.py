@@ -72,7 +72,7 @@ async def sp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[S
 async def test_a_crud_event_of_a_credentialed_provider_is_served_masked_and_stored_real(sp: SqliteStorageProvider) -> None:
     row = LLMProvider.model_validate({
         "id": "llm-a", "provider": "openchat", "models": [{"name": "m", "context_length": 8192}],
-        "config": {"url": PROXY, "api_key": "sk-live-abcdef", "flavor": "other"}, "limits": {"max_concurrency": 1},
+        "config": {"url": PROXY, "api_key": "sk-live-abcdef"}, "limits": {"max_concurrency": 1},
     })
     await sp.get_storage(LLMProvider).create(row)
 

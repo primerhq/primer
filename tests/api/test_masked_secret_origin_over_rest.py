@@ -21,7 +21,7 @@ HOME = "https://home.example/v1"
 AWAY = "https://attacker.example/v1"
 
 FAMILIES = {
-    "openchat": ("llm_providers", LLMProvider, {"id": "o-1", "provider": "openchat", "models": [{"name": "m", "context_length": 8192}], "config": {"url": HOME, "api_key": KEY, "flavor": "other"}, "limits": {"max_concurrency": 1}}),
+    "openchat": ("llm_providers", LLMProvider, {"id": "o-1", "provider": "openchat", "models": [{"name": "m", "context_length": 8192}], "config": {"url": HOME, "api_key": KEY}, "limits": {"max_concurrency": 1}}),
     "ollama": ("llm_providers", LLMProvider, {"id": "o-2", "provider": "ollama", "models": [{"name": "m", "context_length": 8192}], "config": {"url": HOME, "api_key": KEY}, "limits": {"max_concurrency": 1}}),
     "embedding": ("embedding_providers", EmbeddingProvider, {"id": "o-3", "provider": "openai", "models": [{"name": "m"}], "config": {"url": HOME, "api_key": KEY}, "limits": {"max_concurrency": 1}}),
     "speech-to-text": ("stt_providers", SpeechToTextProvider, {"id": "o-4", "provider": "openai", "default_model": "whisper-1", "config": {"url": HOME, "api_key": KEY}, "limits": {"max_concurrency": 1}}),
@@ -176,7 +176,7 @@ async def test_a_post_of_a_served_body_under_a_new_id_is_a_422_and_stores_nothin
 
 @pytest.mark.asyncio
 async def test_a_post_of_a_url_that_carries_the_served_password_mask_is_a_422(client, sp) -> None:
-    body = {"id": "m-1", "provider": "openchat", "models": [{"name": "m", "context_length": 8192}], "config": {"url": "http://svc:**********@px.lan/v1", "flavor": "other"}, "limits": {"max_concurrency": 1}}
+    body = {"id": "m-1", "provider": "openchat", "models": [{"name": "m", "context_length": 8192}], "config": {"url": "http://svc:**********@px.lan/v1"}, "limits": {"max_concurrency": 1}}
 
     r = await client.post("/v1/llm_providers", json=body)
 
@@ -219,7 +219,7 @@ async def test_a_provider_type_switch_with_a_typed_key_is_stored(client, sp) -> 
 
 @pytest.mark.asyncio
 async def test_a_post_of_a_real_body_still_works(client, sp) -> None:
-    body = {"id": "r-1", "provider": "openchat", "models": [{"name": "m", "context_length": 8192}], "config": {"url": "http://svc:s3cr3t@px.lan/v1", "api_key": KEY, "flavor": "other"}, "limits": {"max_concurrency": 1}}
+    body = {"id": "r-1", "provider": "openchat", "models": [{"name": "m", "context_length": 8192}], "config": {"url": "http://svc:s3cr3t@px.lan/v1", "api_key": KEY}, "limits": {"max_concurrency": 1}}
 
     r = await client.post("/v1/llm_providers", json=body)
 

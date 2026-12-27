@@ -29,7 +29,7 @@ PROXY = "http://svc:s3cr3t@proxy.local:8080/v1"
 MASKED = f"http://svc:{MASK}@proxy.local:8080/v1"
 
 FAMILIES = {
-    "openchat": ("llm_providers", LLMProvider, {"id": "p-1", "provider": "openchat", "models": [{"name": "m", "context_length": 8192}], "config": {"url": PROXY, "flavor": "other"}, "limits": {"max_concurrency": 1}}),
+    "openchat": ("llm_providers", LLMProvider, {"id": "p-1", "provider": "openchat", "models": [{"name": "m", "context_length": 8192}], "config": {"url": PROXY}, "limits": {"max_concurrency": 1}}),
     "ollama": ("llm_providers", LLMProvider, {"id": "p-2", "provider": "ollama", "models": [{"name": "m", "context_length": 8192}], "config": {"url": PROXY}, "limits": {"max_concurrency": 1}}),
     "embedding": ("embedding_providers", EmbeddingProvider, {"id": "p-3", "provider": "openai", "models": [{"name": "m"}], "config": {"url": PROXY}, "limits": {"max_concurrency": 1}}),
     "speech-to-text": ("stt_providers", SpeechToTextProvider, {"id": "p-4", "provider": "openai", "default_model": "whisper-1", "config": {"url": PROXY}, "limits": {"max_concurrency": 1}}),

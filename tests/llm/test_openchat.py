@@ -13,22 +13,20 @@ from uuid import uuid4
 import pytest
 from pydantic import HttpUrl, SecretStr
 
-from primer.llm.openchat import OpenChatLLM, _POLICY_BY_FLAVOR, _FlavorPolicy
-from primer.llm.settings_catalogue import catalogue_for
+from primer.llm.openchat import OpenChatLLM
+from primer.llm.settings_catalogue import validate_extended
 from primer.model.except_ import ConfigError
 from primer.model.provider import (
     Limits,
     LLMProvider,
     LLMProviderType,
     OpenChatConfig,
-    OpenChatFlavor,
 )
 from tests._support.async_waits import aiter_items as _aiter
 
 
 def _make_provider(
     *,
-    flavor: OpenChatFlavor = OpenChatFlavor.OPENAI,
     api_key: str | None = "sk-test",
     models: list[str] | None = None,
     max_concurrency: int = 4,
@@ -44,102 +42,18 @@ def _make_provider(
         config=OpenChatConfig(
             url=HttpUrl(url),
             api_key=SecretStr(api_key) if api_key is not None else None,
-            flavor=flavor,
         ),
         limits=Limits(max_concurrency=max_concurrency),
     )
 
 
-class TestFlavorPolicy:
-    def test_openai_policy_requires_api_key(self) -> None:
-        assert _POLICY_BY_FLAVOR[OpenChatFlavor.OPENAI].require_api_key is True
-
-    def test_lmstudio_policy_tolerates_no_key(self) -> None:
-        assert _POLICY_BY_FLAVOR[OpenChatFlavor.LMSTUDIO].require_api_key is False
-
-    def test_ollama_policy_tolerates_no_key(self) -> None:
-        assert _POLICY_BY_FLAVOR[OpenChatFlavor.OLLAMA].require_api_key is False
-
-    def test_vllm_policy_tolerates_no_key(self) -> None:
-        assert _POLICY_BY_FLAVOR[OpenChatFlavor.VLLM].require_api_key is False
-
-    def test_strata_policy_tolerates_no_key(self) -> None:
-        assert _POLICY_BY_FLAVOR[OpenChatFlavor.STRATA].require_api_key is False
-
-    def test_other_policy_tolerates_no_key(self) -> None:
-        """OTHER is the catch-all for self-hosted OpenAI-compatible servers,
-        which are commonly unauthenticated. Only OPENAI names an endpoint
-        that definitely authenticates."""
-        assert _POLICY_BY_FLAVOR[OpenChatFlavor.OTHER].require_api_key is False
-
-    def test_policy_dataclass_is_frozen(self) -> None:
-        policy = _POLICY_BY_FLAVOR[OpenChatFlavor.OPENAI]
-        with pytest.raises(Exception):
-            policy.require_api_key = False  # type: ignore[misc]
-
-
 class TestConstructor:
-    def test_accepts_valid_openai_config(self) -> None:
-        llm = OpenChatLLM(_make_provider(flavor=OpenChatFlavor.OPENAI))
-        assert llm._policy is _POLICY_BY_FLAVOR[OpenChatFlavor.OPENAI]
-        assert llm._client is None
+    def test_accepts_a_valid_config(self) -> None:
+        assert OpenChatLLM(_make_provider())._client is None
 
-    def test_accepts_lmstudio_with_no_key(self) -> None:
-        llm = OpenChatLLM(
-            _make_provider(
-                flavor=OpenChatFlavor.LMSTUDIO,
-                api_key=None,
-                url="http://localhost:1234/v1/",
-            )
-        )
-        assert llm._policy.require_api_key is False
-
-    def test_accepts_ollama_with_no_key(self) -> None:
-        llm = OpenChatLLM(
-            _make_provider(
-                flavor=OpenChatFlavor.OLLAMA,
-                api_key=None,
-                url="http://localhost:11434/v1/",
-            )
-        )
-        assert llm._policy.require_api_key is False
-
-    def test_accepts_vllm_with_no_key(self) -> None:
-        llm = OpenChatLLM(
-            _make_provider(
-                flavor=OpenChatFlavor.VLLM,
-                api_key=None,
-                url="http://localhost:8000/v1/",
-            )
-        )
-        assert llm._policy.require_api_key is False
-
-    def test_accepts_strata_with_no_key(self) -> None:
-        """Strata's server key is optional: it constructs with none."""
-        llm = OpenChatLLM(
-            _make_provider(
-                flavor=OpenChatFlavor.STRATA,
-                api_key=None,
-                url="http://127.0.0.1:8080/v1/",
-            )
-        )
-        assert llm._policy.require_api_key is False
-
-    def test_rejects_empty_api_key_for_openai_flavor(self) -> None:
-        with pytest.raises(ConfigError, match="api_key is required"):
-            OpenChatLLM(_make_provider(flavor=OpenChatFlavor.OPENAI, api_key=""))
-
-    def test_accepts_missing_api_key_for_other_flavor(self) -> None:
-        """A keyless self-hosted server must be registrable under OTHER; a
-        genuinely-missing key surfaces as an upstream 401 at call time."""
-        llm = OpenChatLLM(
-            _make_provider(
-                flavor=OpenChatFlavor.OTHER,
-                api_key=None,
-                url="https://api.example.com/v1/",
-            )
-        )
-        assert llm._policy.require_api_key is False
+    def test_accepts_a_missing_key(self) -> None:
+        """A server without a key must be registrable; a genuinely missing key is the server's 401."""
+        OpenChatLLM(_make_provider(api_key=None, url="http://localhost:1234/v1/"))
 
     def test_rejects_wrong_provider_type(self) -> None:
         provider = _make_provider()
@@ -158,7 +72,6 @@ class TestConstructor:
         assert len(records) == 1
         record = records[0]
         assert record.provider_id == "openchat-default"  # type: ignore[attr-defined]
-        assert record.flavor == "openai"  # type: ignore[attr-defined]
         assert record.max_concurrency == 2  # type: ignore[attr-defined]
 
 
@@ -488,24 +401,14 @@ class TestExtendedKwargs:
         ],
     )
     def test_recognised_keys_passthrough(self, key: str, value: Any) -> None:
-        assert _extract_extended_kwargs(
-            {key: value},
-            catalogue=catalogue_for("openchat/openai"),
-            flavor=OpenChatFlavor.OPENAI,
-            provider_id="t2-shared",
-        ) == {key: value}
+        assert _extract_extended_kwargs({key: value}, provider_id="t2-shared") == {key: value}
 
     def test_unknown_keys_dropped_with_warning(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         caplog.set_level(logging.WARNING)
         provider_id = f"t2-drop-{uuid4().hex}"
-        out = _extract_extended_kwargs(
-            {"frobnicate": True, "foobar": 42},
-            catalogue=catalogue_for("openchat/openai"),
-            flavor=OpenChatFlavor.OPENAI,
-            provider_id=provider_id,
-        )
+        out = _extract_extended_kwargs({"frobnicate": True, "foobar": 42}, provider_id=provider_id)
         assert out == {}
         messages = [
             r.getMessage()
@@ -516,81 +419,23 @@ class TestExtendedKwargs:
         assert any("frobnicate" in m for m in messages)
         assert any("foobar" in m for m in messages)
 
-    def test_strata_body_keys_go_to_extra_body(self) -> None:
-        """Strata's own settings are not parameters of the SDK's create():
-        they travel in the request body."""
-        out = _extract_extended_kwargs(
-            {
-                "reasoning_budget_tokens": 4096,
-                "top_k": 32,
-                "min_p": 0.5,
-                "repetition_penalty": 1.1,
-                "penalty_last_n": 2000,
-                "chat_template_kwargs": {"enable_thinking": False},
-                "return_progress": True,
-            },
-            catalogue=catalogue_for("openchat/strata"),
-            flavor=OpenChatFlavor.STRATA,
-            provider_id="t6-strata-body",
-        )
-        assert out == {
-            "extra_body": {
-                "reasoning_budget_tokens": 4096,
-                "top_k": 32,
-                "min_p": 0.5,
-                "repetition_penalty": 1.1,
-                "penalty_last_n": 2000,
-                "chat_template_kwargs": {"enable_thinking": False},
-                "return_progress": True,
-            }
+    def test_settings_of_one_server_validate_and_travel_in_the_body(self) -> None:
+        """They are not parameters of the SDK's create(); the SDK ones stay top level."""
+        body = {
+            "top_k": 32,
+            "repeat_penalty": 1.1,
+            "thinking_token_budget": 512,
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+        extended = {"reasoning_effort": "high", "seed": 7, **body}
+        assert validate_extended("openchat", extended) == []
+        assert _extract_extended_kwargs(extended, provider_id="t6-body") == {
+            "reasoning_effort": "high", "seed": 7, "extra_body": body,
         }
 
-    def test_strata_sdk_keys_stay_top_level(self) -> None:
-        """reasoning_effort and the shared Chat Completions keys are SDK
-        parameters: they are forwarded as kwargs, not into extra_body."""
-        out = _extract_extended_kwargs(
-            {"reasoning_effort": "high", "seed": 7, "user": "u-1"},
-            catalogue=catalogue_for("openchat/strata"),
-            flavor=OpenChatFlavor.STRATA,
-            provider_id="t6-strata-sdk",
-        )
-        assert out == {"reasoning_effort": "high", "seed": 7, "user": "u-1"}
-
-    def test_the_reasoning_knobs_this_wire_takes_are_forwarded(self) -> None:
-        """A profile's reasoning level reaches this wire as
-        ``reasoning_effort`` (OpenAI) or ``chat_template_kwargs`` (the
-        self-hosted flavors' chat template). The second is not a parameter of
-        the openai SDK's ``create()``, so it travels in ``extra_body``. This
-        test used to pin that ``reasoning_effort`` was dropped, which is why no
-        profile reasoning setting ever took effect on this provider type."""
-        assert _extract_extended_kwargs(
-            {
-                "reasoning_effort": "high",
-                "chat_template_kwargs": {"enable_thinking": False},
-            },
-            catalogue=catalogue_for("openchat/vllm"),
-            flavor=OpenChatFlavor.VLLM,
-            provider_id="t2-reasoning",
-        ) == {
-            "reasoning_effort": "high",
-            "extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
-        }
-
-    def test_none_returns_empty(self) -> None:
-        assert _extract_extended_kwargs(
-            None,
-            catalogue=catalogue_for("openchat/vllm"),
-            flavor=OpenChatFlavor.VLLM,
-            provider_id="t2-none",
-        ) == {}
-
-    def test_empty_dict_returns_empty(self) -> None:
-        assert _extract_extended_kwargs(
-            {},
-            catalogue=catalogue_for("openchat/vllm"),
-            flavor=OpenChatFlavor.VLLM,
-            provider_id="t2-empty",
-        ) == {}
+    @pytest.mark.parametrize("extended", [None, {}])
+    def test_nothing_returns_empty(self, extended: dict | None) -> None:
+        assert _extract_extended_kwargs(extended, provider_id="t2-none") == {}
 
 
 class TestResponseFormat:
@@ -1089,18 +934,11 @@ class TestStream:
         kinds = [type(e).__name__ for e in events]
         assert kinds == ["StreamStart", "TextDelta", "Usage", "Done"]
 
-    async def test_strata_reasoning_content_streams_as_thinking_events(
+    async def test_reasoning_content_streams_as_thinking_events(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Strata streams its thinking as ``delta.reasoning_content``; the
-        parser already reads it into thinking events."""
-        llm = OpenChatLLM(
-            _make_provider(
-                flavor=OpenChatFlavor.STRATA,
-                api_key=None,
-                url="http://127.0.0.1:8080/v1/",
-            )
-        )
+        """Some servers (Strata among them) stream their thinking as ``delta.reasoning_content``."""
+        llm = OpenChatLLM(_make_provider(api_key=None, url="http://127.0.0.1:8080/v1/"))
         client = _patched_client(monkeypatch)
         client.chat.completions.create.return_value = _aiter(
             [
@@ -1269,10 +1107,10 @@ class TestStream:
         assert kwargs["temperature"] == 0.0
         assert kwargs["top_p"] == 0.9
 
-    async def test_self_hosted_reasoning_keeps_sampling_knobs(
+    async def test_an_unknown_models_sampling_knobs_stay(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        llm = OpenChatLLM(_make_provider(flavor=OpenChatFlavor.VLLM))
+        llm = OpenChatLLM(_make_provider())
         client = _patched_client(monkeypatch)
         client.chat.completions.create.return_value = _aiter(_simple_text_chunk_seq())
 
@@ -1290,9 +1128,8 @@ class TestStream:
         kwargs = client.chat.completions.create.call_args.kwargs
         assert kwargs["temperature"] == 0.0
         assert kwargs["top_p"] == 0.9
-        assert kwargs["extra_body"] == {
-            "chat_template_kwargs": {"enable_thinking": True}
-        }
+        assert kwargs["reasoning_effort"] == "high"
+        assert "extra_body" not in kwargs
 
     async def test_body_cannot_override_primer_fields(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -1301,7 +1138,7 @@ class TestStream:
         ``body`` fields primer owns are dropped (named in a WARNING) and never
         reach the request, which keeps primer's own ``model`` and ``stream``."""
         caplog.set_level(logging.WARNING)
-        provider = _make_provider(flavor=OpenChatFlavor.VLLM)
+        provider = _make_provider()
         llm = OpenChatLLM(provider)
         client = _patched_client(monkeypatch)
         client.chat.completions.create.return_value = _aiter(_simple_text_chunk_seq())
@@ -1381,29 +1218,6 @@ class TestStream:
 
         kwargs = client.chat.completions.create.call_args.kwargs
         assert kwargs["reasoning_effort"] == "none"
-        assert kwargs["tool_choice"] == "required"
-
-    async def test_self_hosted_reasoning_keeps_required_tool_choice(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        llm = OpenChatLLM(_make_provider(flavor=OpenChatFlavor.VLLM))
-        client = _patched_client(monkeypatch)
-        client.chat.completions.create.return_value = _aiter(_simple_text_chunk_seq())
-
-        async for _ in llm.stream(
-            model="qwen3",
-            messages=[Message(role="user", parts=[TextPart(text="hi")])],
-            tool_choice="required",
-            extended=llm.profile_extended(
-                ModelProfileConfig(reasoning=ReasoningLevel.HIGH), model="qwen3"
-            ),
-        ):
-            pass
-
-        kwargs = client.chat.completions.create.call_args.kwargs
-        assert kwargs["extra_body"] == {
-            "chat_template_kwargs": {"enable_thinking": True}
-        }
         assert kwargs["tool_choice"] == "required"
 
     async def test_request_payload_routes_response_format(

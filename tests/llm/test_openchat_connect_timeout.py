@@ -24,7 +24,6 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenChatConfig,
-    OpenChatFlavor,
 )
 
 from tests.llm.test_stop_stalled_stream import _SilentServer
@@ -34,7 +33,7 @@ def _openchat_on(port: int) -> OpenChatLLM:
     return OpenChatLLM(LLMProvider(
         id="oc-black-hole", provider=LLMProviderType.OPENCHAT,
         config=OpenChatConfig(url=HttpUrl(f"http://127.0.0.1:{port}/v1/"),
-                              api_key=SecretStr("sk-test"), flavor=OpenChatFlavor.LMSTUDIO),
+                              api_key=SecretStr("sk-test")),
         # max_concurrency=1 so a leaked slot shows up as a second call
         # that never reaches the port. request_timeout_seconds=None is
         # legal only because D-A3-04 keeps the total budget on: this test

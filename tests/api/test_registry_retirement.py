@@ -150,7 +150,7 @@ async def test_an_llm_provider_invalidate_leaves_a_stream_in_flight_alone(tmp_pa
 
     from primer.api.registries.provider_registry import ProviderRegistry
     from primer.model.model_profile import ModelProfileConfig
-    from primer.model.provider import Limits, LLMProvider, LLMProviderType, OpenChatConfig, OpenChatFlavor
+    from primer.model.provider import Limits, LLMProvider, LLMProviderType, OpenChatConfig
     from primer.model_profile import ResolvedModel
     from primer.storage.sqlite import SqliteConfig, SqliteStorageProvider
 
@@ -160,7 +160,7 @@ async def test_an_llm_provider_invalidate_leaves_a_stream_in_flight_alone(tmp_pa
         await sp.get_storage(LLMProvider).create(LLMProvider(
             id="p1", provider=LLMProviderType.OPENCHAT,
             models=[ResolvedModel(profile_id="x", provider_id="p1", model_name="m", context_length=8192, config=ModelProfileConfig())],
-            config=OpenChatConfig(url=HttpUrl("http://127.0.0.1:9/v1/"), api_key=None, flavor=OpenChatFlavor.OTHER),
+            config=OpenChatConfig(url=HttpUrl("http://127.0.0.1:9/v1/"), api_key=None),
             limits=Limits(max_concurrency=4),
         ))
         registry = ProviderRegistry(sp, llm_factory=lambda row: _Adapter(row), retire_idle_seconds=IDLE)
@@ -207,7 +207,7 @@ async def _retrying_registry(tmp_path, *, retries: int = 0):
     from primer.api.registries.provider_registry import ProviderRegistry
     from primer.llm.retrying import RetryingLLM
     from primer.model.model_profile import ModelProfileConfig
-    from primer.model.provider import Limits, LLMProvider, LLMProviderType, OpenChatConfig, OpenChatFlavor
+    from primer.model.provider import Limits, LLMProvider, LLMProviderType, OpenChatConfig
     from primer.model_profile import ResolvedModel
     from primer.storage.sqlite import SqliteConfig, SqliteStorageProvider
 
@@ -216,7 +216,7 @@ async def _retrying_registry(tmp_path, *, retries: int = 0):
     await sp.get_storage(LLMProvider).create(LLMProvider(
         id="p1", provider=LLMProviderType.OPENCHAT,
         models=[ResolvedModel(profile_id="x", provider_id="p1", model_name="m", context_length=8192, config=ModelProfileConfig())],
-        config=OpenChatConfig(url=HttpUrl("http://127.0.0.1:9/v1/"), api_key=None, flavor=OpenChatFlavor.OTHER),
+        config=OpenChatConfig(url=HttpUrl("http://127.0.0.1:9/v1/"), api_key=None),
         limits=Limits(max_concurrency=4, max_retries=retries),
     ))
     registry = ProviderRegistry(

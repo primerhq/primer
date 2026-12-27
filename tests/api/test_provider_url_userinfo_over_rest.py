@@ -21,7 +21,7 @@ MASKED = f"http://svc:{MASK}@proxy.local:8080/v1"
 def _llm(url: str, row_id: str = "llm-a", max_concurrency: int = 1, api_key: str = "sk-live-abcdef") -> dict:
     return {
         "id": row_id, "provider": "openchat", "models": [{"name": "m", "context_length": 8192}],
-        "config": {"url": url, "api_key": api_key, "flavor": "other"}, "limits": {"max_concurrency": max_concurrency},
+        "config": {"url": url, "api_key": api_key}, "limits": {"max_concurrency": max_concurrency},
     }
 
 

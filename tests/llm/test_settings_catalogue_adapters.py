@@ -34,7 +34,6 @@ from primer.model.provider import (
     Limits,
     LLMProvider,
     LLMProviderType,
-    OpenChatFlavor,
 )
 
 from tests.llm.antigravity.fake_agy import fake_agy  # noqa: F401  (fixture)
@@ -44,11 +43,7 @@ from tests.llm.codex.fake_codex import fake_codex  # noqa: F401  (fixture)
 # The wires with an adapter-level extractor; claude_code drives the CLI
 # instead and is covered by test_claude_code_warns_on_unknown.
 EXTRACTABLE_WIRES = [
-    "openchat/openai",
-    "openchat/vllm",
-    "openchat/lmstudio",
-    "openchat/ollama",
-    "openchat/other",
+    "openchat",
     "openresponses/openai",
     "openresponses/lmstudio",
     "openresponses/vllm",
@@ -78,9 +73,8 @@ def _valid_value(setting: Setting):
 def _extract(wire: str, extended: dict, provider_id: str):
     """The adapter-level extractor for one wire."""
     cat = catalogue_for(wire)
-    if wire.startswith("openchat/"):
-        flavor = OpenChatFlavor(wire.rsplit("/", 1)[1])
-        return _openchat_extract(extended, catalogue=cat, flavor=flavor, provider_id=provider_id)
+    if wire == "openchat":
+        return _openchat_extract(extended, provider_id=provider_id)
     if wire.startswith("openresponses/"):
         return _openresponses_extract(extended, catalogue=cat, provider_id=provider_id)
     if wire == "openrouter":
@@ -141,11 +135,9 @@ def test_adapter_accepts_exactly_its_catalogue(wire: str, caplog: pytest.LogCapt
     assert not _contains(out, "frobnicate")
 
 
-def test_openchat_openai_sdk_keywords() -> None:
+def test_openchat_sdk_keywords() -> None:
     out = _openchat_extract(
         {"verbosity": "high", "service_tier": "flex", "prompt_cache_key": "k"},
-        catalogue=catalogue_for("openchat/openai"),
-        flavor=OpenChatFlavor.OPENAI,
         provider_id=f"t2-{uuid4().hex}",
     )
     assert out == {"verbosity": "high", "service_tier": "flex", "prompt_cache_key": "k"}
@@ -161,24 +153,10 @@ def test_openresponses_verbosity_context_and_mode_placements() -> None:
     assert out["reasoning"] == {"context": "all_turns", "mode": "pro"}
 
 
-def test_openchat_vllm_sampling_extras_in_extra_body() -> None:
-    out = _openchat_extract(
-        {"top_k": 5, "min_p": 0.2, "thinking_token_budget": 100},
-        catalogue=catalogue_for("openchat/vllm"),
-        flavor=OpenChatFlavor.VLLM,
-        provider_id=f"t2-{uuid4().hex}",
-    )
-    assert out["extra_body"] == {"top_k": 5, "min_p": 0.2, "thinking_token_budget": 100}
-
-
-def test_openchat_lmstudio_extras_in_extra_body() -> None:
-    out = _openchat_extract(
-        {"ttl": 60.0, "draft_model": "draft-1"},
-        catalogue=catalogue_for("openchat/lmstudio"),
-        flavor=OpenChatFlavor.LMSTUDIO,
-        provider_id=f"t2-{uuid4().hex}",
-    )
-    assert out["extra_body"] == {"ttl": 60.0, "draft_model": "draft-1"}
+def test_openchat_extras_of_every_server_in_extra_body() -> None:
+    extras = {"top_k": 5, "min_p": 0.2, "thinking_token_budget": 100, "ttl": 60.0, "draft_model": "draft-1"}
+    out = _openchat_extract(extras, provider_id=f"t2-{uuid4().hex}")
+    assert out["extra_body"] == extras
 
 
 def test_openrouter_provider_in_extra_body() -> None:
@@ -237,8 +215,6 @@ def test_ollama_min_p_and_repeat_last_n_in_options() -> None:
 def test_body_merges_into_extra_body() -> None:
     out = _openchat_extract(
         {"body": {"return_progress": True}, "top_k": 5},
-        catalogue=catalogue_for("openchat/vllm"),
-        flavor=OpenChatFlavor.VLLM,
         provider_id=f"t2-{uuid4().hex}",
     )
     assert out["extra_body"] == {"return_progress": True, "top_k": 5}
@@ -255,12 +231,7 @@ def test_body_reserved_fields_are_dropped_with_a_warning(
 ) -> None:
     caplog.set_level(logging.WARNING)
     provider_id = f"t2-reserved-{uuid4().hex}"
-    out = _openchat_extract(
-        {"body": {"model": "evil", "stream": False}},
-        catalogue=catalogue_for("openchat/vllm"),
-        flavor=OpenChatFlavor.VLLM,
-        provider_id=provider_id,
-    )
+    out = _openchat_extract({"body": {"model": "evil", "stream": False}}, provider_id=provider_id)
     assert out == {}
     assert _dropped_keys(caplog, provider_id) == {"body.model", "body.stream"}
 
@@ -270,10 +241,9 @@ def test_body_on_a_non_passthrough_wire_is_dropped(
 ) -> None:
     caplog.set_level(logging.WARNING)
     provider_id = f"t2-body-nopassthrough-{uuid4().hex}"
-    out = _openchat_extract(
+    out = _openresponses_extract(
         {"body": {"return_progress": True}},
-        catalogue=catalogue_for("openchat/openai"),
-        flavor=OpenChatFlavor.OPENAI,
+        catalogue=catalogue_for("openresponses/openai"),
         provider_id=provider_id,
     )
     assert out == {}

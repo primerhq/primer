@@ -73,7 +73,6 @@ _REASONING_REFUSED_SAMPLING: tuple[str, ...] = ("temperature", "top_p")
 def fit_openai_reasoning_request(
     request: dict[str, Any],
     *,
-    flavor: str,
     target: SamplingTarget,
     adapter: str,
     provider_id: str,
@@ -82,15 +81,11 @@ def fit_openai_reasoning_request(
 ) -> None:
     """Fit, in place, a request for an OpenAI reasoning model to what OpenAI accepts.
 
-    Only for the ``openai`` flavor, decided from whether the model reasons
-    (:func:`primer.llm._reasoning.openai_reasons`). For a reasoning model: Chat
-    Completions ``max_tokens`` is sent as ``max_completion_tokens``;
-    ``temperature`` and ``top_p`` are dropped on both wires, unless the effort is
-    ``none`` on a model with a true ``none``."""
-    if flavor != "openai":
-        return
-    reasons = openai_reasons(model)
-    if reasons is False:
+    Decided by the model's name (:func:`primer.llm._reasoning.openai_reasons`): a name it does
+    not know is sent as it is. For a reasoning model: Chat Completions ``max_tokens`` is sent as
+    ``max_completion_tokens``; ``temperature`` and ``top_p`` are dropped on both wires, unless
+    the effort is ``none`` on a model with a true ``none``."""
+    if not openai_reasons(model):
         return
     if target == "chat_completions":
         effort = request.get("reasoning_effort")
@@ -98,10 +93,7 @@ def fit_openai_reasoning_request(
         reasoning = request.get("reasoning")
         effort = reasoning.get("effort") if isinstance(reasoning, dict) else None
     changed: list[str] = []
-    if reasons is None:
-        if target != "chat_completions" or effort in (None, "none"):
-            return
-    elif target == "chat_completions" and "max_tokens" in request:
+    if target == "chat_completions" and "max_tokens" in request:
         request["max_completion_tokens"] = request.pop("max_tokens")
         changed.append("max_tokens sent as max_completion_tokens")
     if effort != "none" or not openai_has_none(model):

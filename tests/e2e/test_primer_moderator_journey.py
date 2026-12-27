@@ -115,7 +115,7 @@ async def test_primer_moderates_then_rereads_bookkeeper_state(client: httpx.Asyn
     registry.register(models["running"], [Rule(emit_text="working " * 160, text_chunk_words=1, chunk_delay_s=0.5)])
 
     response = await client.post("/v1/llm_providers", json={
-        "id": provider, "provider": "openchat", "config": {"url": mock_url, "flavor": "lmstudio"},
+        "id": provider, "provider": "openchat", "config": {"url": mock_url},
         "limits": {"max_concurrency": 4},
     })
     assert response.status_code in (200, 201), response.text

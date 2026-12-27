@@ -47,7 +47,7 @@ async def make_scripted_agent(
             "id": pid,
             "provider": "openchat",
             "models": [{"name": scenario, "context_length": context_length}],
-            "config": {"url": mock_base_url, "flavor": "lmstudio"},
+            "config": {"url": mock_base_url},
             "limits": {"max_concurrency": 4},
         },
     )

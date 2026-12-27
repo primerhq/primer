@@ -40,6 +40,9 @@ _OPENAI_EFFORT: dict[ReasoningLevel, str] = {
     ReasoningLevel.MAX: "high",
 }
 
+# Chat Completions, a model no table knows: the servers' own names, and "none" for off (vLLM's template switch).
+_CHAT_UNKNOWN_EFFORT: dict[ReasoningLevel, str] = {**_OPENAI_EFFORT, ReasoningLevel.OFF: "none"}
+
 # OpenAI effort values are the model's: o-series and the codex models start
 # at "low", gpt-5 at "minimal", gpt-5.1 to 5.x have a true "none" (and no
 # "minimal"), GPT-6 and later start at "low" again (gpt-6-astra has no
@@ -151,31 +154,15 @@ def _template_effort(level: ReasoningLevel, family: str, model: str | None) -> s
     return chosen
 
 
-def _template_knobs(config: ModelProfileConfig, family: str, model: str | None) -> dict[str, Any]:
-    """A template family's knobs on a self-hosted Chat Completions server: the effort in ``chat_template_kwargs``.
-
-    The level replaces any effort the profile's own settings carry: a request with two answers is refused."""
-    assert config.reasoning is not None
-    out = dict(config.extended or {})
-    out.pop("reasoning_effort", None)
-    own = out.get("chat_template_kwargs")
-    kwargs = dict(own) if isinstance(own, dict) else {}
-    kwargs.pop("reasoning_effort", None)
-    effort = _template_effort(config.reasoning, family, model)
-    kwargs["enable_thinking"] = effort != "none"
-    if effort != "none":
-        kwargs["reasoning_effort"] = effort
-    out["chat_template_kwargs"] = kwargs
-    return out
-
-
-def _openai_effort(config: ModelProfileConfig, model: str | None) -> dict[str, Any]:
+def _openai_effort(
+    config: ModelProfileConfig, model: str | None, *, unknown: dict[ReasoningLevel, str] = _OPENAI_EFFORT,
+) -> dict[str, Any]:
     """``reasoning_effort`` for an OpenAI-style wire, with the value the model takes.
 
     A family of :data:`_TEMPLATE_FAMILIES` (served behind a gateway) gets its own
     levels. A model that does not reason, and one that predates the parameter
-    (o1-mini, o1-preview), refuse it, so none is sent. An unknown model gets the
-    generic value."""
+    (o1-mini, o1-preview), refuse it, so none is sent. An unknown model gets its
+    value from ``unknown``."""
     level = config.reasoning
     assert level is not None
     template = _template_family(model)
@@ -193,7 +180,7 @@ def _openai_effort(config: ModelProfileConfig, model: str | None) -> dict[str, A
         out = dict(config.extended or {})
         out.pop("reasoning_effort", None)
         return out
-    efforts = _OPENAI_EFFORT_BY_FAMILY.get(family or "", _OPENAI_EFFORT)
+    efforts = _OPENAI_EFFORT_BY_FAMILY.get(family or "", unknown)
     return _merge(config, {"reasoning_effort": efforts[level]})
 
 # Gemini 2.5 takes a token budget; 0 turns thinking off where the model allows.
@@ -571,23 +558,10 @@ def openresponses_extended(
     return _openai_effort(config, model)
 
 
-# Ollama's OpenAI-compatible /v1 reads ``reasoning_effort`` (its docs: "reasoning_effort and reasoning.effort control model
-# thinking"; a boolean-only thinking model maps the recognised efforts to on "while "none" requests false", and GPT-OSS takes
-# "none" as no thinking output). It does not read ``chat_template_kwargs``.
-_OLLAMA_COMPAT_EFFORT: dict[ReasoningLevel, str] = {
-    ReasoningLevel.OFF: "none",
-    ReasoningLevel.MINIMAL: "minimal",
-    ReasoningLevel.LOW: "low",
-    ReasoningLevel.MEDIUM: "medium",
-    ReasoningLevel.HIGH: "high",
-    ReasoningLevel.XHIGH: "high",
-    ReasoningLevel.MAX: "high",
-}
-
-# Strata, a flavor of both OpenAI wires: its levels are the ones its model
-# was trained with (none, low, medium, high), none being a true off. xhigh
-# and max are not verified there: both send what high sends (a custom value
-# is the unverified path).
+# Strata on the Responses wire: its levels are the ones its model was trained
+# with (none, low, medium, high), none being a true off. xhigh and max are not
+# verified there: both send what high sends (a custom value is the unverified
+# path).
 _STRATA_EFFORT: dict[ReasoningLevel, str] = {
     ReasoningLevel.OFF: "none",
     ReasoningLevel.MINIMAL: "low",
@@ -599,39 +573,27 @@ _STRATA_EFFORT: dict[ReasoningLevel, str] = {
 }
 
 
-def openchat_extended(
-    config: ModelProfileConfig, *, flavor: str | None = None, model: str | None = None,
-) -> dict[str, Any]:
-    """Reasoning knobs for the Chat Completions wire.
+def _drop_template_switches(knobs: dict[str, Any]) -> dict[str, Any]:
+    """A level sent as ``reasoning_effort`` replaces the profile's own template switches: two answers are refused."""
+    own = knobs.get("chat_template_kwargs")
+    if "reasoning_effort" not in knobs or not isinstance(own, dict):
+        return knobs
+    kept = {key: value for key, value in own.items() if key not in ("enable_thinking", "reasoning_effort")}
+    rest = {key: value for key, value in knobs.items() if key != "chat_template_kwargs"}
+    return {**rest, "chat_template_kwargs": kept} if kept else rest
 
-    vLLM (and the Qwen-family templates it serves) gates thinking through
-    ``chat_template_kwargs.enable_thinking`` (verified: false gives
-    ``reasoning: null`` and real content). Ollama's ``/v1`` takes
-    ``reasoning_effort`` instead. Real OpenAI takes ``reasoning_effort``
-    (:func:`_openai_effort`). A family of :data:`_TEMPLATE_FAMILIES` also takes
-    its effort in ``chat_template_kwargs``."""
+
+def openchat_extended(config: ModelProfileConfig, *, model: str | None = None) -> dict[str, Any]:
+    """Reasoning knobs for the Chat Completions wire: the level goes in ``reasoning_effort``.
+
+    The value depends on the model's name only (:func:`_openai_effort`). vLLM, LM Studio, Ollama and Strata
+    read it; vLLM turns the template's thinking off for ``none`` and on for any other value."""
     level = config.reasoning
     if level is None:
         return dict(config.extended or {})
     if isinstance(level, CustomReasoning):
-        return _custom_knobs(config, level, wire_of("openchat", flavor))
-    if flavor == "ollama":
-        return _merge(config, {"reasoning_effort": _OLLAMA_COMPAT_EFFORT[level]})
-    if flavor == "strata":
-        # Strata's own levels: none is a true off, so it
-        # does not fall through to the template switch or the OpenAI table.
-        # A custom value already went through the generic path above.
-        return _merge(config, {"reasoning_effort": _STRATA_EFFORT[level]})
-    if flavor in ("vllm", "lmstudio", "other"):
-        family = _template_family(model)
-        if family is not None:
-            return _template_knobs(config, family, model)
-        return _merge(config, {
-            "chat_template_kwargs": {
-                "enable_thinking": level is not ReasoningLevel.OFF,
-            },
-        })
-    return _openai_effort(config, model)
+        return _drop_template_switches(_custom_knobs(config, level, "openchat"))
+    return _drop_template_switches(_openai_effort(config, model, unknown=_CHAT_UNKNOWN_EFFORT))
 
 
 def anthropic_extended(
