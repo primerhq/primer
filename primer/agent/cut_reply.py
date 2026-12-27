@@ -30,10 +30,10 @@ CUT_CALL_REFUSAL = (
 )
 #: The stop reasons that leave a reply unfinished, in the words a failure says them.
 CUT_STOP_REASONS = {
-    "max_tokens": "the reply was cut off at the agent's own output limit (max_output_tokens)",
+    "max_tokens": "the reply was cut off at the output length limit",
     "content_filter": "the model provider's content filter stopped the reply",
 }
-# How much of the end of a new piece is looked for in the text before it.
+# How much of the end of the reply is looked for earlier in it.
 _REPEAT_WINDOW = 500
 
 
@@ -53,8 +53,11 @@ def joined(text: str, message: Message) -> Message:
 
 
 def repeats(before: str, piece: str) -> bool:
-    """Whether the end of ``piece`` is already in ``before``: a model going round would be asked for ever."""
-    return piece[-_REPEAT_WINDOW:] in before
+    """Whether the reply with ``piece`` ends on text it already holds: a model going round would be asked for ever. The
+    window reaches back over short pieces, so a closing bracket is no repeat and a short loop still becomes one.
+    """
+    whole = before + piece
+    return whole[-_REPEAT_WINDOW:] in whole[:-_REPEAT_WINDOW]
 
 
 def repeated_reply(message: Message, rounds: int) -> TurnStreamFailure:

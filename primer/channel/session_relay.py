@@ -22,7 +22,7 @@ _log = logging.getLogger(__name__)
 TOOL_TURN_CAP_NOTICE = "This run stopped at its tool-turn cap (the agent's max_tool_turns) before it finished."
 # The same for a turn whose last reply was left unfinished.
 _CUT_NOTICES = {
-    "max_tokens": "This run's reply was cut off at the agent's output limit before it finished.",
+    "max_tokens": "This run's reply was cut off at the output length limit before it finished.",
     "content_filter": "This run's reply was stopped by the model provider's content filter before it finished.",
 }
 
