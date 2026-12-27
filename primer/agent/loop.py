@@ -397,7 +397,7 @@ async def run_agent_turn(
     stopped_park_out: "list[YieldToWorker | ToolWaitPark] | None" = None,
     stopped_calls_out: "list[ToolCallPart] | None" = None,
     intercept_context_overflow: bool = False,
-    autonomous: bool = False,
+    autonomous: bool | None = None,
     continuations_out: "list[int] | None" = None,
 ) -> AsyncIterator[StreamEvent]:
     """Run one full agent turn with tool dispatch, streaming events live.
@@ -450,9 +450,10 @@ async def run_agent_turn(
       (non-content events may precede it) raises :class:`~primer.model.chat.TurnStreamOverflow` instead of yielding it
       (the ``llm_call`` telemetry is still yielded). A stream that streamed content first fails as a
       ``TurnStreamFailure``.
-    * ``autonomous``: only an autonomous turn gets the turn-continuation gate (``Agent.turn_continuation_steps``): a
-      final message with steps left makes one more model call in the SAME turn, with :data:`TURN_CONTINUATION_NOTICE` on
-      the outgoing prompt. Interactive turns are never gated.
+    * ``autonomous``: who gets the turn-continuation gate (``Agent.turn_continuation_steps``): a final message with
+      steps left makes one more model call in the SAME turn, with :data:`TURN_CONTINUATION_NOTICE` on the outgoing
+      prompt. True is an unattended session, always gated; False a chat, never; None a turn with no session of its own
+      (a graph's agent node, a subagent), gated once it has run a tool round.
     * ``continuations_out``: the steps spent, appended once on the model-stop exit (0 if none); the cap, deadline, error
       and overflow exits append nothing.
 
@@ -482,8 +483,9 @@ async def run_agent_turn(
     _soft = getattr(agent, "soft_compaction", None) is not None
 
     tool_round = initial_tool_round
-    # The turn-continuation budget (``Agent.turn_continuation_steps``), on an autonomous turn or a chat that has run a
-    # tool round. Per run of the turn, like ``turn_deadline``: a park/resume re-entry gets a fresh one.
+    # The turn-continuation budget (``Agent.turn_continuation_steps``), spent on an unattended (autonomous) turn, and on
+    # a graph's agent node or a subagent once it has run a tool; never in a chat, where the person is the check.
+    # Per run of the turn, like ``turn_deadline``: a park/resume re-entry gets a fresh one.
     turn_continuation_steps = max(0, int(getattr(agent, "turn_continuation_steps", 0)))
     continuations_fired = 0
     # The tool-round count at the last fired check: ``continuation_exhausted`` needs tool work AFTER it.
@@ -739,7 +741,7 @@ async def run_agent_turn(
             # crossed) or, once the steps are spent and tool work followed the last check, ends with the terminal record
             # saying the gate ran.
             will_continue_turn = (
-                (autonomous or tool_round > 0)
+                (autonomous or (autonomous is None and tool_round > 0))
                 and turn_continuation_steps > 0
                 and no_content is None
                 and assistant_msg is not None

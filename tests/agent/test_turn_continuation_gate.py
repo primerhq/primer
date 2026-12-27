@@ -2,8 +2,8 @@
 
 When the model ends the turn with a final message (no tool calls) and the agent's step budget has a step left, the loop
 makes one more model call in the SAME turn, with one outgoing-only system notice (TURN_CONTINUATION_NOTICE) asking for
-the task's completion condition and the evidence that it is met. The check runs on an autonomous turn and on a chat that
-has run a tool round; a chat that has run no tool round makes exactly one model call. A step is a normal round of the
+the task's completion condition and the evidence that it is met. The check runs on an unattended (autonomous) turn,
+and on a graph's agent node or a subagent once it has run a tool; never in a chat. A step is a normal round of the
 turn: it cannot extend any cap, the deadline and a Stop still win. ``continuation_exhausted`` marks only a turn that
 went back to work (a tool round) after its last check. Off by default.
 """
@@ -118,7 +118,7 @@ async def _drive(
     llm: _RecordingLLM,
     steps: int,
     *,
-    autonomous: bool = True,
+    autonomous: bool | None = True,
     max_tool_turns: int | None = None,
     max_turn_seconds: int | None = None,
     retries: int = 0,
@@ -167,39 +167,21 @@ async def test_off_field_is_the_byte_identical_path() -> None:
 
 
 @pytest.mark.asyncio
-async def test_an_interactive_turn_with_no_tool_round_is_not_checked() -> None:
-    # A chat that has run no tool round makes exactly one model call: the check
-    # never runs (steps 1, [final]) - no notice, no step spent.
-    llm = _RecordingLLM(_answer_round())
-    events, messages_out, continuations, _ = await _drive(
-        llm, steps=1, autonomous=False,
-    )
+@pytest.mark.parametrize(
+    ("autonomous", "rounds", "checked"),
+    [(False, 0, False), (False, 1, False), (None, 0, False), (None, 1, True)],
+    ids=["chat", "chat after a tool", "node or subagent", "node or subagent after a tool"],
+)
+async def test_who_is_asked_again(autonomous: bool | None, rounds: int, checked: bool) -> None:
+    # A person reads a chat's answer, so it is never asked again. A node or a subagent is, once it has run a tool;
+    # without one its reply to the check would replace the answer it hands on.
+    llm = _RecordingLLM(*[_tool_round(1)] * rounds, _answer_round(), _answer_round())
+    events, _, continuations, _ = await _drive(llm, steps=1, autonomous=autonomous)
 
-    assert llm.calls == 1
+    assert llm.calls == rounds + 1 + checked
     assert [ev for ev in events if isinstance(ev, Done)][-1].stop_reason == "stop"
-    assert all(TURN_CONTINUATION_NOTICE not in _texts(p) for p in llm.prompts)
-    assert continuations == [0]
-
-
-@pytest.mark.asyncio
-async def test_an_interactive_turn_that_ran_tools_gets_one_finish_check() -> None:
-    # A chat that ran a tool round is checked like an autonomous turn: the
-    # final message after the tool round is asked once for the completion
-    # condition (the notice on the answer call only), and a plain reply ends
-    # the turn on the model's own stop reason - not continuation_exhausted.
-    llm = _RecordingLLM(_tool_round(1), _answer_round("working"), _answer_round("done"))
-    events, messages_out, continuations, _ = await _drive(
-        llm, steps=1, autonomous=False,
-    )
-
-    assert llm.calls == 3
-    done = [ev for ev in events if isinstance(ev, Done)]
-    assert [d.stop_reason for d in done] == ["tool_use", "stop", "stop"]
-    assert [
-        TURN_CONTINUATION_NOTICE in _texts(p) for p in llm.prompts
-    ] == [False, False, True], "the notice rides the check's answer call only"
-    assert TURN_CONTINUATION_NOTICE not in _texts(messages_out)
-    assert continuations == [1]
+    assert [TURN_CONTINUATION_NOTICE in _texts(p) for p in llm.prompts] == [False] * (rounds + 1) + [True] * checked
+    assert continuations == [int(checked)]
 
 
 @pytest.mark.asyncio
@@ -432,9 +414,9 @@ async def test_the_finish_check_asks_in_a_trailing_user_message() -> None:
     # API reads a trailing assistant message as a prefill to continue. So the
     # check round's outgoing prompt ends with a user message carrying the notice,
     # right after the model's own final answer, and the system message does not
-    # carry the notice. A chat that ran a tool round, as on the owner's install.
+    # carry the notice.
     llm = _RecordingLLM(_tool_round(1), _answer_round("done"), _answer_round("confirmed"))
-    _events, messages_out, _continuations, _capped = await _drive(llm, steps=1, autonomous=False)
+    _events, messages_out, _continuations, _capped = await _drive(llm, steps=1)
 
     assert llm.calls == 3
     check = llm.prompts[2]
