@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError, apiGet, apiPost, apiPut } from "@/api/client";
@@ -171,11 +177,36 @@ async function pickRuntime(label: string, models: Model[]) {
   await choose("Provider type", label);
 }
 
+it("lists API providers and agent providers under their own headings", async () => {
+  vi.mocked(apiGet).mockResolvedValue({ items: [] });
+  renderWizard();
+  await userEvent.click(
+    await screen.findByRole("combobox", { name: "Provider type" }),
+  );
+  const listed = (name: string) =>
+    within(screen.getByRole("group", { name }))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+  await screen.findByRole("option", { name: "Codex" });
+  expect(listed("API providers")).toEqual([
+    "OpenAI-compatible (OpenChat)",
+    "Ollama",
+    "Anthropic",
+    "Google Gemini",
+    "OpenRouter",
+  ]);
+  expect(listed("Agent providers")).toEqual([
+    "Claude Code",
+    "Codex",
+    "Antigravity",
+  ]);
+});
+
 describe("an agent runtime", () => {
   it.each([
-    ["claude_code", "Claude Code (its own login)", "claude"],
-    ["codex", "Codex (its own login)", "codex"],
-    ["antigravity", "Antigravity (its own login)", "agy"],
+    ["claude_code", "Claude Code", "claude"],
+    ["codex", "Codex", "codex"],
+    ["antigravity", "Antigravity", "agy"],
   ])(
     "%s is asked for its models and then saved, with no URL or key",
     async (provider, label, program) => {
@@ -217,7 +248,7 @@ describe("an agent runtime", () => {
   );
 
   it("sends a typed CLI path in the question and in the saved row", async () => {
-    await pickRuntime("Claude Code (its own login)", [{ name: "model-a" }]);
+    await pickRuntime("Claude Code", [{ name: "model-a" }]);
     await userEvent.type(
       screen.getByPlaceholderText("claude"),
       " /opt/bin/claude ",
@@ -230,7 +261,7 @@ describe("an agent runtime", () => {
   });
 
   it("over a stored row writes the program over the old path when the field is blank", async () => {
-    await pickRuntime("Claude Code (its own login)", [{ name: "model-a" }]);
+    await pickRuntime("Claude Code", [{ name: "model-a" }]);
     const stored = {
       id: "llm-claude_code",
       provider: "claude_code",
@@ -256,20 +287,20 @@ describe("an agent runtime", () => {
   });
 
   it("forgets the found models and the CLI path when the type changes", async () => {
-    await pickRuntime("Claude Code (its own login)", [{ name: "model-a" }]);
+    await pickRuntime("Claude Code", [{ name: "model-a" }]);
     await userEvent.type(
       screen.getByPlaceholderText("claude"),
       "/opt/bin/claude",
     );
     await userEvent.click(screen.getByRole("button", { name: "Check models" }));
     await screen.findByText(/Found 1 model/);
-    await choose("Provider type", "Codex (its own login)");
+    await choose("Provider type", "Codex");
     expect(screen.queryByText(/Found 1 model/)).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText("codex")).toHaveValue("");
   });
 
   it("that cannot be asked stays on step 1 and saves nothing", async () => {
-    await pickRuntime("Codex (its own login)", []);
+    await pickRuntime("Codex", []);
     vi.mocked(apiPost).mockRejectedValue(
       new ApiError({
         status: 400,
