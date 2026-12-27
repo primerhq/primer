@@ -670,7 +670,7 @@ DOCS: dict[str, ToolDoc] = {
         ),
         errors=(
             ToolErrorDoc(type="unsupported-surface", meaning="there is no calling workspace session"),
-            ToolErrorDoc(type="validation-error", meaning="the text is missing or over 32,000 characters"),
+            ToolErrorDoc(type="validation-error", meaning="the text is missing or empty"),
             ToolErrorDoc(type="bad-request", meaning="messaging yourself"),
             ToolErrorDoc(type="conflict", meaning="mode if_idle and the session is busy, or an ended session that cannot reopen"),
         ),

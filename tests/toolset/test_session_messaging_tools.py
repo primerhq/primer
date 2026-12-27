@@ -20,7 +20,7 @@ from primer.model.principal import PrincipalRef
 from primer.model.storage import OffsetPage
 from primer.model.workspace_session import AgentSessionBinding, GraphSessionBinding, PendingSessionMessage, SessionStatus
 from primer.model.yield_ import ToolContext
-from primer.session.peer_messages import NOTE_GRAPH, NOTE_WOKEN, PEER_MESSAGE_MAX_CHARS
+from primer.session.peer_messages import NOTE_GRAPH, NOTE_WOKEN
 from primer.toolset.workspaces import WORKSPACES_TOOLSET_ID, build_workspaces_toolset
 from tests.session._peer_fakes import make_world, records, seed_session, seed_workspace, slot
 from tests.toolset._desc_conformance import assert_tool_conforms
@@ -283,15 +283,13 @@ async def test_message_session_from_a_run_with_no_recorded_initiator_is_not_foun
     assert records(world, "ses-b") == []
 
 
-async def test_message_session_text_is_one_to_32000_characters():
+async def test_message_session_takes_a_long_text_but_not_an_empty_one():
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1, created_at=T0 + timedelta(minutes=5))
-    result, body = await _call(world, "message_session", {"session_id": "ses-b", "text": "x" * (PEER_MESSAGE_MAX_CHARS + 1)}, ctx=_ctx())
-    assert result.is_error and body["type"] == "validation-error"
     result, body = await _call(world, "message_session", {"session_id": "ses-b", "text": ""}, ctx=_ctx())
     assert result.is_error and body["type"] == "validation-error"
     assert records(world, "ses-b") == []
-    result, body = await _call(world, "message_session", {"session_id": "ses-b", "text": "x" * PEER_MESSAGE_MAX_CHARS}, ctx=_ctx())
+    result, body = await _call(world, "message_session", {"session_id": "ses-b", "text": "x" * 200_000}, ctx=_ctx())
     assert not result.is_error, result.output
 
 
@@ -416,5 +414,5 @@ async def test_the_messaging_tools_say_what_the_plan_says():
         '{message_id, session_id, workspace_id, delivery: "woken", target_state, target_parked_on, restarts_graph, note}'
     )
     assert set(sending.args_schema["required"]) == {"session_id", "text"}
-    assert sending.args_schema["properties"]["text"]["maxLength"] == PEER_MESSAGE_MAX_CHARS
+    assert "maxLength" not in sending.args_schema["properties"]["text"]
     assert sending.args_schema["properties"]["mode"]["enum"] == ["auto", "if_idle"]

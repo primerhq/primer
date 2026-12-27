@@ -18,7 +18,6 @@ from primer.model.storage import OffsetPage
 from primer.model.workspace_session import AgentSessionBinding, GraphSessionBinding, PendingSessionMessage, SessionStatus
 from primer.model.yield_ import ToolContext
 from primer.mcp.server import current_actor
-from primer.session.peer_messages import PEER_MESSAGE_MAX_CHARS
 from primer.toolset.workspaces import build_workspaces_toolset
 from tests.session._peer_fakes import make_world, records, seed_session, seed_workspace, slot
 
@@ -206,18 +205,6 @@ async def test_a_steer_from_a_session_that_is_gone_is_refused_not_sent_unattribu
     result, body = await _steer(world, "ses-b", ctx=_ctx("ses-ghost"))
     assert result.is_error and body["type"] == "unsupported-surface"
     assert records(world, "ses-b") == [] and world.scheduler.enqueued == []
-
-
-async def test_the_text_cap_of_a_message_applies_to_a_steer_from_a_session_and_to_no_one_else():
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1, created_at=T0 + timedelta(minutes=5))
-    long_text = "x" * (PEER_MESSAGE_MAX_CHARS + 1)
-    result, body = await _steer(world, "ses-b", instruction=long_text, ctx=_ctx())
-    assert result.is_error and body["type"] == "bad-request" and "32000" in body["message"].replace(",", "")
-    await _assert_nothing_stored(world)
-    with _as_person("u1"):
-        result, body = await _steer(world, "ses-b", instruction=long_text)  # a person's call: no cap, as before
-    assert not result.is_error and body["delivery"] == "woken", result.output
 
 
 # ---- the rules that are keyed on a peer message --------------------------------------------------

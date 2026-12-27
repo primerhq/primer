@@ -131,7 +131,7 @@ def test_the_copy_is_the_plans_character_for_character():
 def test_the_copy_the_service_adds_beyond_the_plan():
     """Refusals the plan does not quote: the level below full on the target's workspace, the text and the mode."""
     assert peer_messages.REFUSE_NO_FULL == "you hold less than full access to workspace {workspace_id!r}, so you cannot message its sessions"
-    assert peer_messages.REFUSE_TEXT == "a message is 1 to {limit} characters; write larger outputs to a file and send its path"
+    assert peer_messages.REFUSE_TEXT == "a message cannot be empty; write larger outputs to a file and send its path"
     assert peer_messages.REFUSE_MODE == "mode is auto or if_idle, not {mode!r}"
 
 
@@ -754,12 +754,11 @@ async def test_a_session_cancelled_after_every_check_of_the_send_is_not_reopened
 # ---- ---- the text --------------------
 
 
-@pytest.mark.parametrize("text", ["", "x" * 32_001], ids=["empty", "over the cap"])
-async def test_a_text_the_tool_would_have_rejected_is_refused_here_too(text):
+async def test_an_empty_text_is_refused_here_too():
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1)
     with pytest.raises(PeerMessageRefused) as info:
-        await _send(world, "ses-b", text=text)
+        await _send(world, "ses-b", text="")
     _expect_refusal(info, "bad-request")
     await _assert_nothing_stored(world)
 
@@ -773,10 +772,10 @@ async def test_a_mode_the_tool_would_have_rejected_is_refused_here_too():
     await _assert_nothing_stored(world)
 
 
-async def test_a_text_at_the_cap_is_delivered_whole():
+async def test_a_long_text_is_delivered_whole():
     world = await _world()
     await seed_session(world, sid="ses-b", turn_no=1)
-    text = "x" * 32_000
+    text = "x" * 200_000
     await _send(world, "ses-b", text=text)
     assert slot(world, "ses-b").appended == [PREFIXED.replace("ping", text)]
 
