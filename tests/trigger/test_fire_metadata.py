@@ -175,6 +175,22 @@ async def test_dispatch_failure_does_not_change_sibling_metadata(fake_storage_pr
     assert deps.fire_metadata is None
 
 
+async def test_a_dispatcher_asks_about_posted_answers_with_the_results_before_it(fake_storage_provider, monkeypatch):
+    """A session of any kind started earlier in the fire has the conversation, so the router must see it."""
+    await _seed(fake_storage_provider, ChannelTriggerConfig(provider_id="p"))
+    deps = DispatchDeps(fake_storage_provider, None, posts_answers=lambda results, sub: not results)
+    seen = []
+
+    class AskingDispatcher:
+        async def dispatch(self, sub, *, rendered_payload, fire_context, fire_id, deps):
+            seen.append(deps.posts_answers(sub))
+            return SubscriptionDispatchResult(ok=True, artefact_id="s-1")
+
+    monkeypatch.setattr(dispatch_module, "get_dispatcher", lambda kind: AskingDispatcher())
+    await fire_trigger(trigger_id="tr-fire", scheduled_for=None, deps=deps)
+    assert seen == [True, False]
+
+
 async def test_cancelled_fire_leaves_reusable_dependencies_unmodified(fake_storage_provider, monkeypatch):
     await _seed(fake_storage_provider, WebhookTriggerConfig(interactive=True), count=1)
     deps = DispatchDeps(fake_storage_provider, None)

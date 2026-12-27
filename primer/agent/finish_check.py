@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import re
-import string
 from typing import Any
 
 from primer.model.chat import Done, Message, ReasoningDelta, StreamEvent, TextDelta, TextPart
@@ -42,11 +41,12 @@ AFTER_CHECK_NOTE = (
 _NEW_ANSWER = re.compile(
     r"^[^\S\n]*(?:#+\s*)?([*_`]{0,3})new answer\s*(?:\1\s*:|:(?:\1)?)\s*", re.IGNORECASE | re.MULTILINE,
 )
-# What a model writes after the words when it has no new answer.
-_NO_NEW_ANSWER = frozenset({
-    "", "none", "n/a", "not needed", "not necessary", "not required", "not applicable", "unchanged", "no change",
-    "no changes", "no change needed", "no changes needed",
-})
+# What a model writes after the words when it has no new answer: nothing, or one of these, alone or with a line that
+# points at the earlier message ("not needed, the previous one stands").
+_NO_NEW_ANSWER = re.compile(
+    r"[\W_]*(?:(?:none|n/a|not (?:needed|necessary|required|applicable)|unchanged|no changes?(?: needed)?)"
+    r"(?:[\W_]*|\s*[^\w\s](?>[^\n]*?\b(?:stands?|above|previous|earlier)\b)[^\n]*+\s*+))?", re.IGNORECASE,
+)
 
 
 class HeldCheck:
@@ -87,7 +87,7 @@ async def judge_reply(
     words = next((m for m in _NEW_ANSWER.finditer(text) if text.count("```", 0, m.start()) % 2 == 0), None)
     if words is None:
         return None
-    if text[words.end():].strip(string.whitespace + string.punctuation).lower() in _NO_NEW_ANSWER:
+    if _NO_NEW_ANSWER.fullmatch(text, words.end()):
         return None
     remark = text[: words.start()].strip()
     lead = [ReasoningDelta(index=0, text=remark + "\n\n")] if remark else []

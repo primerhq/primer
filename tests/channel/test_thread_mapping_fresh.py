@@ -136,13 +136,13 @@ async def test_a_dm_maps_on_its_dm_anchor_with_no_thread_reply_anchor():
 @pytest.mark.parametrize(
     ("surface", "thread", "reply_target", "interactive", "posted"),
     [
-        ("thread", "thr-new", None, True, [True, False]),
-        ("dm", None, None, True, [True, False]),
-        ("channel", None, None, True, [False, False]),
-        ("channel", None, "source_room", True, [True, True]),
-        ("thread", "thr-new", "none", True, [False, False]),
-        ("thread", "thr-new", ExplicitReplyTarget(channel_id="ch-2", quiet=True), True, [False, False]),
-        ("thread", "thr-new", None, False, [False, False]),
+        ("thread", "thr-new", None, True, [True, True, False]),
+        ("dm", None, None, True, [True, True, False]),
+        ("channel", None, None, True, [False, False, False]),
+        ("channel", None, "source_room", True, [True, True, True]),
+        ("thread", "thr-new", "none", True, [False, False, False]),
+        ("thread", "thr-new", ExplicitReplyTarget(channel_id="ch-2", quiet=True), True, [False, False, False]),
+        ("thread", "thr-new", None, False, [False, False, False]),
     ],
     ids=[
         "a thread", "a dm", "a room message", "a room message with a reply target", "no reply", "a quiet target",
@@ -150,13 +150,17 @@ async def test_a_dm_maps_on_its_dm_anchor_with_no_thread_reply_anchor():
     ],
 )
 async def test_the_fire_is_told_whose_answers_are_posted(surface, thread, reply_target, interactive, posted):
-    """Two sessions start on one message. The mark goes on the row at its creation, so the first turn cannot run without."""
+    """The mark goes on the row at its creation, so the first turn cannot run without it. One message can start several
+    sessions: the conversation is the first one's that is there, and a start that failed is none.
+    """
     sp = _FakeStorageProvider()
     await _seed(sp, interactive=interactive)
     asked = []
 
     async def _fake_fire(*, trigger_id, scheduled_for, deps, extra_context=None):
-        asked.extend(deps.posts_answers(SimpleNamespace(id=sub_id, reply_target=reply_target)) for sub_id in ("s1", "s2"))
+        failed, made = {"ok": False, "artefact_id": None}, {"ok": True, "skipped": False, "artefact_id": "s-new"}
+        sub = SimpleNamespace(id="s1", reply_target=reply_target)
+        asked.extend(deps.posts_answers(results, sub) for results in ([], [failed], [failed, made]))
         return FireResult(fire_id="fire-1", results=[])
 
     router = ChannelEventRouter(
