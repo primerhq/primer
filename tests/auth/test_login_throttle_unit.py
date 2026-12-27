@@ -1,8 +1,7 @@
 """The arithmetic and the bounds of ``primer.auth.throttle.LoginThrottle``, on a fake clock (architecture review A-07).
 
-``tests/auth/test_login_throttle.py`` pins the behaviour through the login route with the real clock; this file pins what a real
-clock cannot do cheaply: the doubling and its cap, the refusal that does not extend the wait, the reset, the idle forgetting, and the
-memory bound.
+``tests/auth/test_login_throttle.py`` pins the behaviour through the login route; this file pins what needs a clock the test can
+move: the doubling and its cap, the refusal that does not extend the wait, the reset, the idle forgetting, and the memory bound.
 """
 
 from __future__ import annotations
@@ -16,7 +15,7 @@ from httpx import ASGITransport
 from primer.auth.throttle import LoginThrottle
 
 # Re-export so pytest can resolve the fixtures used by the route tests below.
-from tests.api.conftest import raw_client as client, app, fake_provider_registry  # noqa: F401
+from tests.api.conftest import raw_client as client, app, fake_provider_registry, still_login_clock  # noqa: F401
 from tests._support.clock import SteppedClock as _Clock
 
 
@@ -152,6 +151,7 @@ async def test_once_the_backoff_has_elapsed_the_next_attempt_is_examined_again(c
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("still_login_clock")
 async def test_a_header_cannot_buy_a_fresh_key(client):
     """The key is the peer address the server sees; X-Forwarded-For is written by the client and is never read."""
     await _register(client)
