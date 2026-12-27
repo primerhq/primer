@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from primer.access.person import person_from_request
 from primer.access.workspaces import require_session
-from primer.api.deps import get_storage_provider, require_user
+from primer.api.deps import get_provider_registry, get_storage_provider, require_user
 from primer.api.errors import common_responses
 from primer.api.route_tools import route_tool
 from primer.model.access import AccessLevel
@@ -92,7 +92,10 @@ async def post_cancel_wait(
     """
     sp = get_storage_provider(request)
     await require_session(sp, person_from_request(request), session_id, AccessLevel.FULL)
-    return await cancel_wait(sp, session_id=session_id, wait_id=wait_id, reason=body.reason)
+    return await cancel_wait(
+        sp, session_id=session_id, wait_id=wait_id, reason=body.reason,
+        resolve_provider=get_provider_registry(request).get_toolset,
+    )
 
 
 __all__ = [

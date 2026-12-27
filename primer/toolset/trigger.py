@@ -76,6 +76,14 @@ logger = logging.getLogger(__name__)
 
 TRIGGER_TOOLSET_ID = "trigger"
 
+# The resume hook gets no provider, so building a subscribe handler remembers the storage here (one per process).
+_storage_provider: "StorageProvider | None" = None
+
+
+def _remember_storage(storage_provider: "StorageProvider") -> None:
+    global _storage_provider
+    _storage_provider = storage_provider
+
 
 def _err_validation(exc: ValidationError) -> ToolCallResult:
     return _err(
@@ -750,6 +758,7 @@ def _make_subscribe_handler(
     written BEFORE :class:`Yielded`, so a fire racing the park finds it; the dispatcher publishes only to a
     session still parked on it.
     """
+    _remember_storage(storage_provider)
 
     async def _handler(
         arguments: dict[str, Any],
@@ -818,6 +827,7 @@ def _make_subscribe_channel_handler(
     gated by the :class:`EventMatcher` stored on the one-shot Subscription for the channel dispatch loop;
     same key and metadata shape.
     """
+    _remember_storage(storage_provider)
 
     async def _handler(
         arguments: dict[str, Any],
@@ -895,9 +905,8 @@ def subscribe_resume(
     """Format the woken park of the two subscribe tools, as ``wait_for_event_resume`` does.
 
     A fire gives ``{ok, fire_context, payload}``, a park stored with a deadline that passed ``{timed_out,
-    elapsed_seconds, trigger_id}``, a cancel ``{cancelled, cancel_reason}``. Storage-free: an orphaned one-shot subscription is deleted by the next
-    fire that reaches it. A wake from the event log is an envelope, masked as ``wait_for_event_resume`` masks one:
-    input never leaves its session.
+    elapsed_seconds, trigger_id}``, a cancel ``{cancelled, cancel_reason}``. A wake from the event log is an envelope,
+    masked as ``wait_for_event_resume`` masks one: input never leaves its session.
     """
     del ctx  # the result needs nothing beyond the wake and the park's metadata
     from primer.events.redaction import redact_payload
@@ -923,11 +932,30 @@ def subscribe_resume(
     return _ok(event_payload)
 
 
+async def _resume_and_clean_up(yield_metadata: dict[str, Any], event_payload: Any, ctx: Any) -> ToolCallResult:
+    """:func:`subscribe_resume`, then delete the one-shot row of a cancelled or timed-out wait: no fire is owed to it.
+
+    Best effort: a failed delete is logged, and the next fire of the trigger still collects the orphan.
+    """
+    from primer.model.yield_ import YieldCancelled, YieldTimeout
+
+    result = subscribe_resume(yield_metadata, event_payload, ctx)
+    subscription_id = yield_metadata.get("subscription_id")
+    if isinstance(event_payload, (YieldTimeout, YieldCancelled)) and subscription_id and _storage_provider is not None:
+        try:
+            await _storage_provider.get_storage(Subscription).delete(subscription_id)
+        except NotFoundError:
+            pass
+        except Exception:  # noqa: BLE001 - see the docstring
+            logger.warning("subscribe: subscription %s could not be removed", subscription_id, exc_info=True)
+    return result
+
+
 from primer.worker.yield_resume_registry import register_resume_hook  # noqa: E402
 
 # The provider stamps a park with the tool's bare name (InternalToolsetProvider.call), so the hooks are keyed by both names.
-register_resume_hook("subscribe_to_trigger", subscribe_resume)
-register_resume_hook("subscribe_to_channel_event", subscribe_resume)
+register_resume_hook("subscribe_to_trigger", _resume_and_clean_up)
+register_resume_hook("subscribe_to_channel_event", _resume_and_clean_up)
 
 
 def build_trigger_toolset_provider(

@@ -188,6 +188,37 @@ async def test_subscribe_to_channel_event_detaches(sp: _FakeStorageProvider) -> 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ["wait_for_event", "subscribe_to_trigger", "subscribe_to_channel_event"])
+async def test_a_cancelled_wait_leaves_no_subscription_behind(sp: _FakeStorageProvider, tool: str) -> None:
+    """Each of these tools writes a row that matches events or fires; cancelling the wait removes it."""
+    from primer.model.event import EventSubscription
+    from primer.model.storage import OffsetPage
+    from primer.model.trigger import ChannelTriggerConfig, DelayedTriggerConfig, Subscription, Trigger
+    from primer.session.waits import cancel_wait
+
+    await _seed_session_row(sp)
+    now = datetime.now(UTC)
+    config = ChannelTriggerConfig(provider_id="cp-1") if tool == "subscribe_to_channel_event" else DelayedTriggerConfig(fire_at=now)
+    await sp.get_storage(Trigger).create(Trigger(id="tr-cancel", slug="cancel", name="Cancel", config=config, created_at=now))
+    if tool == "wait_for_event":
+        from primer.toolset._describe import make_tool
+
+        row = make_tool(id=tool, toolset_id="system", yields=True, args_schema=_WaitForEventArgs.model_json_schema())
+        provider = InternalToolsetProvider("system", {tool: (row, make_wait_for_event_handler(sp))})
+        name, arguments, written = "system__wait_for_event", {"event_types": ["probe.kind"]}, EventSubscription
+    else:
+        provider = build_workspace_ext_toolset(storage_provider=sp)
+        name, arguments, written = f"workspace_ext__{tool}", {"trigger_id": "tr-cancel"}, Subscription
+    manager = _manager({provider._toolset_id: provider}, sp)
+    wait_id = _detached(await manager.execute(_call(name, arguments)))["wait_id"]
+    assert (await sp.get_storage(written).list(OffsetPage(length=10))).items
+
+    await cancel_wait(sp, session_id=SESSION_ID, wait_id=wait_id)
+
+    assert (await sp.get_storage(written).list(OffsetPage(length=10))).items == []
+
+
+@pytest.mark.asyncio
 async def test_watch_files_detaches(sp: _FakeStorageProvider) -> None:
     """The real watch_files handler yields; the engine detaches it."""
     provider = build_workspace_ext_toolset(storage_provider=sp)

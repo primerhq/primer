@@ -1,10 +1,11 @@
 """The stored wait's core functions (non-blocking waits). A wait is stored by ``create_wait`` when a tool's yield
 detaches instead of parking the turn; ``fire_wait`` fires it exactly once - one conditional write ``waiting ->
 fired|timed_out``, runs the tool's resume hook the way the park resume does, and delivers the result to the session as a
-machine message through ``deliver_steer``. ``cancel_wait``/``drop_session_waits`` end waits without a message;
-``list_waits`` reads a session's waits. Delivery follows the wake path's own refusals: a session ended as ``cancelled``
-(or an end that is not restartable) refuses a machine message, so such a wait ends ``cancelled`` with the reason and is
-never retried; any other delivery failure leaves ``delivered`` False for the sweeper's retry.
+machine message through ``deliver_steer``. ``cancel_wait``/``drop_session_waits`` end waits without a message and run
+the same hook, so nothing is left matched, polled or watched; ``list_waits`` reads a session's waits. Delivery follows
+the wake path's own refusals: a session ended as ``cancelled`` (or an end that is not restartable) refuses a machine
+message, so such a wait ends ``cancelled`` with the reason and is never retried; any other delivery failure leaves
+``delivered`` False for the sweeper's retry.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from typing import Any
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.session_wait import SessionWait
-from primer.model.yield_ import Yielded, wait_ends_at
+from primer.model.yield_ import Yielded, YieldCancelled, YieldTimeout, wait_ends_at
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +116,31 @@ def wait_message_text(wait: SessionWait, result: Any, *, timed_out: bool) -> str
     return f"[wait {wait.id} {tag}] {wait.tool_name} (call {wait.tool_call_id}): {body}"
 
 
+async def run_resume_hook(
+    wait: SessionWait, payload: Any, resolve_provider: Callable[[str], Awaitable[Any]] | None,
+) -> Any:
+    """The output of the tool's resume hook for a wait that is over, run the way the park resume builds it. A hook that
+    raises is logged and answers with an error text: it never loses a fired wait and never fails a cancel.
+    """
+    from primer.worker.yield_resume_registry import ResumeContext, get_resume_hook
+
+    try:
+        result = get_resume_hook(wait.tool_name)(
+            wait.resume_metadata,
+            payload,
+            ResumeContext(
+                tool_name=wait.tool_name, tool_call_id=wait.tool_call_id, session_id=wait.session_id,
+                resolve_provider=resolve_provider,
+            ),
+        )
+        if asyncio.iscoroutine(result):
+            result = await result
+        return result.output
+    except Exception:  # noqa: BLE001 - see the docstring
+        logger.exception("waits: the resume hook of %r on wait %s raised", wait.tool_name, wait.id)
+        return f"the wait's resume hook failed: {wait.tool_name}"
+
+
 async def fire_wait(deps: WaitDeps, wait: SessionWait, payload: Any, *, timed_out: bool) -> bool:
     """Fire one wait: the conditional write ``waiting -> fired|timed_out`` storing the raw payload (None for a timeout
     fire) - False when another firing won, the only single-winner gate, so the resume hook runs exactly once - then the
@@ -124,9 +150,6 @@ async def fire_wait(deps: WaitDeps, wait: SessionWait, payload: Any, *, timed_ou
     ``resolve_provider`` from ``WaitDeps``. The result is a second write after the hook: a crash between the two writes
     loses only the result, and the retry re-runs the hook with the stored payload rather than guessing.
     """
-    from primer.model.yield_ import YieldTimeout
-    from primer.worker.yield_resume_registry import ResumeContext, get_resume_hook
-
     state = "timed_out" if timed_out else "fired"
     fired_at = datetime.now(timezone.utc)
     # A timeout's raw payload is None: the timeout is the row's state and
@@ -148,25 +171,7 @@ async def fire_wait(deps: WaitDeps, wait: SessionWait, payload: Any, *, timed_ou
     hook_payload: Any = YieldTimeout(
         elapsed_seconds=max(0.0, (fired_at - wait.created_at).total_seconds()),
     ) if timed_out else payload
-    try:
-        hook = get_resume_hook(wait.tool_name)
-        hook_result = hook(
-            wait.resume_metadata,
-            hook_payload,
-            ResumeContext(
-                tool_name=wait.tool_name,
-                tool_call_id=wait.tool_call_id,
-                session_id=wait.session_id,
-                resolve_provider=deps.resolve_provider,
-            ),
-        )
-        if asyncio.iscoroutine(hook_result):
-            hook_result = await hook_result
-    except Exception:  # noqa: BLE001 - the wait fired; a hook failure is an error result, not a lost wait
-        logger.exception("waits: the resume hook of %r on wait %s raised", wait.tool_name, wait.id)
-        result: Any = f"the wait's resume hook failed: {wait.tool_name}"
-    else:
-        result = hook_result.output
+    result = await run_resume_hook(wait, hook_payload, deps.resolve_provider)
 
     # The result rides a second write, after the hook: the row already
     # carries state and payload, so a crash here only costs the result
@@ -276,22 +281,30 @@ async def fire_waits_for_key(deps: WaitDeps, *, event_key: str, payload: Any) ->
 
 async def cancel_wait(
     storage_provider: Any, *, session_id: str, wait_id: str, reason: str | None = None,
+    resolve_provider: Callable[[str], Awaitable[Any]] | None = None,
 ) -> SessionWait:
-    """End one of the session's waiting waits with no message. An unknown id
-    or another session's wait answers not-found; a wait that is not waiting
-    answers conflict."""
+    """End one of the session's waiting waits with no message, then run its tool's resume hook with ``YieldCancelled``
+    so the tool removes what it left (``resolve_provider`` as on a fire). An unknown id or another session's wait answers
+    not-found; a wait that is not waiting answers conflict.
+    """
     waits = _waits(storage_provider)
     wait = await waits.get(wait_id)
     if wait is None or wait.session_id != session_id:
         raise NotFoundError(f"Wait {wait_id!r} does not exist for this session")
     if wait.state != "waiting":
         raise ConflictError(f"Wait {wait_id!r} is {wait.state}, not waiting")
-    await waits.patch_if(
+    cancelled = await waits.patch_if(
         wait_id,
         set_paths={("state",): "cancelled", ("end_note",): reason},
         where={"state": ["waiting"]},
     )
-    return await waits.get(wait_id)
+    if cancelled is None:
+        raise ConflictError(f"Wait {wait_id!r} ended while it was being cancelled")
+    now = datetime.now(timezone.utc)
+    waited = max(0.0, (now - cancelled.created_at).total_seconds())
+    # The hook's result is dropped: a cancelled wait delivers nothing.
+    await run_resume_hook(cancelled, YieldCancelled(reason=reason, cancelled_at=now, elapsed_seconds=waited), resolve_provider)
+    return cancelled
 
 
 async def list_waits(
@@ -314,14 +327,23 @@ async def list_waits(
         offset += 200
 
 
-async def drop_session_waits(storage_provider: Any, *, session_id: str, reason: str) -> int:
+async def drop_session_waits(
+    storage_provider: Any, *, session_id: str, reason: str,
+    resolve_provider: Callable[[str], Awaitable[Any]] | None = None,
+) -> int:
     """Cancel every waiting wait of a session (its end, or an operator's cancel: an event could not reopen it anyway);
     returns how many went. Fired waits keep their record (the retry owns them).
     """
-    waiting = await list_waits(storage_provider, session_id=session_id, state="waiting")
-    for wait in waiting:
-        await cancel_wait(storage_provider, session_id=session_id, wait_id=wait.id, reason=reason)
-    return len(waiting)
+    dropped = 0
+    for wait in await list_waits(storage_provider, session_id=session_id, state="waiting"):
+        try:
+            await cancel_wait(
+                storage_provider, session_id=session_id, wait_id=wait.id, reason=reason, resolve_provider=resolve_provider,
+            )
+        except (ConflictError, NotFoundError):
+            continue  # it fired or went between the list and the cancel; the others still go
+        dropped += 1
+    return dropped
 
 
 async def find_waits(

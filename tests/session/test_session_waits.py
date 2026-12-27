@@ -23,7 +23,7 @@ from primer.model.chat import ToolCallResult
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.provider import SqliteConfig
 from primer.model.workspace_session import SessionStatus
-from primer.model.yield_ import Yielded
+from primer.model.yield_ import YieldCancelled, Yielded
 from primer.session.waits import (
     WaitDeps,
     cancel_wait,
@@ -92,6 +92,19 @@ def _elapsed_hook(resume_metadata: dict, payload: Any, context: Any) -> ToolCall
 
 
 register_resume_hook(ELAPSED_TOOL, _elapsed_hook)
+
+
+#: A hook that records what a cancel hands it and then fails, registered once like the others.
+CANCEL_TOOL = "test_wait_cancel_tool"
+_CANCELLED_WITH: list[Any] = []
+
+
+def _failing_clean_up(resume_metadata: dict, payload: Any, context: Any) -> ToolCallResult:
+    _CANCELLED_WITH.append((payload, context.session_id, context.resolve_provider))
+    raise RuntimeError("the clean-up failed")
+
+
+register_resume_hook(CANCEL_TOOL, _failing_clean_up)
 
 
 def _yielded(**over: Any) -> Yielded:
@@ -333,6 +346,24 @@ async def test_cancel_wait_refuses_another_sessions_wait(world: World) -> None:
     assert cancelled.state == "cancelled" and cancelled.end_note == "the person changed their mind"
     with pytest.raises(ConflictError):
         await cancel_wait(world.sp, session_id=sid, wait_id=wait.id)
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_runs_the_tools_hook_and_survives_its_failure(world: World) -> None:
+    """The hook is told the wait was cancelled and gets the resolver, so the tool can remove what it left."""
+    sid = await _seed(world)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(tool_name=CANCEL_TOOL, event_keys=["probe:hook"]), tool_call_id="call-hook",
+    )
+    _CANCELLED_WITH.clear()
+    cancelled = await cancel_wait(
+        world.sp, session_id=sid, wait_id=wait.id, reason="done with it", resolve_provider=_deps_resolver,
+    )
+    assert cancelled.state == "cancelled"
+    [(payload, session_id, resolver)] = _CANCELLED_WITH
+    assert isinstance(payload, YieldCancelled) and payload.reason == "done with it"
+    assert session_id == sid and resolver is _deps_resolver
 
 
 @pytest.mark.asyncio

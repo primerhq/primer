@@ -1531,7 +1531,7 @@ def build_system_toolset(
         try:
             wait = await cancel_wait(
                 storage_provider, session_id=ctx.session_id, wait_id=args.wait_id,
-                reason=args.reason,
+                reason=args.reason, resolve_provider=provider_registry.get_toolset,
             )
         except NotFoundError as exc:
             return _err(str(exc), error_type="not-found")

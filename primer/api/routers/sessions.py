@@ -478,7 +478,9 @@ async def cancel_session(
     try:
         from primer.session.waits import drop_session_waits
 
-        await drop_session_waits(storage_provider, session_id=session_id, reason="session cancelled")
+        registry = getattr(request.app.state, "provider_registry", None)
+        resolver = getattr(registry, "get_toolset", None)
+        await drop_session_waits(storage_provider, session_id=session_id, reason="session cancelled", resolve_provider=resolver)
     except Exception as exc:  # noqa: BLE001
         logger.warning("cancel_session: dropping the session's waits failed (the cancel still lands)", extra={"session_id": session_id, "error": str(exc)})
     return result
@@ -664,7 +666,9 @@ async def delete_session(
     try:
         from primer.session.waits import drop_session_waits
 
-        await drop_session_waits(storage_provider, session_id=session_id, reason="session deleted")
+        registry = getattr(request.app.state, "provider_registry", None)
+        resolver = getattr(registry, "get_toolset", None)
+        await drop_session_waits(storage_provider, session_id=session_id, reason="session deleted", resolve_provider=resolver)
     except Exception as exc:  # noqa: BLE001
         logger.warning("delete_session: dropping the session's waits failed (row still removed)", extra={"session_id": session_id, "error": str(exc)})
     from primer.session.purge import delete_session_rows
