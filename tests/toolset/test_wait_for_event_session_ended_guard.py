@@ -1,14 +1,16 @@
-"""wait_for_event refuses session.ended on a session that cannot end.
+"""wait_for_event never waits for an end that cannot come.
 
-An interactive session never ends by itself, so a wait whose ONLY wake is one such session's end can never fire. The
-handler refuses it before anything is stored, with a validation-error naming session.replied, the event that CAN wake
-it.
+A wait has no time limit of its own. An interactive session never ends by itself, so a wait whose ONLY wake is one such
+session's end is refused, naming session.replied, the event that CAN wake it. The end of a session that has ended is
+answered at once, and a session the run cannot see reads as missing.
 """
 
 from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+
+import pytest
 
 from primer.model.access import Access
 from primer.model.event import EventSubscription
@@ -48,6 +50,7 @@ async def _seed_session(sp, *, binding, status=SessionStatus.WAITING) -> None:  
         id=WAITED, workspace_id="w",
         binding=binding,
         status=status,
+        ended_reason="completed" if status is SessionStatus.ENDED else None,
         created_at=datetime.now(UTC),
     ))
 
@@ -105,31 +108,34 @@ async def test_session_ended_without_a_session_id_matcher_is_not_refused(sp):  #
     assert [s.filter.event_types for s in await _subscriptions(sp)] == [["session.ended"]]
 
 
-async def test_session_ended_on_an_ended_interactive_session_is_not_refused(sp):  # noqa: F811
-    await _seed_session(sp, binding=AgentSessionBinding(agent_id="agent-a"), status=SessionStatus.ENDED)
+async def test_the_end_of_a_session_that_has_ended_is_answered_at_once(sp):  # noqa: F811
+    await _seed_session(sp, binding=GraphSessionBinding(graph_id="g-a"), status=SessionStatus.ENDED)
     result = await make_wait_for_event_handler(sp)(
-        {"event_types": ["session.ended"], "fields": [SESSION_ID_MATCHER]},
+        {"event_types": ["session.ended", "session.replied"], "fields": [SESSION_ID_MATCHER]},
         ctx=_ctx(),
     )
 
-    assert isinstance(result, Yielded), result
+    assert not result.is_error, result
+    assert json.loads(result.output) == {"already_ended": True, "session_id": WAITED, "ended_reason": "completed"}
+    assert await _subscriptions(sp) == [], "nothing is left to wait for"
 
 
-async def test_session_ended_on_a_session_the_caller_cannot_read_is_not_refused(sp):  # noqa: F811
-    # The run's own workspace row, owned by somebody else: the run's person
-    # holds no level on it, so the waited session is unreadable and the
-    # guard must leave it to today's behaviour (the dispatcher re-checks
-    # access at delivery, the wait is pinned to the run's own workspace).
-    await sp.get_storage(Workspace).create(Workspace(
-        id="w", template_id="t", provider_id="p",
-        created_at=datetime.now(UTC),
-        runtime_meta=WorkspaceRuntimeMeta(url="ws://127.0.0.1:5959", token="t"),
-        access=Access(owners=["u-other"]),
-    ))
-    await _seed_session(sp, binding=AgentSessionBinding(agent_id="agent-a"))
+@pytest.mark.parametrize("exists", [False, True], ids=["missing", "unreadable"])
+async def test_the_end_of_a_session_the_run_cannot_see_reads_as_missing(sp, exists):  # noqa: F811
+    if exists:
+        # The run's own workspace row, owned by somebody else: the run's person holds no level on it.
+        await sp.get_storage(Workspace).create(Workspace(
+            id="w", template_id="t", provider_id="p",
+            created_at=datetime.now(UTC),
+            runtime_meta=WorkspaceRuntimeMeta(url="ws://127.0.0.1:5959", token="t"),
+            access=Access(owners=["u-other"]),
+        ))
+        await _seed_session(sp, binding=AgentSessionBinding(agent_id="agent-a"))
     result = await make_wait_for_event_handler(sp)(
         {"event_types": ["session.ended"], "fields": [SESSION_ID_MATCHER]},
         ctx=_ctx(USER),
     )
 
-    assert isinstance(result, Yielded), result
+    assert result.is_error, result
+    assert json.loads(result.output) == {"type": "not-found", "message": f"Session {WAITED!r} does not exist"}
+    assert await _subscriptions(sp) == [], "a refused wait stores no subscription"

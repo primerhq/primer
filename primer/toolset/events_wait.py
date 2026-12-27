@@ -160,26 +160,23 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
         refusal = _non_admin_refusal(ctx, args)
         if refusal is not None:
             return _err(refusal, error_type="forbidden")
-        # A wait for only one session's end, on a session that cannot end, would just run out its timeout: refuse it,
-        # naming the event that can wake it. A session the caller may not read is not refused here (the dispatcher
-        # re-checks access at delivery).
-        if args.event_types == ["session.ended"]:
+        # A wait has no time limit of its own, so one for the end of a session that has ended, cannot end or is not there
+        # would last for ever: answer it now. A session the run may not read reads as missing.
+        if "session.ended" in args.event_types:
             target = next(
                 (m.value for m in args.fields or [] if m.path == "session_id" and m.op == "eq" and m.value),
                 None,
             )
             if target is not None:
                 try:
-                    target_session = await require_session(storage_provider, person_for_tool(ctx), target, AccessLevel.READ)
+                    session = await require_session(storage_provider, person_for_tool(ctx), target, AccessLevel.READ)
                 except (NotFoundError, AccessDeniedError):
-                    target_session = None
-                if (
-                    target_session is not None
-                    and not session_is_autonomous(target_session)
-                    and target_session.status is not SessionStatus.ENDED
-                ):
+                    return _err(f"Session {target!r} does not exist", error_type="not-found")
+                if session.status is SessionStatus.ENDED:
+                    return _ok({"already_ended": True, "session_id": session.id, "ended_reason": session.ended_reason})
+                if args.event_types == ["session.ended"] and not session_is_autonomous(session):
                     return _err(
-                        f"session {target_session.id} is interactive and never ends by itself: "
+                        f"session {session.id} is interactive and never ends by itself: "
                         "wait on session.replied to see its next reply",
                         error_type="validation-error",
                     )
