@@ -8,6 +8,7 @@ from primer.model.model_profile import ModelProfileConfig
 import asyncio
 import base64
 import logging
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -453,24 +454,6 @@ class TestSampling:
             "max_tokens": 500,
             "stop_sequences": ["END"],
         }
-
-    def test_max_tokens_default_when_none_with_info_log(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        caplog.set_level(logging.INFO, logger="primer.llm.anthropic")
-        out = _build_sampling_kwargs(
-            temperature=None,
-            top_p=None,
-            max_output_tokens=None,
-            stop=None,
-        )
-        assert out == {"max_tokens": 4096}
-        info_records = [
-            r
-            for r in caplog.records
-            if r.levelno == logging.INFO and "max_output_tokens" in r.message
-        ]
-        assert len(info_records) == 1
 
     def test_explicit_max_tokens_overrides_default(self) -> None:
         out = _build_sampling_kwargs(
@@ -980,30 +963,26 @@ class TestStream:
         kinds = [type(e).__name__ for e in out]
         assert kinds == ["StreamStart", "TextDelta", "Usage", "Done"]
 
-    async def test_max_tokens_default_with_log(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        caplog.set_level(logging.INFO, logger="primer.llm.anthropic")
-        provider = _make_provider()
-        llm = AnthropicLLM(provider)
+    @pytest.mark.parametrize(("cap", "answer", "sent", "asked"), [
+        (None, {"return_value": SimpleNamespace(max_tokens=128_000)}, 128_000, 1),
+        (None, {"return_value": SimpleNamespace(max_tokens=None)}, 64_000, 1),
+        (None, {"side_effect": RuntimeError("no Models API here")}, 64_000, 1),
+        (2048, {"return_value": SimpleNamespace(max_tokens=128_000)}, 2048, 0),
+    ], ids=["the-models-own-maximum", "the-model-does-not-say", "the-lookup-fails", "an-explicit-cap"])
+    async def test_the_output_cap_of_a_call(self, monkeypatch: pytest.MonkeyPatch, cap, answer, sent, asked) -> None:
+        llm = AnthropicLLM(_make_provider())
         client = _patched_client(monkeypatch)
-        client.messages.create.return_value = _aiter(_ok_events())
-
-        async for _ in llm.stream(
-            model="claude-sonnet-4-5",
-            messages=[Message(role="user", parts=[TextPart(text="hi")])],
-        ):
-            pass
-        kwargs = client.messages.create.call_args.kwargs
-        assert kwargs["max_tokens"] == 4096
-        info_records = [
-            r
-            for r in caplog.records
-            if r.levelno == logging.INFO and "max_output_tokens" in r.message
-        ]
-        assert len(info_records) == 1
+        client.models.retrieve = AsyncMock(**answer)
+        client.messages.create.side_effect = lambda **_: _aiter(_ok_events())
+        for _ in range(2):
+            async for _ in llm.stream(
+                model="claude-sonnet-4-5",
+                messages=[Message(role="user", parts=[TextPart(text="hi")])],
+                max_output_tokens=cap,
+            ):
+                pass
+        assert [call.kwargs["max_tokens"] for call in client.messages.create.call_args_list] == [sent, sent]
+        assert client.models.retrieve.await_count == asked
 
     async def test_system_messages_lifted_to_top_level(
         self, monkeypatch: pytest.MonkeyPatch

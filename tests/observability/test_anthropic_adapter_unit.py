@@ -33,7 +33,6 @@ from primer.llm.anthropic import (
     ANTHROPIC_BASE_URL,
     ANTHROPIC_VERSION,
     AnthropicLLM,
-    _DEFAULT_MAX_TOKENS,
     _build_sampling_kwargs,
     _citation_to_universal,
     _discover_anthropic_models,
@@ -321,14 +320,6 @@ class TestResponseFormatEmulation:
 
 
 class TestSamplingAndExtended:
-    def test_default_max_tokens_logged(self, caplog: pytest.LogCaptureFixture) -> None:
-        caplog.set_level(logging.INFO, logger="primer.llm.anthropic")
-        out = _build_sampling_kwargs(
-            temperature=None, top_p=None, max_output_tokens=None, stop=None
-        )
-        assert out["max_tokens"] == _DEFAULT_MAX_TOKENS
-        assert any("max_output_tokens" in r.message for r in caplog.records)
-
     def test_all_sampling_knobs(self) -> None:
         out = _build_sampling_kwargs(
             temperature=0.5, top_p=0.9, max_output_tokens=100, stop=["X"]

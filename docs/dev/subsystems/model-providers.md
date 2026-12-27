@@ -310,7 +310,8 @@ A worker drives the operator's locally installed, logged-in CLI (`claude`, `code
 - **Refusals** reach the consumer as `ExtendedEvent(RefusalDelta)`.
 - **Anthropic** has no JSON mode: `response_format` becomes a `structured_output` tool, offered beside real tools with
   `tool_choice` auto or forced when there are none, and its output streams as text. Another `tool_choice` with it is a
-  `ConfigError`. `max_tokens` defaults to 4096.
+  `ConfigError`. With no cap set, `max_tokens` is the model's own maximum, asked once from the Models API (64,000 if it
+  does not say).
 - **Unsupported parts raise** `UnsupportedContentError`; nothing is silently dropped.
 - **Gemini** clients are pinned to `v1beta` (`GEMINI_BASE_URL`): the SDK's default `v1` does not serve the `-latest`
   and preview models.
