@@ -101,7 +101,7 @@ A context overflow of the summariser call is retried once, text only, on input f
 - `GET /v1/sessions/{session_id}` serves `soft_compaction_at` (null without `soft_compaction`) and `compaction_at`, the
   prompt sizes where the note and the summary act (`effective_budget` on the window the runtime budgets with), with
   `context_length`, `model_profile_id` and `usage.compacted_to_tokens` (the newest marker's `tokens_after`).
-- The tap stream carries compaction and `history_edit` events. Metrics: `compaction_outcomes_total`, `compaction_soft_note_total`, `compaction_soft_edits_total{op}`.
+- The tap stream carries `compaction_note` and `history_edit` records and skips `compaction_marker`. Metrics: `compaction_outcomes_total`, `compaction_soft_note_total`, `compaction_soft_edits_total{op}`.
 - `scripts/measure_fixed_overhead.py` measures the fixed part. A fixed part above half the trigger cannot be helped by compaction.
 
 ## 9. Internal contracts
