@@ -39,7 +39,7 @@ from primer.model.event import (
 from primer.model.chat import ToolCallResult
 from primer.model.except_ import AccessDeniedError, NotFoundError
 from primer.model.workspace_session import SessionStatus
-from primer.model.yield_ import DEFAULT_WAIT_SECONDS, ToolContext, Yielded, scoped_event_key
+from primer.model.yield_ import ToolContext, Yielded, scoped_event_key
 from primer.session.autonomy import session_is_autonomous
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.toolset._system_common import _err_from_validation
@@ -84,8 +84,9 @@ class _WaitForEventArgs(BaseModel):
         default=None,
         gt=0,
         description=(
-            "Give up after this long; the tool then returns "
-            "{timed_out: true}. Default: 60 minutes."
+            "Optional. Give up after this long; the tool then returns "
+            "{timed_out: true}. Without it the subscription lasts until the "
+            "event comes or it is cancelled."
         ),
     )
 
@@ -256,7 +257,7 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
         return Yielded(
             tool_name="",  # stamped by the provider
             event_key=event_key,
-            timeout=args.timeout_seconds or DEFAULT_WAIT_SECONDS,
+            timeout=args.timeout_seconds,
             resume_metadata={
                 "subscription_id": created.id,
                 "event_types": args.event_types,

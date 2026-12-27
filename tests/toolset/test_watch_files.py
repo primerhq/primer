@@ -18,7 +18,6 @@ from datetime import datetime, timezone
 import pytest
 
 from primer.model.yield_ import (
-    DEFAULT_WAIT_SECONDS,
     ToolContext,
     YieldCancelled,
     YieldTimeout,
@@ -70,7 +69,7 @@ class TestWatchFilesHandler:
         assert y.resume_metadata["paths"] == ["src/main.py", "docs/README.md"]
         assert y.resume_metadata["batch_window_ms"] == 250
         assert "registered_at_iso" in y.resume_metadata
-        assert y.timeout == DEFAULT_WAIT_SECONDS
+        assert y.timeout is None
 
     async def test_handler_honours_explicit_timeout(self, workspaces_toolset):
         ctx = ToolContext(

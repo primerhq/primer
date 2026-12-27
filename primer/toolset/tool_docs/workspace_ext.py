@@ -68,9 +68,9 @@ DOCS: dict[str, ToolDoc] = {
             "pause (use sleep). Files and directories are both accepted; "
             "directories are watched recursively at one level. Paths must be "
             "workspace-relative: no absolute paths, no .. segments (at most 200 "
-            "paths). timeout_seconds (default 60 minutes) ends the "
-            "wait when nothing changed; batch_window_ms (default 250) coalesces "
-            "change bursts."
+            "paths). There is no time limit unless you set timeout_seconds, "
+            "which ends the watch when nothing changed; batch_window_ms (default "
+            "250) coalesces change bursts."
         ),
         returns=(
             "`{timed_out: false, changes: [{path, event_type, mtime_after}]}` when "

@@ -10,12 +10,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from primer.model.yield_ import DEFAULT_WAIT_SECONDS, ToolContext, Yielded, scoped_event_key, timer_event_key, wait_key
+from primer.model.yield_ import ToolContext, Yielded, scoped_event_key, timer_event_key, wait_key
 
 ASK_USER = "ask_user"
 TIMER = "timer"
 WATCH = "watch"
 ALLOWED_KINDS = frozenset({ASK_USER, TIMER, WATCH})
+
+#: A timer whose duration cannot be read fires after this long: nothing else would ever end it.
+_DEFAULT_TIMER_SECONDS = 3600.0
 
 
 class YieldKindError(ValueError):
@@ -60,10 +63,10 @@ def to_yielded(
         timeout = None
     elif kind == TIMER:
         event_key = timer_event_key(ctx, node_scope)
-        timeout = _coerce_seconds(params.get("seconds")) or DEFAULT_WAIT_SECONDS
+        timeout = _coerce_seconds(params.get("seconds")) or _DEFAULT_TIMER_SECONDS
     else:
         event_key = scoped_event_key("watch", ctx, node_scope)
-        timeout = _coerce_seconds(params.get("seconds")) or DEFAULT_WAIT_SECONDS
+        timeout = _coerce_seconds(params.get("seconds"))
 
     resume_metadata: dict[str, Any] = {
         # Pinned so the resume can tell whether the source changed while the

@@ -90,7 +90,7 @@ stateDiagram-v2
 
 **Parks.** `parked_until`, `parked_at`, `parked_event_key`, `parked_state`. A tool-job round uses the same axis with `parked_state.kind == "tool_wait"`; `parked_tool_batches` marks any park that references a batch, and `batches_referenced_by_park` is the one reader of which (a test holds the older readers as a frozen allowlist). Writes that must refuse an ENDED row use `NON_ENDED_STATUSES()`.
 
-**No time limit unless one is named.** A wait ends on a deadline only when its call or its policy names one (`wait_ends_at`); `wait_for_event`, `watch_files` and the python runner's timer and watch default to 60 minutes. So a kind without a deadline needs a wake that survives a restart: a stored `session.wake` event, or a sweep that reads storage again.
+**No time limit unless one is named.** A wait ends on a deadline only when its call or its policy names one (`wait_ends_at`). So a kind without a deadline needs a wake that survives a restart: a stored `session.wake` event, or a sweep that reads storage again.
 
 **Message kinds** are `SessionMessageKind`; each line is `seq`, `kind`, `payload`, `created_at`, unique per `(session_id, seq)`. `peer_hops` is the hop count of the current turn (0 for a person, trigger or channel). `base_prompt` is written once at create, never updated, sent as the head of the system prompt of the agent turn, every graph node and the manual compaction (not of invoked subgraphs). `base_runbook` records the wiki runbook whose body became `base_prompt`.
 

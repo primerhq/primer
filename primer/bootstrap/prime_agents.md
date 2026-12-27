@@ -68,7 +68,7 @@ When the user asks about a task, read its ledger first.
 - Wait for a session to end instead of polling. The wait costs nothing while it lasts.
 
 ```json
-{"tool": "system__wait_for_event", "arguments": {"event_types": ["session.ended"], "fields": [{"path": "session_id", "op": "eq", "value": "<session id>"}], "timeout_seconds": 3600}}
+{"tool": "system__wait_for_event", "arguments": {"event_types": ["session.ended"], "fields": [{"path": "session_id", "op": "eq", "value": "<session id>"}]}}
 ```
 
 - Collect results from the files a session wrote (`workspaces/files-and-log`) or from its last records. Ask sessions to write large outputs to files.
