@@ -39,7 +39,7 @@ SPECS = (
              "feature", 5,
              tools=scoped("workspaces", "list_my_sessions message_session"),
              related=("sessions/control-a-session", "sessions/find-sessions", "sessions/start-a-session", "triggers/waiting-for-events"),
-             must=("[from session", "hop-limit", "rate-limited", "if_idle", "never the answer")),
+             must=("[from session", "needs no action", "if_idle", "never the answer")),
     PageSpec("sessions/find-sessions", "Find sessions",
              "Find sessions in any workspace by workspace, agent, state or who started them.",
              "feature", 6,

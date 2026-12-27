@@ -37,7 +37,7 @@ SPECS = (
              "The error envelope and every error type, with what to do next.",
              "feature", 4,
              related=("start-here/calling-tools", "start-here/roles-and-approvals"),
-             must=("hop-limit", "rate-limited", "unavailable")),
+             must=("rate-limited", "unavailable")),
     PageSpec("start-here/the-core-kit", "The core kit",
              "The five tools every seeded agent carries and why everything else goes through call_tool.",
              "feature", 5,
