@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { apiGet, apiPut } from "@/api/client";
+import { formatFullDate } from "@/lib/format-date";
 import { TriggersPage } from "./TriggersPage";
 import { renderPage, type Full, type Schemas } from "../shared/save-test-kit";
 
@@ -68,3 +69,27 @@ describe("saving a webhook trigger keeps every setting", () => {
     });
   });
 });
+
+const SCHEDULED = {
+  ...TRIGGER,
+  config: { kind: "scheduled", cron: "0 8 2 1 *" },
+  next_fire_at: "2099-01-02T08:00:00Z",
+  last_fired_at: "2026-01-02T08:00:00Z",
+};
+
+it.each([
+  ["list", "/platform/triggers", { items: [SCHEDULED], total: 1 }],
+  ["page", "/platform/triggers/tr-1", SCHEDULED],
+])(
+  "the trigger %s says when it fires next, in readable dates",
+  async (_name, path, response) => {
+    vi.mocked(apiGet).mockResolvedValue(response);
+    renderPage(<TriggersPage />, "triggers", path);
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(
+        formatFullDate(SCHEDULED.next_fire_at),
+      ),
+    );
+    expect(document.body.textContent).not.toContain(SCHEDULED.last_fired_at);
+  },
+);
