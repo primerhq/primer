@@ -29,6 +29,7 @@ import primer.observability.metrics as _metrics
 from primer.agent.context_edits import _ANCHOR_LEADING, _ANCHOR_TRAILING, strip_anchor
 from primer.agent.finish_check import (
     AFTER_CHECK_NOTE,
+    FORMAT_CONTINUATION_NOTICE,
     TURN_CONTINUATION_NOTICE,
     HeldCheck,
     judge_reply,
@@ -567,7 +568,9 @@ async def run_agent_turn(
         # which agent-runtime providers refuse and a chat API reads as a prefill. Every later round says that the
         # message ending the turn replaces the earlier one. Outgoing copy only, one with a soft-compaction note.
         if check.active:
-            send_prompt = with_closing_user_notice(send_prompt, TURN_CONTINUATION_NOTICE)
+            send_prompt = with_closing_user_notice(
+                send_prompt, TURN_CONTINUATION_NOTICE if response_format is None else FORMAT_CONTINUATION_NOTICE,
+            )
         elif continuations_fired:
             send_prompt = with_closing_user_notice(send_prompt, AFTER_CHECK_NOTE)
         # A reasoning-only or empty round is re-invoked on the SAME round (same prompt and tools) up to

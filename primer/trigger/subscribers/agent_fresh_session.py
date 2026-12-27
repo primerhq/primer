@@ -99,11 +99,7 @@ class AgentFreshSessionDispatcher:
                 )
         # A chat's conversation is marked with the row, not only by the router after the fire: the first turn can be
         # claimed in between, and the mark is what says a person reads the answer.
-        in_chat = (
-            deps.binds_conversation is not None
-            and deps.binds_conversation(sub)
-            and deps.require_fire_metadata(sub.trigger_id).interactive
-        )
+        in_chat = deps.posts_answers is not None and deps.posts_answers(sub)
         try:
             session = await start_workspace_session(
                 workspace_id=sub.config.workspace_id,

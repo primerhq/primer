@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 
 import pytest
 
-from primer.agent.finish_check import AFTER_CHECK_NOTE
+from primer.agent.finish_check import AFTER_CHECK_NOTE, FORMAT_CONTINUATION_NOTICE
 from primer.agent.loop import (
     TOOL_TURN_TAIL_NOTE,
     TURN_CONTINUATION_NOTICE,
@@ -260,7 +260,7 @@ async def test_a_gate_step_is_a_normal_round_that_continues_the_turn() -> None:
         _answer_round("I think it is done"),
         _tool_round(1),
         _answer_round("still working"),
-        _answer_round("it is done"),
+        _answer_round("nothing is left"),
     )
     events, messages_out, continuations, _ = await _drive(llm, steps=2)
 
@@ -277,7 +277,7 @@ async def test_a_gate_step_is_a_normal_round_that_continues_the_turn() -> None:
     # round's result is there too.
     assert "I think it is done" in _texts(messages_out)
     assert "still working" in _texts(messages_out)
-    assert "it is done" not in _texts(messages_out)
+    assert "nothing is left" not in _texts(messages_out)
     assert any(
         isinstance(p, ToolResultPart) and p.output == "ok"
         for m in messages_out for p in m.parts
@@ -487,11 +487,24 @@ _SPLIT = [TextDelta(index=0, text=t) for t in ("**New ", "answer:** the ", "bett
             _answer_round("I have no new answer: it stands."), "the answer", ["the answer"], ["stop"],
             "\n\nI have no new answer: it stands.",
         ),
+        (
+            _answer_round("Nothing remains.\nNew answer: not needed."), "the answer", ["the answer"], ["stop"],
+            "\n\nNothing remains.\nNew answer: not needed.",
+        ),
+        (
+            _answer_round("You asked for this:\n> New answer: the better answer"), "the answer", ["the answer"], ["stop"],
+            "\n\nYou asked for this:\n> New answer: the better answer",
+        ),
+        (
+            _answer_round("The format would be:\n```\nNew answer: the better answer\n```"), "the answer", ["the answer"], ["stop"],
+            "\n\nThe format would be:\n```\nNew answer: the better answer\n```",
+        ),
         (_tool_round(1), "after tools", ["the answer", "after tools"], ["stop", "tool_use", "continuation_exhausted"], ""),
     ],
     ids=[
         "it stands", "a remark", "an empty new answer", "no text", "a new answer", "a new answer, split",
-        "a remark, then a new answer", "the words inside a sentence", "tools",
+        "a remark, then a new answer", "the words inside a sentence", "no new answer needed", "the words in a quote",
+        "the words in a code block", "tools",
     ],
 )
 async def test_what_the_reply_to_the_check_does(
@@ -529,6 +542,8 @@ async def test_with_a_response_format_a_reply_that_fits_replaces(reply: str, kep
     llm = _RecordingLLM(_answer_round('{"a": 1}'), _answer_round(reply))
     events, messages_out, _, _ = await _drive(llm, steps=1, response_format=schema)
 
+    # There is no room for a remark or for the agreed words, so the question asks for the answer itself.
+    assert _texts([llm.prompts[1][-1]]) == FORMAT_CONTINUATION_NOTICE
     assert _texts([messages_out[-1]]) == kept
     assert [ev.stop_reason for ev in events if isinstance(ev, Done)] == stops
 
