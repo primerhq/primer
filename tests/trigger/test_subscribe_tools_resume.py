@@ -245,7 +245,7 @@ async def test_a_cancel_resumes_the_session_cancelled(world, monkeypatch, tool):
 
 
 @pytest.mark.parametrize("tool", list(TOOLS))
-def test_a_canvas_event_that_reaches_the_park_comes_back_without_its_input(tool):
+async def test_a_canvas_event_that_reaches_the_park_comes_back_without_its_input(tool):
     """The input rule: a ``canvas.event``'s ``value`` and ``data`` never ride a wake.
 
     A fire never carries one; an envelope that reaches the park's key from the event log is answered as ``wait_for_event`` answers one: the input
@@ -257,7 +257,7 @@ def test_a_canvas_event_that_reaches_the_park_comes_back_without_its_input(tool)
         "event_type": "canvas.event", "session_id": "sess-other", "workspace_id": WS,
         "payload": {"element_id": "pick", "kind": "select", "value": "the user's choice", "data": {"note": "typed"}, "by": "u-1"},
     }
-    result = get_resume_hook(tool)(
+    result = await get_resume_hook(tool)(
         {"trigger_id": TOOLS[tool][1]}, envelope, ResumeContext(tool_name=tool, tool_call_id=CALL, session_id=SID),
     )
 
