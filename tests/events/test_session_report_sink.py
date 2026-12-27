@@ -239,30 +239,35 @@ def _record(seq: int, kind: SessionMessageKind, **payload) -> str:
     return SessionMessageRecord(seq=seq, kind=kind, payload=payload, created_at=NOW).model_dump_json() + "\n"
 
 
-def _graph_log(*, node_text: str, end_text: str | None, failed: bool) -> str:
-    """A graph run's log: one node's answer, the End output when it differs from it, and the record ending the run."""
+def _graph_log(*, end_text: str | None, ended: str) -> str:
+    """A graph run's log: one node's words, the End output when it differs from them, and the record ending the run,
+    which a run stopped at a node's tool call never gets."""
+    stop_reason = {"completed": "stop", "failed": "error", "cancelled": "tool_use"}[ended]
     lines = [
-        _record(1, SessionMessageKind.ASSISTANT_TOKEN, text=node_text),
-        _record(2, SessionMessageKind.DONE, stop_reason="error" if failed else "stop"),
+        _record(1, SessionMessageKind.ASSISTANT_TOKEN, text="raw answer"),
+        _record(2, SessionMessageKind.DONE, stop_reason=stop_reason),
     ]
     if end_text is not None:
         lines.append(_record(3, SessionMessageKind.ASSISTANT_TOKEN, text=end_text, end_node_id="exit"))
-    return "".join(lines) + graph_end_record(failed=failed).model_dump_json() + "\n"
+    if ended != "cancelled":
+        lines.append(graph_end_record(failed=ended == "failed").model_dump_json() + "\n")
+    return "".join(lines)
 
 
 @pytest.mark.parametrize(
-    ("end_text", "failed", "expected"),
+    ("end_text", "ended", "expected"),
     [
-        ("The report.", False, "The report."),
-        (None, False, "raw answer"),
-        (None, True, "No final answer was recorded."),
+        ("The report.", "completed", "The report."),
+        (None, "completed", "raw answer"),
+        (None, "failed", "No final answer was recorded."),
+        (None, "cancelled", "No final answer was recorded."),
     ],
-    ids=["an End record", "the End repeats the last node", "failed"],
+    ids=["an End record", "the End repeats the last node", "failed", "stopped at a tool call"],
 )
-async def test_a_graph_child_reports_its_answer(end_text: str | None, failed: bool, expected: str) -> None:
+async def test_a_graph_child_reports_its_answer(end_text: str | None, ended: str, expected: str) -> None:
     world = await _world(
-        transcripts={CHILD: _graph_log(node_text="raw answer", end_text=end_text, failed=failed)},
-        child_ended_reason="failed" if failed else "completed",
+        transcripts={CHILD: _graph_log(end_text=end_text, ended=ended)},
+        child_ended_reason=ended,
         binding=GraphSessionBinding(graph_id="g"),
     )
     await create_report_subscription(world.sp, child_id=CHILD, target_session_id=PARENT)
