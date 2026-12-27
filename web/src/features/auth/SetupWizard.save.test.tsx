@@ -105,9 +105,9 @@ describe("the profile the wizard creates", () => {
   it.each([
     ["the reported window", reported, null, null, 200000, null],
     ["a typed window", reported, "64000", null, 64000, null],
-    ["32000 when none is reported", silent, null, null, 32000, null],
-    ["a picked level", silent, null, "high", 32000, "high"],
-    ["off as off", silent, null, "off", 32000, "off"],
+    ["262144 when none is reported", silent, null, null, 262144, null],
+    ["a picked level", silent, null, "high", 262144, "high"],
+    ["off as off", silent, null, "off", 262144, "off"],
   ])(
     "carries %s",
     async (_, model, typed, level, context_length, reasoning) => {

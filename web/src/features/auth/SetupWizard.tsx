@@ -58,7 +58,7 @@ const FLAVORS = [
 ] as const;
 
 // Used when the provider reports no window. Shown, so the person can change it.
-const FALLBACK_CONTEXT_WINDOW = 32000;
+const FALLBACK_CONTEXT_WINDOW = 262144;
 
 function needsUrl(type: WizardType): boolean {
   return type === "openchat" || type === "ollama";
@@ -501,7 +501,7 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
             help={
               reportedWindow
                 ? "The most tokens the model accepts in a request."
-                : `This provider does not report it. Enter the model's real size, ${FALLBACK_CONTEXT_WINDOW} is a careful start.`
+                : `This provider does not report it, so ${FALLBACK_CONTEXT_WINDOW} is filled in. Enter the model's real size if it is different.`
             }
           >
             <Input
