@@ -161,7 +161,7 @@ get the nearest level they take, a tie going to the higher:
 |---|---|
 | `anthropic` | `thinking` budget (4.5 and earlier), adaptive thinking plus `output_config.effort` (later); off depends on the model |
 | `gemini` | a `thinking_budget` (2.5) or a `thinking_level` clamped to the model's levels (3 and later) |
-| `openresponses`, `openchat` (openai) | `reasoning_effort` / `reasoning.effort` within the family's range (a template family: its own level, `none` for off); non-reasoning models get nothing |
+| `openresponses`, `openchat` (openai) | `reasoning_effort` / `reasoning.effort` within the family's range (a template family: its own level, and `none` for off where it has one); non-reasoning models get nothing |
 | `openchat` (vllm, lmstudio, other) | `chat_template_kwargs.enable_thinking`; a template family also gets `chat_template_kwargs.reasoning_effort` |
 | `openchat` (ollama), `ollama`, `openrouter` | `reasoning_effort`, `think`, `reasoning.effort` |
 | `claude_code`, `codex`, `antigravity` | the CLI's effort flag, clamped to what it takes |
