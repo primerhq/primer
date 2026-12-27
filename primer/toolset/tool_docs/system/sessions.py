@@ -135,57 +135,71 @@ DOCS: dict[str, ToolDoc] = {
     ),
     "list_waits": ToolDoc(
         purpose=(
-            "List a session's waits (its waiting waits by default) so you can "
-            "see what your calls are still awaiting and when they time out."
+            "List a session's subscriptions (waits): everything that can wake it, "
+            "so you can see what you are still subscribed to."
         ),
         when=(
-            "Use when you want to see what events, timers or other waits a "
-            "session is still waiting on (default: this session; name another "
-            "session's id to read its waits) or before cancelling one with "
-            "cancel_wait; not for parks (ask_user and approval gates pause the "
-            "turn and have their own pending surface). Workspace sessions "
-            "only."
+            "Use when you want to know what a session still listens for, or before "
+            "cancelling one with cancel_wait. Default: this session; session_id "
+            "names another, which needs read on it. It holds waits on events, files, "
+            "timers, canvas input and MCP tasks, and the triggers that feed the "
+            "session. Not for parks (ask_user and approval gates pause the turn and "
+            "have their own pending surface). Workspace sessions only."
         ),
         returns=(
-            "`{items: [<the session's waiting waits, oldest first>]}`; each "
-            "wait carries its id, what it waits for (``on``), its deadline and "
-            "its state."
+            "`{items: [...]}`, waits oldest first, then triggers. Each has id (what "
+            "cancel_wait takes), tool_name (`trigger` for a trigger), on (what it "
+            "waits for), repeat, ends_at (null: no time limit), last_fired_at, state "
+            "and can_cancel."
         ),
         errors=(
             ToolErrorDoc(
                 type="bad-request",
                 meaning="no session is named and the call is not from a session",
             ),
+            ToolErrorDoc(
+                type="not-found",
+                meaning="the session does not exist or you cannot read it",
+            ),
         ),
         examples=(
             ToolExample(
                 args={},
                 returns=(
-                    "{items: [{id: \"wait-…\", on: \"waiting for a timer "
-                    "(sleep)\", deadline: \"2026-12-11T10:00:00+00:00\", "
-                    "state: \"waiting\"}]}"
+                    "{items: [{id: \"wait-1e2f\", tool_name: \"wait_for_event\", "
+                    "on: \"session.replied where session_id is sess-3f9a\", "
+                    "repeat: false, ends_at: null, state: \"waiting\", can_cancel: true}, "
+                    "{id: \"sb-9c1d\", tool_name: \"trigger\", on: \"every fire of "
+                    "Nightly report\", repeat: true, state: \"waiting\", can_cancel: true}]}"
                 ),
             ),
         ),
     ),
     "cancel_wait": ToolDoc(
         purpose=(
-            "Cancel one of this session's waiting waits: it never fires and "
-            "no result is delivered for it."
+            "Cancel one of this session's subscriptions (waits): it never fires "
+            "again and nothing is delivered for it."
         ),
         when=(
-            "Use when you no longer want the result of a wait you are still "
-            "waiting on (list_waits shows them); not for a park (ask_user, an "
-            "approval gate) - those answer on their own respond/cancel "
-            "surface. It acts on the calling session's waits only."
+            "Use when you no longer want a subscription (list_waits shows them). A "
+            "trigger's row stops that trigger feeding this session, which needs "
+            "full on the trigger. Not for a park (ask_user, an approval gate) - "
+            "those answer on their own respond/cancel surface. It acts on the "
+            "calling session only."
         ),
         returns=(
-            "`<the cancelled wait>` with state ``cancelled`` and your reason "
-            "as its end note."
+            "`<the cancelled row>` with state ``cancelled`` and your reason as its "
+            "end note."
         ),
         errors=(
             ToolErrorDoc(
                 type="bad-request", meaning="the call is not from a session"
+            ),
+            ToolErrorDoc(
+                type="not-found", meaning="the id is not one of this session's"
+            ),
+            ToolErrorDoc(
+                type="forbidden", meaning="you do not hold what cancelling it needs"
             ),
             ToolErrorDoc(
                 type="conflict",
@@ -197,14 +211,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         examples=(
             ToolExample(
-                args={
-                    "wait_id": "wait-…",
-                    "reason": "the event is no longer of interest",
-                },
-                returns=(
-                    "{id: \"wait-…\", state: \"cancelled\", "
-                    "end_note: \"the event is no longer of interest\", …}"
-                ),
+                args={"wait_id": "wait-1e2f", "reason": "no longer needed"},
+                returns="{id: \"wait-1e2f\", state: \"cancelled\", end_note: \"no longer needed\"}",
             ),
         ),
     ),

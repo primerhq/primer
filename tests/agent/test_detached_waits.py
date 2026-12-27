@@ -141,9 +141,9 @@ async def test_wait_for_event_detaches(sp: _FakeStorageProvider) -> None:
         yields=True, args_schema=_WaitForEventArgs.model_json_schema(),
     )
     manager = _manager({"system": InternalToolsetProvider("system", {"wait_for_event": (tool, handler)})}, sp)
-    call = _call("system__wait_for_event", {"event_types": ["probe.kind"]})
+    call = _call("system__wait_for_event", {"event_types": ["probe.kind"], "fields": [{"path": "session_id", "value": "ses-9"}]})
     result = await manager.execute(call)
-    _detached(result)
+    assert _detached(result)["on"] == "probe.kind where session_id is ses-9"
     waits = await _waits(sp)
     assert len(waits) == 1
     assert waits[0].tool_name == "wait_for_event"
@@ -164,7 +164,7 @@ async def test_subscribe_to_trigger_detaches(sp: _FakeStorageProvider) -> None:
     provider = build_workspace_ext_toolset(storage_provider=sp)
     manager = _manager({provider._toolset_id: provider}, sp)
     result = await manager.execute(_call("workspace_ext__subscribe_to_trigger", {"trigger_id": "tr-detach-1"}))
-    _detached(result)
+    assert _detached(result)["on"] == "Detach"
     waits = await _waits(sp)
     assert len(waits) == 1 and waits[0].tool_name == "subscribe_to_trigger"
 

@@ -814,6 +814,7 @@ def _make_subscribe_handler(
             resume_metadata={
                 "subscription_id": sub_id,
                 "trigger_id": args.trigger_id,
+                "trigger_name": trigger.name,
             },
         )
 
@@ -891,6 +892,7 @@ def _make_subscribe_channel_handler(
             resume_metadata={
                 "subscription_id": sub_id,
                 "trigger_id": args.trigger_id,
+                "trigger_name": trigger.name,
             },
         )
 

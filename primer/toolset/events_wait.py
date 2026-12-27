@@ -259,6 +259,9 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
             resume_metadata={
                 "subscription_id": created.id,
                 "event_types": args.event_types,
+                # What the list of subscriptions says: the matches the caller wrote, not the ones the platform pins.
+                "matches": [matcher.model_dump(mode="json") for matcher in args.fields or []],
+                "has_rule": args.expr is not None,
             },
         )
 

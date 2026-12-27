@@ -1,13 +1,12 @@
-"""The docs for the ``waits`` toolset: the session's stored waits (the twins of
+"""The docs for the ``waits`` toolset: a session's subscriptions, its stored waits and the triggers that feed it (the twins of
 GET /v1/sessions/{session_id}/waits and
 POST /v1/sessions/{session_id}/waits/{wait_id}/cancel).
 
 Each doc is written from the routes in ``primer/api/routers/waits.py``
 and what they call: a success is the route's JSON response body, and a
 failure is the route's problem answer, named by the slug of its error
-type. Both apply the yields cancel access rule: full on the
-workspace the session lives in; a stranger answers the session's
-missing-row text.
+type. The list needs read on the workspace the session lives in, a cancel
+needs full; a stranger answers the session's missing-row text.
 """
 
 from __future__ import annotations
@@ -18,51 +17,48 @@ from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
 DOCS: dict[str, ToolDoc] = {
     "get_session_waits": ToolDoc(
         purpose=(
-            "List a session's stored waits (the ones still waiting by "
-            "default): what each waits for and its deadline."
+            "List a session's subscriptions (waits), everything that can wake it "
+            "(the waiting ones by default): what each waits for and when it ends."
         ),
         when=(
-            "Use when you want to see what a session is still waiting on "
-            "and when its waits time out, or the record of waits that are "
-            "over (``state``: ``fired``, ``timed_out`` or "
-            "``cancelled``); the default read is the waiting waits. Full on "
-            "the workspace the session lives in; a stranger answers the "
-            "session's missing-row text."
+            "Use when you want to see what a session still listens for, or the "
+            "record of waits that are over (``state``: ``fired``, ``timed_out`` or "
+            "``cancelled``). Needs read on the workspace the session lives in; a "
+            "stranger answers the session's missing-row text."
         ),
         returns=(
-            "the answer: `{items: [...]}` - the session's waits, oldest "
-            "first; each row carries its id, what it waits for (`on`), its "
-            "deadline and its state."
+            "the answer: `{items: [...]}` - waits oldest first, then the triggers "
+            "that feed the session. Each row has its id, tool_name (`trigger` for a "
+            "trigger), what it waits for (`on`), repeat, ends_at (null: no time "
+            "limit), last_fired_at, state and can_cancel."
         ),
         examples=(
             ToolExample(
                 args={"session_id": "sess-1"},
                 returns=(
-                    '{"items":[{"id":"wait-1e2f","on":"waiting for a '
-                    'timer (sleep)","deadline":"2026-12-11T10:00:00+00:00",'
-                    '"state":"waiting"}]}'
+                    '{"items":[{"id":"wait-1e2f","tool_name":"wait_for_event",'
+                    '"on":"session.replied where session_id is sess-3f9a","repeat":false,'
+                    '"ends_at":null,"state":"waiting","can_cancel":true}]}'
                 ),
             ),
         ),
     ),
     "post_cancel_wait": ToolDoc(
         purpose=(
-            "Cancel one of a session's waiting waits: it never fires and no "
-            "result is delivered for it; the record keeps the state and the "
-            "reason."
+            "Cancel one of a session's subscriptions (waits): it never fires again "
+            "and nothing is delivered for it; a wait's record keeps the reason."
         ),
         when=(
-            "Use when a person (or you, on their instruction) no longer "
-            "wants the result of a wait the session is still waiting on "
-            "(list them with `get_session_waits` first); not for a park "
-            "(ask_user, an approval gate) - those answer on their own "
-            "respond/cancel surface. The wait must be the session's and "
-            "still waiting. Full on the workspace the session lives in; a "
-            "stranger answers the session's missing-row text."
+            "Use when a person (or you, on their instruction) no longer wants a "
+            "subscription (list them with `get_session_waits` first). A trigger's "
+            "row stops that trigger feeding the session, under the rule of the "
+            "trigger's own delete. Not for a park (ask_user, an approval gate) - "
+            "those answer on their own respond/cancel surface. Needs full on the "
+            "workspace the session lives in."
         ),
         returns=(
-            "the answer: the cancelled wait's row, with `state: cancelled` "
-            "and the reason as its `end_note`."
+            "the answer: the cancelled row, with `state: cancelled` and the reason "
+            "as its `end_note`."
         ),
         errors=(
             ToolErrorDoc(

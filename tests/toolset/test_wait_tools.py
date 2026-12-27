@@ -151,15 +151,15 @@ async def test_list_waits_an_unknown_session_is_not_found(sp, toolset) -> None:
 
 
 @pytest.mark.asyncio
-async def test_list_waits_a_level_below_full_is_forbidden(sp, toolset) -> None:
-    """bob holds read on the workspace: the reads of another session's waits are refused."""
+async def test_list_waits_a_reader_sees_the_list_and_may_cancel_nothing(sp, toolset) -> None:
+    """bob holds read on the workspace: the list of another session is served, with nothing to cancel."""
     await _seed(sp, session_id="sess-2", owner_id="admin-1", grants={"bob": "read"},
                 waits=[_wait("wait-2", session_id="sess-2")])
     result = await toolset.call(
         tool_name="list_waits", arguments={"session_id": "sess-2"}, ctx=_ctx_user("bob", "sess-1"),
     )
-    assert result.is_error is True
-    assert _payload(result)["type"] == "forbidden"
+    assert result.is_error is False, result.output
+    assert [(w["id"], w["can_cancel"]) for w in _payload(result)["items"]] == [("wait-2", False)]
 
 
 @pytest.mark.asyncio

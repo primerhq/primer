@@ -5133,14 +5133,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List a session's waits (the waiting ones by default)
-         * @description The session's waits, oldest first.
+         * List what can wake a session (the waiting subscriptions by default)
+         * @description What can wake the session: its waits, oldest first, then the triggers that feed it.
          *
-         *     The default is the waiting waits - what the console's panel lists - and
-         *     ``?state=`` one of the other states (``fired``, ``timed_out``,
-         *     ``cancelled``) for the record of waits that are over. Both are full on
-         *     the workspace the session lives in (the yields cancel rule):
-         *     a stranger answers the session's missing-row text.
+         *     The default is the waiting ones - what the console lists - and ``?state=`` one of the other states (``fired``,
+         *     ``timed_out``, ``cancelled``) for the record of waits that are over. Needs read on the workspace the session lives in;
+         *     ``can_cancel`` says which of them the caller may cancel. A stranger answers the session's missing-row text.
          */
         get: operations["get_session_waits_v1_sessions__session_id__waits_get"];
         put?: never;
@@ -5161,14 +5159,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Cancel one waiting wait of a session
-         * @description End one of the session's waiting waits without a message.
+         * Cancel one subscription of a session
+         * @description Cancel one of the session's subscriptions without a message.
          *
-         *     The cancelled wait never fires and no result is delivered for it; its
-         *     record keeps the reason as the end note. A wait that is not waiting any
-         *     more (it fired, timed out or was cancelled first) answers 409; a wait
-         *     that is not the session's - and an unknown id - answers 404. Full on the
-         *     workspace the session lives in (the yields cancel rule).
+         *     A cancelled wait never fires and no result is delivered for it; its record keeps the reason as the end note. A wait
+         *     that is not waiting any more (it fired, timed out or was cancelled first) answers 409; an id that is not the
+         *     session's answers 404. A trigger that feeds the session is removed under the rule of its own delete route. Needs full
+         *     on the workspace the session lives in.
          */
         post: operations["post_cancel_wait_v1_sessions__session_id__waits__wait_id__cancel_post"];
         delete?: never;
@@ -12330,56 +12327,6 @@ export interface components {
          */
         SessionStatus: "created" | "running" | "waiting" | "paused" | "ended";
         /**
-         * SessionWait
-         * @description One stored wait of one session.
-         */
-        SessionWait: {
-            /** Id */
-            id?: string;
-            /** Session Id */
-            session_id: string;
-            /** Workspace Id */
-            workspace_id: string;
-            /** Tool Name */
-            tool_name: string;
-            /** Tool Call Id */
-            tool_call_id: string;
-            /** Event Keys */
-            event_keys: string[];
-            /** Resume Metadata */
-            resume_metadata?: {
-                [key: string]: unknown;
-            };
-            /** On */
-            on: string;
-            /** Deadline */
-            deadline?: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * State
-             * @default waiting
-             * @enum {string}
-             */
-            state: "waiting" | "fired" | "timed_out" | "cancelled";
-            /** Fired At */
-            fired_at?: string | null;
-            /**
-             * Delivered
-             * @default false
-             */
-            delivered: boolean;
-            /** End Note */
-            end_note?: string | null;
-            /** Result */
-            result?: unknown | null;
-            /** Payload */
-            payload?: unknown | null;
-        };
-        /**
          * SessionWakeSink
          * @description Resume a parked session, delivering the event as the payload.
          *
@@ -13029,6 +12976,76 @@ export interface components {
             reply_target?: (("source_thread" | "source_room" | "none") | components["schemas"]["ExplicitReplyTarget"]) | null;
         };
         /**
+         * SubscriptionView
+         * @description One thing that can wake a session, as the list shows it: no stored payload, result, event keys or resume data.
+         */
+        SubscriptionView: {
+            /**
+             * Id
+             * @description What cancel_wait and the cancel route take.
+             */
+            id: string;
+            /**
+             * Tool Name
+             * @description The tool that made it, or 'trigger' for a trigger that feeds the session.
+             */
+            tool_name: string;
+            /**
+             * On
+             * @description What it waits for, in plain words.
+             */
+            on: string;
+            /**
+             * Description
+             * @description Its own line for people, when it has one.
+             */
+            description?: string | null;
+            /**
+             * Repeat
+             * @description It stays after it fires.
+             * @default false
+             */
+            repeat: boolean;
+            /**
+             * Created At
+             * @description When it was made; null for a trigger's row.
+             */
+            created_at?: string | null;
+            /**
+             * Ends At
+             * @description When it times out; null when it has no time limit.
+             */
+            ends_at?: string | null;
+            /**
+             * Fired Count
+             * @description How often it has fired; not counted for a trigger's row.
+             * @default 0
+             */
+            fired_count: number;
+            /**
+             * Last Fired At
+             * @description When it last fired.
+             */
+            last_fired_at?: string | null;
+            /**
+             * State
+             * @description waiting, fired, timed_out or cancelled.
+             * @default waiting
+             */
+            state: string;
+            /**
+             * End Note
+             * @description Why it was cancelled.
+             */
+            end_note?: string | null;
+            /**
+             * Can Cancel
+             * @description Whether the one who asks may cancel it.
+             * @default false
+             */
+            can_cancel: boolean;
+        };
+        /**
          * TavilyConfig
          * @description Tavily REST adapter config. Carries the API key as a SecretStr
          *     so the default ``model_dump()`` redacts it in REST GET/list responses.
@@ -13591,11 +13608,11 @@ export interface components {
         };
         /**
          * WaitsListResponse
-         * @description The session's waits, oldest first (the waiting ones by default).
+         * @description The session's waits, oldest first (the waiting ones by default), then the triggers that feed it.
          */
         WaitsListResponse: {
             /** Items */
-            items: components["schemas"]["SessionWait"][];
+            items: components["schemas"]["SubscriptionView"][];
         };
         /** WebFetchProvider */
         WebFetchProvider: {
@@ -33829,7 +33846,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SessionWait"];
+                    "application/json": components["schemas"]["SubscriptionView"];
                 };
             };
             /** @description Forbidden */

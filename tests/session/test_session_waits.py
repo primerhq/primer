@@ -19,6 +19,7 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 
+from primer.events.redaction import MASK
 from primer.model.chat import ToolCallResult
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.provider import SqliteConfig
@@ -26,6 +27,7 @@ from primer.model.workspace_session import SessionStatus
 from primer.model.yield_ import YieldCancelled, Yielded, with_wake_entry
 from primer.session.waits import (
     WaitDeps,
+    _wait_on_description,
     cancel_wait,
     create_wait,
     fire_wait,
@@ -338,6 +340,35 @@ async def test_an_event_for_a_deleted_session_is_harmless(world: World) -> None:
     assert fired == 1
     stored = await world.sp.get_storage(type(wait)).get(wait.id)
     assert stored.state == "fired" and stored.delivered is False
+
+
+# --- plain words -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("tool", "meta", "words"),
+    [
+        (
+            "wait_for_event",
+            {"event_types": ["session.ended", "session.replied"], "matches": [{"path": "session_id", "op": "eq", "value": "sess-3f9a"}]},
+            "session.ended, session.replied where session_id is sess-3f9a",
+        ),
+        (
+            "wait_for_event",
+            {"event_types": ["hook.*"], "matches": [{"path": "payload.token", "op": "prefix", "value": "abc123"}], "has_rule": True},
+            f"hook.* where payload.token starts with {MASK} (and a rule)",
+        ),
+        ("watch_files", {"paths": ["reports/", "notes.md"]}, "changes to reports/, notes.md"),
+        ("subscribe_to_trigger", {"trigger_id": "tr-1", "trigger_name": "Nightly report"}, "Nightly report"),
+        ("subscribe_to_channel_event", {"trigger_id": "tr-1"}, "tr-1"),
+        ("sleep", {"requested_seconds": 30}, "a timer"),
+        ("canvas_wait", {"ids": ["submit_btn"]}, "input on the canvas from submit_btn"),
+        ("__mcp_task__", {"tool_name": "build_index"}, "a task of build_index"),
+        ("toolbox__hold", {"subscription_id": "evsub-1"}, "toolbox__hold"),
+    ],
+)
+def test_what_a_wait_waits_for_in_plain_words(tool: str, meta: dict, words: str) -> None:
+    assert _wait_on_description(tool, meta) == words
 
 
 # --- cancel, list, drop ----------------------------------------------------
