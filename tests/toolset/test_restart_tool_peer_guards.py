@@ -177,7 +177,7 @@ async def test_a_restart_from_a_session_needs_input():
     before = target.model_dump(mode="json")
     result, body = await _restart(world, "ses-b", input=None, ctx=_ctx())
     assert result.is_error and body["type"] == "bad-request"
-    assert "give input (1 to 32,000 characters)" in body["message"]
+    assert "give input" in body["message"]
     await _assert_untouched(world, "ses-b", before)
 
 

@@ -68,7 +68,6 @@ from primer.model.workspace_session import (
 )
 from primer.model.yield_ import ToolContext, Yielded, scoped_event_key
 from primer.session.peer_messages import (
-    PEER_MESSAGE_MAX_CHARS,
     REFUSE_RESTART_NEEDS_INPUT,
     PeerMessageRefused,
     PeerSendResult,
@@ -551,8 +550,7 @@ class _MessageSessionArgs(BaseModel):
     text: str = Field(
         ...,
         min_length=1,
-        max_length=PEER_MESSAGE_MAX_CHARS,
-        description="The message, 1 to 32,000 characters. Write larger outputs to a file and send its path.",
+        description="The message. Write larger outputs to a file and send its path.",
     )
     mode: Literal["auto", "if_idle"] = Field(
         default="auto",
@@ -2436,7 +2434,7 @@ def build_workspaces_toolset(
             # ``message_session`` uses with all its guards and its attribution. A session an operator cancelled is
             # refused, as for any peer message. A call with no calling session (the MCP endpoint) takes the path below.
             if args.input is None:
-                return _err(REFUSE_RESTART_NEEDS_INPUT.format(limit=f"{PEER_MESSAGE_MAX_CHARS:,}"), error_type="bad-request")
+                return _err(REFUSE_RESTART_NEEDS_INPUT, error_type="bad-request")
             sessions = storage_provider.get_storage(WorkspaceSession)
             row = await sessions.get(args.session_id)
             if row is None or row.workspace_id != args.workspace_id:

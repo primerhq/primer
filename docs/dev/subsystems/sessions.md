@@ -165,7 +165,7 @@ With `tool_calls_as_claims_enabled`, a round that gains from it raises `ToolWait
 | parked (`ask_user`, approval, wait) or paused | queued; the park is untouched and never answered | `queued` |
 | graph-bound | as above; restarts the graph, which never reads the text | as above |
 
-An agent target's text is prefixed `[from session <id> (agent <id>)]`. Events carry the attribution, never the text. Guards, in order, each writing nothing on refusal: text 1 to 32,000 characters; not to itself; the sender's person holds full on the target's workspace (none reads as `not-found`); `if_idle`; delivery. Nothing limits how many messages sessions send or how long two of them answer each other: the tool description asks an agent not to answer a message that needs no action, and Stop or Pause ends an exchange. A canvas click follows the same routing; its delivery table and the digest of silent events that rides each instruction are in [canvas](canvas.md). A click never reopens an ended session.
+An agent target's text is prefixed `[from session <id> (agent <id>)]`. Events carry the attribution, never the text. Guards, in order, each writing nothing on refusal: a non-empty text of any length; not to itself; the sender's person holds full on the target's workspace (none reads as `not-found`); `if_idle`; delivery. Nothing limits how many messages sessions send or how long two of them answer each other: the tool description asks an agent not to answer a message that needs no action, and Stop or Pause ends an exchange. A canvas click follows the same routing; its delivery table and the digest of silent events that rides each instruction are in [canvas](canvas.md). A click never reopens an ended session.
 
 ## 7. Persistence
 

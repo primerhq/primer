@@ -46,9 +46,6 @@ from primer.session.steer_routing import ROUTE_PENDING, route_steer
 
 logger = logging.getLogger(__name__)
 
-#: The longest message text. Larger outputs go in a file; the tool description says so.
-PEER_MESSAGE_MAX_CHARS: int = 32_000
-
 PEER_PREFIX_AGENT = "[from session {session_id} (agent {agent_id})]"
 PEER_PREFIX_GRAPH = "[from session {session_id} (graph {graph_id})]"
 
@@ -77,12 +74,12 @@ REFUSE_BUSY = "session {session_id!r} is {reason}; nothing was sent (mode if_idl
 REFUSE_ENDED = "session {session_id!r} has ended ({ended_reason}) and cannot take a message"  # conflict
 # The tool's argument model rejects these first; they keep the service safe for any other caller (an empty text would
 # re-arm a session with nothing).
-REFUSE_TEXT = "a message is 1 to {limit} characters; write larger outputs to a file and send its path"  # bad-request
+REFUSE_TEXT = "a message cannot be empty; write larger outputs to a file and send its path"  # bad-request
 # A restart from inside a session (``workspaces__restart_workspace_session``) is a message from that session, so it has
 # a text: the one the reopened session starts its new turn with. The first is the tool's own refusal of a call with no
 # ``input``; the second is the restart of a session that has not ended, in the words ``reset_session`` uses for it.
 REFUSE_RESTART_NEEDS_INPUT = (
-    "from inside a workspace session a restart is a message from that session: give input (1 to {limit} characters), "
+    "from inside a workspace session a restart is a message from that session: give input, "
     "the text the reopened session starts its new turn with"
 )  # bad-request
 REFUSE_NOT_ENDED = "Session {session_id!r} is not ENDED (status {status}); reset only re-opens ended sessions."  # conflict
@@ -323,8 +320,8 @@ async def send_peer_message(
     Delivery is ``human_intent=False``: a paused session stays paused and queues it. ``session.messaged`` carries the
     attribution, never the text. ``restart`` needs an ENDED session an operator did not cancel.
     """
-    if not text or len(text) > PEER_MESSAGE_MAX_CHARS:
-        raise PeerMessageRefused("bad-request", REFUSE_TEXT.format(limit=PEER_MESSAGE_MAX_CHARS))
+    if not text:
+        raise PeerMessageRefused("bad-request", REFUSE_TEXT)
     if mode not in ("auto", "if_idle"):
         raise PeerMessageRefused("bad-request", REFUSE_MODE.format(mode=mode))
     if target_session_id == sender_session_id:
@@ -481,7 +478,6 @@ async def send_peer_message(
 
 __all__ = [
     "PARKED_ON_LABELS",
-    "PEER_MESSAGE_MAX_CHARS",
     "PEER_PREFIX_AGENT",
     "PEER_PREFIX_GRAPH",
     "strip_peer_prefix",
