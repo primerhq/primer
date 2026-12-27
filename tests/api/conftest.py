@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from functools import partial
 
 import httpx
 import pytest
@@ -12,6 +13,8 @@ from fastapi import FastAPI
 from httpx import ASGITransport
 
 from primer.api.registries import ProviderRegistry
+from primer.api.routers import auth as auth_router
+from primer.auth.throttle import LoginThrottle
 from tests._support.app import create_test_app
 
 # Re-export the shared storage helpers so existing imports from this
@@ -205,6 +208,12 @@ async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
         except Exception:
             pass
         yield c
+
+
+@pytest.fixture
+def still_login_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sign-in limits run on a clock that stands still, so a 2 second lock cannot run out on a slow machine."""
+    monkeypatch.setattr(auth_router, "LoginThrottle", partial(LoginThrottle, clock=lambda: 100.0))
 
 
 __all__ = [

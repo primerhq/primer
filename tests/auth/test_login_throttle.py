@@ -19,7 +19,9 @@ import pytest
 from httpx import ASGITransport
 
 # Re-export so pytest can resolve the fixtures used below.
-from tests.api.conftest import raw_client as client, app, fake_provider_registry  # noqa: F401
+from tests.api.conftest import raw_client as client, app, fake_provider_registry, still_login_clock  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("still_login_clock")
 
 FREE_ATTEMPTS = 5
 
