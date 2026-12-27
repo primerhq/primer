@@ -15,6 +15,12 @@ import {
 } from "@/components/ui";
 import { MoreVertical } from "lucide-react";
 import {
+  MODEL_DEFAULT,
+  MODEL_DEFAULT_LABEL,
+  REASONING_OPTIONS,
+  storedReasoning,
+} from "@/lib/reasoning";
+import {
   EntityListPage,
   FormSection,
   useBulkDelete,
@@ -40,16 +46,6 @@ interface Profile {
   config?: { reasoning?: string | { custom: string } | null } | null;
 }
 
-const REASONING_LEVELS = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] as const;
-
 const schema = z.object({
   id: z.string().optional(),
   description: z.string().min(1, "Description is required"),
@@ -74,7 +70,7 @@ const BLANK: FormValues = {
   provider_id: "",
   model_name: "",
   context_length: "",
-  reasoning: "off",
+  reasoning: MODEL_DEFAULT,
 };
 
 // A hand-written reasoning value has no level to pick: the form names it and
@@ -93,7 +89,7 @@ function toForm(row: Profile): FormValues {
     reasoning:
       typeof reasoning === "object" && reasoning
         ? CUSTOM
-        : (reasoning ?? "off"),
+        : (reasoning ?? MODEL_DEFAULT),
   };
 }
 
@@ -109,15 +105,17 @@ function toBody(form: FormValues, combined: boolean) {
     config:
       form.reasoning === CUSTOM
         ? {}
-        : { reasoning: form.reasoning === "off" ? null : form.reasoning },
+        : { reasoning: storedReasoning(form.reasoning) },
   };
 }
 
 function reasoningLabel(row: Profile): string {
+  // A combined profile has none of its own: each member carries its settings.
+  if (row.kind === "aggregated") return "-";
   const reasoning = row.config?.reasoning;
   return typeof reasoning === "object" && reasoning
     ? `custom: ${reasoning.custom}`
-    : (reasoning ?? "off");
+    : (reasoning ?? MODEL_DEFAULT_LABEL);
 }
 
 function ProfileForm({
@@ -160,7 +158,13 @@ function ProfileForm({
   const discovered = useQuery({
     queryKey: ["discovered-models", selectedProvider ?? ""],
     queryFn: ({ signal }) =>
-      apiGet<{ models: Array<{ name?: string }> }>(
+      apiGet<{
+        models: Array<{
+          name?: string;
+          display_name?: string | null;
+          context_length?: number | null;
+        }>;
+      }>(
         `/llm_providers/${encodeURIComponent(selectedProvider ?? "")}/discovered_models`,
         { signal },
       ),
@@ -198,10 +202,7 @@ function ProfileForm({
 
   const stored = existing.row?.config?.reasoning;
   const reasoningOptions = [
-    ...REASONING_LEVELS.map((r) => ({
-      value: r as string,
-      label: r as string,
-    })),
+    ...REASONING_OPTIONS,
     ...(typeof stored === "object" && stored
       ? [{ value: CUSTOM, label: `custom: ${stored.custom}` }]
       : []),
@@ -310,12 +311,25 @@ function ProfileForm({
                     <button
                       key={name}
                       type="button"
+                      // An alias such as "opus" does not say which version.
+                      title={
+                        m.display_name && m.display_name !== name
+                          ? m.display_name
+                          : undefined
+                      }
                       className="rounded-full border border-border-control bg-bg-2 px-2 py-0.5 text-[12px] text-text-secondary hover:bg-bg-hover"
-                      onClick={() =>
+                      onClick={() => {
                         form.setValue("model_name", name, {
                           shouldValidate: true,
-                        })
-                      }
+                        });
+                        if (m.context_length) {
+                          form.setValue(
+                            "context_length",
+                            String(m.context_length),
+                            { shouldValidate: true },
+                          );
+                        }
+                      }}
                     >
                       {name}
                     </button>

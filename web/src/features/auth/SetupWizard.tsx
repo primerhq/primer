@@ -16,6 +16,11 @@ import type {
   ModelProfile,
   PageResp,
 } from "@/api/types";
+import {
+  MODEL_DEFAULT,
+  REASONING_OPTIONS,
+  storedReasoning,
+} from "@/lib/reasoning";
 import { AuthCard } from "./AuthScreens";
 
 // Provider types the wizard offers, with the fields each one needs. The
@@ -40,6 +45,9 @@ const FLAVORS = [
   "strata",
   "other",
 ] as const;
+
+// Used when the provider reports no window. Shown, so the person can change it.
+const FALLBACK_CONTEXT_WINDOW = 32000;
 
 function needsUrl(type: WizardType): boolean {
   return type === "openchat" || type === "ollama";
@@ -119,9 +127,18 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
     Array<{ name: string; context_length?: number | null }>
   >([]);
   const [pickedModel, setPickedModel] = useState<string>("");
+  const [typedWindow, setTypedWindow] = useState<string | null>(null);
+  const [reasoning, setReasoning] = useState(MODEL_DEFAULT);
   const [savedProviderId, setSavedProviderId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<WizardError | null>(null);
+
+  // The window follows the picked model until the person types one.
+  const reportedWindow = discovered.find(
+    (m) => m.name === pickedModel,
+  )?.context_length;
+  const contextWindow =
+    typedWindow ?? String(reportedWindow || FALLBACK_CONTEXT_WINDOW);
 
   // A saved provider with no profile yet: the wizard resumes at step 2.
   const pendingProvider =
@@ -240,16 +257,22 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
   const createProfileAndSeed = async (): Promise<void> => {
     setError(null);
     if (!savedProviderId || !pickedModel) return;
+    const contextLength = Number(contextWindow);
+    if (!Number.isInteger(contextLength) || contextLength <= 0) {
+      setError({
+        title: null,
+        detail: "Enter the context window as a whole number above 0.",
+      });
+      return;
+    }
     setBusy(true);
     try {
-      const model = discovered.find((m) => m.name === pickedModel) ?? {
-        name: pickedModel,
-      };
       await apiPost("/model_profiles", {
         description: "Default profile created by first-run setup.",
         provider_id: savedProviderId,
-        model_name: model.name,
-        context_length: model.context_length || 32000,
+        model_name: pickedModel,
+        context_length: contextLength,
+        config: { reasoning: storedReasoning(reasoning) },
       }).catch((err: unknown) => {
         // 409: the profile exists from an earlier run; that is success.
         if (!(err instanceof ApiError) || err.status !== 409) throw err;
@@ -338,7 +361,11 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
             </FormField>
           ) : null}
           {type === "openchat" ? (
-            <FormField label="API flavor" required>
+            <FormField
+              label="API flavor"
+              required
+              help="The program that serves the models, also when a gateway sits in front of it. Choose vllm for a vLLM server. It decides how reasoning is switched on and off."
+            >
               <Select
                 value={flavor}
                 onValueChange={setFlavor}
@@ -390,6 +417,33 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
               />
             </FormField>
           )}
+          <FormField
+            label="Context window"
+            required
+            help={
+              reportedWindow
+                ? "The most tokens the model accepts in a request."
+                : `This provider does not report it. Enter the model's real size, ${FALLBACK_CONTEXT_WINDOW} is a careful start.`
+            }
+          >
+            <Input
+              type="number"
+              min={1}
+              value={contextWindow}
+              onChange={(e) => setTypedWindow(e.target.value)}
+            />
+          </FormField>
+          <FormField
+            label="Reasoning"
+            help="How much the model thinks before it answers. Model default leaves that to the model."
+          >
+            <Select
+              value={reasoning}
+              onValueChange={setReasoning}
+              options={REASONING_OPTIONS}
+              aria-label="Reasoning"
+            />
+          </FormField>
           <div className="flex flex-wrap gap-2">
             <Button
               variant="primary"

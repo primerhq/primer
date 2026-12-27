@@ -112,28 +112,44 @@ describe("saving a model profile keeps every setting", () => {
     });
   });
 
-  it("clears the reasoning the person turned off and keeps the other settings", async () => {
-    await open(SINGLE);
-    await choose("Reasoning", "off");
-    await save();
-    expect(await sentBody("prof-full")).toEqual({
-      ...SINGLE,
-      config: { reasoning: null, extended: { seed: 5 } },
-    });
-  });
+  it.each([
+    ["off", "off"],
+    ["Model default", null],
+  ])(
+    "saves the picked %s and keeps the other settings",
+    async (option, reasoning) => {
+      await open(SINGLE);
+      await choose("Reasoning", option);
+      await save();
+      expect(await sentBody("prof-full")).toEqual({
+        ...SINGLE,
+        config: { reasoning, extended: { seed: 5 } },
+      });
+    },
+  );
 
-  it("keeps a custom reasoning value", async () => {
-    const custom = {
-      ...SINGLE,
-      config: { reasoning: { custom: "turbo" }, extended: {} },
-    };
-    const description = await open(custom);
-    await userEvent.type(description, "!");
-    await save();
-    expect(await sentBody("prof-full")).toEqual({
-      ...custom,
-      description: "Fast model!",
-    });
+  it.each([null, "off", { custom: "turbo" }])(
+    "sends a row with reasoning %j as it was when nothing changed",
+    async (reasoning) => {
+      const row = { ...SINGLE, config: { reasoning, extended: {} } };
+      await open(row);
+      await save();
+      expect(await sentBody("prof-full")).toEqual(row);
+    },
+  );
+
+  // A combined profile shows a dash for its window and for its reasoning.
+  it.each([
+    [
+      { ...SINGLE, config: { reasoning: null, extended: {} } },
+      "Model default",
+      1,
+    ],
+    [COMBINED, "-", 2],
+  ])("lists the reasoning of row %#", async (row, shown, times) => {
+    serve(row);
+    renderPage(<ProfilesPage />, "profiles", "/platform/profiles");
+    expect(await screen.findAllByText(shown)).toHaveLength(times);
   });
 });
 

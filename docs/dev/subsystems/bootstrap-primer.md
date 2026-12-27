@@ -110,12 +110,12 @@ The reset tool is admin only, callable over MCP and ungated: it writes only the 
 
 ## 10. Testing patterns
 
-The ensure functions run against a fake storage with a stub workspace registry (so no test there asserts a session). Collection tests use real SQLite. Prime's file is tested against a stub handle and a real local workspace. `web/src/features/auth/AuthGate.test.tsx` covers the gate; the wizard has no test of its own.
+The ensure functions run against a fake storage with a stub workspace registry (so no test there asserts a session). Collection tests use real SQLite. Prime's file is tested against a stub handle and a real local workspace. `web/src/features/auth/AuthGate.test.tsx` covers the gate and `SetupWizard.save.test.tsx` what the wizard posts.
 
 ## 11. Historical decisions
 
 - **The seeded primer is user-editable**: an operator who cannot tune it would replace it. Drift is contained by the regenerated collection and `reset_agents`.
-- **The wizard collects two things**, because every extra first-run field is a reason to give up.
+- **The wizard collects two things**, a provider and a model profile, because every extra first-run field is a reason to give up. The profile's context window and reasoning are shown with a value already filled in, since a wrong window fails later and out of sight.
 - **The specialist agents were retired**; large or parallel work is a primer session seeded with a runbook, or a graph, and every agent reaches capabilities through the wiki and `call_tool`.
 - **A seeded definition changes only with a data migration**, comparing the whole stored row with a frozen copy and leaving edited rows.
 - **An existing install keeps its workspace id**, because its sessions, files and Kubernetes objects are keyed by it.
