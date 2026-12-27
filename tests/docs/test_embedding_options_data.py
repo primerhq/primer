@@ -1,18 +1,22 @@
 """The embedding-model option set is data (a wiki page), not code.
 
 The enable-internal-collections flow presents this page's table to the
-user, so the table must stay well-formed: the three memory tiers exactly
-once, well-formed HuggingFace ids, numeric memory/speed columns ordered
-small < mid < large, the mid row pinned to the model a clean install
-seeds (the page and the seed must not drift apart), and the OQ-2 escape
-hatches present (any HuggingFace model id; the small tier is the
-documented safe pick, never a silent default).
+user, so the table must stay well-formed: every memory tier present,
+well-formed HuggingFace ids, numeric memory and speed columns, each tier
+above the one below it in memory, the model a clean install seeds as the
+small-tier safe pick, and the escape hatch to any HuggingFace model id.
 """
 
 from __future__ import annotations
 
 import re
 
+from primer.bootstrap.defaults import (
+    RESERVED_CROSS_ENCODERS,
+    RESERVED_EMBEDDERS,
+    RESERVED_HUGGINGFACE_CROSS_ENCODER,
+    RESERVED_HUGGINGFACE_EMBEDDER,
+)
 from tests.docs._wiki import wiki_dir
 
 PAGE = wiki_dir() / "providers" / "embedding-model-options.md"
@@ -23,8 +27,9 @@ _TIERS = ("small", "mid", "large")
 
 
 def _data_rows(text: str) -> list[dict[str, str]]:
-    """The option-set table rows as {column: cell} dicts (header-ordered)."""
-    lines = [ln for ln in text.splitlines() if ln.strip().startswith("|")]
+    """The rows of the table under "## The option set" as {column: cell} dicts (header-ordered)."""
+    section = text.split("## The option set", 1)[-1].split("\n## ", 1)[0]
+    lines = [ln for ln in section.splitlines() if ln.strip().startswith("|")]
     assert len(lines) >= 4, (
         f"the option table needs a header, a separator and >= 1 row; found "
         f"{len(lines)} table lines in {PAGE.name}"
@@ -49,22 +54,20 @@ def _mem_mb(cell: str) -> float:
 
 
 def _speed_s(cell: str) -> float:
-    """A speed cell ('0.8 s', '20 s (load 92 s)') as seconds - the first number is the embed time."""
-    m = re.match(r"^\s*~?\s*([\d.]+)\s*s\b", cell.replace(",", ""))
+    """A speed cell ('11 s', '10 ms') as seconds."""
+    m = re.match(r"^\s*~?\s*([\d.]+)\s*(ms|s)\b", cell.replace(",", ""))
     assert m, f"unparseable speed cell: {cell!r}"
-    return float(m.group(1))
+    value = float(m.group(1))
+    return value / 1000.0 if m.group(2) == "ms" else value
 
 
 def test_the_options_page_exists() -> None:
-    assert PAGE.is_file(), f"{PAGE} is missing - the D2 option set has no home"
+    assert PAGE.is_file(), f"{PAGE} is missing - the option set has no home"
 
 
-def test_three_tiers_exactly_once() -> None:
-    rows = _data_rows(PAGE.read_text())
-    tiers = [r["tier"] for r in rows]
-    assert sorted(tiers) == sorted(_TIERS), (
-        f"the option set spans the three memory tiers exactly once; got {tiers!r}"
-    )
+def test_every_tier_is_present() -> None:
+    tiers = {r["tier"] for r in _data_rows(PAGE.read_text())}
+    assert tiers == set(_TIERS), f"the option set spans the three memory tiers; got {sorted(tiers)!r}"
 
 
 def test_each_row_is_well_formed() -> None:
@@ -77,60 +80,39 @@ def test_each_row_is_well_formed() -> None:
         assert row["dim"].isdigit(), f"{model!r}: dim must be an int; got {row['dim']!r}"
         _mem_mb(row["peak RSS"])
         _mem_mb(row["model delta"])
-        _speed_s(row["150 docs"])
+        _speed_s(row["150 texts"])
+        _speed_s(row["one question"])
 
 
 def test_memory_orders_small_below_mid_below_large() -> None:
-    rows = {r["tier"]: r for r in _data_rows(PAGE.read_text())}
-    small = _mem_mb(rows["small"]["peak RSS"])
-    mid = _mem_mb(rows["mid"]["peak RSS"])
-    large = _mem_mb(rows["large"]["peak RSS"])
-    assert small < mid < large, (
-        f"the tiers must order by measured peak RSS (small < mid < large); "
-        f"got small={small}, mid={mid}, large={large}"
+    peaks: dict[str, list[float]] = {tier: [] for tier in _TIERS}
+    for row in _data_rows(PAGE.read_text()):
+        peaks[row["tier"]].append(_mem_mb(row["peak RSS"]))
+    assert max(peaks["small"]) < min(peaks["mid"]) and max(peaks["mid"]) < min(peaks["large"]), (
+        f"the tiers must order by measured peak RSS (small < mid < large); got {peaks!r}"
     )
 
 
-def test_the_mid_row_pins_the_seeded_model() -> None:
-    """The page and the install seed must not drift apart.
-
-    The mid tier is the model a clean install seeds under the reserved
-    `huggingface` provider (bootstrap/defaults.py). Choosing it needs no
-    provider registration, so the mid row must name a seeded model.
-    """
-    from primer.bootstrap.defaults import (
-        RESERVED_EMBEDDERS,
-        RESERVED_HUGGINGFACE_EMBEDDER,
+def test_the_seeded_model_is_the_small_tier_safe_pick() -> None:
+    """The page and the install seed must not drift apart: choosing the seeded model needs no
+    provider registration, so it is what "just pick one" gets."""
+    seeded = [m["name"] for m in RESERVED_EMBEDDERS[RESERVED_HUGGINGFACE_EMBEDDER]["models"]]
+    rows = [r for r in _data_rows(PAGE.read_text()) if r["model id"].strip("`") in seeded]
+    assert [r["tier"] for r in rows] == ["small"], (
+        f"the install seeds {seeded!r}; the small tier must hold it, once"
     )
+    assert "just pick one" in rows[0]["notes"], "the seeded model is the documented safe pick"
 
-    seeded = RESERVED_EMBEDDERS[RESERVED_HUGGINGFACE_EMBEDDER]
-    seeded_models = [m["name"] for m in seeded["models"]]
-    rows = {r["tier"]: r for r in _data_rows(PAGE.read_text())}
-    mid_model = rows["mid"]["model id"].strip("`")
-    assert mid_model in seeded_models, (
-        f"the mid row names {mid_model!r} but the install seeds "
-        f"{seeded_models!r} - the 'no registration' promise "
-        f"would break; update one or the other (the spec's W1-14 tiers "
-        f"span small/mid/large; the seed is the mid reference)"
+
+def test_any_huggingface_model_is_offered() -> None:
+    assert "ANY HuggingFace model id" in PAGE.read_text(), (
+        "the user may name any HuggingFace model id; the page must carry the escape hatch "
+        "(check -> test -> register via the embedding provider tools)"
     )
 
 
-def test_the_oq2_escape_hatches_are_documented() -> None:
+def test_the_reranker_is_optional_and_the_seeded_one_is_named() -> None:
     text = PAGE.read_text()
-    assert "ANY HuggingFace model id" in text, (
-        "OQ-2: the user may name any HuggingFace model id; the page must "
-        "carry the escape hatch (check -> test -> register via the "
-        "embedding provider tools)"
-    )
-    assert "just pick one" in text, (
-        "OQ-2: no silent default - the small tier is the documented safe "
-        "pick when the user says 'just pick one'; the page must name it"
-    )
-
-
-def test_the_reranker_is_documented_as_optional() -> None:
-    text = PAGE.read_text()
-    assert "optional" in text.lower(), (
-        "the reranker stays optional (the W1-06 red anchor): the page must "
-        "say so where it names the reference reranker"
-    )
+    assert "optional" in text.lower(), "the page must say that the reranker stays optional"
+    seeded = RESERVED_CROSS_ENCODERS[RESERVED_HUGGINGFACE_CROSS_ENCODER]["models"][0]["name"]
+    assert seeded in text, f"the install seeds the reranker {seeded!r}; the page must name it"
