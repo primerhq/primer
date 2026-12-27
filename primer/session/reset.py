@@ -34,9 +34,9 @@ from primer.storage import raw_generation
 
 logger = logging.getLogger(__name__)
 
-# ended_reasons that are safe to re-open. ``tool_turn_cap``, ``turn_wall_clock`` and ``continuation_exhausted`` (an
-# autonomous session stopped by the agent's own budget) are restartable: a reopen needs a new human or trigger message,
-# and the reopened invocation starts a fresh turn, so it cannot loop on its own.
+# ended_reasons that are safe to re-open. ``tool_turn_cap`` and ``turn_wall_clock`` (an autonomous session stopped by
+# the agent's own budget) are restartable: a reopen needs a new human or trigger message, and the reopened invocation
+# starts a fresh turn, so it cannot loop on its own. ``continuation_exhausted`` is on stored rows only.
 _RESTARTABLE = {"completed", "failed", "cancelled", "tool_turn_cap", "turn_wall_clock", "continuation_exhausted"}
 
 

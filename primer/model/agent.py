@@ -191,9 +191,6 @@ class Agent(Owned, Describeable):
             "turn's last. A step is a normal round of the turn (it cannot "
             "extend any cap and a Stop or the wall-clock deadline still "
             "wins), and the notice is never persisted. "
-            "``continuation_exhausted`` marks a turn that went back to "
-            "work (a tool round) after its last check; a plain reply to "
-            "the last check ends the turn on the model's own stop reason. "
             "0 (default) disables the gate entirely."
         ),
     )
