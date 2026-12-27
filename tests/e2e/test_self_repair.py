@@ -20,6 +20,7 @@ import pytest
 
 from tests._support.mock_llm import Rule
 from tests._support.model_profiles import profile_id_for, seed_llm_provider
+from tests._support.runs import wait_turn_end
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -303,6 +304,7 @@ async def test_diagnose_patch_restart_and_resume(
 
             # The cut takes no park, so the proof is the first turn's missing terminal and the completed one after the
             # second start.
+            await wait_turn_end(admin, sid)
             got = await admin.get(f"/v1/sessions/{sid}/turn_log", params={"limit": 1000})
             assert got.status_code == 200, got.text
             turns = got.json()["items"]
