@@ -90,15 +90,20 @@ def session_report_text(
     return f"Session {who} ({session_id}) in workspace {workspace_id} ended: {ended_reason}.\n{line}"
 
 
-async def _session_final_answer(workspace_registry: Any, workspace_id: str, session_id: str) -> str | None:
-    """The session's last assistant text from its transcript tail, or None (a read failure does not fail delivery)."""
+async def _session_final_answer(workspace_registry: Any, source: "WorkspaceSession") -> str | None:
+    """The session's final answer from its transcript, or None (a read failure does not fail delivery)."""
     import json
 
+    from primer.channel.session_relay import read_session_final_text
+    from primer.model.workspace_session import GraphSessionBinding
     from primer.workspace.segments import session_log_for
 
     try:
-        workspace = await workspace_registry.get_workspace(workspace_id)
-        log = session_log_for(workspace, session_id)
+        workspace = await workspace_registry.get_workspace(source.workspace_id)
+        # A graph writes no assistant line, only its End record or its last node's tokens.
+        if isinstance(source.binding, GraphSessionBinding):
+            return await read_session_final_text(workspace, source.id)
+        log = session_log_for(workspace, source.id)
         tail, whole = await log.read_tail(_REPORT_TAIL_BYTES)
     except Exception:  # noqa: BLE001 - the report degrades to "no final answer"; the delivery still goes out
         return None
@@ -187,7 +192,7 @@ async def deliver_pending_session_report(
         session_id=source.id,
         workspace_id=source.workspace_id,
         ended_reason=ended,
-        final_answer=await _session_final_answer(workspace_registry, source.workspace_id, source.id),
+        final_answer=await _session_final_answer(workspace_registry, source),
         last_turn_error=error_code,
     )
     try:
@@ -710,7 +715,7 @@ class EventDispatcher(_BackgroundTask):
             session_id=source.id,
             workspace_id=source.workspace_id,
             ended_reason=ended_reason,
-            final_answer=await _session_final_answer(self._workspace_registry, source.workspace_id, source.id),
+            final_answer=await _session_final_answer(self._workspace_registry, source),
             last_turn_error=error_code,
         )
         try:

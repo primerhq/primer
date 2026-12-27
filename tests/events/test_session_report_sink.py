@@ -21,10 +21,14 @@ from primer.model.principal import PrincipalRef
 from primer.model.storage import OffsetPage
 from primer.model.workspace_session import (
     AgentSessionBinding,
+    GraphSessionBinding,
     LastTurnError,
+    SessionMessageKind,
+    SessionMessageRecord,
     SessionStatus,
     WorkspaceSession,
 )
+from primer.session.graph_end import graph_end_record
 from tests.session._peer_fakes import (
     FakeWorkspace,
     make_world,
@@ -75,6 +79,7 @@ async def _world(
     child_ended_reason: str = "completed",
     child_last_turn_error: str | None = None,
     with_parent: bool = True,
+    binding=None,
 ):
     """A child ``ses-a`` that just ended (named by its end reason) and an idle parent ``ses-b`` on the same workspace, both
     started by the workspace owner."""
@@ -89,7 +94,7 @@ async def _world(
     )
     if child_last_turn_error is not None:
         fields["last_turn_error"] = LastTurnError(code=child_last_turn_error, at=NOW)
-    await seed_session(world, sid=CHILD, binding=AgentSessionBinding(agent_id="planner"), **fields)
+    await seed_session(world, sid=CHILD, binding=binding or AgentSessionBinding(agent_id="planner"), **fields)
     if with_parent:
         await seed_session(
             world, sid=PARENT, status=SessionStatus.WAITING, turn_no=1, initiated_by=USER,
@@ -228,6 +233,44 @@ async def test_a_child_with_a_final_answer_reports_it() -> None:
         == f"{PREFIX}\nSession review ({CHILD}) in workspace {WORKSPACE} ended: completed.\n"
         "Final answer: All done."
     )
+
+
+def _record(seq: int, kind: SessionMessageKind, **payload) -> str:
+    return SessionMessageRecord(seq=seq, kind=kind, payload=payload, created_at=NOW).model_dump_json() + "\n"
+
+
+def _graph_log(*, node_text: str, end_text: str | None, failed: bool) -> str:
+    """A graph run's log: one node's answer, the End output when it differs from it, and the record ending the run."""
+    lines = [
+        _record(1, SessionMessageKind.ASSISTANT_TOKEN, text=node_text),
+        _record(2, SessionMessageKind.DONE, stop_reason="error" if failed else "stop"),
+    ]
+    if end_text is not None:
+        lines.append(_record(3, SessionMessageKind.ASSISTANT_TOKEN, text=end_text, end_node_id="exit"))
+    return "".join(lines) + graph_end_record(failed=failed).model_dump_json() + "\n"
+
+
+@pytest.mark.parametrize(
+    ("end_text", "failed", "expected"),
+    [
+        ("The report.", False, "The report."),
+        (None, False, "raw answer"),
+        (None, True, "No final answer was recorded."),
+    ],
+    ids=["an End record", "the End repeats the last node", "failed"],
+)
+async def test_a_graph_child_reports_its_answer(end_text: str | None, failed: bool, expected: str) -> None:
+    world = await _world(
+        transcripts={CHILD: _graph_log(node_text="raw answer", end_text=end_text, failed=failed)},
+        child_ended_reason="failed" if failed else "completed",
+        binding=GraphSessionBinding(graph_id="g"),
+    )
+    await create_report_subscription(world.sp, child_id=CHILD, target_session_id=PARENT)
+    await _end_child(world)
+    await _dispatcher(world).drain_once()
+
+    [text] = _user_inputs(world)
+    assert text.endswith(f"Final answer: {expected}"), text
 
 
 async def test_the_report_uses_the_child_name_falling_back_to_the_id() -> None:
