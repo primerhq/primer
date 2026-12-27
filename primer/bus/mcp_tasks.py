@@ -23,7 +23,7 @@ from primer.int.coordinator import ROLE_MCP_BRIDGE
 from primer.int.event_bus import EventBus
 from primer.model.except_ import NotFoundError
 from primer.model.principal import PrincipalRef
-from primer.toolset.mcp import McpToolsetProvider
+from primer.toolset.mcp import McpTaskGone, McpToolsetProvider
 
 if TYPE_CHECKING:
     from primer.scheduler.in_memory import InMemoryScheduler
@@ -61,6 +61,8 @@ class McpTaskBridge(_BackgroundTask):
         self._sp = storage_provider
         self._registry = provider_registry
         self._poll = poll_seconds
+        # The last failure logged per wait: a task has no time limit, so a server that stays down is logged once per change.
+        self._logged: dict[str, str] = {}
 
     async def _run(self) -> None:
         while not self._stopping:
@@ -91,17 +93,22 @@ class McpTaskBridge(_BackgroundTask):
             *await _find_parked_mcp_task_keys(self._scheduler),
             *await _find_waiting_mcp_task_waits(self._sp),
         ]
+        keys = {d.get("event_key") for d in descriptors}
+        self._logged = {key: text for key, text in self._logged.items() if key in keys}
         for park in descriptors:
+            key = park.get("event_key")
             try:
                 await self._handle_one_park(park)
             except Exception as exc:  # noqa: BLE001
                 # Per-park failures don't block other parks — log and
                 # continue. A flaky MCP server doesn't break the
                 # rest of the system.
-                logger.warning(
-                    "mcp-task-bridge: poll failed for %s: %s",
-                    park.get("event_key"), exc,
-                )
+                text = f"{type(exc).__name__}: {exc}"
+                if self._logged.get(key) != text:
+                    logger.warning("mcp-task-bridge: poll failed for %s, trying again: %s", key, text)
+                    self._logged[key] = text
+            else:
+                self._logged.pop(key, None)
 
     async def _handle_one_park(self, park: dict) -> None:
         toolset_id: str | None = park.get("toolset_id")
@@ -133,8 +140,12 @@ class McpTaskBridge(_BackgroundTask):
             logger.info("mcp-task-bridge: %s ends as failed: %s", event_key, reason)
             await self._publish_wake(event_key, _task_error(reason))
             return
-        with acting_as(person):
-            status_result = await provider.poll_task_status(task_id)
+        try:
+            with acting_as(person):
+                status_result = await provider.poll_task_status(task_id)
+        except McpTaskGone as exc:
+            await self._publish_wake(event_key, _task_gone(task_id, exc))
+            return
         status = (status_result.status or "").lower()
         if status not in TERMINAL_TASK_STATUSES:
             return  # still working, try again next tick
@@ -158,8 +169,12 @@ class McpTaskBridge(_BackgroundTask):
             return
 
         # status == "completed" — fetch the actual payload
-        with acting_as(person):
-            payload_dict = await provider.fetch_task_result(task_id)
+        try:
+            with acting_as(person):
+                payload_dict = await provider.fetch_task_result(task_id)
+        except McpTaskGone as exc:
+            await self._publish_wake(event_key, _task_gone(task_id, exc))
+            return
         # Strip MCP-internal _meta the resume hook doesn't need; keep
         # everything else (isError, content, structuredContent, ...).
         result_for_bus = {
@@ -175,6 +190,11 @@ class McpTaskBridge(_BackgroundTask):
 def _task_error(text: str) -> dict:
     """The wake payload of a task that ended as an error."""
     return {"result": {"isError": True, "content": [{"type": "text", "text": text}]}}
+
+
+def _task_gone(task_id: str, exc: McpTaskGone) -> dict:
+    """The server's own words are persisted and read by the model, so credentials are masked."""
+    return _task_error(f"the MCP server no longer knows task {task_id}, so it is not followed: {redact_credentials(exc.message)}")
 
 
 def _masked_strings(value: Any) -> Any:
