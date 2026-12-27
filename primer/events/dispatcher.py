@@ -581,11 +581,17 @@ class EventDispatcher(_BackgroundTask):
     async def _deliver_session_wake(
         self, sub: EventSubscription, sink: SessionWakeSink, event: Event,
     ) -> bool:
+        from primer.model.workspace_session import WorkspaceSession
+
         if self._wait_deps is not None:
             # A wait fires BEFORE the park state is judged: a detached yield has a wait and no park, and the park checks would
             # collect the one-shot undelivered.
-            from primer.session.waits import fire_waits_for_key
+            from primer.session.waits import fire_waits_for_key, waits_for_key
 
+            if await waits_for_key(self._sp, sink.event_key):
+                waiter = await self._sp.get_storage(WorkspaceSession).get(sink.session_id)
+                if waiter is not None and await self._read_blocked(waiter, event):
+                    return await self._pass_over(sub, sink, event)
             envelope = with_wake_entry(
                 with_wake_park(
                     without_input(redact_event(event)).model_dump(mode="json"), None,
@@ -635,14 +641,7 @@ class EventDispatcher(_BackgroundTask):
                 return PARK_PENDING
             return False
         if row is not None and await self._read_blocked(row, event):
-            # A revoked grant stops delivery: consume the event but keep the subscription, so the park's timeout settles the wait.
-            logger.info(
-                "event-dispatcher: not delivering event %d to session %s "
-                "(subscription %s): the turn person no longer reads %r",
-                event.id, sink.session_id, sub.id, event.workspace_id,
-            )
-            await self._sp.get_event_store().set_cursor(sub.id, event.id)
-            return True
+            return await self._pass_over(sub, sink, event)
         if self._bus is None:
             logger.warning(
                 "event-dispatcher: no bus to wake session %s "
@@ -656,7 +655,6 @@ class EventDispatcher(_BackgroundTask):
         envelope = with_wake_entry(with_wake_park(without_input(redact_event(event)).model_dump(mode="json"), parked_at), sub.id)
         # The guarded storage flip comes before the cursor advances or a one-shot completes: a NOTIFY only proves a volatile
         # message was accepted. If storage or claim arming fails, this durable event is retried.
-        from primer.model.workspace_session import WorkspaceSession
         from primer.session.yields import durably_mark_session_resumable
 
         await durably_mark_session_resumable(
@@ -668,6 +666,16 @@ class EventDispatcher(_BackgroundTask):
             await self._bus.publish(sink.event_key, envelope)
         if sink.one_shot:
             await self._complete_one_shot(sub)
+        return True
+
+    async def _pass_over(self, sub: EventSubscription, sink: SessionWakeSink, event: Event) -> bool:
+        """Consume an event the session's person may not read, and keep the subscription for the next one."""
+        logger.info(
+            "event-dispatcher: not delivering event %d to session %s "
+            "(subscription %s): the turn person no longer reads %r",
+            event.id, sink.session_id, sub.id, event.workspace_id,
+        )
+        await self._sp.get_event_store().set_cursor(sub.id, event.id)
         return True
 
     async def _deliver_session_report(self, sub: EventSubscription, sink: SessionReportSink, event: Event) -> bool:

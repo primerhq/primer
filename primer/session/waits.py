@@ -245,14 +245,9 @@ async def deliver_wait(deps: WaitDeps, wait: SessionWait, result: Any, *, timed_
     )
 
 
-async def fire_waits_for_key(deps: WaitDeps, *, event_key: str, payload: Any) -> int:
-    """Fire every waiting wait whose keys include ``event_key``; returns how many this call fired (a wait another caller
-    fired counts as 0). The query is the key (``state == waiting`` AND ``event_keys CONTAINS the key``), not a page
-    through the whole waiting set: a firing moves its row out of the waiting filter, so offsetting over the unfiltered
-    set while firing inside the loop skips rows that were never read. The matches are collected first (the filter is
-    stable while nothing fires), then fired.
-    """
-    waits = _waits(deps.storage_provider)
+async def waits_for_key(storage_provider: Any, event_key: str) -> list[SessionWait]:
+    """Every waiting wait whose keys include ``event_key``. All pages are read before the caller fires one: a firing
+    moves its row out of this filter, so an offset taken over it afterwards would skip rows."""
     predicate = Predicate(
         left=_eq("state", "waiting"), op=Op.AND,
         right=Predicate(
@@ -262,13 +257,18 @@ async def fire_waits_for_key(deps: WaitDeps, *, event_key: str, payload: Any) ->
     matched: list[SessionWait] = []
     offset = 0
     while True:
-        page = await waits.find(predicate, OffsetPage(offset=offset, length=200))
+        page = await _waits(storage_provider).find(predicate, OffsetPage(offset=offset, length=200))
         matched.extend(page.items)
         if len(page.items) < 200:
-            break
+            return matched
         offset += 200
+
+
+async def fire_waits_for_key(deps: WaitDeps, *, event_key: str, payload: Any) -> int:
+    """Fire every waiting wait whose keys include ``event_key``; returns how many this call fired (a wait another caller
+    fired counts as 0)."""
     fired = 0
-    for wait in matched:
+    for wait in await waits_for_key(deps.storage_provider, event_key):
         if await fire_wait(deps, wait, payload, timed_out=False):
             fired += 1
     return fired
