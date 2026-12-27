@@ -13,13 +13,17 @@ from dataclasses import dataclass
 from typing import Any
 
 from primer.model.except_ import ConflictError
-from primer.model.trigger import ParkedSessionSubConfig, Subscription
+from primer.model.storage import OffsetPage
+from primer.model.trigger import ParkedSessionSubConfig, Subscription, Trigger
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
 from primer.session.pending_gates import enumerate_pending_gates
 from primer.session.tool_wait_batches import park_has_jobs
 from primer.session.yields import RespondToYieldDeps, respond_to_yield
+from primer.storage.q import Q
+from primer.trigger.fire_id import make_fire_id
 from primer.trigger.owner import OWNER_UNRESOLVABLE, refuse_steer_above_fire, unresolvable_subscription_owner
 from primer.trigger.reach import TARGET_OUT_OF_REACH, refuse_fire_out_of_reach
+from primer.trigger.sources import get_source
 from primer.trigger.subscribers import (
     DispatchDeps,
     SubscriptionDispatchResult,
@@ -101,6 +105,46 @@ async def end_waits_for_deleted(subs: list[Subscription], note: str, deps: Any) 
         result = await _wake(sub, waiter, {"cancelled": True, "cancel_reason": note}, deps)
         if not result.ok:
             raise ConflictError(f"the wait of session {sub.config.session_id!r} could not be ended: {result.error_message}")
+
+
+async def wake_after_only_fire(deps: Any) -> None:
+    """Wake the sessions a one-time trigger's fire passed over (their wait was still being stored, or stood behind another
+    gate): no later fire will. A wait the fire is refused for ends instead, since it would be refused for ever.
+    """
+    for sub in await _parked_session_subs(deps.storage_provider):
+        try:
+            await _wake_late(sub, deps)
+        except Exception:  # noqa: BLE001 - the others still get their wake; this one is tried again
+            logger.exception("subscription %s: the wake after its trigger's only fire failed", sub.id)
+
+
+async def _parked_session_subs(storage_provider: Any) -> list[Subscription]:
+    rows = storage_provider.get_storage(Subscription)
+    query = Q(Subscription).where("config.kind", "parked_session").where("enabled", True).build()
+    subs: list[Subscription] = []
+    while True:
+        page = await rows.find(query, OffsetPage(offset=len(subs), length=200))
+        subs.extend(page.items)
+        if len(page.items) < 200:
+            return subs
+
+
+async def _wake_late(sub: Subscription, deps: Any) -> None:
+    trigger = await deps.storage_provider.get_storage(Trigger).get(sub.trigger_id)
+    if trigger is None or trigger.enabled or trigger.config.kind != "delayed":
+        return
+    fire_id = make_fire_id(trigger.id, trigger.config.fire_at)
+    if trigger.last_fired_id != fire_id:
+        return  # switched off before it fired
+    context = get_source("delayed").build_fire_context(
+        trigger, fired_at=trigger.last_fired_at, scheduled_for=trigger.config.fire_at,
+    )
+    result = await ParkedSessionDispatcher().dispatch(
+        sub, rendered_payload="", fire_context={**context, "fire_id": fire_id}, fire_id=fire_id, deps=deps,
+    )
+    if not result.ok and result.error_code != "dispatch_failed":
+        note = "the trigger fired, but it may not wake this session, and it will not fire again"
+        await end_waits_for_deleted([sub], note, deps)
 
 
 async def _find_waiter(sub: Subscription, deps: DispatchDeps) -> _Waiter | SubscriptionDispatchResult:
@@ -292,4 +336,4 @@ async def _delete_sub(deps: DispatchDeps, sub_id: str) -> None:
 register("parked_session", ParkedSessionDispatcher())
 
 
-__all__ = ["ParkedSessionDispatcher", "end_waits_for_deleted"]
+__all__ = ["ParkedSessionDispatcher", "end_waits_for_deleted", "wake_after_only_fire"]

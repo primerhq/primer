@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 import pytest
 
 import primer.trigger.subscribers.parked_session as ps
+from primer.bus.scheduler_tasks import WaitSweeper
 from primer.model.except_ import ConflictError
 from primer.model.principal import PrincipalRef
 from primer.model.session_wait import SessionWait
@@ -23,7 +24,9 @@ from primer.model.trigger import DelayedTriggerConfig, ParkedSessionSubConfig, S
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.model.yield_ import WAKE_ENTRY_KEY
 from primer.session.task_gates import gate_entries
+from primer.session.waits import WaitDeps
 from primer.session.yields import flip_sessions_parked_on
+from primer.trigger.fire_id import make_fire_id
 from primer.trigger.service import ServiceDeps, delete_subscription, delete_trigger
 from primer.trigger.subscribers import DispatchDeps
 from tests.conftest import _FakeStorageProvider
@@ -400,3 +403,47 @@ async def test_a_delete_through_the_service_tells_the_waiting_session(deleted):
     assert payload["cancel_reason"].startswith(f"the {deleted} was deleted")
     assert await sp.get_storage(Subscription).get("sb-d") is None
     assert (await sp.get_storage(Trigger).get("tr-1") is None) is (deleted == "trigger")
+
+
+# ---- a one-time trigger's only fire passed a wait over: the sweep wakes it, since no later fire will ------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("trigger", "row", "refused", "wakes"),
+    [
+        ({}, {}, None, "fire"),
+        ({}, {}, "outranked", "refusal"),
+        ({}, {"turn_status": "running", "parked_status": None}, None, None),
+        ({"enabled": True}, {}, None, None),
+        ({"last_fired_id": None}, {}, None, None),
+    ],
+    ids=["the park has landed", "the fire is refused", "the park is still being written", "not over yet", "switched off before it fired"],
+)
+async def test_the_sweep_wakes_what_a_one_time_triggers_fire_passed_over(monkeypatch, trigger, row, refused, wakes):
+    async def _refusal(*_a, **_k):
+        return refused
+
+    monkeypatch.setattr(ps, "refuse_steer_above_fire", _refusal)
+    sp, bus, now = _FakeStorageProvider(), _Bus(), datetime.now(UTC)
+    await sp.get_storage(WorkspaceSession).create(_session(_trigger_park("sb-d")).model_copy(update=row))
+    await sp.get_storage(Trigger).create(Trigger(
+        id="tr-1", slug="tr-1", name="t", config=DelayedTriggerConfig(fire_at=now), created_at=now,
+        **{"enabled": False, "last_fired_at": now, "last_fired_id": make_fire_id("tr-1", now), **trigger},
+    ))
+    await sp.get_storage(Subscription).create(_sub("sb-d"))
+
+    await WaitSweeper(wait_deps=WaitDeps(
+        storage_provider=sp, scheduler=None, claim_engine=None, workspace_registry=None, event_bus=bus,
+    ))._tick()
+
+    assert (await sp.get_storage(Subscription).get("sb-d") is None) is (wakes is not None)
+    if wakes is None:
+        assert bus.published == []
+        return
+    [(key, payload)] = bus.published
+    assert key == "trigger:tr-1"
+    if wakes == "fire":
+        assert payload["ok"] is True and payload["fire_context"]["fire_id"] == make_fire_id("tr-1", now)
+    else:
+        assert payload["cancelled"] is True and "will not fire again" in payload["cancel_reason"]

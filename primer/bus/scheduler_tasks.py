@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
@@ -350,7 +351,7 @@ class WaitSweeper(_BackgroundTask):
     A due ``timer:`` wait fires with an empty payload, any other times out (``YieldTimeout`` through its own resume
     hook). A ``fired`` or ``timed_out`` wait whose delivery did not land is retried after the grace with the result
     stored on the row (at-least-once). A wait whose session is gone ends ``cancelled``, or the retry would loop on it
-    for ever.
+    for ever. Every ``late_fire_seconds`` it also wakes what a one-time trigger's only fire passed over.
     """
 
     role = "wait_sweeper"
@@ -361,11 +362,14 @@ class WaitSweeper(_BackgroundTask):
         wait_deps: Any,
         poll_seconds: float = 1.0,
         retry_grace_seconds: float = WAIT_RETRY_GRACE_SECONDS,
+        late_fire_seconds: float = 15.0,
     ) -> None:
         super().__init__(name="wait-sweeper")
         self._deps = wait_deps
         self._poll = poll_seconds
         self._retry_grace = retry_grace_seconds
+        self._late_fire = late_fire_seconds
+        self._late_fire_at = 0.0  # time.monotonic() of the next look
 
     async def _run(self) -> None:
         while not self._stopping:
@@ -415,6 +419,11 @@ class WaitSweeper(_BackgroundTask):
             timed_out = not any(key.startswith("timer:") for key in wait.event_keys)
             await fire_wait(self._deps, wait, None if timed_out else {}, timed_out=timed_out)
         await self._retry_undelivered()
+        if time.monotonic() >= self._late_fire_at:
+            from primer.trigger.subscribers.parked_session import wake_after_only_fire
+
+            self._late_fire_at = time.monotonic() + self._late_fire
+            await wake_after_only_fire(self._deps)
 
     async def _retry_undelivered(self) -> None:
         """Retry a fired/timed-out wait whose delivery did not land."""
