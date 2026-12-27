@@ -386,7 +386,7 @@ function WorkspaceSessions({
                 turnStatus={s.turn_status ?? null}
               />
               {s.id === mainId ? (
-                <Tooltip content="Main session: the first one in this workspace">
+                <Tooltip content="Main session: the oldest one in this workspace">
                   <Crown
                     role="img"
                     aria-label="Main session"

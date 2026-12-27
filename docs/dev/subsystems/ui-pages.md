@@ -56,9 +56,12 @@ navigation, sessions, theme and the global actions.
   what the person changed laid over it. The row is read again at save time; if
   it is gone or changed, nothing is written and the form keeps what was typed.
   Changing the kind of a row or of a part of it drops the old kind's settings.
-- **A workspace's main session is its oldest one.** The left rail marks it with
-  a crown. Nothing is stored for it: `useWorkspaceSessions` always returns the
-  oldest session last, also when the page it reads stops before it.
+- **The left rail puts a crown on a workspace's oldest session**, open or
+  ended, as its main one. Nothing is stored for it: `useWorkspaceSessions`
+  always returns the oldest session last, also when the page it reads stops
+  before it. `POST /v1/workspaces/{id}/main_session` answers another question,
+  the caller's own open Primer session, so after the first one ends the two
+  differ.
 - **Lazy by area.** The heavy viewers (terminal, graph editor, code editors,
   canvas) and the dialogs are lazy chunks; the first paint carries the shell.
 - **Mobile is one bundle.** Below the `md` band the desktop rail yields to a
