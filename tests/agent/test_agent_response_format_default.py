@@ -83,7 +83,7 @@ async def test_the_executor_falls_back_to_its_agents_format(tmp_path: Path, agen
 @pytest.mark.asyncio
 @pytest.mark.parametrize("agent_format", [_AGENT_FORMAT, None], ids=["agent-format", "none"])
 async def test_a_delegated_run_and_its_resume_are_sent_the_agents_format(agent_format):
-    from primer.agent.invoke import invocation_depth_guard, resume_subagent, run_subagent
+    from primer.agent.invoke import count_invocation_depth, resume_subagent, run_subagent
 
     llm = _FormatRecordingLLM(scripts=[_tool_call_script("t1__wait", "call-1"), _final_text_script("{}")])
     agent = _agent(agent_format, tools=["t1__wait"])
@@ -91,7 +91,7 @@ async def test_a_delegated_run_and_its_resume_are_sent_the_agents_format(agent_f
     registry = _ProviderRegistry(llm=llm, toolset=_YieldingToolsetProvider())
     admin = PrincipalRef(type="user", id="u-admin", display="admin", role="admin", source="local")
     with pytest.raises(YieldToWorker) as parked:
-        with invocation_depth_guard():
+        with count_invocation_depth():
             await run_subagent(
                 agent_id="agent-sub", prompt="task", storage_provider=storage, provider_registry=registry,
                 session_id="s", workspace_id="w", invoke_tool_call_id="parent", identity=admin,

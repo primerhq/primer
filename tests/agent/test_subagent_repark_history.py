@@ -45,10 +45,10 @@ def _deps(llm, *, tools=("t1__wait",)):
 
 
 async def _first_park(storage, registry):
-    from primer.agent.invoke import invocation_depth_guard, run_subagent
+    from primer.agent.invoke import count_invocation_depth, run_subagent
 
     with pytest.raises(YieldToWorker) as parked:
-        with invocation_depth_guard():
+        with count_invocation_depth():
             await run_subagent(
                 agent_id="agent-sub", prompt="task", storage_provider=storage, provider_registry=registry,
                 session_id="s", workspace_id="w", invoke_tool_call_id="parent", identity=_ADMIN,

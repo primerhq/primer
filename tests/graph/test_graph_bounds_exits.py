@@ -1,7 +1,6 @@
 """Graph bounds and small exits.
 
-* a subgraph node runs its child inside ``invocation_depth_guard``; a graph that references itself fails at the guard's
-  depth.
+* subgraph nodes nest deeper than 8, and a state folder name too long for the filesystem is shortened.
 * a fan-out wider than ``MAX_FANOUT_INSTANCES`` fails ``fanout_source_invalid``, and a wide superstep never has more
   node tasks alive than ``max_parallel_nodes``.
 * a node the resume settles gets its per-node completed / failed turn-log record.
@@ -21,7 +20,6 @@ from pathlib import Path
 
 import pytest
 
-from primer.agent.invoke import MAX_INVOCATION_DEPTH
 from primer.graph import _node_refs
 from primer.graph.base import _GraphEndOutputEvent, _GraphErrorEvent
 from primer.graph.executor import GraphExecutor
@@ -92,33 +90,31 @@ async def _echo(node, arguments, bypass_approval=False):
 
 
 @pytest.mark.asyncio
-async def test_a_self_referencing_subgraph_fails_at_the_depth_guard(tmp_path: Path):
-    graph = Graph(
-        id="g-self", description="begin -> sub(g-self) -> end",
-        nodes=[_BeginNode(id="begin"), _GraphNodeRef(id="sub", graph_id="g-self"), _EndNode(id="end")],
-        edges=[_StaticEdge(from_node="begin", to_node="sub"), _StaticEdge(from_node="sub", to_node="end")],
-    )
-    resolved = {"n": 0}
+async def test_subgraphs_nest_deeper_than_eight(tmp_path: Path):
+    levels = 12  # the node id makes the deepest state folder names longer than a file name may be
+
+    def _level(n: int) -> Graph:
+        inner = [_GraphNodeRef(id="a-subgraph-node-with-a-long-id", graph_id=f"g-{n + 1}")] if n < levels else []
+        path = ["begin", *(node.id for node in inner), "end"]
+        return Graph(
+            id=f"g-{n}", description="one level", nodes=[_BeginNode(id="begin"), *inner, _EndNode(id="end")],
+            edges=[_StaticEdge(from_node=a, to_node=b) for a, b in zip(path, path[1:])],
+        )
 
     async def graph_resolver(gid: str) -> Graph:
-        resolved["n"] += 1
-        return graph
+        return _level(int(gid.removeprefix("g-")))
 
     repo = await _make_state_repo(tmp_path)
     ex = WorkspaceGraphExecutor(
-        graph=graph, agent_resolver=_no_agent, llm_resolver=_no_llm,  # type: ignore[arg-type]
+        graph=_level(0), agent_resolver=_no_agent, llm_resolver=_no_llm,  # type: ignore[arg-type]
         state_repo=repo, graph_session_id="gsid", graph_resolver=graph_resolver,
     )
     [_ async for _ in ex.invoke([])]
 
-    assert resolved["n"] == MAX_INVOCATION_DEPTH
     st = await ex.load_state()
-    assert (st["status"], st["ended_reason"]) == ("ended", "failed")
-    errors = [
-        json.loads(p.read_text())["node_states"]["sub"].get("error") or ""
-        for p in (tmp_path / ".state").rglob("state.json")
-    ]
-    assert any(f"would exceed max {MAX_INVOCATION_DEPTH}" in e for e in errors), errors
+    assert (st["status"], st["ended_reason"]) == ("ended", "completed")
+    folders = [p.name for p in (tmp_path / ".state" / "graphs").iterdir()]
+    assert len(folders) == levels + 1 and max(len(name) for name in folders) <= 200, folders
 
 
 # ---- fan-out width cap and tasks alive -------------------------------------------------------------------

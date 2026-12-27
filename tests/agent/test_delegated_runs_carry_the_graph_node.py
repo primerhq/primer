@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-from primer.agent.invoke import invocation_depth_guard, resume_subagent, run_subagent
+from primer.agent.invoke import count_invocation_depth, resume_subagent, run_subagent
 from primer.graph._node_identity import reset_current_graph_node_id, set_current_graph_node_id
 from primer.model.chat import StreamStart, TextDelta, ToolResultPart
 from primer.model.principal import PrincipalRef
@@ -36,7 +36,7 @@ from tests.agent.test_delegated_runs_carry_a_run_id import (
 async def _delegate(storage, registry, node: str | None) -> None:
     token = set_current_graph_node_id(node) if node is not None else None
     try:
-        with invocation_depth_guard():
+        with count_invocation_depth():
             await run_subagent(
                 agent_id="agent-sub", prompt=f"for {node}", storage_provider=storage, provider_registry=registry,
                 principal="user-1", session_id="sess-1", workspace_id="ws-1", invoke_tool_call_id="call_0", turn_no=1,
@@ -210,7 +210,7 @@ async def test_a_run_that_parks_carries_the_node_in_the_frame_it_pushes() -> Non
     sink_token = set_delegation_sink(DelegationRecorder(writer=writer, event_bus=_Bus(), session_id="sess-1"))
     try:
         with pytest.raises(YieldToWorker) as parked:
-            with invocation_depth_guard():
+            with count_invocation_depth():
                 await run_subagent(
                     agent_id="agent-sub", prompt="x", storage_provider=storage, provider_registry=registry, principal="user-1",
                     approval_resolver=_Resolver(), session_id="sess-1", workspace_id="ws-1", invoke_tool_call_id="call_0",

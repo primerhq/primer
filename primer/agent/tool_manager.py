@@ -860,7 +860,12 @@ class ToolExecutionManager:
                 # carry paths or secrets.
                 logger.exception("ToolExecutionManager: tool %r raised; answered as a tool error", call.name)
                 _tracing.record_failure(_span, _exc)  # the span still says the call failed (masked, as an escaping exception was)
-                return ToolResultPart(id=call.id, output=f"tool {call.name} failed with an internal error; see the server logs", error=True)
+                # Nested runs have no depth limit; where they share one call stack, Python's own limit ends the chain here.
+                reason = (
+                    ": the calls are nested too deeply to run another level" if isinstance(_exc, RecursionError)
+                    else " with an internal error; see the server logs"
+                )
+                return ToolResultPart(id=call.id, output=f"tool {call.name} failed{reason}", error=True)
             finally:
                 _metrics.tool_duration_seconds.labels(self._metric_label(call.name)).observe(
                     _time.monotonic() - _t0

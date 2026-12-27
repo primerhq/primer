@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from primer.agent.invoke import invocation_depth_guard, run_subagent
+from primer.agent.invoke import count_invocation_depth, run_subagent
 from primer.graph._node_identity import reset_current_graph_node_id, set_current_graph_node_id
 from primer.model.chat import ToolResultPart
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
@@ -107,7 +107,7 @@ def _result_line(*, output: str, **payload) -> bytes:
 async def _agent_run() -> None:
     """A subagent that calls a tool (which runs a second subagent) and then answers."""
     storage, registry = _world([_tool_call("call_0"), _text("inner"), _text("outer")])
-    with invocation_depth_guard():
+    with count_invocation_depth():
         await run_subagent(
             agent_id="agent-sub", prompt="outer", storage_provider=storage, provider_registry=registry,
             principal="user-1", session_id=SESSION_ID, workspace_id="ws-1", invoke_tool_call_id=CALL_ID, turn_no=0,

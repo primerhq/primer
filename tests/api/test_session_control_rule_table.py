@@ -2093,7 +2093,7 @@ async def test_a_subagent_started_over_mcp_is_ranked_as_its_run_not_as_the_mcp_p
     (``PrincipalRef.unattributed()``), and the subagent's tool calls carry no context either. Inside that delegated run (``_RUN_ID`` set) the
     fire is ranked by the run's principal with no owner rule, never as the MCP person whose actor is still on ``current_actor``: the subagent is
     refused an admin's trigger even under an admin's request, in a run's words, and nothing fires. Driven through the real ``run_subagent``."""
-    from primer.agent.invoke import invocation_depth_guard, run_subagent
+    from primer.agent.invoke import count_invocation_depth, run_subagent
     from tests.agent.test_run_subagent_yield import _agent, _provider_row, _ProviderRegistry, _StorageProvider
 
     world = await _rank_world(ADMIN)
@@ -2102,7 +2102,7 @@ async def test_a_subagent_started_over_mcp_is_ranked_as_its_run_not_as_the_mcp_p
     registry = _ProviderRegistry(llm=llm, toolset=world.trigger)  # type: ignore[arg-type]
     token = current_actor.set(actor)
     try:
-        with invocation_depth_guard():
+        with count_invocation_depth():
             text = await asyncio.wait_for(run_subagent(
                 agent_id="agent-sub", prompt="fire it", storage_provider=_StorageProvider(agent=_agent(tools=["trigger__fire_now"]),
                                                                                            provider_row=_provider_row()),

@@ -1,5 +1,5 @@
-"""Shared subagent invocation: a one-shot agent runner + a process-wide
-invocation-depth guard reused by the invoke_agent and invoke_graph tools.
+"""Shared subagent invocation: a one-shot agent runner + the invocation-depth
+counter reused by the invoke_agent and invoke_graph tools.
 """
 
 from __future__ import annotations
@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
-import os
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -23,8 +22,6 @@ if TYPE_CHECKING:
     from primer.model.principal import PrincipalRef
 
 
-MAX_INVOCATION_DEPTH = int(os.environ.get("PRIMER_MAX_INVOCATION_DEPTH", "8"))
-
 _DEPTH: contextvars.ContextVar[int] = contextvars.ContextVar(
     "primer_invocation_depth", default=0,
 )
@@ -37,20 +34,10 @@ _RUN_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 )
 
 
-class InvocationDepthExceeded(Exception):
-    """Raised when nested invoke_agent / invoke_graph exceeds the max depth."""
-
-
 @contextlib.contextmanager
-def invocation_depth_guard():
-    """Increment the invocation depth for the duration of a nested run; raise
-    InvocationDepthExceeded if it would exceed MAX_INVOCATION_DEPTH."""
-    depth = _DEPTH.get()
-    if depth >= MAX_INVOCATION_DEPTH:
-        raise InvocationDepthExceeded(
-            f"invocation depth {depth} would exceed max {MAX_INVOCATION_DEPTH}"
-        )
-    token = _DEPTH.set(depth + 1)
+def count_invocation_depth():
+    """Count one more level of nested run for the duration: delegated-run records and parked frames carry the depth."""
+    token = _DEPTH.set(_DEPTH.get() + 1)
     try:
         yield
     finally:
@@ -79,8 +66,7 @@ class _SubagentSession:
 @contextlib.contextmanager
 def _depth_set(depth: int):
     """Pin the invocation depth contextvar to ``depth`` for the duration. Used by ``resume_subagent``: a resumed frame
-    must keep counting from the depth it was parked at (so nested re-entry keeps loop-guarding) rather than restarting
-    at zero. Restores the prior depth on exit.
+    must keep counting from the depth it was parked at rather than restarting at zero. Restores the prior depth on exit.
     """
     token = _DEPTH.set(depth)
     try:
@@ -246,7 +232,7 @@ async def run_subagent(
     inherited approval gate. If a tool yields (an approval gate fires or a yielding tool parks), the in-progress turn's
     messages are captured into an :class:`AgentFrame` prepended onto the :class:`YieldToWorker`'s ``frames`` stack, and
     the exception is re-raised so the worker can park the whole nested-invocation chain. Wrap calls in
-    ``invocation_depth_guard()``. ``turn_no`` is the ENCLOSING session turn's own turn number, read straight off the
+    ``count_invocation_depth()``. ``turn_no`` is the ENCLOSING session turn's own turn number, read straight off the
     calling tool's :class:`~primer.model.yield_.ToolContext` and passed through unchanged.
     """
     from primer.agent.loop import run_agent_turn
