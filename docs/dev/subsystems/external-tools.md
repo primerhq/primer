@@ -65,7 +65,8 @@ never see the defs.
 `ExternalToolDef` is wire-only, never stored as its own entity: `name`
 (pattern `^[a-z][a-z0-9_]{0,63}$`, no `__`), `description`, `args_schema`
 (JSON wire alias `"schema"`, validated as a JSON Schema), optional
-`timeout_seconds`. `validate_external_tool_defs` enforces the message
+`timeout_seconds` (without one the call waits until a result arrives).
+`validate_external_tool_defs` enforces the message
 caps: at most 64 tools, at most 256 KiB serialized, no duplicate names.
 
 `ExternalToolCall` (id prefix `etool`) is the stored record of one call:

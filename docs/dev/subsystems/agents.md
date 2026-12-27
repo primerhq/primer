@@ -60,7 +60,7 @@ stateDiagram-v2
 | `allow_external_tools` | false | [external-tools](external-tools.md). |
 | `response_format`, `max_output_tokens`, `temperature`, `default_priority` | unset / 0 | Model call and trigger priority. |
 
-`ToolApprovalPolicy` is keyed by `(toolset_id, tool_name)` and carries `enabled`, `timeout_seconds`, `approvers`, `preview_args` and `approval`, a union on `type`: `required` (always gates), `policy` (Rego that returns `required` and optional `reason`), `llm` (a judge named by `provider_id` and `model`).
+`ToolApprovalPolicy` is keyed by `(toolset_id, tool_name)` and carries `enabled`, `timeout_seconds` (null waits until somebody decides), `approvers`, `preview_args` and `approval`, a union on `type`: `required` (always gates), `policy` (Rego that returns `required` and optional `reason`), `llm` (a judge named by `provider_id` and `model`).
 
 ## 6. Lifecycle
 
