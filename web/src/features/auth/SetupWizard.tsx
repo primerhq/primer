@@ -316,15 +316,18 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
     }
     setBusy(true);
     try {
-      await apiPost("/model_profiles", {
+      const body = {
+        id: "default",
         description: "Default profile created by first-run setup.",
         provider_id: savedProviderId,
         model_name: pickedModel,
         context_length: contextLength,
         config: { reasoning: storedReasoning(reasoning) },
-      }).catch((err: unknown) => {
-        // 409: the profile exists from an earlier run; that is success.
+      };
+      await apiPost("/model_profiles", body).catch(async (err: unknown) => {
+        // 409: the profile exists from an earlier run. This run's choices win.
         if (!(err instanceof ApiError) || err.status !== 409) throw err;
+        await apiPut(`/model_profiles/${body.id}`, body);
       });
       await apiPost("/setup/seed");
       onComplete();

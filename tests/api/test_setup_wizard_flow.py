@@ -86,7 +86,7 @@ async def test_probe_then_provider_then_profile_completes_setup(
     prof = await client.post(
         "/v1/model_profiles",
         json={
-            "id": "llm-ollama--" + picked["name"],
+            "id": "default",
             "description": "Default profile created by first-run setup.",
             "provider_id": "llm-ollama",
             "model_name": picked["name"],

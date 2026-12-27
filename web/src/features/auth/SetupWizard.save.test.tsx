@@ -120,6 +120,7 @@ describe("the profile the wizard creates", () => {
       await finish();
       await waitFor(() => expect(profilePosts()).toHaveLength(1));
       expect(profilePosts()[0]?.[1]).toEqual({
+        id: "default",
         description: "Default profile created by first-run setup.",
         provider_id: "llm-openchat",
         model_name: "model-a",
@@ -128,6 +129,21 @@ describe("the profile the wizard creates", () => {
       });
     },
   );
+
+  it("replaces the profile an earlier run left behind", async () => {
+    await reachStepTwo([reported]);
+    vi.mocked(apiPost).mockImplementation(async (path: string) => {
+      if (path !== "/model_profiles") return {};
+      throw new ApiError({ status: 409, title: "Conflict", detail: "exists" });
+    });
+    await finish();
+    await waitFor(() =>
+      expect(apiPost).toHaveBeenLastCalledWith("/setup/seed"),
+    );
+    expect(vi.mocked(apiPut).mock.calls).toEqual([
+      ["/model_profiles/default", profilePosts()[0]?.[1]],
+    ]);
+  });
 
   it("follows the picked model's window until the person types one", async () => {
     await reachStepTwo([reported, { name: "model-b", context_length: 8000 }]);
