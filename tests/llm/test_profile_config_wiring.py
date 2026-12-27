@@ -516,6 +516,51 @@ class TestTheKnobsReachTheWire:
         assert body["chat_template_kwargs"] == {"enable_thinking": False}
         assert "reasoning_effort" not in body
 
+    @pytest.mark.parametrize("flavor, level, sent", [
+        (OpenChatFlavor.VLLM, ReasoningLevel.OFF, {"chat_template_kwargs": {"enable_thinking": False}}),
+        (OpenChatFlavor.VLLM, ReasoningLevel.XHIGH,
+         {"chat_template_kwargs": {"enable_thinking": True, "reasoning_effort": "xhigh"}}),
+        (OpenChatFlavor.OPENAI, ReasoningLevel.OFF, {"reasoning_effort": "none"}),
+        (OpenChatFlavor.OPENAI, ReasoningLevel.XHIGH, {"reasoning_effort": "xhigh"}),
+    ])
+    async def test_openchat_sends_a_family_its_own_level(self, monkeypatch, flavor, level, sent) -> None:
+        wire = _wire_for("openchat", monkeypatch)
+        await _call_under(OpenChatLLM(_openchat(flavor)), _cfg(level), model="Qwen/Qwen4-35B-A3B")
+        body = _body(wire)
+        assert {key: body[key] for key in ("reasoning_effort", "chat_template_kwargs") if key in body} == sent
+
+    async def test_openchat_off_drops_the_profiles_own_effort_from_the_body(self, monkeypatch) -> None:
+        wire = _wire_for("openchat", monkeypatch)
+        cfg = _cfg(ReasoningLevel.OFF, reasoning_effort="high", chat_template_kwargs={"reasoning_effort": "low"})
+        await _call_under(OpenChatLLM(_openchat(OpenChatFlavor.VLLM)), cfg, model="Qwen/Qwen4-35B-A3B")
+        body = _body(wire)
+        assert body["chat_template_kwargs"] == {"enable_thinking": False}
+        assert "reasoning_effort" not in body
+
+    @pytest.mark.parametrize("flavor", [OpenChatFlavor.VLLM, OpenChatFlavor.OPENAI])
+    @pytest.mark.parametrize("message", [
+        "unsupported Qwen4 reasoning_effort 'x'; expected xhigh, high, low, or off",
+        "Unexpected reasoning effort x. Supported types are xhigh (default), medium, and low.",
+    ])
+    async def test_openchat_retries_without_a_level_a_template_refuses_by_name(self, monkeypatch, flavor, message) -> None:
+        http = _sdk_http_module()
+        bodies: list[dict] = []
+
+        def _handle(request):
+            body = json.loads(request.content)
+            bodies.append(body)
+            if "reasoning_effort" in body or "chat_template_kwargs" in body:
+                return http.Response(400, json={"error": {"message": message, "type": "BadRequestError", "code": 400}})
+            return http.Response(200, content=_SSE, headers={"content-type": "text/event-stream"})
+
+        real = AsyncOpenAI
+        monkeypatch.setattr(
+            "primer.llm.openchat.AsyncOpenAI",
+            lambda **kw: real(**kw, http_client=http.AsyncClient(transport=http.MockTransport(_handle))),
+        )
+        await _call_under(OpenChatLLM(_openchat(flavor)), _cfg(ReasoningLevel.HIGH), model="Qwen/Qwen4-35B-A3B")
+        assert [("reasoning_effort" in b or "chat_template_kwargs" in b) for b in bodies] == [True, False]
+
     async def test_openrouter_sends_its_reasoning_object_in_the_body(self, monkeypatch) -> None:
         wire = _wire_for("openrouter", monkeypatch)
         await _call_under(OpenRouterLLM(_openrouter()), _cfg(ReasoningLevel.OFF))
@@ -618,6 +663,8 @@ class TestEveryKindAcceptsItsTranslation:
     @pytest.mark.parametrize("model, level, effort", [
         (None, ReasoningLevel.HIGH, "high"),
         ("gpt-5.1", ReasoningLevel.OFF, "none"),
+        ("Qwen/Qwen4-35B-A3B", ReasoningLevel.OFF, "none"),
+        ("Qwen/Qwen4-35B-A3B", ReasoningLevel.XHIGH, "xhigh"),
     ])
     def test_openresponses_sends_reasoning_effort_as_reasoning(self, model, level, effort) -> None:
         from primer.llm.openresponses import _extract_extended_kwargs

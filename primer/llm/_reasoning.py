@@ -15,7 +15,7 @@ import json
 import logging
 import re
 import weakref
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -111,14 +111,76 @@ def openai_has_none(model: str | None) -> bool:
     return efforts is not None and "none" in efforts.values()
 
 
-def _openai_effort(config: ModelProfileConfig, model: str | None) -> dict[str, Any]:
-    """``reasoning_effort`` for an OpenAI model, with the value the model takes.
+#: Open-weight families whose chat template names its own effort levels (public templates and model cards): the
+#: levels, lowest first, and whether thinking can be turned off. A family is a substring of the lower-cased model id.
+_TEMPLATE_FAMILIES: dict[str, tuple[tuple[str, ...], bool]] = {
+    "qwen4": (("low", "high", "xhigh"), True),
+    "qwen3.8": (("low", "medium", "xhigh"), True),
+    "k2-horizon": (("low", "medium", "high"), False),
+}
+#: Every preset but off, lowest first: the scale a family's levels are compared on.
+_PRESET_SCALE: tuple[str, ...] = tuple(level.value for level in ReasoningLevel if level is not ReasoningLevel.OFF)
 
-    A model that does not reason, and one that predates the parameter (o1-mini,
-    o1-preview), refuse it, so none is sent. An unknown model gets the generic
-    value."""
+
+def _nearest_level(wanted: str, levels: Collection[str], scale: tuple[str, ...]) -> str:
+    """The one of ``levels`` nearest ``wanted`` on ``scale``; a tie goes to the higher."""
+    want = scale.index(wanted)
+    return min(levels, key=lambda lv: (abs(scale.index(lv) - want), -scale.index(lv)))
+
+
+def _template_family(model: str | None) -> str | None:
+    name = (model or "").lower()
+    return next((family for family in _TEMPLATE_FAMILIES if family in name), None)
+
+
+def _template_effort(level: ReasoningLevel, family: str, model: str | None) -> str:
+    """What a template family is sent for ``level``: its nearest own level, or ``none`` for off where it has one."""
+    levels, has_off = _TEMPLATE_FAMILIES[family]
+    if level is ReasoningLevel.OFF:
+        if has_off:
+            return "none"
+        chosen = levels[0]
+    else:
+        chosen = _nearest_level(level.value, levels, _PRESET_SCALE)
+    if chosen != level.value:
+        debug_once(
+            ("template-level-clamp", str(model), level.value),
+            "model %s takes no reasoning level %r; the profile's reasoning level sends %r",
+            model, level.value, chosen,
+        )
+    return chosen
+
+
+def _template_knobs(config: ModelProfileConfig, family: str, model: str | None) -> dict[str, Any]:
+    """A template family's knobs on a self-hosted Chat Completions server: the effort in ``chat_template_kwargs``.
+
+    The level replaces any effort the profile's own settings carry: a request with two answers is refused."""
+    assert config.reasoning is not None
+    out = dict(config.extended or {})
+    out.pop("reasoning_effort", None)
+    own = out.get("chat_template_kwargs")
+    kwargs = dict(own) if isinstance(own, dict) else {}
+    kwargs.pop("reasoning_effort", None)
+    effort = _template_effort(config.reasoning, family, model)
+    kwargs["enable_thinking"] = effort != "none"
+    if effort != "none":
+        kwargs["reasoning_effort"] = effort
+    out["chat_template_kwargs"] = kwargs
+    return out
+
+
+def _openai_effort(config: ModelProfileConfig, model: str | None) -> dict[str, Any]:
+    """``reasoning_effort`` for an OpenAI-style wire, with the value the model takes.
+
+    A family of :data:`_TEMPLATE_FAMILIES` (served behind a gateway) gets its own
+    levels. A model that does not reason, and one that predates the parameter
+    (o1-mini, o1-preview), refuse it, so none is sent. An unknown model gets the
+    generic value."""
     level = config.reasoning
     assert level is not None
+    template = _template_family(model)
+    if template is not None:
+        return _merge(config, {"reasoning_effort": _template_effort(level, template, model)})
     family = openai_family(model)
     if family in ("no-reasoning", "no-effort"):
         debug_once(
@@ -546,7 +608,8 @@ def openchat_extended(
     ``chat_template_kwargs.enable_thinking`` (verified: false gives
     ``reasoning: null`` and real content). Ollama's ``/v1`` takes
     ``reasoning_effort`` instead. Real OpenAI takes ``reasoning_effort``
-    (:func:`_openai_effort`)."""
+    (:func:`_openai_effort`). A family of :data:`_TEMPLATE_FAMILIES` also takes
+    its effort in ``chat_template_kwargs``."""
     level = config.reasoning
     if level is None:
         return dict(config.extended or {})
@@ -560,6 +623,9 @@ def openchat_extended(
         # A custom value already went through the generic path above.
         return _merge(config, {"reasoning_effort": _STRATA_EFFORT[level]})
     if flavor in ("vllm", "lmstudio", "other"):
+        family = _template_family(model)
+        if family is not None:
+            return _template_knobs(config, family, model)
         return _merge(config, {
             "chat_template_kwargs": {
                 "enable_thinking": level is not ReasoningLevel.OFF,
@@ -695,11 +761,7 @@ def _gemini_level(level: ReasoningLevel, name: str, variant: str, model: str | N
             model, ", ".join(lv for lv in _GEMINI_LEVELS if lv in levels),
         )
     wanted = _GEMINI_WANTED[level]
-    want = _GEMINI_LEVELS.index(wanted)
-    chosen = min(
-        levels,
-        key=lambda lv: (abs(_GEMINI_LEVELS.index(lv) - want), -_GEMINI_LEVELS.index(lv)),
-    )
+    chosen = _nearest_level(wanted, levels, _GEMINI_LEVELS)
     if chosen != wanted:
         debug_once(
             ("gemini-level-clamp", str(model), level.value),
@@ -782,13 +844,14 @@ def profile_extended(
 # reasoning guide, and a seed-only profile is not a thinking setting).
 _SETTING_WORDS: dict[str, tuple[str, ...]] = {
     # Ollama refuses a thinking setting for a model without the capability as "<model> does not support thinking".
-    "reasoning_effort": ("reasoning.effort", "does not support thinking"),
+    "reasoning_effort": ("reasoning.effort", "reasoning effort", "does not support thinking"),
     "thinking": ("budget_tokens",),
     "output_config": ("output_config.effort", "effort"),
     "thinking_budget": ("thinking_config", "budget", "thinking mode", "thinking"),
     "thinking_level": ("thinking_config", "thinking level", "thinking"),
     "think": ("does not support thinking",),
-    "chat_template_kwargs": ("enable_thinking",),
+    # The Qwen templates refuse a level as "reasoning_effort" or as "reasoning effort".
+    "chat_template_kwargs": ("enable_thinking", "reasoning_effort", "reasoning effort"),
 }
 
 # Codes that say a call failed for a reason other than what it asked for.

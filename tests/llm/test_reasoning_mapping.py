@@ -797,3 +797,69 @@ class TestProfileStream:
         with pytest.raises(BadRequestError):
             await _drain(profile_stream(llm, {"user": "u-1"}, model="m", messages=[]))
         assert len(llm.calls) == 1
+
+
+# What each preset sends, in ReasoningLevel order: off, minimal, low, medium, high, xhigh, max. "none" is a true off.
+_TEMPLATE_ROWS = [
+    ("Qwen/Qwen4-35B-A3B-FP8", ["none", "low", "low", "high", "high", "xhigh", "xhigh"]),
+    ("Qwen/Qwen3.8-27B", ["none", "low", "low", "medium", "xhigh", "xhigh", "xhigh"]),
+    ("IFM/K2-Horizon-375B-A23B", ["low", "low", "low", "medium", "high", "high", "high"]),
+]
+
+
+def _in_the_template(effort: str) -> dict:
+    if effort == "none":
+        return {"chat_template_kwargs": {"enable_thinking": False}}
+    return {"chat_template_kwargs": {"enable_thinking": True, "reasoning_effort": effort}}
+
+
+def _at_the_top(effort: str) -> dict:
+    return {"reasoning_effort": effort}
+
+
+class TestFamiliesWithTheirOwnLevels:
+    """An open-weight family whose template names its own levels gets the nearest one it takes."""
+
+    @pytest.mark.parametrize("fn, flavor, shape", [
+        (openchat_extended, "vllm", _in_the_template),
+        (openchat_extended, "lmstudio", _in_the_template),
+        (openchat_extended, "other", _in_the_template),
+        (openchat_extended, "openai", _at_the_top),
+        (openresponses_extended, "openai", _at_the_top),
+        (openresponses_extended, "other", _at_the_top),
+    ], ids=["chat-vllm", "chat-lmstudio", "chat-other", "chat-openai", "responses-openai", "responses-other"])
+    @pytest.mark.parametrize("model, sent", _TEMPLATE_ROWS, ids=["qwen4", "qwen3.8", "k2-horizon"])
+    def test_each_level(self, model, sent, fn, flavor, shape) -> None:
+        got = [fn(_cfg(level), flavor=flavor, model=model) for level in ReasoningLevel]
+        assert got == [shape(effort) for effort in sent]
+
+    @pytest.mark.parametrize("flavor, model, level, expected", [
+        # a model the table does not name (plain Qwen3 is not Qwen3.8), and the flavors with wires of their own
+        ("vllm", "Qwen/Qwen3-32B", ReasoningLevel.OFF, {"chat_template_kwargs": {"enable_thinking": False}}),
+        ("vllm", "Qwen/Qwen3-32B", ReasoningLevel.HIGH, {"chat_template_kwargs": {"enable_thinking": True}}),
+        ("openai", "Qwen/Qwen3-32B", ReasoningLevel.OFF, {"reasoning_effort": "minimal"}),
+        ("openai", "Qwen/Qwen3-32B", ReasoningLevel.MAX, {"reasoning_effort": "high"}),
+        ("ollama", "Qwen/Qwen4-35B-A3B", ReasoningLevel.MEDIUM, {"reasoning_effort": "medium"}),
+        ("strata", "Qwen/Qwen4-35B-A3B", ReasoningLevel.MEDIUM, {"reasoning_effort": "medium"}),
+    ])
+    def test_everything_else_is_sent_as_before(self, flavor, model, level, expected) -> None:
+        assert openchat_extended(_cfg(level), flavor=flavor, model=model) == expected
+
+    def test_off_leaves_out_an_effort_the_profiles_own_settings_hold(self) -> None:
+        cfg = _cfg(ReasoningLevel.OFF, reasoning_effort="high", chat_template_kwargs={"reasoning_effort": "low", "foo": 1})
+        assert openchat_extended(cfg, flavor="vllm", model="qwen4") == {
+            "chat_template_kwargs": {"enable_thinking": False, "foo": 1},
+        }
+        assert cfg.extended["chat_template_kwargs"] == {"reasoning_effort": "low", "foo": 1}  # the profile is not changed
+
+    def test_a_level_replaces_the_profiles_own_effort(self) -> None:
+        cfg = _cfg(ReasoningLevel.LOW, reasoning_effort="high", seed=3)
+        assert openchat_extended(cfg, flavor="vllm", model="qwen4") == {
+            "seed": 3, "chat_template_kwargs": {"enable_thinking": True, "reasoning_effort": "low"},
+        }
+
+    def test_a_clamp_is_logged_once(self, caplog) -> None:
+        with caplog.at_level(logging.DEBUG, logger="primer.llm._reasoning"):
+            for _ in range(2):
+                openchat_extended(_cfg(ReasoningLevel.MEDIUM), flavor="vllm", model="qwen4")
+        assert len(caplog.records) == 1 and "'high'" in caplog.records[0].getMessage()

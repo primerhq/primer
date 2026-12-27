@@ -321,6 +321,12 @@ def test_open_object_takes_any_inner_key():
     )
 
 
+def test_the_template_effort_is_a_named_field():
+    assert validate_extended("openchat/vllm", {"chat_template_kwargs": {"reasoning_effort": "xhigh"}}) == []
+    problems = validate_extended("openchat/vllm", {"chat_template_kwargs": {"reasoning_effort": 3}})
+    assert [p.path for p in problems] == ["chat_template_kwargs.reasoning_effort"]
+
+
 def test_body():
     assert validate_extended("openchat/vllm", {"body": {"return_progress": True}}) == []
     problems = validate_extended("openchat/vllm", {"body": {"model": "x"}})
