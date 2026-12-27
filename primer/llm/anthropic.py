@@ -192,7 +192,10 @@ def _messages_to_anthropic(
     return system, out_messages
 
 
-_DEFAULT_MAX_TOKENS = 4096
+# What a call asks for when the model's own maximum cannot be read: 64K is the smallest of any model the Claude API
+# serves (https://platform.claude.com/docs/en/about-claude/models/overview).
+_SAFE_MAX_TOKENS = 64_000
+_MODEL_LOOKUP_TIMEOUT_SECONDS = 10.0
 
 
 def _tools_to_anthropic(tools: list[Tool] | None) -> list[dict[str, Any]] | None:
@@ -269,7 +272,7 @@ def _build_sampling_kwargs(
     *,
     temperature: float | None,
     top_p: float | None,
-    max_output_tokens: int | None,
+    max_output_tokens: int,
     stop: list[str] | None,
 ) -> dict[str, Any]:
     out: dict[str, Any] = {}
@@ -277,16 +280,7 @@ def _build_sampling_kwargs(
         out["temperature"] = temperature
     if top_p is not None:
         out["top_p"] = top_p
-    if max_output_tokens is None:
-        out["max_tokens"] = _DEFAULT_MAX_TOKENS
-        logger.info(
-            "max_output_tokens not provided; defaulting to %d "
-            "(Anthropic API requires max_tokens). "
-            "Pass max_output_tokens explicitly to override.",
-            _DEFAULT_MAX_TOKENS,
-        )
-    else:
-        out["max_tokens"] = max_output_tokens
+    out["max_tokens"] = max_output_tokens
     if stop is not None:
         out["stop_sequences"] = stop
     return out
@@ -713,8 +707,6 @@ from primer.llm._trace import _serialize_messages  # noqa: E402
 class AnthropicLLM(ClosesSdkClient, DetailedCountLLM):
     """Streaming LLM adapter for the Anthropic Messages API."""
 
-    DEFAULT_MAX_TOKENS = _DEFAULT_MAX_TOKENS
-
     def __init__(
         self,
         provider: LLMProvider,
@@ -740,6 +732,7 @@ class AnthropicLLM(ClosesSdkClient, DetailedCountLLM):
         self._config: AnthropicConfig = provider.config
         self._catalogue = catalogue_for(wire_of(provider.provider.value, None))
         self._client: AsyncAnthropic | None = None
+        self._max_tokens: dict[str, int] = {}
         if rate_limiter is None:
             from primer.coordinator.in_memory import InMemoryRateLimiter
             rate_limiter = InMemoryRateLimiter()
@@ -788,6 +781,21 @@ class AnthropicLLM(ClosesSdkClient, DetailedCountLLM):
             self._client = AsyncAnthropic(api_key=key, max_retries=0)
         return self._client
 
+    async def _model_max_tokens(self, model: str) -> int:
+        """The model's own output maximum, asked once per model: a smaller cap of ours cuts long replies and calls."""
+        if model not in self._max_tokens:
+            try:
+                info = await self._get_client().models.retrieve(model, timeout=_MODEL_LOOKUP_TIMEOUT_SECONDS)
+                found = info.max_tokens
+            except Exception as exc:  # a proxy may not serve the Models API; the call that follows reports real faults
+                logger.warning(
+                    "Anthropic provider %s: no output maximum for model %s (%s); asking for %d",
+                    self._provider.id, model, type(exc).__name__, _SAFE_MAX_TOKENS,
+                )
+                found = None
+            self._max_tokens[model] = found or _SAFE_MAX_TOKENS
+        return self._max_tokens[model]
+
     def profile_extended(
         self, config: ModelProfileConfig, *, model: str | None = None,
     ) -> dict[str, Any]:
@@ -834,7 +842,7 @@ class AnthropicLLM(ClosesSdkClient, DetailedCountLLM):
             _build_sampling_kwargs(
                 temperature=temperature,
                 top_p=top_p,
-                max_output_tokens=max_output_tokens,
+                max_output_tokens=max_output_tokens or await self._model_max_tokens(model),
                 stop=stop,
             )
         )
