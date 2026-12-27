@@ -13,8 +13,11 @@ these tests exercise the WORKER-LAYER coordinators built on top of it:
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
+from primer.agent.call_scope import stop_scope
 from primer.int.claim import ReleaseOutcome
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
@@ -55,7 +58,9 @@ def _make_parked_batch(scoped_id: str, *, state: ToolCallTaskState, output: str)
 
 
 @pytest.mark.asyncio
-async def test_resume_graph_tool_wait_drains_to_completion(monkeypatch) -> None:
+@pytest.mark.parametrize("stopped", [False, True])
+async def test_resume_graph_tool_wait_drains_to_completion(monkeypatch, stopped) -> None:
+    """A Stop pressed by then ends the run instead, and the pool lands it: the session is not ended here."""
     ex = await _mk_parallel_executor()
     _patch_run_agent_turn(monkeypatch, {
         "agent-a": _tool_wait_park("A", "1"),
@@ -85,10 +90,18 @@ async def test_resume_graph_tool_wait_drains_to_completion(monkeypatch) -> None:
         started_at=_now(), graph_checkpoint=graph_checkpoint,
     )
 
-    outcome = await resume_graph_tool_wait(pool, _session(), parked)
+    stop = asyncio.Event()
+    if stopped:
+        stop.set()
 
-    assert outcome == "ENDED:completed"
-    assert pool.end_session_calls == ["completed"]
+    with stop_scope(stop):
+        outcome = await resume_graph_tool_wait(pool, _session(), parked)
+
+    if stopped:
+        assert isinstance(outcome, ReleaseOutcome) and (outcome.success, outcome.drop_lease) == (True, True)
+    else:
+        assert outcome == "ENDED:completed"
+    assert pool.end_session_calls == ([] if stopped else ["completed"])
     assert pool.repark_calls == []
 
 
