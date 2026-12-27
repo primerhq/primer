@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from primer.trigger.cron import CLOCK_SKEW
 from primer.trigger.sources.delayed import DelayedSource
 from primer.model.trigger import (
     Trigger, DelayedTriggerConfig,
@@ -36,13 +37,17 @@ def test_delayed_next_fire_at_first_compute():
     assert src.compute_next_fire_at(t, now=now) == fa
 
 
-def test_delayed_next_fire_at_after_fired_is_none():
-    src = DelayedSource()
+@pytest.mark.parametrize(("fired_after", "armed"), [
+    pytest.param(timedelta(0), False, id="fired-at-its-time"),
+    pytest.param(timedelta(minutes=3), False, id="fired-late"),
+    pytest.param(-CLOCK_SKEW, False, id="fired-by-a-clock-that-runs-behind"),
+    pytest.param(timedelta(days=-1), True, id="test-fire-the-day-before"),
+])
+def test_only_a_fire_at_or_after_its_time_spends_a_delayed_trigger(fired_after: timedelta, armed: bool):
     fa = datetime(2026, 6, 1, 9, 0, tzinfo=timezone.utc)
     t = _make_trigger(fa)
-    t.last_fired_at = fa  # mark as fired
-    now = fa
-    assert src.compute_next_fire_at(t, now=now) is None
+    t.last_fired_at = fa + fired_after
+    assert DelayedSource().compute_next_fire_at(t, now=t.last_fired_at) == (fa if armed else None)
 
 
 def test_delayed_build_fire_context():

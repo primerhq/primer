@@ -98,7 +98,7 @@ them again from the rows.
 **What one claim fires.** `run_engine_trigger` fires each planned tick through `fire_trigger`, oldest first, with it as
 `scheduled_for`.
 
-- A `delayed` trigger fires once, for `fire_at`.
+- A `delayed` trigger fires once, for `fire_at`. A `fire_now` before that time does not count as this fire.
 - A `scheduled` trigger always fires the due tick (the latest tick at or before now) exactly once. Ticks it missed
   since `next_fire_at` are added by `catchup`: `none` adds none, `one` the most recent, `all` each, at most 64
   (`CATCHUP_LIMIT`).

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from primer.model.trigger import Trigger
+from primer.trigger.cron import CLOCK_SKEW
 
 
 class DelayedSource:
@@ -19,10 +20,11 @@ class DelayedSource:
         *,
         now: datetime,
     ) -> datetime | None:
-        # One-off: if it's already fired (last_fired_at set), there's no next.
-        if trigger.last_fired_at is not None:
+        # A test fire before the time also sets last_fired_at and does not spend it. The real one may be CLOCK_SKEW early.
+        fire_at = trigger.config.fire_at
+        if trigger.last_fired_at is not None and trigger.last_fired_at >= fire_at - CLOCK_SKEW:
             return None
-        return trigger.config.fire_at
+        return fire_at
 
     def build_fire_context(
         self,
