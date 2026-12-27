@@ -136,6 +136,9 @@ def test_a_url_that_carries_no_mask_is_left_as_sent(incoming: str, stored: str) 
     [
         (f"http://svc:{MASK}@host/v1", True),
         (f"https://{MASK}@host/", True),
+        ("http://svc:[REDACTED]@host/v1", True),                                      # copied from an event or an error
+        ("http://svc:%5BREDACTED%5D@host/v1", True),                                  # the same after a URL type parsed it
+        ("https://%5BREDACTED%5D@host/", True),
         ("http://svc:s3cr3t@host/v1", False),
         ("https://TOKEN@host/", False),
         ("http://host/v1", False),

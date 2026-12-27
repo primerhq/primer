@@ -8,6 +8,8 @@ fingerprint, or the fingerprint alone when the allowlist withholds it. The card 
 
 from __future__ import annotations
 
+import pytest
+
 from primer.api.routers.workspaces import _approval_preview
 from primer.common.preview_allowlist import _preview_stamp, fingerprint, lead_changes, lead_digests, text_digest
 
@@ -94,6 +96,16 @@ def test_a_lead_value_is_drawn_whole_sorted_once_and_marked_where_the_scrubber_h
     assert "most teams." in line and f"({fingerprint(overrides)})" in line
     assert line.count("overrides=") == 1 and "id=h1" in line
     assert "curl" not in line and card["truncated"] is True
+
+
+@pytest.mark.parametrize("lead", [[], ["command"]])
+def test_a_mask_the_call_wrote_itself_is_drawn_as_written(lead: list[str]):
+    """The person approves the command that runs: a word that only looks like the scrubber's is neither swapped nor counted as hidden."""
+    command = "grep -r '<redacted>' logs/ && echo [REDACTED]"
+
+    card = _approval_preview({"name": "x", "arguments": {"command": command}}, {"paths": ["command"], "source": "tool", "lead": lead})
+
+    assert card["arguments"] == f"command={command}" and card["truncated"] is False, card
 
 
 def test_a_very_long_lead_value_is_drawn_as_its_head_and_tail_with_its_fingerprint():

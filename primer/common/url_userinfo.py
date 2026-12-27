@@ -7,8 +7,13 @@ whole; with a password the username stays visible (known limit: a token kept as 
 from __future__ import annotations
 
 import re
+from urllib.parse import quote
+
+from primer.common.log import REDACTED
 
 MASK = "**********"
+# A password nobody means: the served mask, or the word a text shows (a URL type percent-encodes its brackets).
+_MASKS = frozenset({MASK, REDACTED, quote(REDACTED, safe="")})
 
 # scheme://authority + the rest. The authority runs to the first "/", "?" or "#".
 _URL = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.\-]*)://(?P<authority>[^/?#]*)(?P<rest>.*)", re.DOTALL)
@@ -62,12 +67,12 @@ class MaskCannotBeRestored(ValueError):
 
 
 def carries_mask(url: str) -> bool:
-    """True when the userinfo of ``url`` is the mask :func:`mask_userinfo` serves: ``user:**********`` or a lone ``**********``."""
+    """True when the userinfo of ``url`` is a mask :func:`mask_userinfo` wrote (``user:**********``, a lone ``**********``, or ``REDACTED`` in either place)."""
     parts = _split(url)
     if parts is None:
         return False
     user, colon, password = parts[1].partition(":")
-    return (bool(colon) and password == MASK) or parts[1] == MASK
+    return (bool(colon) and password in _MASKS) or parts[1] in _MASKS
 
 
 def restore_userinfo(incoming: str, stored: str) -> str | None:
@@ -89,7 +94,7 @@ def restore_userinfo(incoming: str, stored: str) -> str | None:
     if sent_colon:
         if not (kept_colon and kept_password) or kept_user != sent_user:
             raise MaskCannotBeRestored("the stored URL has no password for this user")
-    elif kept_colon or not kept[1] or kept[1] == MASK:
+    elif kept_colon or not kept[1] or kept[1] in _MASKS:
         raise MaskCannotBeRestored("the stored URL has no lone credential to put back")
     return f"{scheme}://{kept[1]}@{host}{rest}"
 

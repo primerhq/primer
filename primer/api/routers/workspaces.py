@@ -3904,8 +3904,8 @@ _SECRET_ARG_KEY = re.compile(
     r"|session[_-]?(?:token|key|cookie|secret)|sessionid|(?:^|[^a-z0-9])key(?:$|[^a-z0-9])",
     re.IGNORECASE,
 )
-# The scrubber's own word while it works: no rule matches it, so a hidden piece is never scrubbed again. ``_scrub_text`` swaps it at the end.
-_SCRUBBED = "<redacted>"
+# The scrubber's own word while it works, one no call writes: no rule matches it, so a hidden piece is never scrubbed again. ``_scrub_text`` swaps it at the end.
+_SCRUBBED = "<\ue004>"
 # A match starts where a whitespace run starts: a bare leading \\s* rescans the rest of the run from every space in it (quadratic).
 _LINE_BREAKS = re.compile("(?<!\\s)\\s*[\\r\\n\\t\\v\\f\\u2028\\u2029\\u0085]+\\s*")
 _REDACT_MAX_TEXT = 2000
@@ -4058,7 +4058,8 @@ def _scrub_text(text: str, mark: "str | None" = None) -> str:
     text = _BASIC.sub(lambda m: _hide_after_word(m, mark), text)
     text = _URL_USERINFO.sub(lambda m: _hidden(m.group(0)[:-1], mark) + "@", text)
     text = _SECRET_TOKEN_SHAPES.sub(lambda m: _hidden(m.group(0), mark), text)
-    return _BLOB.sub(lambda m: _blob_or_text(m, mark), text).replace(_SCRUBBED, REDACTED)
+    text = _BLOB.sub(lambda m: _blob_or_text(m, mark), text)
+    return text.replace(_SCRUBBED, REDACTED) if mark is None else text
 
 
 def _display_name(key: Any) -> str:
@@ -4314,9 +4315,8 @@ def _lead_parts(args: dict, preview: dict, budget: list[int]) -> tuple[list[str]
                 text = _one_line(shown if isinstance(shown, str) else json.dumps(shown, ensure_ascii=False, sort_keys=True, default=str))
                 if len(text) > _LEAD_WHOLE_CHARS:
                     text, hidden = f"{text[:_LEAD_END_CHARS]} … {text[-_LEAD_END_CHARS:]}", True
-            if REDACTED in text:
+            if hidden:
                 text = text.replace(REDACTED, _LEAD_REDACTED)
-                hidden = True
             partial = partial or hidden
             part = f"{path}={text}" + (f" ({digest})" if digest else "")
         elif digest:
