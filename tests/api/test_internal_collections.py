@@ -49,9 +49,11 @@ from pydantic import SecretStr
 from primer.api.registries import ProviderRegistry
 from primer.common.secret_box import SecretBox
 from primer.int.vector_store import VectorStore
+from primer.knowledge import lifecycle
 from primer.model.access import Access
 from primer.model.agent import Agent, AgentModel
 from primer.model.except_ import ConflictError, NotFoundError
+from primer.model.internal import INTERNAL_COLLECTIONS_CONFIG_ID, InternalCollectionsConfig
 from primer.model.provider import (
     EmbeddingModel,
     EmbeddingProvider,
@@ -909,3 +911,36 @@ async def test_enabling_search_on_a_collection_records_only_an_admin(signed_in, 
         assert resp.status_code == 200, resp.text
         assert await _recorded(secret_app) == expected
         await secret_app.state.indexing_jobs.cancel(f"notes-{uid}")
+
+
+async def test_a_start_refused_because_another_runs_records_nobody(signed_in, secret_app, monkeypatch) -> None:
+    admin = signed_in["a1"]
+    created = await admin.post("/v1/collections", json={"id": "notes", "description": "notes"})
+    assert created.status_code == 201, created.text
+    monkeypatch.setattr(secret_app.state.indexing_jobs, "running", lambda _collection_id: True)
+
+    resp = await admin.put("/v1/collections/notes/search", json=_ENABLE_BODY)
+
+    assert resp.status_code == 409, resp.text
+    assert await _recorded(secret_app) == (None, None)
+
+
+async def test_a_config_changed_during_the_start_is_not_frozen(signed_in, secret_app, monkeypatch) -> None:
+    admin = signed_in["a1"]
+    await admin.put("/v1/internal_collections/config", json=_config_body())
+    configs = secret_app.state.storage_provider.get_storage(InternalCollectionsConfig)
+    enable = lifecycle.enable_search
+
+    async def enable_then_change(*args, **kwargs):
+        started = await enable(*args, **kwargs)
+        row = await configs.get(INTERNAL_COLLECTIONS_CONFIG_ID)
+        await configs.update(row.model_copy(update={"embedding_model": "another-model"}))
+        return started
+
+    monkeypatch.setattr(lifecycle, "enable_search", enable_then_change)
+
+    resp = await admin.post("/v1/internal_collections/bootstrap")
+
+    assert resp.status_code == 200, resp.text
+    assert await _activated_at(admin) is None
+    await secret_app.state.indexing_jobs.cancel("system")
