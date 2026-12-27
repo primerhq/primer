@@ -71,7 +71,7 @@ KNOWN_ERROR_TYPES = frozenset({
 # facts: the workspace tools carry their provider notes, the toolset tool the ``${secret:NAME}`` rules, the wait tool
 # who may wait on what and what ``repeat`` does.
 _LONG_DOC_CAPS = {
-    "system__wait_for_event": 2700,
+    "system__wait_for_event": 2800,
     "workspaces__create_workspace": 3000,
     "workspaces__create_workspace_template": 3000,
     "workspaces__update_workspace_template": 3000,

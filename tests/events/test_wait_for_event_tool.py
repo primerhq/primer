@@ -110,6 +110,15 @@ async def test_a_repeating_subscription_with_no_wait_left_is_collected_with_its_
     assert await store.get_cursor(sub_id) is None, "the pass must not write the collected cursor back"
 
 
+async def test_a_wait_on_everything_is_not_woken_by_its_own_wait_change(sp):
+    result = await make_wait_for_event_handler(sp)({"event_types": ["*"]}, ctx=_ctx())
+    await sp.get_event_store().append(event_type="wait.changed", session_id="sess-1")
+
+    assert await EventDispatcher(storage_provider=sp).drain_once() == 0
+
+    assert await sp.get_storage(EventSubscription).get(result.resume_metadata["subscription_id"]) is not None
+
+
 async def test_a_graph_node_cannot_repeat(sp):
     from primer.graph._node_identity import reset_current_graph_node_id, set_current_graph_node_id
     from primer.model.storage import OffsetPage

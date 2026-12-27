@@ -84,7 +84,7 @@ DOCS: dict[str, ToolDoc] = {
             "the event document. A run whose principal is not an admin may wait "
             "only on the kinds the event feed shows a non-admin (session.*, "
             "workspace.*, canvas.*, llm.called, tool.called, trigger.fired, "
-            "turn.started) with eq and prefix matchers only: any other kind, glob, "
+            "turn.started, wait.changed) with eq and prefix matchers only: any other kind, glob, "
             "expr or regex matcher answers type=forbidden; a wait on canvas.* must "
             "also name its own workspace or session with an eq matcher on "
             "workspace_id or session_id (and may not match a canvas.event's value, "

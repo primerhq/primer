@@ -385,6 +385,9 @@ async def test_a_repeating_wait_takes_each_event_once_until_it_is_cancelled(worl
     after a cancel nothing arrives and the subscription is collected."""
     sid, wait, sub = await _repeating_wait(world)
     d = EventDispatcher(storage_provider=world.sp, wait_deps=_deps(world))
+    made = await _logged(world, "wait.changed", session_id=f"ses-else-{uuid4().hex[:6]}")
+    assert await d._deliver_session_wake(sub, sub.sink, made) is True
+    assert await _arrived(world, sid) == [], "two sessions repeating on wait.changed would wake each other for ever"
 
     async def deliver(event: Any, answer: Any = True) -> None:
         assert await d._deliver_session_wake(sub, sub.sink, event) is answer
