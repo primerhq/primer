@@ -104,7 +104,6 @@ const SESSION_ROW = {
   binding: { kind: "agent", agent_id: "agent-1" },
   binding_epoch: 1,
   priority: 0,
-  peer_hops: 0,
   pause_requested: false,
   cancel_requested: false,
   interrupt_requested: false,
