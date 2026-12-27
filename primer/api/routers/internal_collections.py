@@ -334,9 +334,15 @@ async def bootstrap(
         person=person_from_request(request),
         indexing_jobs=request.app.state.indexing_jobs,
     )
-    # Only a start that was accepted freezes the vector space; the guard keeps the first time.
+    # Only a start that was accepted freezes the vector space, the one it started with; the guard keeps the first time.
     await config_storage.patch_if(
-        cfg.id, {"activated_at": _now().isoformat()}, where={"activated_at": [None]},
+        cfg.id, {"activated_at": _now().isoformat()},
+        where={
+            "activated_at": [None],
+            "embedding_provider_id": [cfg.embedding_provider_id],
+            "embedding_model": [cfg.embedding_model],
+            "search_provider_id": [cfg.search_provider_id],
+        },
     )
     state = updated.search.state if updated.search else "disabled"
     return {

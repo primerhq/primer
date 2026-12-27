@@ -170,7 +170,7 @@ async def test_a_store_password_from_a_private_secret_indexes_and_searches(
         with embedding_server(script) as embedding_url:
             try:
                 r = await client.post("/v1/secrets", json={"name": name, "description": "ssp journey", "value": password})
-                assert r.status_code == 201, r.text
+                assert r.status_code == 201
                 secret_id = r.json()["id"]
                 reference = "${secret:" + name + "}"
                 r = await client.post("/v1/ssp", json=_ssp_body(ssp_id, username=role, password=reference, db_schema=schema))

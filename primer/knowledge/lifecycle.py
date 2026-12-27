@@ -112,10 +112,12 @@ _PROVIDER_KINDS = {
 
 
 async def _record_search_referrers(storage_provider, provider_registry, ssr,
-                                   cfg: CollectionSearchConfig, person: Person) -> None:
+                                   cfg: CollectionSearchConfig, person: Person | None) -> None:
     """Record an admin who switches search on where a named provider's recorded person cannot use its secrets: the
     backfill runs later, as that person. A secret the admin may not use refuses before anything is written.
     """
+    if person is None or not person.is_admin:
+        return
     secret_provider = getattr(provider_registry, "secret_provider", None)
     changes = []
     for model, provider_id in search_providers(cfg):
@@ -150,9 +152,8 @@ async def enable_search(storage_provider, provider_registry, ssr, *,
     if collection is None:
         raise NotFoundError(f"Collection {collection_id!r} does not exist")
     await validate_search_config(storage_provider, cfg, person)
-    if person is not None and person.is_admin:
-        await _record_search_referrers(storage_provider, provider_registry, ssr, cfg, person)
     if indexing_jobs is None:
+        await _record_search_referrers(storage_provider, provider_registry, ssr, cfg, person)
         await _drop_replaced_namespace(ssr, collection, cfg)
         collection = await _write_search(
             storage_provider, collection,
@@ -172,6 +173,7 @@ async def enable_search(storage_provider, provider_registry, ssr, *,
             if not _same_search_config(fresh.search, cfg):
                 raise ConflictError(_BACKFILL_RUNNING_CONFLICT)
             return fresh
+        await _record_search_referrers(storage_provider, provider_registry, ssr, cfg, person)
         await _drop_replaced_namespace(ssr, fresh, cfg)
         fresh = await _write_search(
             storage_provider, fresh,
