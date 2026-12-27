@@ -126,7 +126,8 @@ meanwhile survives. A fire that dies part way leaves no marker, and its redelive
 
 **`parallelism`.** On `session_append`, `skip` drops the text while a turn is open and `queue` queues it. On a
 fresh-session kind, `queue` starts a session on every fire. `skip` makes "is a session of this subscription still live?"
-and the create atomic across processes: a `TriggerSkipClaim` row per subscription (expires after 60 s if its holder
+and the create atomic across processes (a session waiting for a person counts as live, so it holds the next run back
+until somebody answers): a `TriggerSkipClaim` row per subscription (expires after 60 s if its holder
 dies) with a per-subscription asyncio lock in front. A fire that loses the claim is `skipped_subscription_claimed`; a
 live session gives `skipped_subscription_busy`. A fire that carries a channel event never skips as busy: it reaches a
 fresh-session subscriber only for a new thread, and skipping would drop the thread's first message.
@@ -173,12 +174,12 @@ twice; a larger grace makes that rarer and recovery slower.
 `workspace_ext__subscribe_to_trigger` and `workspace_ext__subscribe_to_channel_event` write a `parked_session`
 subscription **before** they yield, so a fire cannot miss it. In a session the call becomes a stored wait: it returns
 at once with a `wait_id`, and the result arrives later as a message ([sessions](sessions.md), section 12). Inside a
-graph node the call parks instead, with no timeout of its own beyond the yield cap. The wake key is
+graph node the call parks instead. Neither has a time limit: it ends when the trigger fires or somebody stops it. The wake key is
 `trigger:{session_id}:{trigger_id}`, so one session's fire cannot wake another's.
 
-The `parked_session` dispatcher fires the waits its subscription created, else wakes the park: it flips the row to
-resumable and arms the session claim itself (the bus publish is only a second path), then deletes the one-shot
-subscription. A flip that fails keeps the event for a retry, and the session sweep re-arms a lost lease.
+The `parked_session` dispatcher fires the waits its subscription created, else wakes the park: it stores the wake as a
+`session.wake` event, publishes it on the bus, then deletes the one-shot subscription. The park has no deadline, so the
+stored event is what replays a lost publish or a failed flip.
 
 | Park state at the fire | Result |
 |---|---|

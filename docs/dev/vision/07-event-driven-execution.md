@@ -62,7 +62,7 @@ blocking. Its arguments:
 
 - `prompt` (the question, required),
 - `response_schema` (an optional JSON Schema the answer is validated against),
-- `timeout_seconds` (an optional cap; falls back to the global yield ceiling).
+- `timeout_seconds` (optional; without it the question waits until somebody answers).
 
 A call looks like:
 

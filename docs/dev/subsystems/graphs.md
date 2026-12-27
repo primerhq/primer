@@ -82,7 +82,7 @@ A session with a `GraphSessionBinding` carries `graph_input` in `session.metadat
 
 ## 9. Internal contracts
 
-**Answering a park.** The checkpoint (`snapshot_state`, attached to `YieldToWorker`) holds the context, ready set, node states, fan-out bookkeeping, pending gates, pending tool waits and the run id. Several nodes can park at once; `resume_from_checkpoint` answers what was decided and re-parks on the rest, each wait with its own deadline (`wait_deadline`, default 3,600 s). The multi-event drain (`resume_graph_engine`) keeps one reply per event key and reads timeout and cancel markers as such.
+**Answering a park.** The checkpoint (`snapshot_state`, attached to `YieldToWorker`) holds the context, ready set, node states, fan-out bookkeeping, pending gates, pending tool waits and the run id. Several nodes can park at once; `resume_from_checkpoint` answers what was decided and re-parks on the rest, each wait with its own deadline (`wait_deadline`; none means no time limit). The multi-event drain (`resume_graph_engine`) keeps one reply per event key and reads timeout and cancel markers as such.
 
 **A decision covers the gate it names.** A wake carries the gate id, and an entry whose gate id is missing or unreadable stays parked. An approval naming no gate runs at most one gated call, and none when it selects several; a timeout, rejection or cancel naming no gate rejects all it selects, or they would re-park for ever.
 
