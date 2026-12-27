@@ -15,6 +15,11 @@ import {
 } from "@/components/ui";
 import { ArrowLeft, Play } from "lucide-react";
 import { EntityListPage, useBulkDelete } from "../shared";
+import {
+  formatClock,
+  formatFullDate,
+  formatRelativeDate,
+} from "@/lib/format-date";
 import { notifyError, notifySuccess } from "@/lib/notify";
 
 interface TriggerRow {
@@ -450,9 +455,14 @@ function TriggerList() {
                 )}
               </span>
               <span className="text-[13px] text-text-muted">
-                {row.last_fired_at
-                  ? `last fired ${row.last_fired_at}`
-                  : "never fired"}
+                {row.next_fire_at
+                  ? `next fires ${formatClock(row.next_fire_at)}, `
+                  : null}
+                <span title={formatFullDate(row.last_fired_at)}>
+                  {row.last_fired_at
+                    ? `last fired ${formatRelativeDate(row.last_fired_at)}`
+                    : "never fired"}
+                </span>
               </span>
             </button>
           );
@@ -576,10 +586,18 @@ function TriggerDetail({ id }: { id: string }) {
             {row?.enabled ? "yes" : "no"}
           </dd>
         </div>
+        {row?.next_fire_at ? (
+          <div className="flex justify-between gap-4">
+            <dt className="text-[13px] text-text-muted">Next fire</dt>
+            <dd className="tabular-nums text-[14px] text-text">
+              {formatFullDate(row.next_fire_at)}
+            </dd>
+          </div>
+        ) : null}
         <div className="flex justify-between gap-4">
           <dt className="text-[13px] text-text-muted">Last fired</dt>
           <dd className="tabular-nums text-[14px] text-text">
-            {row?.last_fired_at ?? "never"}
+            {formatFullDate(row?.last_fired_at) || "never"}
           </dd>
         </div>
         {row?.last_fire_error ? (
