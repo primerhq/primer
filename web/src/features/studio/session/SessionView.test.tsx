@@ -399,3 +399,72 @@ describe("SessionView open gates", () => {
     );
   });
 });
+
+describe("SessionView's end card", () => {
+  it.each([
+    ["completed", null, "Session completed", null],
+    ["continuation_exhausted", null, "Session completed", null],
+    [
+      "tool_turn_cap",
+      null,
+      "Session stopped before it was finished",
+      "limit of tool turns",
+    ],
+    [
+      "turn_wall_clock",
+      null,
+      "Session stopped before it was finished",
+      "time limit for one turn",
+    ],
+    [
+      "failed",
+      "max_tokens",
+      "Session ended: the turn failed",
+      "cut off at the agent's own output limit",
+    ],
+    [
+      "failed",
+      "fanin_upstream_failed",
+      "Session ended: the turn failed",
+      "Open the turn's trace",
+    ],
+    ["workspace_lost", null, "Session ended", "workspace was lost"],
+  ])("says %s (%s) in words", async (reason, detail, title, text) => {
+    const answer = mockedGet.getMockImplementation();
+    mockedGet.mockImplementation(async (path: string) =>
+      path === "/sessions/sess-1"
+        ? {
+            ...sessionRow,
+            status: "ended",
+            ended_reason: reason,
+            ended_detail: detail,
+          }
+        : answer?.(path),
+    );
+    mockedPost.mockResolvedValue({ items: [] });
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <TooltipProvider>
+          <MemoryRouter initialEntries={["/studio/w/ws-1/s/sess-1"]}>
+            <Routes>
+              <Route path="/studio/w/:wid/s/:sid" element={<SessionView />} />
+            </Routes>
+          </MemoryRouter>
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+
+    const card = (await screen.findByText(title)).closest(
+      '[role="status"], [role="alert"]',
+    );
+    if (text == null) expect(card?.textContent).toBe(title);
+    else expect(card).toHaveTextContent(text);
+    for (const code of [reason, detail]) {
+      if (code?.includes("_")) expect(card?.textContent).not.toContain(code);
+    }
+  });
+});

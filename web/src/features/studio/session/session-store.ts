@@ -544,6 +544,30 @@ const FAILURE_WORDS: Record<string, FailureWords> = {
     what: "the model stopped answering part-way through",
     next: "Send a message to try again. If it keeps happening, check the provider's status.",
   },
+  max_tokens: {
+    what: "the reply was cut off at the agent's own output limit",
+    next: "Raise the agent's output limit, or send a message to go on.",
+  },
+  content_filter: {
+    what: "the model provider's content filter stopped the reply",
+    next: "Send a message that asks for something else.",
+  },
+  repeated_reply: {
+    what: "the model only repeated itself",
+    next: "Send a message to try again, or ask for something smaller.",
+  },
+  tool_turn_cap: {
+    what: "the agent reached its limit of tool turns (Max tool turns)",
+    next: "Send a message to restart the session.",
+  },
+  turn_wall_clock: {
+    what: "the agent reached its time limit for one turn",
+    next: "Send a message to restart the session.",
+  },
+  never_started: {
+    what: "the session never started",
+    next: "Send a message to restart it.",
+  },
 };
 
 export function failureWords(code: string): FailureWords | null {
