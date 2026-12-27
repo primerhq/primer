@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -171,12 +171,30 @@ function ProfileForm({
     enabled: open && Boolean(selectedProvider),
   });
 
+  // The window the last click on a model filled in.
+  const clickedWindow = useRef<string | null>(null);
+
   useEffect(() => {
     if (!open) return;
     setServerError(null);
+    clickedWindow.current = null;
     // Blank while the stored row loads, never the last one's values.
     form.reset(row && existing.row ? toForm(existing.row) : BLANK);
   }, [open, row, existing.row, form]);
+
+  const pickModel = (name: string, contextLength?: number | null) => {
+    form.setValue("model_name", name, { shouldValidate: true });
+    if (contextLength) {
+      clickedWindow.current = String(contextLength);
+      form.setValue("context_length", clickedWindow.current, {
+        shouldValidate: true,
+      });
+    } else if (form.getValues("context_length") === clickedWindow.current) {
+      // That number is the last model's, not this one's.
+      clickedWindow.current = null;
+      form.setValue("context_length", "");
+    }
+  };
 
   const submit = form.handleSubmit(async (values) => {
     setServerError(null);
@@ -318,18 +336,7 @@ function ProfileForm({
                           : undefined
                       }
                       className="rounded-full border border-border-control bg-bg-2 px-2 py-0.5 text-[12px] text-text-secondary hover:bg-bg-hover"
-                      onClick={() => {
-                        form.setValue("model_name", name, {
-                          shouldValidate: true,
-                        });
-                        if (m.context_length) {
-                          form.setValue(
-                            "context_length",
-                            String(m.context_length),
-                            { shouldValidate: true },
-                          );
-                        }
-                      }}
+                      onClick={() => pickModel(name, m.context_length)}
                     >
                       {name}
                     </button>

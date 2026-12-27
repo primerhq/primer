@@ -131,6 +131,12 @@ describe("the profile the wizard creates", () => {
     await userEvent.type(size(), "4000");
     await choose("Model", "model-a");
     expect(size()).toHaveValue(4000);
+    // Saving a provider again starts from what it reports.
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save and continue" }),
+    );
+    await waitFor(() => expect(size()).toHaveValue(200000));
   });
 
   it.each(["", "0", "1.5"])(

@@ -72,6 +72,10 @@ describe("the models a new profile's provider reports", () => {
     await userEvent.click(screen.getByRole("button", { name: "quiet" }));
     expect(size).toHaveValue(8000);
     expect(screen.getByPlaceholderText("gpt-4o-mini")).toHaveValue("quiet");
+    // A window a click filled in is that model's, and leaves with it.
+    await userEvent.click(screen.getByRole("button", { name: "big" }));
+    await userEvent.click(screen.getByRole("button", { name: "quiet" }));
+    expect(size).toHaveValue(null);
   });
 
   it("shows the server's reason when discovery is refused", async () => {

@@ -242,6 +242,8 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
         });
       });
       setSavedProviderId(id);
+      // A window typed for the last provider's model says nothing of this one.
+      setTypedWindow(null);
       setStep(2);
       // The saved provider is probed live (a stored row's secret is
       // redacted on the wire, so the draft probe cannot re-authenticate).
