@@ -53,7 +53,7 @@ stateDiagram-v2
 | `max_tool_turns` | none (no cap) | `N` runs at most `N-1` tool rounds. |
 | `reasoning_only_retries` | 2 | Retries of an empty round; 0 disables. |
 | `max_turn_seconds` | none | Wall-clock cap, checked between rounds. |
-| `turn_continuation_steps` | 0 (off) | Extra checks before a turn may end; never in a chat. |
+| `turn_continuation_steps` | 0 (off) | Extra checks before a turn may end; never in an interactive session. |
 | `tools` | empty | Allowlist of scoped toolset tools. |
 | `system_prompt` | empty | Jinja template parts. |
 | `use_workspace_instructions` | true | Add the workspace's `agents.md`. |
@@ -80,7 +80,7 @@ stateDiagram-v2
 - **Malformed arguments.** A call whose streamed fragments do not parse as a JSON object (truncated, or not an object) is refused, not run with `{}`. No fragments, or blank ones, means no arguments. A round of only bad calls continues to the next model call.
 - **Empty rounds.** A round with no convertible content is retried on the same prompt up to `reasoning_only_retries` times, then fails `reasoning_only_response`. Hard errors, intercepted overflows, a stopped turn and `content_filter` (`model_refusal`) are never retried.
 - **Wall clock.** `max_turn_seconds` is checked before each round (a Stop wins). The round in flight may overshoot it, and a resumed turn gets a fresh budget.
-- **Continuation gate.** On an unattended (autonomous) turn, and on a graph's agent node or a subagent once it has run a tool (never in a chat), a final reply is not accepted while steps remain: the model is called again with `TURN_CONTINUATION_NOTICE` as a closing user message on the outgoing prompt only. A step counts toward no cap, and a Stop or deadline wins. An autonomous turn that goes back to tool work after its last check and has no steps left ends `continuation_exhausted`.
+- **Continuation gate.** On an unattended (autonomous) turn, and on a graph's agent node or a subagent once it has run a tool (never in an interactive session), a final reply is not accepted while steps remain: the model is called again with `TURN_CONTINUATION_NOTICE` as a closing user message on the outgoing prompt only. A step counts toward no cap, and a Stop or deadline wins. An autonomous turn that goes back to tool work after its last check and has no steps left ends `continuation_exhausted`.
 - **Callers that return a result.** A graph agent node and a subagent raise `ToolTurnCapReached` or `TurnWallClockReached` with the partial text instead of reporting a finished answer.
 
 ### A toolset that cannot be listed
