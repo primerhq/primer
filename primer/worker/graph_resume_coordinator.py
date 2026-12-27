@@ -449,21 +449,12 @@ async def resume_graph_continuation(
         agent_tool_result: "Message | None" = None
         repark_outcome: "Any | None" = None
 
-    # Graph-session continuation: the subagent callables only need worker
-    # deps (storage / registry / approval), NOT an agent tool_manager - so
-    # bind the services with tool_manager=None (the GraphFrame callables,
-    # unused for a pure subagent yield, fail loudly if ever reached).
-    services = pool._build_invocation_services(
-        session, workspace, executor, None,
-    )
+    # The subagent callables need worker deps only, so there is no tool manager; a GraphFrame callable, unused for a
+    # pure subagent yield, fails loudly without one.
+    services = pool._build_invocation_services(session, workspace, executor, None)
+    named_gate = {"gate_id": gate_id} if gate_id is not None else {}
     outcome = await run_under_stop(
-        lambda: resume_pending_agent_yield(
-            ay,
-            payload,
-            services,
-            **({"gate_id": gate_id} if gate_id is not None else {}),
-        ),
-        name="resume continuation",
+        lambda: resume_pending_agent_yield(ay, payload, services, **named_gate), name="resume continuation",
     )
     if outcome is None:        # a Stop: the node's call is answered with it, and the resumed node turn ends at once
         return _ContResult(
@@ -472,17 +463,10 @@ async def resume_graph_continuation(
             )]),
         )
     if isinstance(outcome, Repark):
-        return _ContResult(
-            repark_outcome=pool._repark_graph_continuation(
-                session, parked, checkpoint, ay, outcome,
-            ),
-        )
-    # Deliver: the tool_result is keyed by the node's invoke_agent call id
-    # (the outermost AgentFrame's tool_call_id), which pairs with the
-    # invoke_agent tool_use in the node's rehydrated history.
-    return _ContResult(
-        agent_tool_result=Message(role="tool", parts=[outcome.tool_result]),
-    )
+        return _ContResult(repark_outcome=pool._repark_graph_continuation(session, parked, checkpoint, ay, outcome))
+    # Deliver: the result carries the node's invoke_agent call id (the outermost AgentFrame's), which pairs it with the
+    # call in the node's rehydrated history.
+    return _ContResult(agent_tool_result=Message(role="tool", parts=[outcome.tool_result]))
 
 
 def _drained_reply_keys(session) -> frozenset[str]:
