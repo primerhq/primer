@@ -34,6 +34,10 @@ function useTimestamp(createdAt: string): string {
   }, [createdAt]);
 }
 
+// Models break lines on purpose, so an answer keeps its single line breaks.
+// Files and documents are wrapped by hand, so they do not.
+const ANSWER_CLASS = "whitespace-pre-line";
+
 // ---- user row ---------------------------------------------------------------
 
 export const UserTurnRow = memo(function UserTurnRow({
@@ -130,7 +134,7 @@ export const AssistantTurnRow = memo(function AssistantTurnRow({
   };
   return (
     <div className="group my-3" data-testid="assistant-turn">
-      <MarkdownRenderer source={text} />
+      <MarkdownRenderer source={text} className={ANSWER_CLASS} />
       {/* Hover actions revealed by CSS (no mouse handlers on a static div):
           they fade in on hover and on keyboard focus within the row. */}
       <div className="mt-1 flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
@@ -276,6 +280,7 @@ export function ActiveStreamingTurn() {
           <MarkdownRenderer
             key={`prose-${nodes.length}`}
             source={prose.join("")}
+            className={ANSWER_CLASS}
           />,
         );
         prose.length = 0;
@@ -306,6 +311,7 @@ export function ActiveStreamingTurn() {
       <MarkdownRenderer
         key={`prose-${nodes.length}`}
         source={prose.join("")}
+        className={ANSWER_CLASS}
       />,
     );
   }

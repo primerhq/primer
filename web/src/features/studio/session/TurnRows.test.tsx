@@ -3,7 +3,7 @@
 // arming / thinking / executing), with NO live parts at all, and stand down
 // the moment the row says idle.
 import { render, screen } from "@testing-library/react";
-import { ActiveStreamingTurn } from "./TurnRows";
+import { ActiveStreamingTurn, AssistantTurnRow } from "./TurnRows";
 import { getSessionStore, SessionContext } from "./session-store";
 
 // A fresh (wid, sid) per test so the module-level store registry never leaks.
@@ -114,5 +114,14 @@ describe("ActiveStreamingTurn live indicator", () => {
     });
     renderIndicator(wid, sid);
     expect(screen.queryByTestId("active-streaming-turn")).toBeNull();
+  });
+});
+
+describe("AssistantTurnRow", () => {
+  it("keeps the line breaks of an answer", () => {
+    render(<AssistantTurnRow text={"one\ntwo"} />);
+    expect(
+      screen.getByText("one two").closest(".whitespace-pre-line"),
+    ).not.toBeNull();
   });
 });

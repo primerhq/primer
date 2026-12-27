@@ -5,7 +5,8 @@
 // The source is split into top-level blocks; each block is wrapped in
 // React.memo keyed by its index, with its content passed as primitive props.
 // While a turn streams, only the LAST (still-growing) block's props change, so
-// completed earlier blocks do not re-render.
+// completed earlier blocks do not re-render. A list item or a quote is split
+// and rendered the same way, down to MAX_DEPTH.
 //
 // The inline parser respects word boundaries around `_` (my_var_name is never
 // mangled into italics), allows only http:/https:/mailto: hrefs (javascript:
@@ -43,8 +44,80 @@ const HR_RE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const FENCE_RE = /^\s{0,3}(`{3,}|~{3,})\s*([\w+-]*)\s*$/;
 const HEADING_RE = /^\s{0,3}(#{1,6})\s+(.*)$/;
 const QUOTE_RE = /^\s{0,3}>/;
-const LIST_RE = /^\s{0,3}([-*+]|\d+[.)])\s+/;
+// Captures the number of a numbered item; a bullet has none.
+const LIST_RE = /^\s{0,3}(?:[-*+]|(\d+)[.)])\s+/;
 const TABLE_RE = /^\s*\|?/;
+
+// The pattern that closes the fence a line opens, or null if it opens none.
+function fenceCloser(line: string): RegExp | null {
+  const marker = FENCE_RE.exec(line)?.[1];
+  if (marker == null) return null;
+  return new RegExp(`^\\s{0,3}\\${marker[0]}{${marker.length},}\\s*$`);
+}
+
+const columns = (space: string): number => space.replace(/\t/g, "    ").length;
+
+// Removes up to `width` columns of indentation, a tab counting as four.
+function dedent(line: string, width: number): string {
+  let cut = 0;
+  for (let col = 0; col < width && /[ \t]/.test(line[cut] ?? ""); cut += 1) {
+    col += columns(line[cut] ?? "");
+  }
+  return line.slice(cut);
+}
+
+// Reads the list that starts at lines[from]: each item's lines without marker
+// and indentation, and the first line after the list.
+function readList(
+  lines: string[],
+  from: number,
+): { items: string[][]; end: number } {
+  const indentOf = (line: string): number =>
+    columns(line.slice(0, line.length - line.trimStart().length));
+  const first = lines[from] ?? "";
+  const base = indentOf(first);
+  const ordered = LIST_RE.exec(first)?.[1] != null;
+  const nested = (line: string): boolean => indentOf(line) >= base + 2;
+  // The marker of another item of this list, if the line starts one.
+  const markerOf = (line: string): string | null => {
+    const item = LIST_RE.exec(line);
+    if (item == null || nested(line) || HR_RE.test(line)) return null;
+    return (item[1] != null) === ordered ? item[0] : null;
+  };
+
+  const items: string[][] = [];
+  let width = 0;
+  let closer: RegExp | null = null;
+  let i = from;
+  for (; i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    // Inside a fence every line is code, whatever it looks like.
+    const marker = closer == null ? markerOf(line) : null;
+    if (marker != null) {
+      width = columns(marker);
+      items.push([]);
+    } else if (closer == null && line.trim() === "") {
+      // A blank line stays in the list only if the list goes on below it.
+      let j = i + 1;
+      while (j < lines.length && lines[j]?.trim() === "") j += 1;
+      const next = lines[j];
+      if (next == null || !(nested(next) || markerOf(next) != null)) break;
+      items.at(-1)?.push("");
+      i = j - 1;
+      continue;
+    } else if (closer == null) {
+      if (!nested(line)) break;
+      // Indented less than the marker is wide: what is below keeps its depth.
+      width = Math.min(width, indentOf(line));
+    }
+    const content =
+      marker != null ? line.slice(marker.length) : dedent(line, width);
+    items.at(-1)?.push(content);
+    if (closer == null) closer = fenceCloser(content);
+    else if (closer.test(content)) closer = null;
+  }
+  return { items, end: i };
+}
 
 // Split the source into top-level blocks. A line-based scan groups consecutive
 // lines of the same construct; fenced code consumes until its closing fence.
@@ -67,14 +140,9 @@ export function splitBlocks(source: string): Block[] {
     }
 
     // Fenced code block.
-    const fence = FENCE_RE.exec(line);
-    if (fence != null) {
-      const marker = fence[1] as string;
-      const lang = fence[2] || undefined;
-      const fenceChar = marker as string;
-      const closeRe = new RegExp(
-        `^\\s{0,3}\\${fenceChar[0] as string}{${fenceChar.length},}\\s*$`,
-      );
+    const closeRe = fenceCloser(line);
+    if (closeRe != null) {
+      const lang = FENCE_RE.exec(line)?.[2] || undefined;
       const body: string[] = [];
       i += 1;
       while (i < lines.length) {
@@ -118,24 +186,11 @@ export function splitBlocks(source: string): Block[] {
       continue;
     }
 
-    // List: consume consecutive list items (and their indented continuations).
+    // List: the items, their indented lines and the blank lines between them.
     if (LIST_RE.test(line)) {
-      const body: string[] = [];
-      while (i < lines.length) {
-        const cur = lines[i];
-        if (cur == null) break;
-        if (LIST_RE.test(cur)) {
-          body.push(cur.replace(LIST_RE, ""));
-          i += 1;
-        } else if (/^\s{2,}/.test(cur) && body.length > 0) {
-          const last = body[body.length - 1];
-          body[body.length - 1] = `${last ?? ""} ${cur.trim()}`;
-          i += 1;
-        } else {
-          break;
-        }
-      }
-      blocks.push({ type: "list", text: body.join("\n") });
+      const { end } = readList(lines, i);
+      blocks.push({ type: "list", text: lines.slice(i, end).join("\n") });
+      i = end;
       continue;
     }
 
@@ -505,6 +560,11 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }): ReactNode {
 
 // ---- the memoized block -----------------------------------------------------
 
+// Answers and documents are untrusted: nesting past this stays plain text.
+const MAX_DEPTH = 10;
+// A list item or a quote adds no margin of its own around what it holds.
+const FLUSH = "[&>:first-child]:mt-0 [&>:last-child]:mb-0";
+
 // React.memo: when streaming appends to the last block, earlier blocks keep
 // identical primitive props and do NOT re-render (their DOM and text selection
 // are preserved).
@@ -512,10 +572,12 @@ export const MarkdownBlock = memo(function MarkdownBlock({
   type,
   text,
   lang,
+  depth = 0,
 }: {
   type: BlockType;
   text: string;
   lang?: string;
+  depth?: number;
 }) {
   switch (type) {
     case "fenced-code":
@@ -528,19 +590,33 @@ export const MarkdownBlock = memo(function MarkdownBlock({
       );
     case "blockquote":
       return (
-        <blockquote className="my-2 border-l-2 border-border-control pl-3 text-text-secondary">
-          {renderInline(text)}
+        <blockquote
+          className={cn(
+            "my-2 border-l-2 border-border-control pl-3 text-text-secondary",
+            FLUSH,
+          )}
+        >
+          <Blocks source={text} depth={depth + 1} />
         </blockquote>
       );
-    case "list":
-      return (
-        <ul className="my-2 list-disc space-y-1 pl-5">
-          {text.split("\n").map((item, idx) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: one stable block's items, never reorder
-            <li key={idx}>{renderInline(item)}</li>
-          ))}
-        </ul>
+    case "list": {
+      const lines = text.split("\n");
+      const start = LIST_RE.exec(lines[0] ?? "")?.[1];
+      const items = readList(lines, 0)
+        .items.map((item, i) => ({ source: item.join("\n"), key: `li-${i}` }))
+        .map(({ source, key }) => (
+          <li key={key} className={FLUSH}>
+            <Blocks source={source} depth={depth + 1} />
+          </li>
+        ));
+      return start == null ? (
+        <ul className="my-2 list-disc space-y-1 pl-5">{items}</ul>
+      ) : (
+        <ol start={Number(start)} className="my-2 list-decimal space-y-1 pl-6">
+          {items}
+        </ol>
       );
+    }
     case "table":
       return <TableBlock text={text} />;
     case "hr":
@@ -604,6 +680,28 @@ function TableBlock({ text }: { text: string }): ReactNode {
 
 // ---- the public renderer ----------------------------------------------------
 
+// The blocks of a source: a whole text, or what a list item or a quote holds.
+function Blocks({
+  source,
+  depth,
+}: {
+  source: string;
+  depth: number;
+}): ReactNode {
+  if (depth >= MAX_DEPTH) return renderInline(source);
+  return splitBlocks(source)
+    .map((block, i) => ({ block, key: `blk-${i}` }))
+    .map(({ block, key }) => (
+      <MarkdownBlock
+        key={key}
+        type={block.type}
+        text={block.text}
+        lang={block.lang}
+        depth={depth}
+      />
+    ));
+}
+
 export function MarkdownRenderer({
   source,
   className,
@@ -611,19 +709,9 @@ export function MarkdownRenderer({
   source: string;
   className?: string;
 }) {
-  const blocks = splitBlocks(source);
   return (
     <div className={cn("prose-measure", className)}>
-      {blocks
-        .map((block, i) => ({ block, key: `blk-${i}` }))
-        .map(({ block, key }) => (
-          <MarkdownBlock
-            key={key}
-            type={block.type}
-            text={block.text}
-            lang={block.lang}
-          />
-        ))}
+      <Blocks source={source} depth={0} />
     </div>
   );
 }
