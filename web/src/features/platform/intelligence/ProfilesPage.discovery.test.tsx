@@ -42,17 +42,36 @@ describe("the models a new profile's provider reports", () => {
   it("draws the names, and a click fills the model field", async () => {
     serve(async () => ({
       models: [
-        { name: "opus", display_name: "Opus" },
+        { name: "haiku", display_name: "haiku" },
         { name: "claude-opus-4-8", display_name: "Opus 4.8" },
       ],
     }));
     await pickTheProvider();
-    await userEvent.click(
-      await screen.findByRole("button", { name: "claude-opus-4-8" }),
+    const full = await screen.findByRole("button", { name: "claude-opus-4-8" });
+    // The hover text says more than the name does, or nothing.
+    expect(full).toHaveAttribute("title", "Opus 4.8");
+    expect(screen.getByRole("button", { name: "haiku" })).not.toHaveAttribute(
+      "title",
     );
+    await userEvent.click(full);
     expect(screen.getByPlaceholderText("gpt-4o-mini")).toHaveValue(
       "claude-opus-4-8",
     );
+  });
+
+  it("fills the window a model reports, and keeps a typed one otherwise", async () => {
+    serve(async () => ({
+      models: [{ name: "big", context_length: 200000 }, { name: "quiet" }],
+    }));
+    await pickTheProvider();
+    const size = screen.getByRole("spinbutton", { name: /context window/i });
+    await userEvent.click(await screen.findByRole("button", { name: "big" }));
+    expect(size).toHaveValue(200000);
+    await userEvent.clear(size);
+    await userEvent.type(size, "8000");
+    await userEvent.click(screen.getByRole("button", { name: "quiet" }));
+    expect(size).toHaveValue(8000);
+    expect(screen.getByPlaceholderText("gpt-4o-mini")).toHaveValue("quiet");
   });
 
   it("shows the server's reason when discovery is refused", async () => {
