@@ -214,7 +214,7 @@ def test_unknown_key_message():
     problems = validate_extended("openchat", {"topk": 5})
     assert len(problems) == 1
     assert problems[0].path == "topk"
-    accepted = ", ".join(sorted(WIRE_KEYS["openchat"]))
+    accepted = ", ".join(sorted([*WIRE_KEYS["openchat"], "body"]))
     assert problems[0].message == (
         f"extended.topk is not a setting for openchat; accepted: {accepted}"
     )
@@ -288,7 +288,7 @@ def test_the_template_effort_is_a_named_field():
 
 
 def test_body():
-    assert validate_extended("openchat", {"body": {"return_progress": True}}) == []
+    assert validate_extended("openchat", {"body": {"vendor_field": True}}) == []
     problems = validate_extended("openchat", {"body": {"model": "x"}})
     assert [p.path for p in problems] == ["body.model"]
     problems = validate_extended("openresponses/vllm", {"body": {"previous_response_id": "r"}})
