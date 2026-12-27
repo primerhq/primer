@@ -2,8 +2,8 @@
 
 The adapters settle a broken argument stream on ``{}`` so the stream survives; the loop used to run the call on that
 fallback anyway. The loop now re-derives validity from the raw ``ToolCallDelta`` fragments it already buffers: a call
-whose fragments do not parse as a JSON object is answered with an error result naming the parse failure, and only the
-remaining calls dispatch.
+whose fragments do not parse as a JSON object is answered with an error result naming the parse failure (or, for the last
+call of a reply that hit the output length limit, the cut), and only the remaining calls dispatch.
 
 Covered through the loop (duck-typed LLM) and end to end with the REAL Anthropic and OpenResponses adapters. The benign
 cases (well-formed arguments, a double-encoded string holding a JSON object, a no-argument call) must still run.
@@ -17,6 +17,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from primer.agent.cut_reply import CUT_CALL_REFUSAL
 from primer.agent.loop import run_agent_turn
 from primer.model.agent import Agent, AgentModel
 from primer.model.chat import (
@@ -115,8 +116,9 @@ class _ArgsLLM:
     emit for a broken argument stream). A second round (the turn feeding back
     a tool result) answers with plain text and stops."""
 
-    def __init__(self, fragment: str) -> None:
+    def __init__(self, fragment: str, stop_reason: str = "max_tokens") -> None:
         self._fragment = fragment
+        self._stop_reason = stop_reason
         self._round = 0
 
     def stream(self, *, model, messages, **kwargs):
@@ -132,7 +134,7 @@ class _ArgsLLM:
             yield ToolCallStart(id="tc1", name=_TOOL_NAME, index=0)
             yield ToolCallDelta(id="tc1", arguments_delta=self._fragment, index=0)
             yield ToolCallEnd(id="tc1", arguments={}, index=0)
-            yield Done(stop_reason="max_tokens", raw_reason="max_tokens")
+            yield Done(stop_reason=self._stop_reason, raw_reason=self._stop_reason)
 
         return _gen()
 
@@ -143,7 +145,7 @@ class _ArgsLLM:
 @pytest.mark.asyncio
 async def test_loop_refuses_truncated_arguments() -> None:
     """A JSON object cut off mid-string (the max_tokens scenario): the tool
-    does not run, and the model is told the arguments failed to parse."""
+    does not run, and the model is told that the call was cut."""
     tm = _RecordingToolManager()
     llm = _ArgsLLM('{"path": "a.tx')
     messages_out = await _drive(llm, tm)
@@ -153,7 +155,7 @@ async def test_loop_refuses_truncated_arguments() -> None:
     assert len(results) == 1
     assert results[0].id == "tc1"
     assert results[0].error is True
-    assert _REFUSAL_MARKER in results[0].output
+    assert results[0].output == CUT_CALL_REFUSAL
 
 
 @pytest.mark.asyncio
@@ -161,7 +163,7 @@ async def test_loop_refuses_non_object_arguments() -> None:
     """Valid JSON that is not an object (the adapter settles it on ``{}``):
     the call does not run either."""
     tm = _RecordingToolManager()
-    llm = _ArgsLLM("[1, 2]")
+    llm = _ArgsLLM("[1, 2]", stop_reason="tool_use")
     messages_out = await _drive(llm, tm)
 
     assert tm.executed == []
@@ -320,9 +322,12 @@ async def _drive_adapter(llm, tm: _RecordingToolManager, model_name: str):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("payload", ['{"path": "a.tx', "[1, 2]"])
+@pytest.mark.parametrize("payload, stop_reason, answer", [
+    ('{"path": "a.tx', "max_tokens", CUT_CALL_REFUSAL),
+    ("[1, 2]", "tool_use", _REFUSAL_MARKER),
+])
 async def test_anthropic_broken_arguments_not_run(
-    monkeypatch: pytest.MonkeyPatch, payload: str
+    monkeypatch: pytest.MonkeyPatch, payload: str, stop_reason: str, answer: str
 ) -> None:
     """End to end: real Anthropic adapter + fake SDK. The adapter settles the
     broken stream on ``{}`` (its stream-survival contract is unchanged); the
@@ -330,7 +335,7 @@ async def test_anthropic_broken_arguments_not_run(
     message, and continue to a second model round."""
     client = _patched_anthropic(monkeypatch)
     client.messages.create.side_effect = [
-        _aiter(_anthropic_tool_events(payload)),
+        _aiter(_anthropic_tool_events(payload, stop_reason)),
         _aiter(_anthropic_text_events()),
     ]
     tm = _RecordingToolManager()
@@ -340,7 +345,7 @@ async def test_anthropic_broken_arguments_not_run(
     results = _tool_results(messages_out)
     assert len(results) == 1
     assert results[0].error is True
-    assert _REFUSAL_MARKER in results[0].output
+    assert answer in results[0].output
     # The turn continued: a second assistant (text) message followed the refusal.
     assert _assistant_text(messages_out) == "ok, retrying"
 
@@ -428,7 +433,7 @@ async def test_loop_continues_after_all_malformed_round() -> None:
     first = [p for p in tool_msgs[0].parts if isinstance(p, ToolResultPart)]
     second = [p for p in tool_msgs[1].parts if isinstance(p, ToolResultPart)]
     assert first[0].id == "tc1" and first[0].error is True
-    assert _REFUSAL_MARKER in first[0].output
+    assert first[0].output == CUT_CALL_REFUSAL
     assert second[0].id == "tc2" and second[0].error is False
     assert second[0].output == "ok"
     assert _assistant_text(messages_out) == "done"
