@@ -21,7 +21,6 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenChatConfig,
-    OpenChatFlavor,
 )
 from primer.model_profile.checks import (
     check_profile_on_create,
@@ -60,14 +59,11 @@ def _anthropic_provider(provider_id: str = "prov-anthropic") -> LLMProvider:
     )
 
 
-def _vllm_provider(provider_id: str = "prov-vllm") -> LLMProvider:
+def _openchat_provider(provider_id: str = "prov-vllm") -> LLMProvider:
     return LLMProvider(
         id=provider_id,
         provider=LLMProviderType.OPENCHAT,
-        config=OpenChatConfig(
-            url=HttpUrl("http://127.0.0.1:8000/v1/"),
-            flavor=OpenChatFlavor.VLLM,
-        ),
+        config=OpenChatConfig(url=HttpUrl("http://127.0.0.1:8000/v1/")),
         limits=Limits(max_concurrency=4),
     )
 
@@ -114,7 +110,7 @@ class TestCheckProfileSettings:
         assert exc.message == "extended.top_k: expected an integer"
 
     async def test_reserved_body_field_is_refused(self) -> None:
-        sp = _StorageProvider({"prov-vllm": _vllm_provider()})
+        sp = _StorageProvider({"prov-vllm": _openchat_provider()})
         entity = _profile(
             provider_id="prov-vllm",
             config=ModelProfileConfig(extended={"body": {"model": "evil"}}),
@@ -141,7 +137,7 @@ class TestCheckProfileSettings:
 
     async def test_a_valid_profile_passes(self) -> None:
         # vLLM takes top_k and passes the body through; a reserved-free body field is fine.
-        sp = _StorageProvider({"prov-vllm": _vllm_provider()})
+        sp = _StorageProvider({"prov-vllm": _openchat_provider()})
         entity = _profile(
             provider_id="prov-vllm",
             config=ModelProfileConfig(
@@ -168,7 +164,7 @@ class TestProviderChangeRevalidates:
         """A profile valid on its provider is re-validated against the NEW wire when
         its provider changes: the check runs on the whole profile."""
         sp = _StorageProvider(
-            {"prov-anthropic": _anthropic_provider(), "prov-vllm": _vllm_provider()},
+            {"prov-anthropic": _anthropic_provider(), "prov-vllm": _openchat_provider()},
         )
         entity = _profile(
             config=ModelProfileConfig(
@@ -182,4 +178,4 @@ class TestProviderChangeRevalidates:
         exc = exc_info.value
         assert exc.code == "invalid_model_setting"
         assert exc.field == "config.extended.thinking"
-        assert "is not a setting for openchat/vllm" in exc.message
+        assert "is not a setting for openchat" in exc.message

@@ -28,7 +28,6 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenChatConfig,
-    OpenChatFlavor,
 )
 
 
@@ -55,7 +54,6 @@ async def test_real_openai_smoke() -> None:
         config=OpenChatConfig(
             url=HttpUrl("https://api.openai.com/v1/"),
             api_key=SecretStr(os.environ["OPENAI_API_KEY"]),
-            flavor=OpenChatFlavor.OPENAI,
         ),
         limits=Limits(max_concurrency=2),
     )
@@ -91,7 +89,6 @@ async def test_lmstudio_smoke() -> None:
         config=OpenChatConfig(
             url=HttpUrl("http://localhost:1234/v1/"),
             api_key=SecretStr(os.environ["PRIMER_E2E_LMSTUDIO_TOKEN"]),
-            flavor=OpenChatFlavor.LMSTUDIO,
         ),
         limits=Limits(max_concurrency=1),
     )

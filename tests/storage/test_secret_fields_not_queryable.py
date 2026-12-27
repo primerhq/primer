@@ -101,7 +101,7 @@ def _llm(i: int, host_pw: str) -> LLMProvider:
             "id": f"llm-{i}",
             "provider": "openchat",
             "models": [{"name": "m", "context_length": 8192}],
-            "config": {"url": f"http://svc:{host_pw}@px.lan/v1", "api_key": f"sk-{host_pw}-1234", "flavor": "other"},
+            "config": {"url": f"http://svc:{host_pw}@px.lan/v1", "api_key": f"sk-{host_pw}-1234"},
             "limits": {"max_concurrency": 1},
         }
     )

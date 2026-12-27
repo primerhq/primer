@@ -262,11 +262,11 @@ def _openai_chat() -> LLM:
     from pydantic import HttpUrl, SecretStr
 
     from primer.llm.openchat import OpenChatLLM
-    from primer.model.provider import Limits, LLMProvider, LLMProviderType, OpenChatConfig, OpenChatFlavor
+    from primer.model.provider import Limits, LLMProvider, LLMProviderType, OpenChatConfig
 
     return OpenChatLLM(LLMProvider(
         id="openai-chat", provider=LLMProviderType.OPENCHAT,
-        config=OpenChatConfig(url=HttpUrl("https://api.openai.com/v1/"), api_key=SecretStr("sk-test"), flavor=OpenChatFlavor.OPENAI),
+        config=OpenChatConfig(url=HttpUrl("https://api.openai.com/v1/"), api_key=SecretStr("sk-test")),
         limits=Limits(max_concurrency=1),
     ))
 

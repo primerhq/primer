@@ -240,7 +240,7 @@ async def test_diagnose_patch_restart_and_resume(
                     "id": provider_id,
                     "provider": "openchat",
                     "models": [{"name": model}],
-                    "config": {"url": mock_url, "flavor": "lmstudio"},
+                    "config": {"url": mock_url},
                     "limits": {"max_concurrency": 1},
                 },
             )

@@ -22,7 +22,7 @@ def seed_scripted_agent(
         r = seed_llm_provider_with(c, {
             "id": ids["llm"], "provider": "openchat",
             "models": [{"name": model_name, "context_length": 131_072}],
-            "config": {"url": mock_base_url, "flavor": "other"},
+            "config": {"url": mock_base_url},
             "limits": {"max_concurrency": 1},
         })
         assert r.status_code == 201, f"seed llm failed: {r.status_code} {r.text}"

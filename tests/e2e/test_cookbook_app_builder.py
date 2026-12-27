@@ -122,7 +122,7 @@ async def test_app_builder_provisions_and_runs_mini_app(
                 "id": digest_provider_id,
                 "provider": "openchat",
                 "models": [{"name": digest_scenario, "context_length": 8192}],
-                "config": {"url": base_url, "flavor": "lmstudio"},
+                "config": {"url": base_url},
                 "limits": {"max_concurrency": 4},
             },
         )

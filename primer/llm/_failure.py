@@ -73,7 +73,7 @@ _WHAT: tuple[tuple[type[PrimerError], str], ...] = (
 
 
 def provider_label(provider: Any) -> str:
-    """``Model provider 'lm-studio-box' (openchat/lmstudio)``: the configured id,
+    """``Model provider 'lm-studio-box' (openresponses/lmstudio)``: the configured id,
     the backend kind, and the flavor of an OpenAI-compatible one."""
     kind = provider.provider.value
     flavor = getattr(provider.config, "flavor", None)

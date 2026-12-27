@@ -18,7 +18,7 @@ Then register a REAL llm_providers row against it from the target stack:
     POST /v1/llm_providers
     {"id": "...", "provider": "openchat",
      "models": [{"name": "scripted:slow", "context_length": 8192}],
-     "config": {"url": "http://<this-host-LAN-IP>:8899/v1", "flavor": "other"}}
+     "config": {"url": "http://<this-host-LAN-IP>:8899/v1"}}
 
 Bind an agent's model to that provider/model pair and start a real
 session turn - turn_status will read "running" for the whole ~15s

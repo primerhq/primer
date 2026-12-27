@@ -7,15 +7,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 from primer.llm.settings_catalogue import (
     catalogue_for,
     validate_extended,
     warn_dropped,
     wire_of,
 )
-from primer.model.providers.llm import LLMProviderType, OpenChatFlavor, OpenResponsesFlavor
+from primer.model.providers.llm import LLMProviderType, OpenResponsesFlavor
 
 MODULE_PATH = Path(__file__).resolve().parents[2] / "primer" / "llm" / "settings_catalogue.py"
 
@@ -51,55 +49,28 @@ OPENRESPONSES_SET = frozenset(
 )
 
 WIRE_KEYS: dict[str, frozenset[str]] = {
-    "openchat/openai": frozenset(
+    "openchat": frozenset(
         {
             "reasoning_effort",
+            "chat_template_kwargs",
             "verbosity",
             "service_tier",
             "prompt_cache_key",
             "prompt_cache_retention",
             "safety_identifier",
-        }
-        | SHARED_CHAT_COMPLETIONS
-    ),
-    "openchat/vllm": frozenset(
-        {
-            "reasoning_effort",
-            "chat_template_kwargs",
             "thinking_token_budget",
+            "reasoning_tokens",
+            "reasoning_budget_tokens",
             "include_reasoning",
             "top_k",
             "min_p",
             "repetition_penalty",
+            "repeat_penalty",
+            "penalty_last_n",
             "min_tokens",
             "priority",
-        }
-        | SHARED_CHAT_COMPLETIONS
-    ),
-    "openchat/lmstudio": frozenset(
-        {
-            "reasoning_effort",
-            "chat_template_kwargs",
-            "reasoning_tokens",
             "ttl",
             "draft_model",
-            "top_k",
-            "min_p",
-            "repeat_penalty",
-        }
-        | SHARED_CHAT_COMPLETIONS
-    ),
-    "openchat/ollama": frozenset({"reasoning_effort"} | SHARED_CHAT_COMPLETIONS),
-    "openchat/other": frozenset({"reasoning_effort", "chat_template_kwargs"} | SHARED_CHAT_COMPLETIONS),
-    "openchat/strata": frozenset(
-        {
-            "reasoning_effort",
-            "reasoning_budget_tokens",
-            "top_k",
-            "min_p",
-            "repetition_penalty",
-            "penalty_last_n",
-            "chat_template_kwargs",
             "return_progress",
         }
         | SHARED_CHAT_COMPLETIONS
@@ -180,12 +151,7 @@ WIRE_KEYS: dict[str, frozenset[str]] = {
 }
 
 CUSTOM_KEYS: dict[str, str] = {
-    "openchat/openai": "reasoning_effort",
-    "openchat/vllm": "reasoning_effort",
-    "openchat/lmstudio": "reasoning_effort",
-    "openchat/ollama": "reasoning_effort",
-    "openchat/other": "reasoning_effort",
-    "openchat/strata": "reasoning_effort",
+    "openchat": "reasoning_effort",
     "openresponses/openai": "reasoning_effort",
     "openresponses/lmstudio": "reasoning_effort",
     "openresponses/vllm": "reasoning_effort",
@@ -202,7 +168,7 @@ CUSTOM_KEYS: dict[str, str] = {
 
 
 def test_wire_of():
-    assert wire_of("openchat", "vllm") == "openchat/vllm"
+    assert wire_of("openchat", None) == "openchat"
     assert wire_of("anthropic", None) == "anthropic"
     assert wire_of("openresponses", "openai") == "openresponses/openai"
     assert wire_of("claude_code", None) == "claude_code"
@@ -211,11 +177,8 @@ def test_wire_of():
 
 
 def test_every_wire_has_a_catalogue():
-    # The strata wires add strata; until then the enums carry no strata.
     for provider in LLMProviderType:
-        if provider is LLMProviderType.OPENCHAT:
-            flavours = [f.value for f in OpenChatFlavor]
-        elif provider is LLMProviderType.OPENRESPONSES:
+        if provider is LLMProviderType.OPENRESPONSES:
             flavours = [f.value for f in OpenResponsesFlavor]
         else:
             flavours = [None]
@@ -241,25 +204,25 @@ def test_custom_target_is_an_open_enum():
 
 
 def test_open_enum_takes_any_string():
-    assert validate_extended("openchat/openai", {"reasoning_effort": "ultra"}) == []
-    problems = validate_extended("openchat/openai", {"reasoning_effort": ""})
+    assert validate_extended("openchat", {"reasoning_effort": "ultra"}) == []
+    problems = validate_extended("openchat", {"reasoning_effort": ""})
     assert len(problems) == 1
     assert problems[0].path == "reasoning_effort"
 
 
 def test_unknown_key_message():
-    problems = validate_extended("openchat/openai", {"topk": 5})
+    problems = validate_extended("openchat", {"topk": 5})
     assert len(problems) == 1
     assert problems[0].path == "topk"
-    accepted = ", ".join(sorted(WIRE_KEYS["openchat/openai"]))
+    accepted = ", ".join(sorted(WIRE_KEYS["openchat"]))
     assert problems[0].message == (
-        f"extended.topk is not a setting for openchat/openai; accepted: {accepted}"
+        f"extended.topk is not a setting for openchat; accepted: {accepted}"
     )
 
 
 def test_bool_is_not_a_number():
-    assert len(validate_extended("openchat/vllm", {"top_k": True})) == 1
-    assert validate_extended("openchat/vllm", {"top_k": 20}) == []
+    assert len(validate_extended("openchat", {"top_k": True})) == 1
+    assert validate_extended("openchat", {"top_k": 20}) == []
 
 
 def test_closed_enum_values_are_typed():
@@ -269,37 +232,34 @@ def test_closed_enum_values_are_typed():
 
 
 def test_range():
-    assert validate_extended("openchat/vllm", {"min_p": 1.5})
-    assert validate_extended("openchat/vllm", {"min_p": 0.05}) == []
+    assert validate_extended("openchat", {"penalty_last_n": -1})
+    assert validate_extended("openchat", {"penalty_last_n": 0}) == []
 
 
 class TestStrataCatalogue:
-    """The strata wires: both OpenAI wires, one server."""
+    """The strata wire of the Responses API."""
 
-    @pytest.mark.parametrize("wire", ["openchat/strata", "openresponses/strata"])
-    def test_the_wires_allow_body_passthrough(self, wire) -> None:
-        assert catalogue_for(wire).body_passthrough is True, wire
+    WIRE = "openresponses/strata"
 
-    @pytest.mark.parametrize("wire", ["openchat/strata", "openresponses/strata"])
-    def test_top_k_is_bounded_one_to_sixty_four(self, wire) -> None:
-        assert validate_extended(wire, {"top_k": 65}), wire
-        assert validate_extended(wire, {"top_k": 0}), wire
-        assert validate_extended(wire, {"top_k": 64}) == [], wire
+    def test_the_wire_allows_body_passthrough(self) -> None:
+        assert catalogue_for(self.WIRE).body_passthrough is True
 
-    @pytest.mark.parametrize("wire", ["openchat/strata", "openresponses/strata"])
-    def test_penalty_last_n_has_a_floor(self, wire) -> None:
-        assert validate_extended(wire, {"penalty_last_n": -1}), wire
-        assert validate_extended(wire, {"penalty_last_n": 0}) == [], wire
+    def test_top_k_is_bounded_one_to_sixty_four(self) -> None:
+        assert validate_extended(self.WIRE, {"top_k": 65})
+        assert validate_extended(self.WIRE, {"top_k": 0})
+        assert validate_extended(self.WIRE, {"top_k": 64}) == []
 
-    @pytest.mark.parametrize("wire", ["openchat/strata", "openresponses/strata"])
-    def test_min_p_is_bounded_zero_to_one(self, wire) -> None:
-        assert validate_extended(wire, {"min_p": 1.5}), wire
-        assert validate_extended(wire, {"min_p": 0.5}) == [], wire
+    def test_penalty_last_n_has_a_floor(self) -> None:
+        assert validate_extended(self.WIRE, {"penalty_last_n": -1})
+        assert validate_extended(self.WIRE, {"penalty_last_n": 0}) == []
 
-    @pytest.mark.parametrize("wire", ["openchat/strata", "openresponses/strata"])
-    def test_reasoning_effort_is_an_open_enum(self, wire) -> None:
+    def test_min_p_is_bounded_zero_to_one(self) -> None:
+        assert validate_extended(self.WIRE, {"min_p": 1.5})
+        assert validate_extended(self.WIRE, {"min_p": 0.5}) == []
+
+    def test_reasoning_effort_is_an_open_enum(self) -> None:
         """The levels the model was trained with are suggestions; any value passes."""
-        assert validate_extended(wire, {"reasoning_effort": "ultra"}) == [], wire
+        assert validate_extended(self.WIRE, {"reasoning_effort": "ultra"}) == []
 
 
 def test_closed_object_inner_key():
@@ -316,29 +276,29 @@ def test_closed_object_inner_key():
 
 def test_open_object_takes_any_inner_key():
     assert (
-        validate_extended("openchat/vllm", {"chat_template_kwargs": {"enable_thinking": False, "foo": 1}})
+        validate_extended("openchat", {"chat_template_kwargs": {"enable_thinking": False, "foo": 1}})
         == []
     )
 
 
 def test_the_template_effort_is_a_named_field():
-    assert validate_extended("openchat/vllm", {"chat_template_kwargs": {"reasoning_effort": "xhigh"}}) == []
-    problems = validate_extended("openchat/vllm", {"chat_template_kwargs": {"reasoning_effort": 3}})
+    assert validate_extended("openchat", {"chat_template_kwargs": {"reasoning_effort": "xhigh"}}) == []
+    problems = validate_extended("openchat", {"chat_template_kwargs": {"reasoning_effort": 3}})
     assert [p.path for p in problems] == ["chat_template_kwargs.reasoning_effort"]
 
 
 def test_body():
-    assert validate_extended("openchat/vllm", {"body": {"return_progress": True}}) == []
-    problems = validate_extended("openchat/vllm", {"body": {"model": "x"}})
+    assert validate_extended("openchat", {"body": {"return_progress": True}}) == []
+    problems = validate_extended("openchat", {"body": {"model": "x"}})
     assert [p.path for p in problems] == ["body.model"]
     problems = validate_extended("openresponses/vllm", {"body": {"previous_response_id": "r"}})
     assert [p.path for p in problems] == ["body.previous_response_id"]
-    problems = validate_extended("openchat/vllm", {"body": {"top_k": 5}, "top_k": 5})
+    problems = validate_extended("openchat", {"body": {"top_k": 5}, "top_k": 5})
     assert any(p.path == "body.top_k" for p in problems)
     # body on a wire without body passthrough is an unknown key
-    problems = validate_extended("openchat/openai", {"body": {}})
+    problems = validate_extended("openresponses/openai", {"body": {}})
     assert [p.path for p in problems] == ["body"]
-    assert "is not a setting for openchat/openai" in problems[0].message
+    assert "is not a setting for openresponses/openai" in problems[0].message
 
 
 def test_openrouter_effort_or_max_tokens():

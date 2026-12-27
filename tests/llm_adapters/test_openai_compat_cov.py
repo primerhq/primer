@@ -349,7 +349,7 @@ class TestSampling:
 
 
 class TestExtendedKwargs:
-    KEYS = catalogue_for("openchat/openai").keys()
+    KEYS = catalogue_for("openchat").keys()
 
     def test_none(self) -> None:
         assert _extract_extended_kwargs(None, keys=self.KEYS) == {}
@@ -378,7 +378,7 @@ class TestExtendedKwargs:
     def test_body_keys_go_to_extra_body(self) -> None:
         out = _extract_extended_kwargs(
             {"reasoning_effort": "high", "chat_template_kwargs": {"x": 1}},
-            keys=catalogue_for("openchat/vllm").keys(),
+            keys=catalogue_for("openchat").keys(),
             body_keys=frozenset({"chat_template_kwargs"}),
         )
         assert out == {

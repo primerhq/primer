@@ -21,19 +21,15 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenChatConfig,
-    OpenChatFlavor,
 )
 from primer.model.yield_ import ToolContext
 
 
-def _vllm(provider_id: str) -> LLMProvider:
+def _openchat(provider_id: str) -> LLMProvider:
     return LLMProvider(
         id=provider_id,
         provider=LLMProviderType.OPENCHAT,
-        config=OpenChatConfig(
-            url=HttpUrl("http://127.0.0.1:8000/v1/"),
-            flavor=OpenChatFlavor.VLLM,
-        ),
+        config=OpenChatConfig(url=HttpUrl("http://127.0.0.1:8000/v1/")),
         limits=Limits(max_concurrency=4),
     )
 
@@ -54,14 +50,14 @@ async def _seed_provider(client, provider_id: str, provider: LLMProvider) -> Non
 
 class TestRestModelSettings:
     @pytest.mark.asyncio
-    async def test_a_vllm_provider_returns_its_wire_catalogue(self, client) -> None:
-        await _seed_provider(client, "ms-vllm", _vllm("ms-vllm"))
-        r = await client.get("/v1/llm_providers/ms-vllm/model_settings")
+    async def test_an_openchat_provider_returns_its_wire_catalogue(self, client) -> None:
+        await _seed_provider(client, "ms-chat", _openchat("ms-chat"))
+        r = await client.get("/v1/llm_providers/ms-chat/model_settings")
         assert r.status_code == 200, r.text
         body = r.json()
         assert body["provider_type"] == "openchat"
-        assert body["flavor"] == "vllm"
-        assert body["wire"] == "openchat/vllm"
+        assert body["flavor"] is None
+        assert body["wire"] == "openchat"
         assert body["body_passthrough"] is True
         top_k = next(s for s in body["settings"] if s["key"] == "top_k")
         assert top_k["type"] == "integer"
@@ -97,7 +93,7 @@ class TestRestModelSettings:
 class TestRouteTool:
     @pytest.mark.asyncio
     async def test_the_tool_is_listed_and_returns_the_same_object(self, app, client) -> None:
-        await _seed_provider(client, "ms-tool", _vllm("ms-tool"))
+        await _seed_provider(client, "ms-tool", _openchat("ms-tool"))
         rest = (await client.get("/v1/llm_providers/ms-tool/model_settings")).json()
 
         snapshot = route_tools.build_generated_route_toolsets(app)

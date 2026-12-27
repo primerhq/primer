@@ -162,8 +162,7 @@ def _s(
     )
 
 
-# The effort scale on the OpenAI wires; the per-wire rows that pin a smaller
-# set (vLLM, ollama) say so in the spec, the ones that do not keep this one.
+# The effort scale on the OpenAI wires; a wire that pins a smaller set says so.
 _EFFORT_OPENAI = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
@@ -248,92 +247,9 @@ def _openresponses_set() -> tuple[Setting, ...]:
 
 
 _CATALOGUES: dict[str, Catalogue] = {
-    "openchat/openai": Catalogue(
-        wire="openchat/openai",
-        settings=(
-            _s(
-                "reasoning_effort",
-                "enum",
-                "Reasoning effort on the OpenAI scale; any value the model takes passes.",
-                values=_EFFORT_OPENAI,
-                open_=True,
-                set_by_reasoning=True,
-            ),
-            _s("verbosity", "enum", "Verbosity of the model's text output.", values=("low", "medium", "high")),
-            _s("service_tier", "string", "Service tier the request may run on."),
-            _s("prompt_cache_key", "string", "Key that groups requests that share a prompt cache."),
-            _s("prompt_cache_retention", "string", "How long a prompt cache entry is kept."),
-            _s("safety_identifier", "string", "Identifier of the user the request is for."),
-            *_shared_chat_completions(),
-        ),
-        body_passthrough=False,
-        custom_reasoning_key="reasoning_effort",
-    ),
-    "openchat/vllm": Catalogue(
-        wire="openchat/vllm",
-        settings=(
-            _s(
-                "reasoning_effort",
-                "enum",
-                "Reasoning effort for gpt-oss style templates; any value the model takes passes.",
-                values=("low", "medium", "high"),
-                open_=True,
-                set_by_reasoning=True,
-            ),
-            _chat_template_kwargs(),
-            _s("thinking_token_budget", "integer", "Maximum reasoning tokens the model may use."),
-            _s("include_reasoning", "boolean", "Include the reasoning in the reply."),
-            _s("top_k", "integer", "Sample from the top k tokens."),
-            _s("min_p", "number", "Drop tokens below this fraction of the top token's probability.", lo=0.0, hi=1.0),
-            _s("repetition_penalty", "number", "Penalty for repeating existing tokens."),
-            _s("min_tokens", "integer", "Minimum tokens to generate before stopping."),
-            _s("priority", "integer", "Scheduling priority of the request."),
-            *_shared_chat_completions(),
-        ),
-        body_passthrough=True,
-        custom_reasoning_key="reasoning_effort",
-    ),
-    "openchat/lmstudio": Catalogue(
-        wire="openchat/lmstudio",
-        settings=(
-            _s(
-                "reasoning_effort",
-                "enum",
-                "Reasoning effort (LM Studio 0.4.8+); any value the server takes passes.",
-                values=_EFFORT_OPENAI,
-                open_=True,
-                set_by_reasoning=True,
-            ),
-            _chat_template_kwargs(),
-            _s("reasoning_tokens", "integer", "Maximum reasoning tokens."),
-            _s("ttl", "number", "Seconds before an idle model is unloaded."),
-            _s("draft_model", "string", "Model used for speculative decoding."),
-            _s("top_k", "integer", "Sample from the top k tokens."),
-            _s("min_p", "number", "Drop tokens below this fraction of the top token's probability."),
-            _s("repeat_penalty", "number", "Penalty for repeating existing tokens."),
-            *_shared_chat_completions(),
-        ),
-        body_passthrough=True,
-        custom_reasoning_key="reasoning_effort",
-    ),
-    "openchat/ollama": Catalogue(
-        wire="openchat/ollama",
-        settings=(
-            _s(
-                "reasoning_effort",
-                "enum",
-                "Reasoning effort for gpt-oss style templates; any value the model takes passes.",
-                values=("none", "low", "medium", "high"),
-                open_=True,
-                set_by_reasoning=True,
-            ),
-            *_shared_chat_completions(),
-        ),
-        body_passthrough=True,
-        custom_reasoning_key="reasoning_effort",
-    ),
-    "openchat/other": Catalogue(
-        wire="openchat/other",
+    # One wire for every Chat Completions server: each server ignores or refuses the keys it does not know.
+    "openchat": Catalogue(
+        wire="openchat",
         settings=(
             _s(
                 "reasoning_effort",
@@ -344,29 +260,24 @@ _CATALOGUES: dict[str, Catalogue] = {
                 set_by_reasoning=True,
             ),
             _chat_template_kwargs(),
-            *_shared_chat_completions(),
-        ),
-        body_passthrough=True,
-        custom_reasoning_key="reasoning_effort",
-    ),
-    "openchat/strata": Catalogue(
-        wire="openchat/strata",
-        settings=(
-            _s(
-                "reasoning_effort",
-                "enum",
-                "Reasoning effort on Strata's scale (none, low, medium, high); "
-                "none turns thinking off and any value the model takes passes.",
-                values=("none", "low", "medium", "high"),
-                open_=True,
-                set_by_reasoning=True,
-            ),
-            _s("reasoning_budget_tokens", "integer", "Maximum reasoning tokens the model may use.", lo=0),
-            _s("top_k", "integer", "Sample from the top k tokens (at most 64).", lo=1, hi=64),
-            _s("min_p", "number", "Drop tokens below this fraction of the top token's probability.", lo=0.0, hi=1.0),
-            _s("repetition_penalty", "number", "Penalty for repeating existing tokens."),
+            _s("verbosity", "enum", "Verbosity of the model's text output.", values=("low", "medium", "high")),
+            _s("service_tier", "string", "Service tier the request may run on."),
+            _s("prompt_cache_key", "string", "Key that groups requests that share a prompt cache."),
+            _s("prompt_cache_retention", "string", "How long a prompt cache entry is kept."),
+            _s("safety_identifier", "string", "Identifier of the user the request is for."),
+            _s("thinking_token_budget", "integer", "Maximum reasoning tokens (vLLM)."),
+            _s("reasoning_tokens", "integer", "Maximum reasoning tokens (LM Studio)."),
+            _s("reasoning_budget_tokens", "integer", "Maximum reasoning tokens (Strata).", lo=0),
+            _s("include_reasoning", "boolean", "Include the reasoning in the reply."),
+            _s("top_k", "integer", "Sample from the top k tokens."),
+            _s("min_p", "number", "Drop tokens below this fraction of the top token's probability."),
+            _s("repetition_penalty", "number", "Penalty for repeating existing tokens (vLLM, Strata)."),
+            _s("repeat_penalty", "number", "Penalty for repeating existing tokens (LM Studio)."),
             _s("penalty_last_n", "integer", "How far back the repetition penalty looks.", lo=0),
-            _chat_template_kwargs(),
+            _s("min_tokens", "integer", "Minimum tokens to generate before stopping."),
+            _s("priority", "integer", "Scheduling priority of the request."),
+            _s("ttl", "number", "Seconds before an idle model is unloaded."),
+            _s("draft_model", "string", "Model used for speculative decoding."),
             _s("return_progress", "boolean", "Stream progress events for the request."),
             *_shared_chat_completions(),
         ),
@@ -766,7 +677,7 @@ def validate_extended(wire: str, extended: Mapping[str, Any]) -> list[SettingPro
     return problems
 
 
-# One WARNING per process per (provider_id, key), so a flavor change that
+# One WARNING per process per (provider_id, key), so a wire change that
 # drops a key does not spam every call.
 _warned_dropped: set[tuple[str, str]] = set()
 

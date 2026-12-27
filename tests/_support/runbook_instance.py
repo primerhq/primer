@@ -414,7 +414,7 @@ async def running_instance(
                     "backend": {"kind": "local"},
                 })
                 await instance.create("llm_providers", {
-                    "id": PROVIDER, "provider": "openchat", "config": {"url": llm[1], "flavor": "lmstudio"},
+                    "id": PROVIDER, "provider": "openchat", "config": {"url": llm[1]},
                     "limits": {"max_concurrency": 2},
                 })
                 yield instance

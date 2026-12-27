@@ -207,7 +207,7 @@ async def test_a_second_resume_leaves_a_running_session(
         "id": provider_id,
         "provider": "openchat",
         "models": [{"name": scenario, "context_length": 32_768}],
-        "config": {"url": mock_url, "flavor": "lmstudio"},
+        "config": {"url": mock_url},
         "limits": {"max_concurrency": 1},
     })
     assert r.status_code == 201, r.text

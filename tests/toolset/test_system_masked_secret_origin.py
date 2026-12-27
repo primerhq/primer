@@ -22,7 +22,7 @@ AWAY = "https://attacker.example/v1"
 def _llm(url: str = HOME, row_id: str = "llm-o") -> dict:
     return {
         "id": row_id, "provider": "openchat", "models": [{"name": "m", "context_length": 8192}],
-        "config": {"url": url, "api_key": KEY, "flavor": "other"}, "limits": {"max_concurrency": 1},
+        "config": {"url": url, "api_key": KEY}, "limits": {"max_concurrency": 1},
     }
 
 

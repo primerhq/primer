@@ -207,7 +207,7 @@ async def test_primer_conducts_through_runbook_sessions(
                     ("workspace_templates", {"id": template_id, "description": "Conductor isolated template",
                                              "provider_id": "cd-local", "backend": {"kind": "local"}}),
                     ("llm_providers", {"id": provider_id, "provider": "openchat",
-                                       "config": {"url": mock_url, "flavor": "lmstudio"},
+                                       "config": {"url": mock_url},
                                        "limits": {"max_concurrency": 4}}),
                     # 64000 keeps soft compaction (0.8) out of these small transcripts.
                     ("model_profiles", {"id": op_profile, "description": "conductor scripted profile",

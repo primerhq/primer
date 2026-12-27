@@ -21,24 +21,24 @@ async def test_the_model_settings_of_a_profile_reach_the_wire(authed_client, moc
     pid = f"msj-{suffix}"
     hi, bad, cust = f"msj-hi-{suffix}", f"msj-bad-{suffix}", f"msj-cust-{suffix}"
 
-    # openchat, flavor vllm, at the mock, with no declared models: the profiles below carry the settings.
+    # openchat at the mock, with no declared models: the profiles below carry the settings.
     r = await seed_llm_provider(
         authed_client,
         {
             "id": pid, "provider": "openchat",
             "models": [],
-            "config": {"url": base_url, "flavor": "vllm"},
+            "config": {"url": base_url},
             "limits": {"max_concurrency": 4},
         },
     )
     assert r.status_code in (200, 201), r.text
 
-    # The wire is openchat/vllm and its settings include top_k.
+    # The wire is openchat and its settings include top_k.
     r = await authed_client.get(f"/v1/llm_providers/{pid}/model_settings")
     assert r.status_code == 200, r.text
     cat = r.json()
-    assert cat["provider_type"] == "openchat" and cat["flavor"] == "vllm"
-    assert cat["wire"] == "openchat/vllm"
+    assert cat["provider_type"] == "openchat" and cat["flavor"] is None
+    assert cat["wire"] == "openchat"
     assert "top_k" in {s["key"] for s in cat["settings"]}
 
     # Settings the wire accepts: the level plus its own keys.
@@ -55,7 +55,7 @@ async def test_the_model_settings_of_a_profile_reach_the_wire(authed_client, moc
     ext = r.json()["extensions"]
     assert ext["error"] == "invalid_model_setting"
     assert ext["field"] == "config.extended.topk"
-    assert ext["message"].startswith("extended.topk is not a setting for openchat/vllm; accepted: ")
+    assert ext["message"].startswith("extended.topk is not a setting for openchat; accepted: ")
 
     # A custom reasoning value: written verbatim to the wire's custom target, no mapping.
     await seed_profile(authed_client, pid, cust, config={"reasoning": {"custom": "medium"}})
@@ -82,8 +82,9 @@ async def test_the_model_settings_of_a_profile_reach_the_wire(authed_client, moc
 
     hi_body = await _turn(hi, f"msj-a-hi-{suffix}")
     assert hi_body.get("top_k") == 20, hi_body
-    # The level sets only its own leaf (enable_thinking) and the sibling key stays.
-    assert hi_body.get("chat_template_kwargs") == {"enable_thinking": True, "foo": 1}, hi_body
+    # The level goes in reasoning_effort and the profile's own keys travel beside it.
+    assert hi_body.get("reasoning_effort") == "high", hi_body
+    assert hi_body.get("chat_template_kwargs") == {"foo": 1}, hi_body
 
     cust_body = await _turn(cust, f"msj-a-cust-{suffix}")
     # The custom value is verbatim on the wire's custom target; the level set no template switch.

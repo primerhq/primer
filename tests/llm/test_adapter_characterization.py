@@ -54,7 +54,6 @@ from primer.model.provider import (
     LLMProviderType,
     OllamaConfig,
     OpenChatConfig,
-    OpenChatFlavor,
     OpenResponsesConfig,
     OpenRouterConfig,
 )
@@ -239,7 +238,7 @@ def _route(monkeypatch, kind: str, replies: list[tuple[int, bytes, dict]]) -> _W
 def _provider(kind: str, **limits) -> LLMProvider:
     config = {
         "openchat": (LLMProviderType.OPENCHAT, OpenChatConfig(
-            url=HttpUrl("http://lm.test/v1/"), api_key=SecretStr("sk-test"), flavor=OpenChatFlavor.LMSTUDIO)),
+            url=HttpUrl("http://lm.test/v1/"), api_key=SecretStr("sk-test"))),
         "openrouter": (LLMProviderType.OPENROUTER, OpenRouterConfig(api_key=SecretStr("sk-or-test"))),
         "openresponses": (LLMProviderType.OPENRESPONSES, OpenResponsesConfig(
             url=HttpUrl("http://resp.test/v1/"), api_key=SecretStr("sk-test"))),

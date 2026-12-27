@@ -128,7 +128,7 @@ async def test_one_turn_in_the_workspace_stamps_its_last_use(client: httpx.Async
     profile = profile_id_for(provider_id, model)
     registry.register(model, [Rule(emit_text="ok")])
     r = await client.post("/v1/llm_providers", json={
-        "id": provider_id, "provider": "openchat", "config": {"url": mock_url, "flavor": "lmstudio"}, "limits": {"max_concurrency": 4},
+        "id": provider_id, "provider": "openchat", "config": {"url": mock_url}, "limits": {"max_concurrency": 4},
     })
     assert r.status_code in (200, 201), r.text
     r = await client.post("/v1/model_profiles", json={

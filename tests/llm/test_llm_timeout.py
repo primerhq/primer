@@ -25,7 +25,6 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenChatConfig,
-    OpenChatFlavor,
 )
 
 
@@ -339,7 +338,6 @@ def _make_openchat_provider(*, timeout_seconds: float | None = 0.05) -> LLMProvi
         provider=LLMProviderType.OPENCHAT,
         config=OpenChatConfig(
             url=HttpUrl("http://localhost:11434"),
-            flavor=OpenChatFlavor.OTHER,
             api_key=SecretStr("no-key"),
         ),
         limits=Limits(max_concurrency=1, request_timeout_seconds=timeout_seconds),

@@ -33,7 +33,7 @@ def _llm_body(i: int, pw: str) -> dict:
         "id": f"llm-{i}",
         "provider": "openchat",
         "models": [{"name": "m", "context_length": 8192}],
-        "config": {"url": f"http://svc:{pw}@px.lan/v1", "api_key": f"sk-{pw}-1234", "flavor": "other"},
+        "config": {"url": f"http://svc:{pw}@px.lan/v1", "api_key": f"sk-{pw}-1234"},
         "limits": {"max_concurrency": 1},
     }
 

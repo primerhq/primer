@@ -320,7 +320,7 @@ async def seed(api: Api) -> dict[str, Any]:
             {"name": MODEL_APPROVAL, "context_length": 8192},
             {"name": MODEL_APPROVAL_TIMEOUT, "context_length": 8192},
         ],
-        "config": {"url": MOCK_LLM_URL, "flavor": "lmstudio"},
+        "config": {"url": MOCK_LLM_URL},
         "limits": {"max_concurrency": 4},
     })
     summary["llm_provider"] = provider_id

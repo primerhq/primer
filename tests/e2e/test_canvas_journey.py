@@ -66,7 +66,7 @@ async def _agent(client: httpx.AsyncClient, mock_llm, suffix: str, rules: list[R
     profile = profile_id_for(provider_id, model)
     registry.register(model, rules)
     r = await client.post("/v1/llm_providers", json={
-        "id": provider_id, "provider": "openchat", "config": {"url": mock_url, "flavor": "lmstudio"}, "limits": {"max_concurrency": 4},
+        "id": provider_id, "provider": "openchat", "config": {"url": mock_url}, "limits": {"max_concurrency": 4},
     })
     assert r.status_code in (200, 201), r.text
     r = await client.post("/v1/model_profiles", json={

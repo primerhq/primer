@@ -34,7 +34,6 @@ from primer.model.provider import (
     LLMProviderType,
     OllamaConfig,
     OpenChatConfig,
-    OpenChatFlavor,
     OpenResponsesConfig,
     OpenResponsesFlavor,
     OpenRouterConfig,
@@ -62,10 +61,9 @@ def _provider(kind: LLMProviderType, config) -> LLMProvider:
     )
 
 
-def _openchat(flavor: OpenChatFlavor = OpenChatFlavor.OPENAI) -> LLMProvider:
+def _openchat() -> LLMProvider:
     return _provider(LLMProviderType.OPENCHAT, OpenChatConfig(
-        url=HttpUrl("http://localhost:8000/v1/"), flavor=flavor,
-        api_key=SecretStr("sk-test"),
+        url=HttpUrl("http://localhost:8000/v1/"), api_key=SecretStr("sk-test"),
     ))
 
 
@@ -95,28 +93,9 @@ def _openrouter() -> LLMProvider:
 class TestEachAdapterTranslatesForItsOwnWire:
     """``LLM.profile_extended`` is each adapter's own mapping from _reasoning."""
 
-    def test_openchat_openai_takes_reasoning_effort(self) -> None:
-        llm = OpenChatLLM(_openchat(OpenChatFlavor.OPENAI))
-        assert llm.profile_extended(_cfg(ReasoningLevel.LOW)) == {"reasoning_effort": "low"}
-
-    @pytest.mark.parametrize("flavor", [
-        OpenChatFlavor.VLLM, OpenChatFlavor.LMSTUDIO, OpenChatFlavor.OTHER,
-    ])
-    def test_openchat_self_hosted_flavors_take_the_template_switch(self, flavor) -> None:
-        llm = OpenChatLLM(_openchat(flavor))
-        assert llm.profile_extended(_cfg(ReasoningLevel.OFF)) == {
-            "chat_template_kwargs": {"enable_thinking": False},
-        }
-
-    @pytest.mark.parametrize("level, effort", [
-        (ReasoningLevel.OFF, "none"), (ReasoningLevel.MINIMAL, "minimal"), (ReasoningLevel.LOW, "low"),
-        (ReasoningLevel.MEDIUM, "medium"), (ReasoningLevel.HIGH, "high"),
-    ])
-    def test_openchat_ollama_takes_reasoning_effort(self, level, effort) -> None:
-        """Ollama's /v1 reads ``reasoning_effort`` ("none" turns thinking off) and ignores
-        ``chat_template_kwargs``, so the template switch left thinking on for a profile set to off."""
-        llm = OpenChatLLM(_openchat(OpenChatFlavor.OLLAMA))
-        assert llm.profile_extended(_cfg(level, seed=3), model="qwen3:8b") == {"seed": 3, "reasoning_effort": effort}
+    def test_openchat_takes_reasoning_effort(self) -> None:
+        llm = OpenChatLLM(_openchat())
+        assert llm.profile_extended(_cfg(ReasoningLevel.OFF, seed=3), model="qwen3:8b") == {"seed": 3, "reasoning_effort": "none"}
 
     def test_openresponses_openai_takes_reasoning_effort(self) -> None:
         llm = OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OPENAI))
@@ -145,10 +124,10 @@ class TestEachAdapterTranslatesForItsOwnWire:
         ("gpt-6.1-sol", ReasoningLevel.MINIMAL, {"reasoning_effort": "low"}),
         ("gpt-6.1-sol", ReasoningLevel.HIGH, {"reasoning_effort": "high"}),
         # Not in the table: the generic value; the stream-open guard covers a refusal.
-        ("my-deployment", ReasoningLevel.OFF, {"reasoning_effort": "minimal"}),
+        ("my-deployment", ReasoningLevel.OFF, {"reasoning_effort": "none"}),
     ])
-    def test_openchat_openai_effort_is_the_models(self, model, level, expected) -> None:
-        llm = OpenChatLLM(_openchat(OpenChatFlavor.OPENAI))
+    def test_openchat_effort_is_the_models(self, model, level, expected) -> None:
+        llm = OpenChatLLM(_openchat())
         assert llm.profile_extended(_cfg(level), model=model) == expected
 
     @pytest.mark.parametrize("model, level, expected", [
@@ -164,7 +143,7 @@ class TestEachAdapterTranslatesForItsOwnWire:
     def test_a_model_that_does_not_reason_drops_a_passthrough_effort_too(self, caplog) -> None:
         """The typed level wins, and the model takes no effort at all."""
         caplog.set_level(logging.DEBUG, logger="primer.llm._reasoning")
-        llm = OpenChatLLM(_openchat(OpenChatFlavor.OPENAI))
+        llm = OpenChatLLM(_openchat())
         cfg = _cfg(ReasoningLevel.LOW, reasoning_effort="high", seed=1)
         assert llm.profile_extended(cfg, model="gpt-4o") == {"seed": 1}
         assert any("does not reason" in r.getMessage() for r in caplog.records)
@@ -317,11 +296,9 @@ class TestEachAdapterTranslatesForItsOwnWire:
     def test_the_retry_wrapper_translates_for_the_adapter_it_wraps(self) -> None:
         """The registry wraps every adapter in RetryingLLM; the ABC default on
         the wrapper must not shadow the inner adapter's own mapping."""
-        provider = _openchat(OpenChatFlavor.VLLM)
+        provider = _openchat()
         llm = RetryingLLM(OpenChatLLM(provider), provider)
-        assert llm.profile_extended(_cfg(ReasoningLevel.HIGH)) == {
-            "chat_template_kwargs": {"enable_thinking": True},
-        }
+        assert llm.profile_extended(_cfg(ReasoningLevel.HIGH)) == {"reasoning_effort": "high"}
 
     def test_the_passthrough_rides_along_with_the_level(self) -> None:
         llm = AnthropicLLM(_anthropic())
@@ -417,16 +394,16 @@ class TestTheKnobsReachTheWire:
     not one of its parameters must travel in ``extra_body``; these read the
     request body the adapter actually sends."""
 
-    async def test_openchat_openai_sends_reasoning_effort(self, monkeypatch) -> None:
+    async def test_openchat_sends_reasoning_effort(self, monkeypatch) -> None:
         wire = _wire_for("openchat", monkeypatch)
-        await _call_under(OpenChatLLM(_openchat(OpenChatFlavor.OPENAI)), _cfg(ReasoningLevel.LOW, seed=7))
+        await _call_under(OpenChatLLM(_openchat()), _cfg(ReasoningLevel.LOW, seed=7))
         body = _body(wire)
         assert body["reasoning_effort"] == "low"
         assert body["seed"] == 7
 
     async def test_openchat_sends_no_effort_to_a_model_that_does_not_reason(self, monkeypatch) -> None:
         wire = _wire_for("openchat", monkeypatch)
-        await _call_under(OpenChatLLM(_openchat(OpenChatFlavor.OPENAI)), _cfg(ReasoningLevel.LOW), model="gpt-4o")
+        await _call_under(OpenChatLLM(_openchat()), _cfg(ReasoningLevel.LOW), model="gpt-4o")
         assert "reasoning_effort" not in _body(wire)
 
     async def test_openchat_retries_once_without_an_effort_the_model_refuses(self, monkeypatch) -> None:
@@ -451,10 +428,10 @@ class TestTheKnobsReachTheWire:
             "primer.llm.openchat.AsyncOpenAI",
             lambda **kw: real(**kw, http_client=http.AsyncClient(transport=http.MockTransport(_handle))),
         )
-        await _call_under(OpenChatLLM(_openchat(OpenChatFlavor.OPENAI)), _cfg(ReasoningLevel.LOW), model="my-deployment")
+        await _call_under(OpenChatLLM(_openchat()), _cfg(ReasoningLevel.LOW), model="my-deployment")
         assert [("reasoning_effort" in b) for b in bodies] == [True, False]
 
-    async def test_openchat_vllm_422_on_the_template_switch_retries_without_it(self, monkeypatch) -> None:
+    async def test_openchat_422_on_the_profiles_template_switch_retries_without_it(self, monkeypatch) -> None:
         """vLLM validates the request body and answers 422 for a field it
         refuses; the classifier maps it to BadRequestError, so the guard
         makes the call once more without the profile's settings."""
@@ -476,17 +453,11 @@ class TestTheKnobsReachTheWire:
             "primer.llm.openchat.AsyncOpenAI",
             lambda **kw: real(**kw, http_client=http.AsyncClient(transport=http.MockTransport(_handle))),
         )
-        await _call_under(OpenChatLLM(_openchat(OpenChatFlavor.VLLM)), _cfg(ReasoningLevel.OFF), model="qwen3")
+        cfg = _cfg(None, chat_template_kwargs={"enable_thinking": False})
+        await _call_under(OpenChatLLM(_openchat()), cfg, model="qwen3")
         assert [("chat_template_kwargs" in b) for b in bodies] == [True, False]
 
-    async def test_openchat_ollama_off_sends_reasoning_effort_none(self, monkeypatch) -> None:
-        wire = _wire_for("openchat", monkeypatch)
-        await _call_under(OpenChatLLM(_openchat(OpenChatFlavor.OLLAMA)), _cfg(ReasoningLevel.OFF), model="qwen3:8b")
-        body = _body(wire)
-        assert body["reasoning_effort"] == "none"
-        assert "chat_template_kwargs" not in body
-
-    async def test_openchat_ollama_model_without_thinking_retries_without_the_effort(self, monkeypatch) -> None:
+    async def test_openchat_model_without_thinking_retries_without_the_effort(self, monkeypatch) -> None:
         """Ollama refuses a thinking setting for a model without the capability ("does not support thinking"): the guard
         makes the call once more without the profile's settings, as it does for the native ``think`` flag."""
         http = _sdk_http_module()
@@ -506,50 +477,29 @@ class TestTheKnobsReachTheWire:
             "primer.llm.openchat.AsyncOpenAI",
             lambda **kw: real(**kw, http_client=http.AsyncClient(transport=http.MockTransport(_handle))),
         )
-        await _call_under(OpenChatLLM(_openchat(OpenChatFlavor.OLLAMA)), _cfg(ReasoningLevel.HIGH), model="llama3.1:8b")
+        await _call_under(OpenChatLLM(_openchat()), _cfg(ReasoningLevel.HIGH), model="llama3.1:8b")
         assert [("reasoning_effort" in b) for b in bodies] == [True, False]
 
-    async def test_openchat_vllm_sends_the_template_switch_in_the_body(self, monkeypatch) -> None:
+    @pytest.mark.parametrize("level, effort", [(ReasoningLevel.OFF, "none"), (ReasoningLevel.XHIGH, "xhigh")])
+    async def test_openchat_sends_a_family_its_own_level(self, monkeypatch, level, effort) -> None:
         wire = _wire_for("openchat", monkeypatch)
-        await _call_under(OpenChatLLM(_openchat(OpenChatFlavor.VLLM)), _cfg(ReasoningLevel.OFF))
+        await _call_under(OpenChatLLM(_openchat()), _cfg(level), model="Qwen/Qwen4-35B-A3B")
         body = _body(wire)
-        assert body["chat_template_kwargs"] == {"enable_thinking": False}
-        assert "reasoning_effort" not in body
+        assert body["reasoning_effort"] == effort
+        assert "chat_template_kwargs" not in body
 
-    @pytest.mark.parametrize("flavor, level, sent", [
-        (OpenChatFlavor.VLLM, ReasoningLevel.OFF, {"chat_template_kwargs": {"enable_thinking": False}}),
-        (OpenChatFlavor.VLLM, ReasoningLevel.XHIGH,
-         {"chat_template_kwargs": {"enable_thinking": True, "reasoning_effort": "xhigh"}}),
-        (OpenChatFlavor.OPENAI, ReasoningLevel.OFF, {"reasoning_effort": "none"}),
-        (OpenChatFlavor.OPENAI, ReasoningLevel.XHIGH, {"reasoning_effort": "xhigh"}),
-    ])
-    async def test_openchat_sends_a_family_its_own_level(self, monkeypatch, flavor, level, sent) -> None:
-        wire = _wire_for("openchat", monkeypatch)
-        await _call_under(OpenChatLLM(_openchat(flavor)), _cfg(level), model="Qwen/Qwen4-35B-A3B")
-        body = _body(wire)
-        assert {key: body[key] for key in ("reasoning_effort", "chat_template_kwargs") if key in body} == sent
-
-    async def test_openchat_off_drops_the_profiles_own_effort_from_the_body(self, monkeypatch) -> None:
-        wire = _wire_for("openchat", monkeypatch)
-        cfg = _cfg(ReasoningLevel.OFF, reasoning_effort="high", chat_template_kwargs={"reasoning_effort": "low"})
-        await _call_under(OpenChatLLM(_openchat(OpenChatFlavor.VLLM)), cfg, model="Qwen/Qwen4-35B-A3B")
-        body = _body(wire)
-        assert body["chat_template_kwargs"] == {"enable_thinking": False}
-        assert "reasoning_effort" not in body
-
-    @pytest.mark.parametrize("flavor", [OpenChatFlavor.VLLM, OpenChatFlavor.OPENAI])
     @pytest.mark.parametrize("message", [
         "unsupported Qwen4 reasoning_effort 'x'; expected xhigh, high, low, or off",
         "Unexpected reasoning effort x. Supported types are xhigh (default), medium, and low.",
     ])
-    async def test_openchat_retries_without_a_level_a_template_refuses_by_name(self, monkeypatch, flavor, message) -> None:
+    async def test_openchat_retries_without_a_level_a_template_refuses_by_name(self, monkeypatch, message) -> None:
         http = _sdk_http_module()
         bodies: list[dict] = []
 
         def _handle(request):
             body = json.loads(request.content)
             bodies.append(body)
-            if "reasoning_effort" in body or "chat_template_kwargs" in body:
+            if "reasoning_effort" in body:
                 return http.Response(400, json={"error": {"message": message, "type": "BadRequestError", "code": 400}})
             return http.Response(200, content=_SSE, headers={"content-type": "text/event-stream"})
 
@@ -558,8 +508,8 @@ class TestTheKnobsReachTheWire:
             "primer.llm.openchat.AsyncOpenAI",
             lambda **kw: real(**kw, http_client=http.AsyncClient(transport=http.MockTransport(_handle))),
         )
-        await _call_under(OpenChatLLM(_openchat(flavor)), _cfg(ReasoningLevel.HIGH), model="Qwen/Qwen4-35B-A3B")
-        assert [("reasoning_effort" in b or "chat_template_kwargs" in b) for b in bodies] == [True, False]
+        await _call_under(OpenChatLLM(_openchat()), _cfg(ReasoningLevel.HIGH), model="Qwen/Qwen4-35B-A3B")
+        assert [("reasoning_effort" in b) for b in bodies] == [True, False]
 
     async def test_openrouter_sends_its_reasoning_object_in_the_body(self, monkeypatch) -> None:
         wire = _wire_for("openrouter", monkeypatch)
@@ -630,7 +580,7 @@ class TestTheKnobsReachTheWire:
         from primer.model.chat import Tool
 
         tools = [Tool(id="search", description="Search", toolset_id="t", args_schema={"type": "object", "properties": {}})]
-        llm = OpenChatLLM(_openchat(OpenChatFlavor.OPENAI))
+        llm = OpenChatLLM(_openchat())
         try:
             for _ in range(2):
                 knobs = profile_extended(llm, _cfg(ReasoningLevel.HIGH, seed=12345), model="gpt-5.4")
@@ -646,7 +596,7 @@ class TestTheKnobsReachTheWire:
         assert "high" not in text and "12345" not in text, "a setting's value is never logged"
 
     @pytest.mark.parametrize("module, make", [
-        ("openchat", lambda: OpenChatLLM(_openchat(OpenChatFlavor.VLLM))),
+        ("openchat", lambda: OpenChatLLM(_openchat())),
         ("openrouter", lambda: OpenRouterLLM(_openrouter())),
     ])
     async def test_no_config_sends_none_of_it(self, monkeypatch, module, make) -> None:
@@ -1124,34 +1074,26 @@ class TestOpenAIReasoningModelsGetTheRequestOpenAIAccepts:
     """Captured at the HTTP transport, whole. OpenAI's reasoning models refuse ``max_tokens`` on Chat Completions (they take
     ``max_completion_tokens``) and refuse ``temperature`` and ``top_p`` unless the effort is ``none`` on a model that has one
     (gpt-5.1 to 5.x), with or without an effort sent (they reason by default). The fit is decided from whether the model
-    reasons, not from whether it takes an effort, and only on the ``openai`` flavor."""
+    reasons, not from whether it takes an effort; on the Responses wire only for the ``openai`` flavor."""
 
     @pytest.mark.parametrize("model", ["o3", "gpt-5", "o4-mini"])
     @pytest.mark.parametrize("level, effort", [(ReasoningLevel.LOW, {"reasoning_effort": "low"}), (None, {})])
     async def test_chat_a_reasoning_family_takes_max_completion_tokens_and_no_sampling(self, monkeypatch, model, level, effort) -> None:
         cfg = None if level is None else _cfg(level)
-        body = await _whole_body("openchat", OpenChatLLM(_openchat(OpenChatFlavor.OPENAI)), cfg, model, monkeypatch)
+        body = await _whole_body("openchat", OpenChatLLM(_openchat()), cfg, model, monkeypatch)
         assert body == _chat_body(model, max_completion_tokens=4096, **effort)
 
     @pytest.mark.parametrize("level", [ReasoningLevel.LOW, None])
     async def test_chat_a_model_that_does_not_reason_is_unchanged(self, monkeypatch, level) -> None:
         cfg = None if level is None else _cfg(level)
-        body = await _whole_body("openchat", OpenChatLLM(_openchat(OpenChatFlavor.OPENAI)), cfg, "gpt-4o", monkeypatch)
+        body = await _whole_body("openchat", OpenChatLLM(_openchat()), cfg, "gpt-4o", monkeypatch)
         assert body == _chat_body("gpt-4o", max_tokens=4096, **_SAMPLING)
 
-    async def test_chat_an_unknown_model_on_the_openai_flavor_is_unchanged(self, monkeypatch) -> None:
-        """No family: ``max_tokens`` stays, and the sampling knobs stay unless an effort is sent (as before the family rule)."""
-        llm = OpenChatLLM(_openchat(OpenChatFlavor.OPENAI))
-        assert await _whole_body("openchat", llm, None, "my-deployment", monkeypatch) == _chat_body("my-deployment", max_tokens=4096, **_SAMPLING)
-        llm = OpenChatLLM(_openchat(OpenChatFlavor.OPENAI))
-        assert await _whole_body("openchat", llm, _cfg(ReasoningLevel.LOW), "my-deployment", monkeypatch) == _chat_body(
-            "my-deployment", max_tokens=4096, reasoning_effort="low",
-        )
-
-    @pytest.mark.parametrize("flavor", [OpenChatFlavor.VLLM, OpenChatFlavor.OTHER])
-    async def test_chat_an_openai_model_name_on_another_flavor_is_unchanged(self, monkeypatch, flavor) -> None:
-        body = await _whole_body("openchat", OpenChatLLM(_openchat(flavor)), None, "o3", monkeypatch)
-        assert body == _chat_body("o3", max_tokens=4096, **_SAMPLING)
+    @pytest.mark.parametrize("level, effort", [(ReasoningLevel.LOW, {"reasoning_effort": "low"}), (None, {})])
+    async def test_chat_an_unknown_model_is_sent_as_it_is(self, monkeypatch, level, effort) -> None:
+        cfg = None if level is None else _cfg(level)
+        body = await _whole_body("openchat", OpenChatLLM(_openchat()), cfg, "my-deployment", monkeypatch)
+        assert body == _chat_body("my-deployment", max_tokens=4096, **effort, **_SAMPLING)
 
     @pytest.mark.parametrize("model", ["o3", "gpt-5", "o4-mini"])
     @pytest.mark.parametrize("level, reasoning", [(ReasoningLevel.LOW, {"reasoning": {"effort": "low"}}), (None, {})])
@@ -1172,7 +1114,7 @@ class TestOpenAIReasoningModelsGetTheRequestOpenAIAccepts:
     async def test_the_change_is_logged_once(self, monkeypatch, caplog) -> None:
         caplog.set_level(logging.DEBUG, logger="primer.llm.openchat")
         for _ in range(2):
-            await _whole_body("openchat", OpenChatLLM(_openchat(OpenChatFlavor.OPENAI)), None, "o3", monkeypatch)
+            await _whole_body("openchat", OpenChatLLM(_openchat()), None, "o3", monkeypatch)
         hits = [r for r in caplog.records if "max_completion_tokens" in r.getMessage()]
         assert len(hits) == 1
         assert "temperature, top_p dropped" in hits[0].getMessage()
@@ -1183,7 +1125,7 @@ class TestOpenAIReasoningModelsGetTheRequestOpenAIAccepts:
     @pytest.mark.parametrize("level", [ReasoningLevel.LOW, ReasoningLevel.OFF, None])
     async def test_chat_o1_mini_and_preview_take_no_effort_and_the_reasoning_shape(self, monkeypatch, model, level) -> None:
         cfg = None if level is None else _cfg(level)
-        body = await _whole_body("openchat", OpenChatLLM(_openchat(OpenChatFlavor.OPENAI)), cfg, model, monkeypatch)
+        body = await _whole_body("openchat", OpenChatLLM(_openchat()), cfg, model, monkeypatch)
         assert body == _chat_body(model, max_completion_tokens=4096)
 
     @pytest.mark.parametrize("model", ["o1-mini", "o1-preview"])
@@ -1198,7 +1140,7 @@ class TestOpenAIReasoningModelsGetTheRequestOpenAIAccepts:
     # other reasoning family. A profile that wants them sets its reasoning to off, which sends ``none`` and keeps them.
     @pytest.mark.parametrize("model", ["gpt-5.1", "gpt-5.2"])
     async def test_chat_gpt_5_1_with_no_effort_sent_drops_the_sampling_knobs_on_purpose(self, monkeypatch, model) -> None:
-        body = await _whole_body("openchat", OpenChatLLM(_openchat(OpenChatFlavor.OPENAI)), None, model, monkeypatch)
+        body = await _whole_body("openchat", OpenChatLLM(_openchat()), None, model, monkeypatch)
         assert body == _chat_body(model, max_completion_tokens=4096)
 
     @pytest.mark.parametrize("model", ["gpt-5.1", "gpt-5.2"])
@@ -1212,13 +1154,13 @@ class TestOpenAIReasoningModelsGetTheRequestOpenAIAccepts:
     @pytest.mark.parametrize("model", ["gpt-5.1", "gpt-5.2"])
     @pytest.mark.parametrize("cfg", [_cfg(ReasoningLevel.OFF), _cfg(None, reasoning_effort="none")], ids=["level-off", "extended-none"])
     async def test_chat_effort_none_keeps_the_sampling_knobs_where_the_model_has_a_true_none(self, monkeypatch, model, cfg) -> None:
-        body = await _whole_body("openchat", OpenChatLLM(_openchat(OpenChatFlavor.OPENAI)), cfg, model, monkeypatch)
+        body = await _whole_body("openchat", OpenChatLLM(_openchat()), cfg, model, monkeypatch)
         assert body == _chat_body(model, max_completion_tokens=4096, reasoning_effort="none", **_SAMPLING)
 
     @pytest.mark.parametrize("model", ["o3", "o4-mini", "gpt-5", "gpt-5-codex", "gpt-5.1-codex", "gpt-5-pro", "gpt-6-astra"])
     async def test_chat_effort_none_on_a_family_without_none_drops_the_sampling_knobs(self, monkeypatch, model) -> None:
         cfg = _cfg(None, reasoning_effort="none")
-        body = await _whole_body("openchat", OpenChatLLM(_openchat(OpenChatFlavor.OPENAI)), cfg, model, monkeypatch)
+        body = await _whole_body("openchat", OpenChatLLM(_openchat()), cfg, model, monkeypatch)
         assert body == _chat_body(model, max_completion_tokens=4096, reasoning_effort="none")
 
     async def test_responses_effort_none_keeps_the_sampling_knobs_where_the_model_has_a_true_none(self, monkeypatch) -> None:
@@ -1230,13 +1172,6 @@ class TestOpenAIReasoningModelsGetTheRequestOpenAIAccepts:
         cfg = _cfg(None, reasoning_effort="none")
         body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OPENAI)), cfg, model, monkeypatch)
         assert body == _responses_body(model, max_output_tokens=4096, reasoning={"effort": "none"})
-
-    async def test_chat_an_unknown_model_at_effort_none_keeps_the_earlier_rule(self, monkeypatch) -> None:
-        """No family, so no table to say whether it has a true ``none``: the rule from before the family table stands (Chat
-        Completions drops the knobs only for an effort other than ``none``)."""
-        cfg = _cfg(None, reasoning_effort="none")
-        body = await _whole_body("openchat", OpenChatLLM(_openchat(OpenChatFlavor.OPENAI)), cfg, "my-deployment", monkeypatch)
-        assert body == _chat_body("my-deployment", max_tokens=4096, reasoning_effort="none", **_SAMPLING)
 
 
 class TestXHighMaxAndCustomThroughTheAdapters:
@@ -1263,8 +1198,8 @@ class TestXHighMaxAndCustomThroughTheAdapters:
             ModelProfileConfig(reasoning=CustomReasoning(custom="max")), model="claude-haiku-4-5",
         ) == {"output_config": {"effort": "max"}}
 
-    def test_openchat_vllm_custom_is_reasoning_effort_not_the_template_switch(self) -> None:
-        llm = OpenChatLLM(_openchat(OpenChatFlavor.VLLM))
+    def test_openchat_custom_is_reasoning_effort(self) -> None:
+        llm = OpenChatLLM(_openchat())
         assert llm.profile_extended(
             ModelProfileConfig(reasoning=CustomReasoning(custom="high")),
         ) == {"reasoning_effort": "high"}
@@ -1276,7 +1211,7 @@ class TestXHighMaxAndCustomThroughTheAdapters:
         }
 
     def test_deep_merge_keeps_siblings_through_the_adapter(self) -> None:
-        llm = OpenChatLLM(_openchat(OpenChatFlavor.VLLM))
+        llm = OpenChatLLM(_openchat())
         assert llm.profile_extended(
             _cfg(ReasoningLevel.HIGH, chat_template_kwargs={"enable_thinking": False, "foo": 1}),
-        ) == {"chat_template_kwargs": {"enable_thinking": True, "foo": 1}}
+        ) == {"reasoning_effort": "high", "chat_template_kwargs": {"foo": 1}}

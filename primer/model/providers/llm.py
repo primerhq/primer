@@ -78,29 +78,6 @@ class OpenResponsesFlavor(str, Enum):
     OTHER = "other"
 
 
-class OpenChatFlavor(str, Enum):
-    """Which OpenAI-compatible Chat Completions server is on the wire.
-
-    The legacy ``/v1/chat/completions`` surface is the dominant one for
-    non-OpenAI servers (LM Studio, Ollama's OpenAI shim, vLLM,
-    OpenRouter, Together, Fireworks). Distinguishing the flavor lets the
-    adapter apply server-specific defaults -- chiefly whether an
-    ``api_key`` is required at construction time.
-
-    Use :attr:`OTHER` for any OpenAI-compatible Chat Completions
-    endpoint not explicitly modelled.
-    """
-
-    OPENAI = "openai"
-    LMSTUDIO = "lmstudio"
-    OLLAMA = "ollama"
-    VLLM = "vllm"
-    # Strata (Niko1221/Strata), a local inference server; its API key is
-    # optional.
-    STRATA = "strata"
-    OTHER = "other"
-
-
 class OpenResponsesConfig(_HttpApiKeyConfig):
     """Connection settings for the ``openresponses`` LLM provider.
 
@@ -118,22 +95,9 @@ class OpenResponsesConfig(_HttpApiKeyConfig):
 class OpenChatConfig(_HttpApiKeyConfig):
     """Connection settings for the ``openchat`` LLM provider.
 
-    Targets the legacy OpenAI Chat Completions wire format
-    (``/v1/chat/completions``) -- the surface every OpenAI-compatible
-    third party (LM Studio, Ollama-OpenAI shim, vLLM, OpenRouter, …)
-    supports.
+    Targets the OpenAI Chat Completions format (``/v1/chat/completions``). Unknown
+    fields are ignored, so a stored row or a request that still carries ``flavor`` loads.
     """
-
-    flavor: OpenChatFlavor = Field(
-        default=OpenChatFlavor.OTHER,
-        description=(
-            "Identifies which OpenAI-compatible Chat Completions server "
-            "is on the other end so the adapter can apply flavor-specific "
-            "behavior. Defaults to OTHER, which applies no server-specific "
-            "optimisations and does not require an api_key (self-hosted "
-            "OpenAI-compatible servers are commonly unauthenticated)."
-        ),
-    )
 
 
 class GoogleConfig(BaseModel):
@@ -532,8 +496,7 @@ class LLMProvider(Grantable, Identifiable):
         union's first-match-wins behavior pick the wrong subclass.
 
         ``OpenResponsesConfig`` and ``OpenChatConfig`` share the same
-        ``_HttpApiKeyConfig`` shape and overlapping flavor values
-        (``openai``, ``other``), so leaving the union to disambiguate
+        ``_HttpApiKeyConfig`` shape, so leaving the union to disambiguate
         would silently coerce ``openchat`` configs to
         ``OpenResponsesConfig``.
         """

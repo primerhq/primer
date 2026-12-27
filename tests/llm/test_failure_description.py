@@ -34,19 +34,18 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenChatConfig,
-    OpenChatFlavor,
 )
 from tests.llm.test_failure_messages import _anthropic_sdk_error, _openai_sdk_error
 
 API_KEY = "sk-live-1234567890abcdef"
-LABEL = "Model provider 'lm-studio-box' (openchat/lmstudio)"
+LABEL = "Model provider 'lm-studio-box' (openchat)"
 
 
 def _provider(url: str = "http://lmstudio.local:1234/v1") -> LLMProvider:
     return LLMProvider(
         id="lm-studio-box",
         provider=LLMProviderType.OPENCHAT,
-        config=OpenChatConfig(url=HttpUrl(url), api_key=SecretStr(API_KEY), flavor=OpenChatFlavor.LMSTUDIO),
+        config=OpenChatConfig(url=HttpUrl(url), api_key=SecretStr(API_KEY)),
         limits=Limits(max_concurrency=1),
     )
 
@@ -302,7 +301,7 @@ KEYLESS_PLACEHOLDERS = ("EMPTY", "none", "dummy", "ollama", "lm-studio", "no-key
 def _provider_with_key(key: str, url: str = "http://lmstudio.local:1234/v1") -> LLMProvider:
     return LLMProvider(
         id="lm-studio-box", provider=LLMProviderType.OPENCHAT, limits=Limits(max_concurrency=1),
-        config=OpenChatConfig(url=HttpUrl(url), api_key=SecretStr(key), flavor=OpenChatFlavor.LMSTUDIO),
+        config=OpenChatConfig(url=HttpUrl(url), api_key=SecretStr(key)),
     )
 
 

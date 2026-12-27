@@ -26,7 +26,7 @@ from primer.model.chat import (
     ToolResultPart,
 )
 from primer.model.model_profile import ModelProfileConfig
-from primer.model.provider import Limits, LLMProvider, LLMProviderType, OpenChatConfig, OpenChatFlavor
+from primer.model.provider import Limits, LLMProvider, LLMProviderType, OpenChatConfig
 from primer.model_profile import ResolvedModel
 from tests._support.mock_llm import Rule, ScriptRegistry, ToolEmit, build_app, parallel_tool_batch
 
@@ -47,7 +47,7 @@ def _provider() -> LLMProvider:
             context_length=8192, config=ModelProfileConfig(),
         )],
         config=OpenChatConfig(
-            url=HttpUrl("http://mock/v1/"), api_key=SecretStr("sk-test"), flavor=OpenChatFlavor.OTHER,
+            url=HttpUrl("http://mock/v1/"), api_key=SecretStr("sk-test"),
         ),
         limits=Limits(max_concurrency=4),
     )
