@@ -17,13 +17,15 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from primer.access.person import person_from_ref
+from primer.access.person import Person, person_from_ref
+from primer.access.policy import readable_parent_filter
 from primer.access.workspaces import workspace_level
 from primer.events.recorder import actor_of, recorder_for
 from primer.model.access import AccessLevel, LEVEL_RANK
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.principal import PrincipalRef, person_ref
 from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
+from primer.model.workspace import Workspace
 from primer.model.workspace_session import (
     GraphSessionBinding,
     PeerAttribution,
@@ -199,6 +201,34 @@ async def list_workspace_session_summaries(
     )
     items = [session_summary(row, caller_session_id=caller_session_id) for row in page.items]
     return {"workspace_id": workspace_id, "items": items, "total": page.total if page.total is not None else len(items)}
+
+
+async def list_child_session_summaries(
+    storage_provider: Any, *, caller_session_id: str, person: Person, state: SessionState | None, limit: int,
+) -> dict[str, Any]:
+    """The caller's direct children in every workspace ``person`` can read, newest first, as ``{"items", "total"}``;
+    each row also has its ``workspace_id`` and ``child_count``, read once for the page.
+    """
+    sessions = storage_provider.get_storage(WorkspaceSession)
+    predicate = Predicate(left=FieldRef(name="parent_session_id"), op=Op.EQ, right=Value(value=caller_session_id))
+    if state is not None:
+        predicate = Predicate(left=predicate, op=Op.AND, right=session_state_predicate(state))
+    scope = await readable_parent_filter(storage_provider.get_storage(Workspace), Workspace, person, "workspace_id")
+    if scope is not None:
+        predicate = Predicate(left=predicate, op=Op.AND, right=scope)
+    page = await sessions.find(
+        predicate, OffsetPage(offset=0, length=limit), order_by=[OrderBy(field="created_at", direction="desc")],
+    )
+    counts = await sessions.count_by("parent_session_id", [row.id for row in page.items])
+    items = [
+        {
+            **session_summary(row, caller_session_id=caller_session_id),
+            "workspace_id": row.workspace_id,
+            "child_count": counts.get(row.id, 0),
+        }
+        for row in page.items
+    ]
+    return {"items": items, "total": page.total if page.total is not None else len(items)}
 
 
 class PeerSendResult(BaseModel):

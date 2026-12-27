@@ -31,6 +31,13 @@ _ACCESS = (
     "a level below the one the tool needs answers type=forbidden."
 )
 
+#: What ``child`` means on every session tool that takes it.
+_CHILD = " ``child`` true takes a session below yours, at any depth, and needs no ``workspace_id``."
+_NOT_A_CHILD = ToolErrorDoc(type="not-a-child", meaning="child true and the session is not below yours")
+_NOT_A_CHILD_EXAMPLE = ToolExample(
+    args={"session_id": "ses-9", "child": True}, returns="error not-a-child: ses-9 is not below your session",
+)
+
 _TIB = 2**40
 _RUNTIME_TOKEN_NAMES = " and ".join(f"``{name}``" for name in sorted(RUNTIME_TOKEN_ENV_NAMES))
 
@@ -358,6 +365,10 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns="the session, on prof-fast, e.g. {id, status: \"running\"}",
             ),
+            ToolExample(
+                args={"workspace_id": "ws-2", "binding": {"kind": "agent", "agent_id": "writer"}, "child": False},
+                returns="an independent session: no parent",
+            ),
         ),
     ),
     "cancel_workspace_session": ToolDoc(
@@ -366,10 +377,11 @@ DOCS: dict[str, ToolDoc] = {
             "Use when you need to stop a run; a created or paused session ends "
             "immediately, a running one is preempted at the next safe point. Not for "
             "a temporary halt (use ``pause_workspace_session``). Needs full access on "
-            "the workspace." + _ACCESS
+            "the workspace." + _ACCESS + _CHILD
         ),
         returns='the session, now {status: "ended", ended_reason: "cancelled"}.',
         errors=(
+            _NOT_A_CHILD,
             ToolErrorDoc(type="conflict", meaning="the session cannot be cancelled in its current state"),
         ),
         examples=(
@@ -377,6 +389,11 @@ DOCS: dict[str, ToolDoc] = {
                 args={"workspace_id": "ws-1", "session_id": "ses-1"},
                 returns='the session, now {status: "ended", ended_reason: "cancelled"}',
             ),
+            ToolExample(
+                args={"session_id": "ses-2", "child": True},
+                returns='your child, now {status: "ended"}',
+            ),
+            _NOT_A_CHILD_EXAMPLE,
         ),
     ),
     "interrupt_workspace_session": ToolDoc(
@@ -394,10 +411,11 @@ DOCS: dict[str, ToolDoc] = {
             "tool calls that run as jobs takes the Stop, also when paused, and its "
             "jobs are ended. A session may stop "
             "itself; an autonomous session that does waits until something wakes it. "
-            "Needs full access on the workspace." + _ACCESS
+            "Needs full access on the workspace." + _ACCESS + _CHILD
         ),
         returns="the session row, with ``interrupt_requested`` set to whether a Stop was recorded.",
         errors=(
+            _NOT_A_CHILD,
             ToolErrorDoc(type="conflict", meaning="the session has ended or is parked waiting on a gate"),
         ),
         examples=(
@@ -405,6 +423,11 @@ DOCS: dict[str, ToolDoc] = {
                 args={"workspace_id": "ws-1", "session_id": "ses-1"},
                 returns="the session, with {interrupt_requested: true} when a turn was running and the Stop is recorded",
             ),
+            ToolExample(
+                args={"session_id": "ses-2", "child": True},
+                returns="your child, with {interrupt_requested: true}",
+            ),
+            _NOT_A_CHILD_EXAMPLE,
         ),
     ),
     "list_workspace_sessions": ToolDoc(
@@ -439,7 +462,8 @@ DOCS: dict[str, ToolDoc] = {
             "order, so two sessions that ended at the same instant are neither "
             "skipped nor repeated across pages, and ``offset`` pages past the first "
             "200. A session with no end time is outside every window; with no time "
-            "filter the rows keep their created-time order."
+            "filter the rows keep their created-time order. ``child`` true narrows to "
+            "your own child sessions (the direct ones), each row with its ``child_count``."
         ),
         returns=(
             "a page of session rows (the full rows, with ``session_state`` and "
@@ -447,10 +471,19 @@ DOCS: dict[str, ToolDoc] = {
             "given)."
         ),
         errors=(
+            ToolErrorDoc(type="bad-request", meaning="child true with no calling session"),
             ToolErrorDoc(type="validation-error", meaning="bad arguments, including a time that is not ISO 8601"),
         ),
         examples=(
             ToolExample(args={"agent_id": "code-reviewer", "limit": 5}, returns="the matching session rows, newest first"),
+            ToolExample(
+                args={"child": True, "state": "running"},
+                returns="your running child sessions, each with child_count",
+            ),
+            ToolExample(
+                args={"child": True},
+                returns="error bad-request: child: true works only from inside a session",
+            ),
         ),
     ),
     "get_workspace_session": ToolDoc(
@@ -465,11 +498,19 @@ DOCS: dict[str, ToolDoc] = {
             "``parked_event_key``: read them from ``find_sessions`` (the full session "
             "row, any workspace you may read) or, for your own workspace, "
             "``list_my_sessions`` (``state`` and ``parked_on``). Needs read access on "
-            "the workspace." + _ACCESS
+            "the workspace." + _ACCESS + _CHILD
         ),
         returns="``{info, status}``.",
+        errors=(
+            _NOT_A_CHILD,
+        ),
         examples=(
             ToolExample(args={"workspace_id": "ws-1", "session_id": "sess-1"}, returns="{info, status}"),
+            ToolExample(
+                args={"session_id": "ses-3", "child": True},
+                returns="{info, status} of a child of your child ses-2 (info.parent_session_id is ses-2)",
+            ),
+            _NOT_A_CHILD_EXAMPLE,
         ),
     ),
     "read_workspace_session_messages": ToolDoc(
@@ -479,7 +520,7 @@ DOCS: dict[str, ToolDoc] = {
             "reply with ``after_seq``; not for its lifecycle state (use "
             "``get_workspace_session``). Never read the session's message log "
             "with ``read_workspace_file``: raw ``.state`` reads are refused unless the "
-            "caller is an admin. Needs read access on the workspace." + _ACCESS
+            "caller is an admin. Needs read access on the workspace." + _ACCESS + _CHILD
         ),
         returns=(
             "``{items, total, offset, limit}``, each item a record ``{seq, kind, "
@@ -487,11 +528,19 @@ DOCS: dict[str, ToolDoc] = {
             "tool_result, done, error, ...). ``tail`` returns the most recent records "
             "instead of the oldest."
         ),
+        errors=(
+            _NOT_A_CHILD,
+        ),
         examples=(
             ToolExample(
                 args={"workspace_id": "ws-1", "session_id": "sess-1", "after_seq": 4},
                 returns="{items: [records with seq > 4], total, offset, limit}",
             ),
+            ToolExample(
+                args={"session_id": "ses-3", "child": True, "tail": True, "limit": 20},
+                returns="the last 20 records of a session two levels below yours",
+            ),
+            _NOT_A_CHILD_EXAMPLE,
         ),
     ),
     "pause_workspace_session": ToolDoc(
@@ -509,10 +558,11 @@ DOCS: dict[str, ToolDoc] = {
             "ends), its messages from triggers, agents and other sessions held until "
             "it is resumed or a person messages it. ``type=conflict`` when the session "
             "has ended, or when its status changed under the call twice (try again). "
-            "Needs full access on the workspace." + _ACCESS
+            "Needs full access on the workspace." + _ACCESS + _CHILD
         ),
         returns="the session row.",
         errors=(
+            _NOT_A_CHILD,
             ToolErrorDoc(type="conflict", meaning="the session has ended, or its status changed under the call twice"),
         ),
         examples=(
@@ -520,6 +570,11 @@ DOCS: dict[str, ToolDoc] = {
                 args={"workspace_id": "ws-1", "session_id": "sess-1"},
                 returns='the session, {status: "paused"} or {status: "running", pause_requested: true}',
             ),
+            ToolExample(
+                args={"session_id": "ses-2", "child": True},
+                returns='your child, {status: "paused"}',
+            ),
+            _NOT_A_CHILD_EXAMPLE,
         ),
     ),
     "resume_workspace_session": ToolDoc(
@@ -531,10 +586,11 @@ DOCS: dict[str, ToolDoc] = {
             "answer is the session row; a session already running is answered as it "
             "is, with nothing changed. ``type=conflict`` when the session has ended, "
             "or when its status changed under the call twice (try again). Needs full "
-            "access on the workspace." + _ACCESS
+            "access on the workspace." + _ACCESS + _CHILD
         ),
         returns="the session row.",
         errors=(
+            _NOT_A_CHILD,
             ToolErrorDoc(type="conflict", meaning="the session has ended, or its status changed under the call twice"),
         ),
         examples=(
@@ -542,6 +598,11 @@ DOCS: dict[str, ToolDoc] = {
                 args={"workspace_id": "ws-1", "session_id": "sess-1"},
                 returns='the session, now {status: "running"}',
             ),
+            ToolExample(
+                args={"session_id": "ses-2", "child": True},
+                returns='your child, now {status: "running"}',
+            ),
+            _NOT_A_CHILD_EXAMPLE,
         ),
     ),
     "steer_workspace_session": ToolDoc(
@@ -559,10 +620,11 @@ DOCS: dict[str, ToolDoc] = {
             "message from that session: the target sees a user message that starts "
             "with [from session <your session id> (agent <your agent id>)], and "
             "message_session's refusals apply. With no calling session the caller must "
-            "hold full access to the workspace." + _ACCESS
+            "hold full access to the workspace." + _ACCESS + _CHILD
         ),
         returns='the session row plus {delivery: "woken"} or {delivery: "queued"}.',
         errors=(
+            _NOT_A_CHILD,
             ToolErrorDoc(type="conflict", meaning="an ended session cannot take a message, or the operator cancelled it"),
         ),
         examples=(
@@ -574,6 +636,11 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns='the session row plus {delivery: "woken"}',
             ),
+            ToolExample(
+                args={"session_id": "ses-2", "child": True, "instruction": "Stop after the first file."},
+                returns='your child plus {delivery: "queued"}',
+            ),
+            _NOT_A_CHILD_EXAMPLE,
         ),
     ),
     "restart_workspace_session": ToolDoc(
@@ -595,10 +662,11 @@ DOCS: dict[str, ToolDoc] = {
             "restart is a message from that session: input is required, the target "
             "sees the ``message_session`` prefix, and that tool's refusals apply. "
             "With no calling session the caller must hold full access to the "
-            "workspace (type=forbidden)."
+            "workspace (type=forbidden)." + _CHILD
         ),
         returns="the re-armed session.",
         errors=(
+            _NOT_A_CHILD,
             ToolErrorDoc(type="bad-request", meaning="a restart from a session with no input"),
             ToolErrorDoc(type="conflict", meaning="a cancelled session, or one that cannot be re-opened"),
         ),
@@ -611,6 +679,11 @@ DOCS: dict[str, ToolDoc] = {
                 },
                 returns='the re-armed session {status: "running"}',
             ),
+            ToolExample(
+                args={"session_id": "ses-2", "child": True, "input": "Run it again."},
+                returns='your child, re-armed',
+            ),
+            _NOT_A_CHILD_EXAMPLE,
         ),
     ),
     "list_my_sessions": ToolDoc(
@@ -621,7 +694,10 @@ DOCS: dict[str, ToolDoc] = {
             "workspace (use ``list_workspace_sessions``) and not for one session's "
             "transcript (use ``read_workspace_session_messages``). Each item says what "
             "a parked session waits on (``parked_on``) and marks your own session "
-            "with ``self: true``. Works only inside a workspace session."
+            "with ``self: true``. Works only inside a workspace session. With ``child`` "
+            "true: your child sessions (the direct ones) in every workspace you can read, "
+            "each with ``workspace_id`` and ``child_count``; the other session tools take "
+            "them, and anything below them, with ``child`` true."
         ),
         returns=(
             "{workspace_id, items: [{id, title, agent_id, graph_id, status, state, "
@@ -636,6 +712,10 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={},
                 returns="{workspace_id, items: [{id, title, agent_id, graph_id, status, state, turn_status, parked_on, created_by, parent_session_id, last_activity_at, self}], total}",
+            ),
+            ToolExample(
+                args={"child": True},
+                returns="{items: [{id: 'ses-2', workspace_id: 'ws-2', child_count: 1, ...}], total: 1}",
             ),
         ),
     ),
@@ -653,13 +733,15 @@ DOCS: dict[str, ToolDoc] = {
             "(agent <your agent id>)]. A graph session gets the raw text and restarts "
             "its graph: the message is recorded in its transcript, but the graph never "
             "reads it (a run's input comes only from the stored graph_input). Works "
-            "only inside a workspace session."
+            "only inside a workspace session. ``child`` true refuses, before anything is "
+            "sent, a session that is not below yours."
         ),
         returns=(
             "{message_id, session_id, workspace_id, delivery: \"woken\" or "
             "\"queued\", target_state, target_parked_on, restarts_graph, note}."
         ),
         errors=(
+            _NOT_A_CHILD,
             ToolErrorDoc(type="unsupported-surface", meaning="there is no calling workspace session"),
             ToolErrorDoc(type="validation-error", meaning="the text is missing or empty"),
             ToolErrorDoc(type="bad-request", meaning="messaging yourself"),
@@ -669,6 +751,14 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"session_id": "ses-2", "text": "The API spec is in docs/api.md; build the client against it."},
                 returns='{message_id, session_id, workspace_id, delivery: "woken", target_state, target_parked_on, restarts_graph, note}',
+            ),
+            ToolExample(
+                args={"session_id": "ses-3", "child": True, "text": "Stop after the first file."},
+                returns='{delivery: "queued", ...}',
+            ),
+            ToolExample(
+                args={"session_id": "ses-9", "child": True, "text": "Stop."},
+                returns="error not-a-child: ses-9 is not below your session",
             ),
         ),
     ),

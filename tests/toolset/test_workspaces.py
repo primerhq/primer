@@ -1981,8 +1981,8 @@ async def test_interrupt_workspace_session_declarations(sp, workspace_registry):
     assert tool.interruptible is True
     assert not ts.is_yielding("interrupt_workspace_session") and tool.requires_workspace is False
     assert is_exposable(tool, provider=ts) == (True, None)
-    assert set(tool.args_schema["properties"]) == {"workspace_id", "session_id"}
-    assert set(tool.args_schema["required"]) == {"workspace_id", "session_id"}
+    assert set(tool.args_schema["properties"]) == {"child", "workspace_id", "session_id"}
+    assert set(tool.args_schema["required"]) == {"session_id"}
     description = tool.description
     # A 200 is not a Stop: the answer is the session row and says in the flag whether anything was recorded.
     assert "interrupt_requested" in description and "nothing was running" in description, description

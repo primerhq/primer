@@ -393,7 +393,7 @@ async def test_the_messaging_tools_say_what_the_plan_says():
         "{workspace_id, items: [{id, title, agent_id, graph_id, status, state, turn_status, parked_on, created_by, parent_session_id, "
         "last_activity_at, self}], total}"
     )
-    assert set(listing.args_schema["properties"]) == {"state", "limit"} and not listing.args_schema.get("required")
+    assert set(listing.args_schema["properties"]) == {"state", "limit", "child"} and not listing.args_schema.get("required")
 
     # Mid-turn steering moved the busy case to the current tool call.
     assert flat(
