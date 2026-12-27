@@ -75,7 +75,7 @@ export function TodoPanel({ wid, sid }: { wid: string; sid: string }) {
   return (
     <div
       ref={measure}
-      className="@container shrink-0 border-t border-border-subtle px-4 py-2"
+      className="@container max-h-[40vh] shrink-0 overflow-y-auto border-t border-border-subtle px-4 py-2"
       data-testid="todo-panel"
     >
       <div className="flex flex-col gap-2 @min-[640px]:flex-row @min-[640px]:items-start">
