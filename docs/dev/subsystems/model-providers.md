@@ -34,8 +34,9 @@ families: streaming LLMs (`primer/llm/`), text embedders (`primer/embedder/`) an
   `limits.max_concurrency`, so it holds across processes (`InMemoryRateLimiter` when none is injected).
 - **One exception classifier per SDK** (`primer/common/{openai,anthropic,google}_errors.py`), shared by every adapter
   on that SDK.
-- **OpenAI-family helpers** (`_openai_common.py` for sampling, `_openai_compat.py` for Chat Completions) and a frozen
-  `_FlavorPolicy` per server flavor, so a new OpenAI-compatible server is a table row, not a class.
+- **OpenAI-family helpers** (`_openai_common.py` for sampling, `_openai_compat.py` for Chat Completions). Where an
+  adapter has server flavors (`openresponses`, the `openai` embedder), each is a frozen `_FlavorPolicy` row, not a
+  class.
 - **Retries wrap, they are not inside.** The registry wraps every LLM adapter except `aggregated` in `RetryingLLM`.
 - **Observability.** Every `stream()` has an `llm.stream` span and the `llm_*` counters.
 
@@ -84,9 +85,10 @@ several configs look alike, and first-match validation would silently drop field
 keys, has no `url` and requires `api_key`. Elsewhere `api_key` is optional, so a keyless or proxy-fronted server
 works and a real provider answers 401 at call time. `HuggingFaceConfig.token` is optional.
 
-Server flavors are config fields, not provider types: `OpenResponsesFlavor` (openai, lmstudio, vllm, strata, other),
-`OpenChatFlavor` (the same plus ollama), `OpenAIEmbeddingFlavor` (openai, lmstudio, other). Only the `openai` flavor
-requires a key: `other` is the catch-all for unknown self-hosted servers, which are usually unauthenticated.
+Server flavors are config fields, not provider types: `OpenResponsesFlavor` (openai, lmstudio, vllm, strata, other)
+and `OpenAIEmbeddingFlavor` (openai, lmstudio, vllm, other). Only the `openai` flavor requires a key: `other` is the
+catch-all for unknown self-hosted servers, which are usually unauthenticated. `openchat` has no flavor: every server
+that speaks Chat Completions gets the same request, the key is optional, and a `flavor` in a stored row is ignored.
 
 **Credentials in URLs and secrets** follow the masking rules in [rest-api](../architecture/rest-api.md): a served mask
 is restored only for the origin it was stored for, and refused otherwise or on create. A Base URL may carry
@@ -161,20 +163,23 @@ get the nearest level they take, a tie going to the higher:
 |---|---|
 | `anthropic` | `thinking` budget (4.5 and earlier), adaptive thinking plus `output_config.effort` (later); off depends on the model |
 | `gemini` | a `thinking_budget` (2.5) or a `thinking_level` clamped to the model's levels (3 and later) |
-| `openresponses`, `openchat` (openai) | `reasoning_effort` / `reasoning.effort` within the family's range (a template family: its own level, and `none` for off where it has one); non-reasoning models get nothing |
-| `openchat` (vllm, lmstudio, other) | `chat_template_kwargs.enable_thinking`; a template family also gets `chat_template_kwargs.reasoning_effort` |
-| `openchat` (ollama), `ollama`, `openrouter` | `reasoning_effort`, `think`, `reasoning.effort` |
+| `openresponses`, `openchat` | `reasoning.effort` / top-level `reasoning_effort`, by the model's name, within the family's range (a template family: its own level, and `none` for off where it has one); non-reasoning models get nothing |
+| `ollama`, `openrouter` | `think`, `reasoning.effort` |
 | `claude_code`, `codex`, `antigravity` | the CLI's effort flag, clamped to what it takes |
 
+On `openchat`, a model no table knows gets `none` for off, `high` for xhigh and max, and otherwise the level's own name
+(vLLM turns the template's thinking off for `none` and on for anything else). A level sent this way replaces
+`enable_thinking` and `reasoning_effort` in the profile's own `chat_template_kwargs`, because two answers are refused.
 `openresponses` with `vllm` maps nothing (vLLM's Responses endpoint ignores every knob): use `openchat` to control
 reasoning there.
 
 Request shaping beyond the profile:
 
 - A knob the OpenAI SDK does not know travels in `extra_body`. A forced `tool_choice` is sent as the caller chose it.
-- **OpenAI reasoning models** (`openai` flavor) get `max_completion_tokens` on Chat Completions and lose `temperature`
-  and `top_p`, unless the effort is `none` on a model that has a true `none` (gpt-5.1 to 5.x); primer does not rely on
-  a default it did not send (`fit_openai_reasoning_request`).
+- **OpenAI reasoning models** (known by name, on `openchat` and on `openresponses` with `openai`) get
+  `max_completion_tokens` on Chat Completions and lose `temperature` and `top_p`, unless the effort is `none` on a model
+  that has a true `none` (gpt-5.1 to 5.x); primer does not rely on a default it did not send
+  (`fit_openai_reasoning_request`).
 - **Anthropic** (`_fit_thinking`, `_fit_sampling`): a forced tool runs without thinking; a manual budget is lowered to
   fit `max_tokens` or thinking is dropped, also on a call that continues a tool round; while thinking, sampling knobs
   that break it are dropped; newer models that take no sampling knobs lose them always. Sampling knobs the SDK omits go
@@ -346,7 +351,8 @@ vendor's key and skip without it.
 ## 11. Historical decisions
 
 - **A shared limiter, not a semaphore**, because two processes would double the load on a provider.
-- **A flavor on the config, not a provider type per server**: the wire is the same, only expectations differ.
+- **A flavor on the config, not a provider type per server** (`openresponses`, embeddings): the wire is the same, only
+  expectations differ. `openchat` has none: one request suits every Chat Completions server.
 - **OpenRouter is its own type**, because it needs its own shape, factory, discovery and form.
 - **Pre-stream errors raise, mid-stream errors are events**, so a consumer's `async for` always ends cleanly.
 - **A fresh CLI process per step** rather than one warm process per conversation: about 200 MB each would exhaust a
