@@ -3,6 +3,18 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MarkdownRenderer, renderInline } from "./MarkdownRenderer";
 
+// The rendered elements as one string: name(what it holds).
+function shape(el: Element): string {
+  const pre = Array.from(el.children).find((c) => c.tagName === "PRE");
+  if (pre != null) return `code(${pre.textContent})`;
+  const start = el.getAttribute("start");
+  const name = el.tagName.toLowerCase() + (start == null ? "" : `@${start}`);
+  const inner = Array.from(el.childNodes, (node) =>
+    node instanceof Element ? shape(node) : node.textContent,
+  ).join("");
+  return `${name}(${inner})`;
+}
+
 describe("MarkdownRenderer blocks", () => {
   it("renders headings, lists and tables", () => {
     const source =
@@ -12,6 +24,54 @@ describe("MarkdownRenderer blocks", () => {
     expect(screen.getByText("one")).toBeInTheDocument();
     expect(screen.getByText("two")).toBeInTheDocument();
     expect(screen.getByText("1")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["numbers from 3", "3. one\n4. two", "ol@3(li(p(one))li(p(two)))"],
+    [
+      "bullets inside numbers",
+      "1. one\n   - a\n2. two",
+      "ol@1(li(p(one)ul(li(p(a))))li(p(two)))",
+    ],
+    [
+      "three levels, two spaces each, under a number",
+      "1. one\n  - a\n    - b",
+      "ol@1(li(p(one)ul(li(p(a)ul(li(p(b)))))))",
+    ],
+    ["a tab-indented item", "- one\n\t- a", "ul(li(p(one)ul(li(p(a)))))"],
+    [
+      "numbers with blank lines as one list",
+      "1. one\n\n2. two",
+      "ol@1(li(p(one))li(p(two)))",
+    ],
+    [
+      "code in an item, blank and item-like lines included",
+      "- run:\n\n  ```\n  a\n\n- b\n  ```\n- done",
+      "ul(li(p(run:)code(a\n\n- b))li(p(done)))",
+    ],
+    [
+      "bullets then numbers as two lists",
+      "- a\n1. b",
+      "ul(li(p(a)))ol@1(li(p(b)))",
+    ],
+    ["text after a list outside it", "- a\n\nb", "ul(li(p(a)))p(b)"],
+    [
+      "a list and bold text in a quote",
+      "> - a\n> - **b**",
+      "blockquote(ul(li(p(a))li(p(strong(b)))))",
+    ],
+    ["two paragraphs in a quote", "> a\n>\n> b", "blockquote(p(a)p(b))"],
+  ])("renders %s", (_title, source, expected) => {
+    const { container } = render(<MarkdownRenderer source={source} />);
+    const root = container.firstElementChild as Element;
+    expect(Array.from(root.children, shape).join("")).toBe(expected);
+  });
+
+  it("stops nesting at a fixed depth, however deep the source goes", () => {
+    const { container } = render(
+      <MarkdownRenderer source={">".repeat(5000)} />,
+    );
+    expect(container.querySelectorAll("blockquote")).toHaveLength(10);
   });
 
   it("renders a fenced code block with a Copy button that copies the code", async () => {
