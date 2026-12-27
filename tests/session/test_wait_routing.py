@@ -37,7 +37,7 @@ from primer.model.workspace_session import (
     SessionStatus,
     WorkspaceSession,
 )
-from primer.model.yield_ import Yielded
+from primer.model.yield_ import ToolContext, Yielded
 from primer.scheduler.in_memory import InMemoryScheduler
 from primer.session.purge import delete_session_rows
 from primer.session.waits import (
@@ -51,6 +51,7 @@ from primer.session.waits import (
 )
 from primer.storage.postgres import PostgresStorageProvider
 from primer.storage.sqlite import SqliteStorageProvider
+from primer.toolset.events_wait import make_wait_for_event_handler
 from primer.toolset.mcp import MCP_TASK_PARK_NAME
 from primer.trigger.subscribers import DispatchDeps
 from primer.trigger.subscribers.parked_session import ParkedSessionDispatcher
@@ -434,6 +435,40 @@ async def test_a_refused_delivery_ends_the_whole_repeating_wait(world: World) ->
     assert await d._deliver_session_wake(sub, sub.sink, await _logged(world, "thing.happened")) is True
     assert (await _wait_row(world, wait.id)).state == "cancelled"
     assert await _arrived(world, sid) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("repeat", [False, True], ids=["once", "repeating"])
+async def test_a_wait_on_a_deleted_session_ends_with_gone(world: World, repeat: bool) -> None:
+    """The session an ``eq`` match names is deleted: its waiter gets ``gone`` once; a wait on another session stays."""
+    waiter = await _seed(world, initiated_by=PrincipalRef.system())
+    target, other = await _seed(world), await _seed(world)
+    ctx = ToolContext(tool_call_id="call-gone", session_id=waiter, workspace_id="ws-1", initiated_by=PrincipalRef.system())
+    waits: list[SessionWait] = []
+    for watched in (target, other):
+        yielded = await make_wait_for_event_handler(world.sp)(
+            {"event_types": ["session.replied"], "fields": [{"path": "session_id", "op": "eq", "value": watched}], "repeat": repeat},
+            ctx=ctx,
+        )
+        waits.append(await create_wait(
+            world.sp, session_id=waiter, workspace_id="ws-1", tool_call_id="call-gone",
+            yielded=yielded.model_copy(update={"tool_name": "wait_for_event"}),
+        ))
+    gone, kept = waits
+    store = world.sp.get_event_store()
+    after_id = await store.max_id()
+
+    await delete_session_rows(world.sp, target)
+
+    wakes = [e for e in await store.read_after(after_id, limit=200) if e.event_type == "session.wake"]
+    [wake] = [e for e in wakes if e.payload["event_key"] in (gone.event_keys[0], kept.event_keys[0])]
+    assert wake.payload["event_key"] == gone.event_keys[0]
+    assert await EventDispatcher(storage_provider=world.sp, wait_deps=_deps(world))._deliver_flip(wake) is True
+    assert (await _wait_row(world, gone.id)).state == "fired"
+    assert (await _wait_row(world, kept.id)).state == "waiting"
+    [message] = await _arrived(world, waiter)
+    assert f"[wait {gone.id} fired]" in message and '"gone"' in message and target in message
+    assert await world.sp.get_storage(EventSubscription).get(gone.resume_metadata["subscription_id"]) is None
 
 
 # --- the sweeper: timers, timeouts, retries ------------------------------------------------------------------------

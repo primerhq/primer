@@ -303,7 +303,8 @@ def wait_for_event_resume(
     """Format the woken park's result.
 
     The payload is the event envelope, already masked and without a canvas event's input, or a synthetic YieldTimeout /
-    YieldCancelled (``timed_out`` / ``cancelled``). No storage here: the hook is module-level.
+    YieldCancelled (``timed_out`` / ``cancelled``), or ``{gone, session_id}`` for a deleted session. No storage here:
+    the hook is module-level.
     """
     from primer.model.yield_ import YieldCancelled, YieldTimeout
 
@@ -318,6 +319,8 @@ def wait_for_event_resume(
             "cancelled": True,
             "cancel_reason": event_payload.reason,
         })
+    if isinstance(event_payload, dict) and event_payload.get("gone"):
+        return _ok({"gone": True, "session_id": event_payload.get("session_id")})
     # Masked and stripped again, so the transcript never holds a stored secret or another session's input, even
     # from a wake by another path.
     if isinstance(event_payload, dict) and "payload" in event_payload:
@@ -343,7 +346,8 @@ def _remember_storage(storage_provider: "StorageProvider") -> None:
 
 
 async def _resume_and_clean_up(yield_metadata: dict[str, Any], event_payload: Any, rctx: ResumeContext) -> ToolCallResult:
-    """:func:`wait_for_event_resume`, then delete the subscription and cursor a timed-out or cancelled wait left behind.
+    """:func:`wait_for_event_resume`, then delete the subscription and cursor left behind by a wait that timed out, was
+    cancelled or lost its session.
 
     Best effort (a failed delete is logged, never a failed resume); without it the dispatcher would read an
     unmatched one-shot on every tick.
@@ -352,7 +356,8 @@ async def _resume_and_clean_up(yield_metadata: dict[str, Any], event_payload: An
 
     result = wait_for_event_resume(yield_metadata, event_payload, rctx)
     subscription_id = yield_metadata.get("subscription_id")
-    if isinstance(event_payload, (YieldTimeout, YieldCancelled)) and subscription_id and _storage_provider is not None:
+    over = isinstance(event_payload, (YieldTimeout, YieldCancelled)) or (isinstance(event_payload, dict) and event_payload.get("gone"))
+    if over and subscription_id and _storage_provider is not None:
         try:
             await _storage_provider.get_storage(EventSubscription).delete(subscription_id)
         except NotFoundError:

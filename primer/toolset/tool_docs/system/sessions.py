@@ -94,15 +94,15 @@ DOCS: dict[str, ToolDoc] = {
             "message for every match: use it for something you want to hear about "
             "every time. Name the narrowest events then, as every match starts a "
             "turn; your own session's events never wake it (canvas.event does), and "
-            "a graph node cannot repeat. description is a line for the people "
-            "watching. Workspace sessions only."
+            "a graph node cannot repeat. Workspace sessions only."
         ),
         returns=(
             "`{event: <the event envelope>}` when a matching event lands; "
             "`{timed_out: true, elapsed_seconds, event_types}` when the timeout runs out; "
             "`{cancelled: true, cancel_reason}` on a cancel; "
             "`{already_ended: true, session_id, ended_reason}` at once for the end or "
-            "reply of an ended session (without repeat). A repeating wait's messages "
+            "reply of an ended session (without repeat); `{gone: true, session_id}` "
+            "when a session it names with eq is deleted. A repeating wait's messages "
             "say `still active` and name the wait to cancel."
         ),
         errors=(
