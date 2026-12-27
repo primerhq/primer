@@ -130,20 +130,36 @@ describe("the profile the wizard creates", () => {
     },
   );
 
-  it("replaces the profile an earlier run left behind", async () => {
-    await reachStepTwo([reported]);
-    vi.mocked(apiPost).mockImplementation(async (path: string) => {
-      if (path !== "/model_profiles") return {};
-      throw new ApiError({ status: 409, title: "Conflict", detail: "exists" });
-    });
-    await finish();
-    await waitFor(() =>
-      expect(apiPost).toHaveBeenLastCalledWith("/setup/seed"),
-    );
-    expect(vi.mocked(apiPut).mock.calls).toEqual([
-      ["/model_profiles/default", profilePosts()[0]?.[1]],
-    ]);
-  });
+  it.each([
+    ["replaces its own", "Default profile created by first-run setup.", 1, 1],
+    ["leaves a hand-made", "My own profile", 0, 2],
+  ])(
+    "%s profile that already has the name",
+    async (_, description, puts, posts) => {
+      await reachStepTwo([reported]);
+      vi.mocked(apiGet).mockResolvedValue({ id: "default", description });
+      vi.mocked(apiPost).mockImplementation(async (path, body) => {
+        if (!(body as { id?: string } | undefined)?.id) return {};
+        throw new ApiError({
+          status: 409,
+          title: "Conflict",
+          detail: `${path}: exists`,
+        });
+      });
+      await finish();
+      await waitFor(() =>
+        expect(apiPost).toHaveBeenLastCalledWith("/setup/seed"),
+      );
+      const body = profilePosts()[0]?.[1] as object;
+      expect(vi.mocked(apiPut).mock.calls).toEqual(
+        Array(puts).fill(["/model_profiles/default", body]),
+      );
+      expect(profilePosts()).toHaveLength(posts);
+      // The second one goes without an id, so the server names it.
+      if (posts > 1)
+        expect(profilePosts()[1]?.[1]).toEqual({ ...body, id: undefined });
+    },
+  );
 
   it("follows the picked model's window until the person types one", async () => {
     await reachStepTwo([reported, { name: "model-b", context_length: 8000 }]);

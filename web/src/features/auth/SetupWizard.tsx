@@ -325,9 +325,13 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
         config: { reasoning: storedReasoning(reasoning) },
       };
       await apiPost("/model_profiles", body).catch(async (err: unknown) => {
-        // 409: the profile exists from an earlier run. This run's choices win.
+        // 409: the name is taken. The profile of an earlier run is replaced. One
+        // made by hand stays, and the server names this one.
         if (!(err instanceof ApiError) || err.status !== 409) throw err;
-        await apiPut(`/model_profiles/${body.id}`, body);
+        const path = `/model_profiles/${body.id}`;
+        const stored = await apiGet<{ description?: string }>(path);
+        if (stored.description === body.description) await apiPut(path, body);
+        else await apiPost("/model_profiles", { ...body, id: undefined });
       });
       await apiPost("/setup/seed");
       onComplete();
@@ -504,7 +508,7 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
             help={
               reportedWindow
                 ? "The most tokens the model accepts in a request."
-                : `This provider does not report it, so ${FALLBACK_CONTEXT_WINDOW} is filled in. Enter the model's real size if it is different.`
+                : `This provider does not report it. Setup starts from ${FALLBACK_CONTEXT_WINDOW}, so enter the model's real size if that is different.`
             }
           >
             <Input
