@@ -122,8 +122,6 @@ class McpTaskBridge(_BackgroundTask):
         except NotFoundError:
             await self._publish_wake(event_key, _task_error(f"the MCP toolset {toolset_id} no longer exists, so task {task_id} is not followed"))
             return
-        except Exception:
-            return  # a passing failure: the next tick tries again
         if not isinstance(provider, McpToolsetProvider):
             await self._publish_wake(event_key, _task_error(f"toolset {toolset_id} is no longer an MCP toolset, so task {task_id} is not followed"))
             return

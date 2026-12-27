@@ -17,6 +17,7 @@ _RESUME_CTX = ResumeContext(tool_name="test", tool_call_id="tc-test")
 import asyncio
 import json
 from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock
 
 import httpx2
 import mcp.types as mcp_types
@@ -594,7 +595,8 @@ async def test_only_a_server_that_does_not_know_the_task_ends_the_wait(method, e
 
 
 @pytest.mark.asyncio
-async def test_a_server_that_stays_down_is_logged_once_per_change(caplog):
+@pytest.mark.parametrize("down", ["server", "registry"])
+async def test_a_server_that_stays_down_is_logged_once_per_change(caplog, monkeypatch, down):
     scheduler = InMemoryScheduler(storage_provider=_FakeStorageProvider())
     await scheduler.initialize()
     try:
@@ -605,6 +607,8 @@ async def test_a_server_that_stays_down_is_logged_once_per_change(caplog):
 
         for reason in ("refused", "refused", "refused", "reset"):
             session.error = httpx2.ConnectError(reason)
+            if down == "registry":
+                monkeypatch.setattr(bridge._registry, "get_toolset", AsyncMock(side_effect=session.error))
             await bridge._tick()
 
         [first, second] = [r.getMessage() for r in caplog.records if "poll failed" in r.getMessage()]

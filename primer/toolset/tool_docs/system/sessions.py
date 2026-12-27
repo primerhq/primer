@@ -96,8 +96,8 @@ DOCS: dict[str, ToolDoc] = {
             "`{event: <the event envelope>}` when a matching event lands; "
             "`{timed_out: true, elapsed_seconds, event_types}` when the timeout runs out; "
             "`{cancelled: true, cancel_reason}` on a cancel; "
-            "`{already_ended: true, session_id, ended_reason}` at once for session.ended "
-            "of an ended session."
+            "`{already_ended: true, session_id, ended_reason}` at once for the end or "
+            "reply of an ended session."
         ),
         errors=(
             ToolErrorDoc(
@@ -109,7 +109,7 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="not-found",
-                meaning="session.ended names an unknown or unreadable session",
+                meaning="the session to end or reply is unknown or unreadable",
             ),
             ToolErrorDoc(
                 type="unsupported-surface",
