@@ -54,7 +54,7 @@ Two design constraints shape the whole subsystem:
 LLM providers are deliberately excluded because they require real API keys and a
 cost decision; the same reasoning excludes a default workspace and Internal
 Collections activation. The auto-bootstrap surface is intentionally limited to the
-warm-disk path. An agent runtime (`claude_code`, `codex`) is an exception to the
+warm-disk path. An agent runtime (`claude_code`, `codex`, `antigravity`) is an exception to the
 "no LLM providers at boot" rule: it carries no credential, so the first-run wizard
 can collect one (the CLI path and the host's own login is the credential). A runtime
 chosen at first run is published like any seed profile, because an install seeded on

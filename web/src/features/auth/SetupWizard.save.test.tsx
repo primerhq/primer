@@ -154,3 +154,170 @@ describe("the profile the wizard creates", () => {
     },
   );
 });
+
+const save = () =>
+  userEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+
+const posts = () => vi.mocked(apiPost).mock.calls;
+
+// The wizard on an empty install, with every question answering `models`.
+async function pickRuntime(label: string, models: Model[]) {
+  vi.mocked(apiGet).mockResolvedValue({ items: [] });
+  vi.mocked(apiPost).mockImplementation(async (path: string) =>
+    path === "/llm_providers/_discover_models" ? { models } : {},
+  );
+  renderWizard();
+  await screen.findByRole("combobox", { name: "Provider type" });
+  await choose("Provider type", label);
+}
+
+describe("an agent runtime", () => {
+  it.each([
+    ["claude_code", "Claude Code (its own login)", "claude"],
+    ["codex", "Codex (its own login)", "codex"],
+    ["antigravity", "Antigravity (its own login)", "agy"],
+  ])(
+    "%s is asked for its models and then saved, with no URL or key",
+    async (provider, label, program) => {
+      await pickRuntime(label, [{ name: "model-a" }]);
+      expect(screen.queryByLabelText(/^URL/)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/^API key/)).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("combobox", { name: "API flavor" }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByPlaceholderText(program)).toBeInTheDocument();
+      expect(
+        screen.getByText(/everyone with an account on this primer/),
+      ).toBeInTheDocument();
+
+      await save();
+      await screen.findByRole("combobox", { name: "Model" });
+      const id = `llm-${provider}`;
+      expect(posts()).toEqual([
+        ["/llm_providers/_discover_models", { provider, config: {} }],
+        [
+          "/llm_providers",
+          { id, provider, config: {}, limits: { max_concurrency: 4 } },
+        ],
+      ]);
+      // Step 2 lists what that one question answered.
+      expect(
+        vi
+          .mocked(apiGet)
+          .mock.calls.filter(([path]) => path.endsWith("/discovered_models")),
+      ).toEqual([]);
+
+      await finish();
+      await waitFor(() => expect(profilePosts()).toHaveLength(1));
+      expect(profilePosts()[0]?.[1]).toMatchObject({
+        provider_id: id,
+        model_name: "model-a",
+      });
+    },
+  );
+
+  it("sends a typed CLI path in the question and in the saved row", async () => {
+    await pickRuntime("Claude Code (its own login)", [{ name: "model-a" }]);
+    await userEvent.type(
+      screen.getByPlaceholderText("claude"),
+      " /opt/bin/claude ",
+    );
+    await save();
+    await screen.findByRole("combobox", { name: "Model" });
+    const config = { binary_path: "/opt/bin/claude" };
+    expect(posts()[0]?.[1]).toEqual({ provider: "claude_code", config });
+    expect(posts()[1]?.[1]).toMatchObject({ config });
+  });
+
+  it("over a stored row writes the program over the old path when the field is blank", async () => {
+    await pickRuntime("Claude Code (its own login)", [{ name: "model-a" }]);
+    const stored = {
+      id: "llm-claude_code",
+      provider: "claude_code",
+      config: { binary_path: "/old/claude", pass_env: ["HTTPS_PROXY"] },
+    };
+    vi.mocked(apiGet).mockResolvedValue(stored);
+    vi.mocked(apiPost).mockImplementation(async (path: string) => {
+      if (path === "/llm_providers") {
+        throw new ApiError({
+          status: 409,
+          title: "Conflict",
+          detail: "exists",
+        });
+      }
+      return { models: [{ name: "model-a" }] };
+    });
+    vi.mocked(apiPut).mockResolvedValue(stored);
+    await save();
+    await screen.findByRole("combobox", { name: "Model" });
+    expect(vi.mocked(apiPut).mock.calls[0]?.[1]).toMatchObject({
+      config: { binary_path: "claude", pass_env: ["HTTPS_PROXY"] },
+    });
+  });
+
+  it("forgets the found models and the CLI path when the type changes", async () => {
+    await pickRuntime("Claude Code (its own login)", [{ name: "model-a" }]);
+    await userEvent.type(
+      screen.getByPlaceholderText("claude"),
+      "/opt/bin/claude",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Check models" }));
+    await screen.findByText(/Found 1 model/);
+    await choose("Provider type", "Codex (its own login)");
+    expect(screen.queryByText(/Found 1 model/)).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("codex")).toHaveValue("");
+  });
+
+  it("that cannot be asked stays on step 1 and saves nothing", async () => {
+    await pickRuntime("Codex (its own login)", []);
+    vi.mocked(apiPost).mockRejectedValue(
+      new ApiError({
+        status: 400,
+        title: "Bad Request",
+        detail: "codex CLI on host-a: not logged in",
+      }),
+    );
+    await save();
+    expect(
+      await screen.findByText(/codex CLI on host-a: not logged in/),
+    ).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("codex")).toBeInTheDocument();
+    expect(posts().map(([path]) => path)).toEqual([
+      "/llm_providers/_discover_models",
+    ]);
+  });
+});
+
+it("shows why a saved model server could not be asked, and picks no model", async () => {
+  let probes = 0;
+  vi.mocked(apiGet).mockImplementation(async (path: string) => {
+    if (!path.endsWith("/discovered_models")) return { items: [] };
+    probes += 1;
+    if (probes === 1) return { models: [{ name: "model-a" }] };
+    throw new ApiError({
+      status: 400,
+      title: "Bad Request",
+      detail: "the server at that URL did not answer",
+    });
+  });
+  vi.mocked(apiPost).mockImplementation(async (path: string) =>
+    path === "/llm_providers/_discover_models"
+      ? { models: [{ name: "model-b" }] }
+      : {},
+  );
+  renderWizard();
+  await saveTheProvider("http://llm.example/v1");
+  await screen.findByRole("combobox", { name: "Model" });
+
+  // Another provider, listed from the form, then saved.
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  await choose("Provider type", "Ollama");
+  await userEvent.click(screen.getByRole("button", { name: "Check models" }));
+  await screen.findByText(/Found 1 model/);
+  await save();
+
+  expect(
+    await screen.findByText(/the server at that URL did not answer/),
+  ).toBeInTheDocument();
+  expect(screen.getByPlaceholderText("model name")).toHaveValue("");
+});

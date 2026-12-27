@@ -23,19 +23,28 @@ import {
 } from "@/lib/reasoning";
 import { AuthCard } from "./AuthScreens";
 
-// Provider types the wizard offers, with the fields each one needs. The
-// rest (claude_code, codex, antigravity, openresponses) stay in the
-// classic console's full provider form; this wizard covers the common
-// first-run paths.
+// Provider types the wizard offers. Only openresponses stays in the full
+// provider form.
 const WIZARD_TYPES = [
   { value: "openchat", label: "OpenAI-compatible (OpenChat)" },
   { value: "ollama", label: "Ollama" },
   { value: "anthropic", label: "Anthropic" },
   { value: "gemini", label: "Google Gemini" },
   { value: "openrouter", label: "OpenRouter" },
+  { value: "claude_code", label: "Claude Code (its own login)" },
+  { value: "codex", label: "Codex (its own login)" },
+  { value: "antigravity", label: "Antigravity (its own login)" },
 ] as const;
 
 type WizardType = (typeof WIZARD_TYPES)[number]["value"];
+
+// An agent runtime is a program on primer's machine with a login of its own,
+// so it takes no URL and no key.
+const RUNTIME_PROGRAM: Partial<Record<WizardType, string>> = {
+  claude_code: "claude",
+  codex: "codex",
+  antigravity: "agy",
+};
 
 const FLAVORS = [
   "openai",
@@ -56,18 +65,20 @@ function needsKey(type: WizardType): boolean {
   return type === "openrouter";
 }
 function showsKey(type: WizardType): boolean {
-  return type !== "ollama";
+  return type !== "ollama" && !RUNTIME_PROGRAM[type];
 }
 
 function buildConfig(
   type: WizardType,
-  fields: { url: string; apiKey: string; flavor: string },
+  fields: { url: string; apiKey: string; flavor: string; cliPath: string },
 ): Record<string, unknown> {
   const config: Record<string, unknown> = {};
   if (needsUrl(type)) config.url = fields.url.trim();
   if (showsKey(type) && fields.apiKey.trim())
     config.api_key = fields.apiKey.trim();
   if (type === "openchat") config.flavor = fields.flavor;
+  // Only a runtime has the field, and a change of type empties it.
+  if (fields.cliPath.trim()) config.binary_path = fields.cliPath.trim();
   return config;
 }
 
@@ -123,15 +134,18 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
   const [url, setUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [flavor, setFlavor] = useState<string>("openai");
-  const [discovered, setDiscovered] = useState<
-    Array<{ name: string; context_length?: number | null }>
-  >([]);
+  const [cliPath, setCliPath] = useState("");
+  const [discovered, setDiscovered] = useState<DiscoveredModelsResp["models"]>(
+    [],
+  );
   const [pickedModel, setPickedModel] = useState<string>("");
   const [typedWindow, setTypedWindow] = useState<string | null>(null);
   const [reasoning, setReasoning] = useState(MODEL_DEFAULT);
   const [savedProviderId, setSavedProviderId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<WizardError | null>(null);
+
+  const program = RUNTIME_PROGRAM[type];
 
   // The window follows the picked model until the person types one.
   const reportedWindow = discovered.find(
@@ -150,17 +164,54 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
     setError({ title, detail: readRefusal(err).message });
   }, []);
 
-  const probeSaved = useCallback(async (providerId: string): Promise<void> => {
-    const probe = await apiGet<DiscoveredModelsResp>(
-      `/llm_providers/${encodeURIComponent(providerId)}/discovered_models`,
+  // The list and the pick change together, so they cannot disagree.
+  const showModels = useCallback(
+    (models: DiscoveredModelsResp["models"]): void => {
+      setDiscovered(models);
+      setPickedModel(models[0]?.name ?? "");
+    },
+    [],
+  );
+
+  // Asks for a list of models; says why on the screen when none comes back.
+  const askForModels = useCallback(
+    async (title: string, ask: () => Promise<DiscoveredModelsResp>) => {
+      try {
+        const models = (await ask()).models ?? [];
+        if (models.length > 0) return models;
+        setError({
+          title,
+          detail: "The provider answered but listed no models.",
+        });
+      } catch (err) {
+        fail(title, err);
+      }
+      return null;
+    },
+    [fail],
+  );
+
+  const askDraft = (config: Record<string, unknown>) =>
+    askForModels("Model discovery failed", () =>
+      apiPost<DiscoveredModelsResp>("/llm_providers/_discover_models", {
+        provider: type,
+        config,
+      }),
     );
-    const models = probe.models ?? [];
-    if (models.length === 0) {
-      throw new Error("that provider answered but listed no models");
-    }
-    setDiscovered(models);
-    setPickedModel(models[0]?.name ?? "");
-  }, []);
+
+  const readSaved = useCallback(
+    async (providerId: string): Promise<void> => {
+      const models = await askForModels(
+        "Could not read that provider's models",
+        () =>
+          apiGet<DiscoveredModelsResp>(
+            `/llm_providers/${encodeURIComponent(providerId)}/discovered_models`,
+          ),
+      );
+      if (models) showModels(models);
+    },
+    [askForModels, showModels],
+  );
 
   // Resume: jump straight to step 2 for a provider that already has no
   // profile, probing its models once.
@@ -171,58 +222,42 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
     setResumed(true);
     setSavedProviderId(pid);
     setStep(2);
-    void probeSaved(pid).catch((err: unknown) =>
-      fail("Could not read that provider's models", err),
-    );
-  }, [resume.data, pendingProvider, resumed, probeSaved, fail]);
+    void readSaved(pid);
+  }, [resume.data, pendingProvider, resumed, readSaved]);
 
-  const checkModels = async (): Promise<void> => {
+  // The form as a provider config, or null after saying what is missing.
+  const draftConfig = (): Record<string, unknown> | null => {
     setError(null);
-    const config = buildConfig(type, { url, apiKey, flavor });
+    const config = buildConfig(type, { url, apiKey, flavor, cliPath });
     if (needsUrl(type) && !config.url) {
       setError({ title: null, detail: "Enter the provider's URL first." });
-      return;
-    }
-    if (needsKey(type) && !config.api_key) {
+    } else if (needsKey(type) && !config.api_key) {
       setError({ title: null, detail: "Enter the API key first." });
-      return;
+    } else {
+      return config;
     }
+    return null;
+  };
+
+  const checkModels = async (): Promise<void> => {
+    const config = draftConfig();
+    if (!config) return;
     setBusy(true);
-    try {
-      const resp = await apiPost<DiscoveredModelsResp>(
-        "/llm_providers/_discover_models",
-        { provider: type, config },
-      );
-      const models = resp.models ?? [];
-      if (models.length === 0) {
-        setError({
-          title: null,
-          detail: "The provider answered but listed no models.",
-        });
-      } else {
-        setDiscovered(models);
-      }
-    } catch (err) {
-      fail("Model discovery failed", err);
-    } finally {
-      setBusy(false);
-    }
+    const models = await askDraft(config);
+    if (models) showModels(models);
+    setBusy(false);
   };
 
   const saveProviderAndContinue = async (): Promise<void> => {
-    setError(null);
-    const config = buildConfig(type, { url, apiKey, flavor });
-    if (needsUrl(type) && !config.url) {
-      setError({ title: null, detail: "Enter the provider's URL first." });
-      return;
-    }
-    if (needsKey(type) && !config.api_key) {
-      setError({ title: null, detail: "Enter the API key first." });
-      return;
-    }
+    const config = draftConfig();
+    if (!config) return;
     setBusy(true);
     const id = providerIdFor(type);
     try {
+      // A runtime that cannot list its models cannot run, so it is asked
+      // before it is saved. A model server may serve a name it does not list.
+      const listed = program ? await askDraft(config) : null;
+      if (program && !listed) return;
       const body = {
         id,
         provider: type,
@@ -238,17 +273,22 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
         await apiPut(path, {
           ...body,
           ...stored,
-          config: { ...stored.config, ...config },
+          config: {
+            ...stored.config,
+            // A blank CLI path means the program on PATH, also over a stored one.
+            ...(program ? { binary_path: program } : {}),
+            ...config,
+          },
         });
       });
       setSavedProviderId(id);
       // A window typed for the last provider's model says nothing of this one.
       setTypedWindow(null);
+      showModels(listed ?? []);
       setStep(2);
-      // The saved provider is probed live (a stored row's secret is
-      // redacted on the wire, so the draft probe cannot re-authenticate).
-      // A failed probe falls back to whatever step 1 discovered.
-      await probeSaved(id).catch(() => undefined);
+      // The saved row is asked, not the form: its stored key is redacted on
+      // the wire, so the form cannot send it again.
+      if (!listed) await readSaved(id);
     } catch (err) {
       fail("Could not save the provider", err);
     } finally {
@@ -326,11 +366,36 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
           <FormField label="Provider type" required>
             <Select
               value={type}
-              onValueChange={(v) => setType(v as WizardType)}
+              onValueChange={(v) => {
+                setType(v as WizardType);
+                setCliPath("");
+                showModels([]);
+              }}
               options={[...WIZARD_TYPES]}
               aria-label="Provider type"
             />
           </FormField>
+          {program ? (
+            <>
+              <p className="text-[13px] text-text-secondary">
+                Primer runs the <code className="font-mono">{program}</code>{" "}
+                program on the machine it runs on, with the login that program
+                already has, so there is no key to enter. Once setup is
+                finished, everyone with an account on this primer can use that
+                login's plan.
+              </p>
+              <FormField
+                label="CLI path"
+                help={`Leave it blank when ${program} is on that machine's PATH.`}
+              >
+                <Input
+                  value={cliPath}
+                  onChange={(e) => setCliPath(e.target.value)}
+                  placeholder={program}
+                />
+              </FormField>
+            </>
+          ) : null}
           {needsUrl(type) ? (
             <FormField
               label="URL"
