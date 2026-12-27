@@ -801,6 +801,8 @@ async def run_agent_turn(
                         yield ev
                 yield ExtendedEvent(extended=llm_call_event.extended.model_copy(update={"no_done": True}))
                 if cut_text and repeats(cut_text, piece):
+                    for ev in [*check.release(), held_done]:
+                        yield ev
                     if messages_out is not None:
                         messages_out.append(assistant_msg)
                     raise repeated_reply(assistant_msg, tool_round)
