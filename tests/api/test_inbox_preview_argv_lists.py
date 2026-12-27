@@ -74,18 +74,18 @@ def test_an_argv_array_is_scrubbed_as_the_command_line_it_is(argv, secret, place
 
     _assert_hidden(got["arguments"], secret)
     assert got["truncated"] is True, "something was hidden, so the card must offer show all"
-    assert "<redacted>" in got["arguments"]
+    assert "[REDACTED]" in got["arguments"]
 
 
 @pytest.mark.parametrize(
     ("argv", "line"),
     [
-        (["mysql", "-u", "root", "-phunter2", "db"], 'command=["mysql", "-u", "root", "<redacted>", "db"]'),
-        (["deploy", "--pass", "hunter2"], 'command=["deploy", "--pass", "<redacted>"]'),
-        (["curl", "-u", "admin:hunter2", "https://x/y"], 'command=["curl", "-u", "<redacted>", "https://x/y"]'),
-        (["curl", "-u", "deploy:correct horse battery", "https://x/y"], 'command=["curl", "-u", "<redacted>", "https://x/y"]'),
-        (["curl", "--max-time", 10, "-u", "admin:hunter2", "https://x/y"], 'command=["curl", "--max-time", 10, "-u", "<redacted>", "https://x/y"]'),
-        (["Authorization:", "Bearer", "abc123def456"], 'command=["Authorization:", "<redacted>", "<redacted>"]'),
+        (["mysql", "-u", "root", "-phunter2", "db"], 'command=["mysql", "-u", "root", "[REDACTED]", "db"]'),
+        (["deploy", "--pass", "hunter2"], 'command=["deploy", "--pass", "[REDACTED]"]'),
+        (["curl", "-u", "admin:hunter2", "https://x/y"], 'command=["curl", "-u", "[REDACTED]", "https://x/y"]'),
+        (["curl", "-u", "deploy:correct horse battery", "https://x/y"], 'command=["curl", "-u", "[REDACTED]", "https://x/y"]'),
+        (["curl", "--max-time", 10, "-u", "admin:hunter2", "https://x/y"], 'command=["curl", "--max-time", 10, "-u", "[REDACTED]", "https://x/y"]'),
+        (["Authorization:", "Bearer", "abc123def456"], 'command=["Authorization:", "[REDACTED]", "[REDACTED]"]'),
     ],
 )
 def test_a_scrubbed_argv_array_keeps_its_words_and_only_the_secret_changes(argv, line) -> None:
@@ -95,21 +95,21 @@ def test_a_scrubbed_argv_array_keeps_its_words_and_only_the_secret_changes(argv,
 def test_the_scrub_result_for_an_argv_array_is_the_list_with_the_secret_replaced_and_a_changed_flag() -> None:
     got, changed = _redact(["mysql", "-u", "root", "-phunter2", "db"])
 
-    assert (got, changed) == (["mysql", "-u", "root", "<redacted>", "db"], True)
+    assert (got, changed) == (["mysql", "-u", "root", "[REDACTED]", "db"], True)
 
 
 def test_a_list_given_as_json_text_keeps_the_shape_the_mapping_walk_always_gave_it() -> None:
     """The pre-existing contract (tests/api/test_workspace_yields_pending.py): a JSON list of arguments is shown as a list with the secret replaced."""
     got = _preview('["Bearer abcdefgh", "ok"]')
 
-    assert got["arguments"] == '["Bearer <redacted>", "ok"]' and got["truncated"] is True
+    assert got["arguments"] == '["Bearer [REDACTED]", "ok"]' and got["truncated"] is True
 
 
 def test_a_rule_that_swallows_a_whole_word_still_gives_a_list() -> None:
-    """``Authorization: Bearer x`` is one match that spans three words: each word the match touches is ``<redacted>``, and the result is never a string built from the line."""
+    """``Authorization: Bearer x`` is one match that spans three words: each word the match touches is ``[REDACTED]``, and the result is never a string built from the line."""
     got, changed = _redact(["Authorization:", "Bearer", "abc123def456"])
 
-    assert (got, changed) == (["Authorization:", "<redacted>", "<redacted>"], True)
+    assert (got, changed) == (["Authorization:", "[REDACTED]", "[REDACTED]"], True)
 
 
 # --- command lines that hold no secret are left as they were --------------------------------------
@@ -142,14 +142,14 @@ def test_a_list_with_a_nested_member_is_still_walked_member_by_member() -> None:
     """A nested object is not a word of one command: its own rules (secret-looking names) apply to it, and the strings around it keep theirs."""
     got, changed = _redact(["curl", {"password": "hunter2"}, "https://x/y"])
 
-    assert (got, changed) == (["curl", {"password": "<redacted>"}, "https://x/y"], True)
+    assert (got, changed) == (["curl", {"password": "[REDACTED]"}, "https://x/y"], True)
 
 
 def test_a_word_with_an_open_quote_is_not_an_error_and_not_rewritten() -> None:
     """The words are never re-split by a shell parser, so an unbalanced quote cannot raise (the first version split with ``shlex`` and had to fall back). A quote after
     ``password=`` is part of the value for the scan (a ``'`` inside a secret must not end it), so the line pass finds a value the word alone does not have, and the
     word is hidden whole: the safe direction."""
-    assert _redact(["curl", "password='"]) == (["curl", "<redacted>"], True)
+    assert _redact(["curl", "password='"]) == (["curl", "[REDACTED]"], True)
     assert _redact(["curl", '"', "it's", "a b"]) == (["curl", '"', "it's", "a b"], False)
     assert _preview({"command": ["curl", "password='"]})["truncated"] is True
 
@@ -311,10 +311,10 @@ def test_a_word_holding_a_command_hides_what_the_text_form_hides(text: str, secr
 def test_the_separator_is_whitespace_to_every_rule() -> None:
     """The words join with U+001F: if a rule stopped treating it as a gap, a flag and its value would stop being neighbours."""
     assert "\x1f".isspace()
-    assert _scrub_text("mysql\x1f-u\x1froot\x1f-phunter2\x1fdb") == "mysql\x1f-u\x1froot\x1f-p<redacted>\x1fdb"
-    assert _scrub_text("deploy\x1f--pass\x1fhunter2") == "deploy\x1f--pass\x1f<redacted>"
+    assert _scrub_text("mysql\x1f-u\x1froot\x1f-phunter2\x1fdb") == "mysql\x1f-u\x1froot\x1f-p[REDACTED]\x1fdb"
+    assert _scrub_text("deploy\x1f--pass\x1fhunter2") == "deploy\x1f--pass\x1f[REDACTED]"
     # _BEARER and _BASIC write a plain space between the word and the placeholder (a plain scrub; the marking scrub keeps the separator, so words keep their places).
-    assert _scrub_text("fetch\x1fBearer\x1ftok~abc123") == "fetch\x1fBearer <redacted>"
+    assert _scrub_text("fetch\x1fBearer\x1ftok~abc123") == "fetch\x1fBearer [REDACTED]"
     assert _scrub_text("fetch\x1fBearer\x1ftok~abc123", "\ue003") == "fetch\x1fBearer\x1f" + "\ue003" * 10
     assert _scrub_text("mysql\x1f-u\x1froot\x1f-phunter2\x1fdb", "\ue003") == "mysql\x1f-u\x1froot\x1f-p" + "\ue003" * 7 + "\x1fdb"
 
@@ -323,41 +323,41 @@ def test_no_shell_quoting_reaches_the_approver() -> None:
     """The first version showed a quote inside a word as ``'"'"'`` and wrapped words in quotes of its own."""
     got, changed = _redact(["deploy", "--pass", "abc'hunter2xyz", "it's here", "plain"])
     assert changed is True
-    assert got == ["deploy", "--pass", "<redacted>", "it's here", "plain"], got
+    assert got == ["deploy", "--pass", "[REDACTED]", "it's here", "plain"], got
     assert "'\"'\"'" not in json.dumps(got)
 
     line = _preview({"command": ["curl", "-u", "a b:c d", "https://x/y"]})["arguments"]
-    assert "'" not in line.replace("<redacted>", ""), line
+    assert "'" not in line.replace("[REDACTED]", ""), line
     assert _redact(["echo", "it's", "a b", "x'y"]) == (["echo", "it's", "a b", "x'y"], False)
 
 
 def test_a_word_with_spaces_and_no_quote_stays_one_word_in_the_result() -> None:
     got, changed = _redact(["curl", "-u", "deploy:correct horse battery", "https://x/y"])
 
-    assert (got, changed) == (["curl", "-u", "<redacted>", "https://x/y"], True)
+    assert (got, changed) == (["curl", "-u", "[REDACTED]", "https://x/y"], True)
     unchanged, flag = _redact(["echo", "two words", "three more words"])
     assert (unchanged, flag) == (["echo", "two words", "three more words"], False)
 
 
 def test_an_object_among_the_words_stays_an_object_and_the_words_around_it_are_scrubbed() -> None:
-    assert _redact(["mysql", "-phunter2", {"a": 1}]) == (["mysql", "<redacted>", {"a": 1}], True)
-    assert _redact(["curl", None, "-u", "admin:hunter2"]) == (["curl", None, "-u", "<redacted>"], True)
+    assert _redact(["mysql", "-phunter2", {"a": 1}]) == (["mysql", "[REDACTED]", {"a": 1}], True)
+    assert _redact(["curl", None, "-u", "admin:hunter2"]) == (["curl", None, "-u", "[REDACTED]"], True)
     assert _redact(["sleep", 5, True, None, "x"]) == (["sleep", 5, True, None, "x"], False)
-    assert _redact(["curl", {"password": "hunter2"}, "https://x/y"]) == (["curl", {"password": "<redacted>"}, "https://x/y"], True)
+    assert _redact(["curl", {"password": "hunter2"}, "https://x/y"]) == (["curl", {"password": "[REDACTED]"}, "https://x/y"], True)
 
 
 def test_a_json_document_among_the_words_is_still_json_when_it_is_scrubbed() -> None:
     got, changed = _redact(["curl", "-d", '{"key": "zzz-not-a-shape", "n": 1}', "https://x/y"])
 
     assert changed is True
-    assert json.loads(got[2]) == {"key": "<redacted>", "n": 1}, got
+    assert json.loads(got[2]) == {"key": "[REDACTED]", "n": 1}, got
 
 
 @pytest.mark.parametrize(
     ("argv", "shown"),
     [
-        (["pg_dump", "--no-password", "db"], ["pg_dump", "--no-password", "<redacted>"]),
-        (["docker", "login", "--password-stdin", "registry.example.com"], ["docker", "login", "--password-stdin", "<redacted>"]),
+        (["pg_dump", "--no-password", "db"], ["pg_dump", "--no-password", "[REDACTED]"]),
+        (["docker", "login", "--password-stdin", "registry.example.com"], ["docker", "login", "--password-stdin", "[REDACTED]"]),
     ],
 )
 def test_the_false_positives_of_the_text_rules_apply_to_a_list_the_same_way(argv, shown) -> None:
@@ -472,7 +472,7 @@ def _random_argv(rng: random.Random) -> list:
 
 def test_every_word_of_a_list_is_its_floor_or_the_literal_redacted() -> None:
     """The differential property of the review (2 543 of 22 213 lists showed a secret main hides): whatever the line pass finds, a word is either what the
-    member-by-member walk shows for it, or ``<redacted>``. Never text derived from the line, never a string for the whole list."""
+    member-by-member walk shows for it, or ``[REDACTED]``. Never text derived from the line, never a string for the whole list."""
     rng = random.Random(618)
     hid_more = 0
     for _ in range(4000):
@@ -481,7 +481,7 @@ def test_every_word_of_a_list_is_its_floor_or_the_literal_redacted() -> None:
         assert isinstance(got, list) and len(got) == len(argv), (argv, got)
         for member, shown in zip(argv, got, strict=True):
             floor = _floor(member)
-            assert shown == floor or shown == "<redacted>", (argv, member, shown, floor)
+            assert shown == floor or shown == "[REDACTED]", (argv, member, shown, floor)
             hid_more += shown != floor
         assert changed is True or got == argv, (argv, got)
         assert isinstance(_preview({"command": argv})["arguments"], str)
@@ -541,7 +541,7 @@ def test_a_secret_main_hides_is_never_shown_because_the_line_pass_saw_it_differe
 
 
 def test_the_floor_alone_case_keeps_the_words_main_shows() -> None:
-    assert _redact(["x", '"password":"hunter2"']) == (["x", '"password":<redacted>'], True)
+    assert _redact(["x", '"password":"hunter2"']) == (["x", '"password":[REDACTED]'], True)
 
 
 _LINE_FINDS = [
@@ -562,9 +562,9 @@ def test_what_only_the_neighbours_show_is_hidden_whole(argv, secrets) -> None:
 
 def test_a_word_with_a_secret_and_nothing_cross_word_keeps_what_main_shows_of_it() -> None:
     """The line pass hides a word only for what ITS NEIGHBOURS add. A script given to ``sh -c`` is scrubbed as it always was (the secret replaced, the rest readable)."""
-    assert _redact(["sh", "-c", "export DB_PASSWORD='hunter2'; run"]) == (["sh", "-c", "export DB_PASSWORD=<redacted>; run"], True)
-    assert _redact(["curl", "-H", "Authorization: Bearer abc123def456", "https://x/y"]) == (["curl", "-H", "Authorization: <redacted>", "https://x/y"], True)
-    assert _redact(["git", "clone", "https://user:hunter2@host/r.git"]) == (["git", "clone", "https://<redacted>@host/r.git"], True)
+    assert _redact(["sh", "-c", "export DB_PASSWORD='hunter2'; run"]) == (["sh", "-c", "export DB_PASSWORD=[REDACTED]; run"], True)
+    assert _redact(["curl", "-H", "Authorization: Bearer abc123def456", "https://x/y"]) == (["curl", "-H", "Authorization: [REDACTED]", "https://x/y"], True)
+    assert _redact(["git", "clone", "https://user:hunter2@host/r.git"]) == (["git", "clone", "https://[REDACTED]@host/r.git"], True)
 
 
 # --- a JSON-document word that was cut is never shown whole ---------------------------------------
@@ -652,13 +652,13 @@ def test_a_token_the_budget_cuts_is_hidden_and_its_head_is_not_drawn() -> None:
     got = _approval_preview({"name": "run", "arguments": args})
 
     assert "deadbeef" not in got["arguments"], got["arguments"]
-    assert got["arguments"].endswith("command=<redacted>") and got["truncated"] is True
+    assert got["arguments"].endswith("command=[REDACTED]") and got["truncated"] is True
 
 
 @pytest.mark.parametrize("budget", [1, 5, 20, 32])
 @pytest.mark.parametrize("token", ["deadbeef" * 8, "correcthorsebatterystaple" * 3])
 def test_a_token_cut_by_what_is_left_of_the_budget_is_redacted_whole(token: str, budget: int) -> None:
-    assert _redact(token, 0, [budget]) == ("<redacted>", True)
+    assert _redact(token, 0, [budget]) == ("[REDACTED]", True)
 
 
 def test_a_cut_that_falls_between_tokens_keeps_the_tokens_it_kept() -> None:
@@ -708,13 +708,13 @@ def test_the_kept_misses_of_the_list_form_are_the_ones_the_docs_list() -> None:
 
 
 def test_the_marking_scrub_may_mark_what_the_plain_scrub_leaves_and_marks_a_line_the_plain_scrub_changes() -> None:
-    """A later rule sees a mark where the plain scrub shows ``<redacted>``, which no rule matches: after ``token:value`` is hidden, ``-u`` + ``token:`` is a user part with a
+    """A later rule sees a mark where the plain scrub shows ``[REDACTED]``, which no rule matches: after ``token:value`` is hidden, ``-u`` + ``token:`` is a user part with a
     password the marking scrub still sees. So it can mark MORE than the plain scrub hides. A line the plain scrub changes has at least one mark (the fuzz above); the marks are not
     the plain scrub's replacements position for position."""
     plain = _scrub_text("-utoken:mysqly")
     marked = _scrub_text("-utoken:mysqly", _MARK)
 
-    assert plain == "-utoken:<redacted>"
+    assert plain == "-utoken:[REDACTED]"
     assert marked == "-u" + _MARK * len("token:mysqly")
 
 
@@ -776,10 +776,10 @@ def test_the_mysql_rule_sees_a_p_flag_behind_a_quote() -> None:
 @pytest.mark.parametrize(
     ("text", "budget", "shown"),
     [
-        ("password='correct horse battery'", 18, "password=<redacted>"),
-        ("-u 'deploy:correct horse battery'", 18, "-u <redacted>"),
-        ('--password "correct horse"', 19, "--password <redacted>"),
-        ("password='correct \"horse battery'", 24, "password=<redacted>"),          # the other kind of quote inside is just text
+        ("password='correct horse battery'", 18, "password=[REDACTED]"),
+        ("-u 'deploy:correct horse battery'", 18, "-u [REDACTED]"),
+        ('--password "correct horse"', 19, "--password [REDACTED]"),
+        ("password='correct \"horse battery'", 24, "password=[REDACTED]"),          # the other kind of quote inside is just text
     ],
 )
 def test_a_cut_that_ends_inside_an_open_quote_is_scrubbed_with_the_quote_closed(text: str, budget: int, shown: str) -> None:
@@ -896,7 +896,7 @@ _PAIR_DOC_WITH_AN_ESCAPED_QUOTE = '{"name": "Authorization", "value": "tokZq123"
 class TestAJsonDocumentWithAnEscapedQuoteIsStillAWalkedDocument:
     """The open-quote scan does not know JSON escapes, so ``"a\\" "`` (a value that is ``a`` + a quote + a space) looked like a quote that never closed. The branch ran BEFORE
     the document check, so a capped text that was ONE valid JSON document was scrubbed as text and the key-name and name/value rules never saw ``auth`` or ``name``: the
-    secret showed where main showed ``<redacted>``. Main's order is back: a document is walked first; the open-quote branch is for text that is NOT a document."""
+    secret showed where main showed ``[REDACTED]``. Main's order is back: a document is walked first; the open-quote branch is for text that is NOT a document."""
 
     def test_at_the_ceiling(self, document: str, secret: str) -> None:
         got, truncated = _redact(document + " " + "x" * 3000)
@@ -922,7 +922,7 @@ class TestAJsonDocumentWithAnEscapedQuoteIsStillAWalkedDocument:
 
 
 def test_the_open_quote_branch_still_handles_text_that_is_not_a_document() -> None:
-    assert _redact("password='correct horse battery'", 0, [18]) == ("password=<redacted>", True)
+    assert _redact("password='correct horse battery'", 0, [18]) == ("password=[REDACTED]", True)
 
 
 @pytest.mark.parametrize(

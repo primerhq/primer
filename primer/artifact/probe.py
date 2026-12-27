@@ -11,7 +11,7 @@ from typing import Any, Literal
 # The bounds live in checks (the update check's verification read uses the same ones, GX-14); checks cannot import this module.
 from primer.artifact.checks import CLEANUP_TIMEOUT_S, PROBE_TIMEOUT_S, prepare_artifact_provider
 from primer.artifact.factory import build_artifact_storage
-from primer.common.log import redact_credentials
+from primer.common.log import REDACTED, redact_credentials
 from primer.int.artifact_storage import ArtifactStorage
 from primer.int.storage_provider import StorageProvider
 from primer.model.provider import ArtifactStorageProvider
@@ -51,7 +51,7 @@ def probe_failure_text(exc: BaseException, config: object) -> str:
     for name in ("access_key", "secret_key"):
         secret = _plain_secret(getattr(config, name, None))
         if secret is not None and len(secret) >= 4:
-            text = text.replace(secret, "[REDACTED]")
+            text = text.replace(secret, REDACTED)
     return redact_credentials(text)
 
 

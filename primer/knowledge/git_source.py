@@ -21,6 +21,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from primer.common.log import REDACTED
 from primer.common.process_group import _close_the_pipes
 from primer.int.secret_provider import SecretProvider
 from primer.knowledge import git_forge
@@ -247,7 +248,7 @@ def _document_path(rel: str) -> str | None:
 def _redact(message: str, secrets: list[str]) -> str:
     for secret in secrets:
         if secret:
-            message = message.replace(secret, "***")
+            message = message.replace(secret, REDACTED)
     return message
 
 

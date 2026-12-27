@@ -75,6 +75,7 @@ from primer.api.registries import WorkspaceRegistry
 from primer.api.registries.provider_registry import RESERVED_WORKSPACE_PROVIDER_IDS
 from primer.api.routers._crud import make_crud_router
 from primer.api.routers.access import make_access_router
+from primer.common.log import REDACTED
 from primer.common.preview_allowlist import (
     _HIDDEN,
     _BIG_DOCUMENT_CHARS,
@@ -3903,7 +3904,8 @@ _SECRET_ARG_KEY = re.compile(
     r"|session[_-]?(?:token|key|cookie|secret)|sessionid|(?:^|[^a-z0-9])key(?:$|[^a-z0-9])",
     re.IGNORECASE,
 )
-_REDACTED = "<redacted>"
+# The scrubber's own word while it works: no rule matches it, so a hidden piece is never scrubbed again. ``_scrub_text`` swaps it at the end.
+_SCRUBBED = "<redacted>"
 # A match starts where a whitespace run starts: a bare leading \\s* rescans the rest of the run from every space in it (quadratic).
 _LINE_BREAKS = re.compile("(?<!\\s)\\s*[\\r\\n\\t\\v\\f\\u2028\\u2029\\u0085]+\\s*")
 _REDACT_MAX_TEXT = 2000
@@ -4013,8 +4015,8 @@ def _open_quote(text: str) -> str:
 
 
 def _hidden(piece: str, mark: "str | None") -> str:
-    """What a rule leaves of a piece it hides: ``<redacted>``, or, for the marking scrub, as many ``mark`` characters as the piece had."""
-    return _REDACTED if mark is None else mark * len(piece)
+    """What a rule leaves of a piece it hides: ``_SCRUBBED``, or, for the marking scrub, as many ``mark`` characters as the piece had."""
+    return _SCRUBBED if mark is None else mark * len(piece)
 
 
 def _hide_after_lead(match: "re.Match[str]", mark: "str | None") -> str:
@@ -4043,7 +4045,7 @@ def _scrub_text(text: str, mark: "str | None" = None) -> str:
     password, a ``user:password`` after ``-u``/``--user``, a bearer or basic credential, URL userinfo, a well-known
     token prefix and any long base64 or hex run.
 
-    With ``mark`` (one character) each piece is replaced by as many marks as it had instead of ``<redacted>``: the
+    With ``mark`` (one character) each piece is replaced by as many marks as it had instead of ``[REDACTED]``: the
     result has the length of ``text``, so WHERE the marks fall says which characters a rule hid. The marks are the plain
     scrub's replacements; a line the plain scrub changes has at least one mark.
     """
@@ -4056,7 +4058,7 @@ def _scrub_text(text: str, mark: "str | None" = None) -> str:
     text = _BASIC.sub(lambda m: _hide_after_word(m, mark), text)
     text = _URL_USERINFO.sub(lambda m: _hidden(m.group(0)[:-1], mark) + "@", text)
     text = _SECRET_TOKEN_SHAPES.sub(lambda m: _hidden(m.group(0), mark), text)
-    return _BLOB.sub(lambda m: _blob_or_text(m, mark), text)
+    return _BLOB.sub(lambda m: _blob_or_text(m, mark), text).replace(_SCRUBBED, REDACTED)
 
 
 def _display_name(key: Any) -> str:
@@ -4140,7 +4142,7 @@ def _redact_command_line(members: "list | tuple", depth: int, budget: "list[int]
 
     The flag rules read TEXT, so walking the members one by one showed each rule a single word and none of them matched.
     Safe by construction: the result is always a LIST with one entry per word, and an entry is only ever the FLOOR (what
-    ``_redact`` gives the member on its own) or the literal ``<redacted>``. The second happens when the LINE finds
+    ``_redact`` gives the member on its own) or the literal ``[REDACTED]``. The second happens when the LINE finds
     something in the word that the word alone does not: the ORIGINAL words are joined into one line and scrubbed ONCE
     with a length-preserving mark, and a word with a mark on a character that its own text does not get alone is hidden
     whole. Text derived from the line is never shown.
@@ -4181,7 +4183,7 @@ def _redact_command_line(members: "list | tuple", depth: int, budget: "list[int]
     for index, (start, end, wrapped, alone) in enumerate(words):
         found = marked[start:end]
         if _adds_marks(found[1:-1] if wrapped else found, alone):
-            shown[index], changed = _REDACTED, True
+            shown[index], changed = REDACTED, True
     left_out = len(members) - len(shown)
     if left_out:
         shown.append(f"<{left_out} more>")
@@ -4201,7 +4203,7 @@ def _redact(value: Any, depth: int = 0, budget: "list[int] | None" = None) -> tu
         budget = [_REDACT_BUDGET]
     if isinstance(value, dict):
         if depth > _REDACT_MAX_DEPTH:
-            return _REDACTED, True
+            return REDACTED, True
         pair_names_a_secret = _pair_names_a_secret(value)
         out: dict[Any, Any] = {}
         changed = False
@@ -4216,16 +4218,16 @@ def _redact(value: Any, depth: int = 0, budget: "list[int] | None" = None) -> tu
             if shown != key:                      # a credential used as a name, or a name cut short: the original text must not be passed on
                 changed = True
             if _SECRET_ARG_KEY.search(name) or (pair_names_a_secret and name.lower() in _PAIR_VALUE_KEYS):
-                out[shown], changed = _REDACTED, True
+                out[shown], changed = REDACTED, True
             else:
                 out[shown], inner_changed = _redact(inner, depth + 1, budget)
                 changed = changed or inner_changed
         return out, changed
     if isinstance(value, (list, tuple)):
         if depth > _REDACT_MAX_DEPTH:
-            return _REDACTED, True
+            return REDACTED, True
         if len(value) == 2 and isinstance(value[0], str) and _SECRET_ARG_KEY.search(value[0][:_NAME_SCAN_CHARS]):
-            return [_display_name(value[0]), _REDACTED], True
+            return [_display_name(value[0]), REDACTED], True
         if _is_command_line(value):
             return _redact_command_line(value, depth, budget)
         items: list[Any] = []
@@ -4242,7 +4244,7 @@ def _redact(value: Any, depth: int = 0, budget: "list[int] | None" = None) -> tu
         return items, changed
     if isinstance(value, str):
         if depth > _REDACT_MAX_DEPTH or budget[0] <= 0:
-            return _REDACTED, True
+            return REDACTED, True
         limit = min(_REDACT_MAX_TEXT, budget[0])
         text = _bounded(value, limit)
         capped = len(text) < len(value)
@@ -4250,7 +4252,7 @@ def _redact(value: Any, depth: int = 0, budget: "list[int] | None" = None) -> tu
         if capped and limit < _REDACT_MAX_TEXT and not value[len(text)].isspace():
             # A token the BUDGET cut in two: its head is too short for the blob rule to know it (a 64-character digest cut after 18 was previewed), so it is not drawn.
             # A cut at a space keeps the whole tokens before it, and the ceiling is different: it leaves the blob rule 2000 characters to work with.
-            return _REDACTED, True
+            return REDACTED, True
         document = _parse_container(text)
         if document is not None:
             inner, changed = _redact(document, depth + 1, budget)
@@ -4312,8 +4314,8 @@ def _lead_parts(args: dict, preview: dict, budget: list[int]) -> tuple[list[str]
                 text = _one_line(shown if isinstance(shown, str) else json.dumps(shown, ensure_ascii=False, sort_keys=True, default=str))
                 if len(text) > _LEAD_WHOLE_CHARS:
                     text, hidden = f"{text[:_LEAD_END_CHARS]} … {text[-_LEAD_END_CHARS:]}", True
-            if _REDACTED in text:
-                text = text.replace(_REDACTED, _LEAD_REDACTED)
+            if REDACTED in text:
+                text = text.replace(REDACTED, _LEAD_REDACTED)
                 hidden = True
             partial = partial or hidden
             part = f"{path}={text}" + (f" ({digest})" if digest else "")
@@ -4383,7 +4385,7 @@ def _approval_preview(original_call: Any, preview: Any = _NO_ALLOWLIST) -> dict[
                 break
             shown = _display_name(key)
             if _SECRET_ARG_KEY.search(str(key)[:_NAME_SCAN_CHARS]) or (pair_names_a_secret and str(key).lower() in _PAIR_VALUE_KEYS):
-                parts.append(f"{shown}={_REDACTED}")          # a withheld value under a secret-looking name is drawn as the scrubber's word, and listed in hidden_keys all the same
+                parts.append(f"{shown}={REDACTED}")          # a withheld value under a secret-looking name is drawn as the scrubber's word, and listed in hidden_keys all the same
                 truncated = True
             elif args[key] is _HIDDEN:
                 parts.append(f"{shown}={_HIDDEN}")

@@ -2,7 +2,7 @@
 
 The park stamps it, and :func:`scrub_args_for_display` is the ONE place the console and channel prompts ask what to
 show. Withheld values show as ``<hidden>`` (never read: not stringified, measured, iterated or compared), unlike the
-scrubber's ``<redacted>`` (a secret found).
+scrubber's ``[REDACTED]`` (a secret found).
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Any
 
 from primer.common.preview_paths import MAX_PATHS, classify, is_segment, path_syntax_error
 
-# Drawn for a withheld argument: ``<hidden>`` = never read, unlike the scrubber's ``<redacted>``.
+# Drawn for a withheld argument: ``<hidden>`` = never read, unlike the scrubber's ``[REDACTED]``.
 _HIDDEN = "<hidden>"
 _PREVIEW_SOURCES = frozenset({"policy", "tool", "default"})
 _HIDDEN_PATHS_KEPT = 64

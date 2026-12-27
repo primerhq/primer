@@ -429,7 +429,7 @@ async def test_readiness_timeout_logs_bounded_redacted_state_before_rollback(mon
     assert "env-private-42" not in message
     assert TARGET not in message
     assert "discard-prefix" not in message
-    assert "<redacted>" in message
+    assert "[REDACTED]" in message
 
     _, final = _helper_and_final(docker)
     log_event = f"container.log:{NAME}:True:True:{docker_mod._READINESS_LOG_TAIL_LINES}"

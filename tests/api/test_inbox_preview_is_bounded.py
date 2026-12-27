@@ -163,7 +163,7 @@ def test_the_ask_prompt_is_cut_before_it_is_scrubbed() -> None:
     assert hasattr(w, "_attention_prompt"), "the prompt needs one function that bounds and then scrubs it"
     elapsed = _timed_in_a_child("_attention_prompt", "token" * 40_000)
     assert elapsed is not None and elapsed < _LINEAR_BACKSTOP_S, f"a 200 000-character prompt took {elapsed} s"
-    assert w._attention_prompt("Use Bearer sk-live-abcdef123456 to call it") == "Use Bearer <redacted> to call it"
+    assert w._attention_prompt("Use Bearer sk-live-abcdef123456 to call it") == "Use Bearer [REDACTED] to call it"
     assert len(w._attention_prompt("q" * 1000)) <= 240
 
 
@@ -237,8 +237,8 @@ GHP = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
 def test_a_credential_used_as_an_argument_name_is_scrubbed_in_the_line_and_in_the_names() -> None:
     got = _preview({GHP: "x", "path": "p"})
     assert GHP not in got["arguments"] and "abcdefghijklmnopqrstuvwxyz0123456789" not in got["arguments"]
-    assert "<redacted>=x" in got["arguments"]
-    assert all(GHP not in k and "abcdefghij" not in k for k in got["argument_keys"]) and "<redacted>" in got["argument_keys"]
+    assert "[REDACTED]=x" in got["arguments"]
+    assert all(GHP not in k and "abcdefghij" not in k for k in got["argument_keys"]) and "[REDACTED]" in got["argument_keys"]
 
 
 def test_a_credential_used_as_a_nested_name_is_scrubbed() -> None:
@@ -332,7 +332,7 @@ def test_a_string_is_cut_to_its_cap_before_the_scrubber_is_given_it(monkeypatch)
 # --- a cut never leaves half a secret -------------------------------------------------------------
 
 _DIGEST = "0123456789abcdef" * 4
-# Nine 100-character tokens (each becomes "<redacted> " and shrinks the text a lot), then padding, then a 64-character digest that the cut
+# Nine 100-character tokens (each becomes "[REDACTED] " and shrinks the text a lot), then padding, then a 64-character digest that the cut
 # lands inside after 21 characters: too short for the 33-character rule, and (since the scrubbed text is short) well inside what is drawn.
 _CUT_INSIDE_A_DIGEST = ("sk-" + "a" * 97 + " ") * 9 + " " * 70 + _DIGEST
 

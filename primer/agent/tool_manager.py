@@ -1134,8 +1134,8 @@ class ToolExecutionManager:
                 call = call.model_copy(update={"arguments": new_args})
 
         # While the dispatch is in flight the value is masked in log records
-        # (the log filter reads the in-flight set), and it is written back out
-        # of the output - success or error - before it reaches the model, the
+        # (the log filter reads the in-flight set), and it is masked in the
+        # output - success or error - before it reaches the model, the
         # transcript or an event.
         with secret_redaction([value for _name, value in used]) if used else nullcontext():
             try:
@@ -1151,11 +1151,11 @@ class ToolExecutionManager:
             except Exception as exc:
                 # A tool that raised after resolution can carry a resolved value in its message: scrub it in place (this
                 # call's pairs plus the process-wide registry), so the exception keeps its type and every envelope, log
-                # or event built from it carries the placeholder.
+                # or event built from it carries the mask.
                 redact_exception_message(exc, used)
                 raise
-            # A tool can echo an argument into its extras (``metadata.command``), so the placeholder is written back
-            # into the whole result, not only the output.
+            # A tool can echo an argument into its extras (``metadata.command``), so the whole result is masked, not
+            # only the output.
             if (result.output or result.metadata) and (used or all_pairs()):
                 result = redact_result(result, used)
         return result

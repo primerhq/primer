@@ -16,11 +16,10 @@ from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.trace import Link, Status
 
-from primer.common.log import redact_credentials
+from primer.common.log import REDACTED, redact_credentials
 
 logger = logging.getLogger(__name__)
 
-_REDACTED = "[REDACTED]"
 
 # Attributes that hold a bare query string (``api_key=...&page=2``).
 _QUERY_STRING_KEYS = frozenset({"url.query", "http.query"})
@@ -53,11 +52,11 @@ def redact_text(text: str) -> str:
     """``text`` with credentials masked (the same object when nothing needs it); a value the masker cannot check is not exported."""
     try:
         masked = redact_credentials(text)
-        masked = _BOT_TOKEN_ENCODED.sub(r"\1" + _REDACTED, masked)
-        masked = _SPAN_QUERY_SECRETS.sub(r"\1" + _REDACTED, masked)
+        masked = _BOT_TOKEN_ENCODED.sub(r"\1" + REDACTED, masked)
+        masked = _SPAN_QUERY_SECRETS.sub(r"\1" + REDACTED, masked)
     except Exception:  # noqa: BLE001 - a span must never be lost, or leak, because the masker failed
         logger.exception("span_redaction: masking failed; the value is replaced")
-        return _REDACTED
+        return REDACTED
     return text if masked == text else masked
 
 
@@ -84,11 +83,11 @@ def _value(key: str, value: Any, *, unsafe_header: bool, callback: bool = False)
     """One attribute value, masked; the SAME object when nothing changed. An unsafe header is masked whole."""
     if isinstance(value, str):
         if unsafe_header:
-            return _REDACTED
+            return REDACTED
         return _bare_query(value, callback=callback) if key in _QUERY_STRING_KEYS else redact_text(value)
     if isinstance(value, (bytes, bytearray)):
         if unsafe_header:
-            return b"[REDACTED]"
+            return REDACTED.encode()
         text = bytes(value).decode("utf-8", "replace")
         masked = redact_text(text)
         return value if masked == text else masked.encode("utf-8")

@@ -1,7 +1,7 @@
-"""A write-only secret resolves into a run and comes back as its placeholder.
+"""A write-only secret resolves into a run and comes back masked.
 
-A scripted agent's ``workspace__exec`` command names ``${secret:NAME}``. The shell gets the value, but the transcript
-and the exec output hold only the placeholder, and REST serves the mask and fingerprint.
+A scripted agent's ``workspace__exec`` command names ``${secret:NAME}``. The shell gets the value, the transcript
+keeps the name the agent wrote, the exec output says ``[REDACTED]``, and REST serves the mask and fingerprint.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from tests._support.runs import (
 
 
 @pytest.mark.asyncio
-async def test_a_secret_resolves_into_the_run_and_comes_back_as_the_placeholder(
+async def test_a_secret_resolves_into_the_run_and_comes_back_masked(
     authed_client, mock_llm, unique_suffix, tmp_path,
 ) -> None:
     registry, base_url = mock_llm
@@ -66,8 +66,7 @@ async def test_a_secret_resolves_into_the_run_and_comes_back_as_the_placeholder(
         final = await wait_completed(authed_client, sid, timeout_s=90.0)
         assert final.get("session_state") == "parked", f"the session did not complete cleanly: {final}"
 
-        # The exec result must carry the placeholder and not be an error: a failed resolution also shows the
-        # placeholder.
+        # The exec result carries the mask: the value reached the shell and was hidden on the way back.
         log = await authed_client.get(f"/v1/sessions/{sid}/messages", params={"limit": 500})
         assert log.status_code == 200, log.text
         items = log.json()["items"]
@@ -77,9 +76,7 @@ async def test_a_secret_resolves_into_the_run_and_comes_back_as_the_placeholder(
         assert results, "the exec wrote a tool result to the transcript"
         payload = results[0].get("payload", {})
         output = json.dumps(payload.get("output"))
-        assert placeholder in output, (
-            "the exec's tool result carries the placeholder the value was written back to"
-        )
+        assert "[REDACTED]" in output and placeholder not in output, f"the exec's tool result masks the value: {output}"
         assert payload.get("error") in (None, False), f"the exec failed: {payload}"
         assert "forbidden" not in output and "not available to this run" not in output, (
             "the placeholder did not resolve; the exec's result is a refusal"

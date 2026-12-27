@@ -15,7 +15,7 @@ from primer.model.user import User
 from tests.api._sub_targets import seed_sub_targets
 from tests.api.conftest import raw_client as client, app, fake_provider_registry  # noqa: F401
 
-MASK = "•••redacted•••"
+MASK = "[REDACTED]"
 
 
 async def _register_admin(client) -> None:

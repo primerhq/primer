@@ -14,7 +14,7 @@ from primer.model.workspace import FileMount, _UrlSource
 from primer.workspace.files import UrlSourceRefusedError, resolve_file_sources
 
 URL = "https://reader:s3cr3t@files.example.com/seed.txt"
-MASKED = "https://reader:**********@files.example.com/seed.txt"
+MASKED = "https://reader:[REDACTED]@files.example.com/seed.txt"
 
 
 def _mount(url: str = URL) -> FileMount:
@@ -106,7 +106,7 @@ async def test_a_redirect_to_a_url_with_its_own_credential_does_not_name_it_eith
 
     assert session.fetched[1] == "https://other:hunter2@cdn.example.net/seed.txt", "the hop is fetched as given"
     assert "hunter2" not in str(caught.value) and "s3cr3t" not in str(caught.value)
-    assert "https://other:**********@cdn.example.net/seed.txt" in str(caught.value)
+    assert "https://other:[REDACTED]@cdn.example.net/seed.txt" in str(caught.value)
 
 
 @pytest.mark.asyncio
@@ -128,7 +128,7 @@ async def test_a_redirect_loop_through_a_relative_location_keeps_the_password_on
         await resolve_file_sources([_mount()])
 
     assert len(session.fetched) == 6 and all("reader:s3cr3t@files.example.com" in u for u in session.fetched), session.fetched
-    assert "s3cr3t" not in str(caught.value) and "redirects" in str(caught.value) and "reader:**********@files.example.com" in str(caught.value)
+    assert "s3cr3t" not in str(caught.value) and "redirects" in str(caught.value) and "reader:[REDACTED]@files.example.com" in str(caught.value)
 
 
 @pytest.mark.asyncio

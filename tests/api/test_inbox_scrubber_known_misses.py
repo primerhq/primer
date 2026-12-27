@@ -19,7 +19,7 @@ def _preview(arguments) -> dict:
 
 
 def _assert_hidden(got: str, secret: str) -> None:
-    """Every whitespace-separated PIECE of the secret is absent, not just the whole string: a partial leak ("<redacted> horse battery staple") passes a
+    """Every whitespace-separated PIECE of the secret is absent, not just the whole string: a partial leak ("[REDACTED] horse battery staple") passes a
     whole-string check."""
     leaked = [piece for piece in secret.split() if piece in got]
     assert not leaked, f"{leaked} of {secret!r} still show in {got!r}"
@@ -44,7 +44,7 @@ def _assert_hidden(got: str, secret: str) -> None:
 def test_a_name_with_pass_or_pw_as_a_component_hides_its_value(text: str, secret: str) -> None:
     got = _scrub_text(text)
     _assert_hidden(got, secret)
-    assert "<redacted>" in got, got
+    assert "[REDACTED]" in got, got
 
 
 @pytest.mark.parametrize(
@@ -93,7 +93,7 @@ def test_an_argument_with_pass_inside_a_longer_word_is_shown(key: str) -> None:
 def test_an_attached_p_after_a_mysql_command_is_its_password(command: str, secret: str) -> None:
     got = _scrub_text(command)
     _assert_hidden(got, secret)
-    assert "-p<redacted>" in got, got
+    assert "-p[REDACTED]" in got, got
 
 
 @pytest.mark.parametrize(
@@ -129,7 +129,7 @@ def test_other_attached_p_flags_are_left_alone(command: str) -> None:
 def test_a_user_and_password_after_u_or_user_is_a_credential(command: str, secret: str) -> None:
     got = _scrub_text(command)
     _assert_hidden(got, secret)
-    assert "<redacted>" in got, got
+    assert "[REDACTED]" in got, got
     assert "https://x.test" in got, "the target is still readable"
 
 

@@ -26,17 +26,20 @@ def _split(url: str) -> tuple[str, str, str, str] | None:
     return found.group("scheme"), authority[:at], authority[at + 1 :], found.group("rest")
 
 
-def mask_userinfo(url: str) -> str:
-    """``url`` with the secret of its userinfo replaced by :data:`MASK`; any other text is returned as it is. Masking twice is masking once."""
+def mask_userinfo(url: str, mask: str = MASK) -> str:
+    """``url`` with the secret of its userinfo replaced by ``mask``; any other text is returned as it is. Masking twice is masking once.
+
+    The default is what a served row shows and a save sends back; a text (an event, an error) passes ``REDACTED``.
+    """
     parts = _split(url)
     if parts is None:
         return url
     scheme, userinfo, host, rest = parts
     user, colon, password = userinfo.partition(":")
     if colon and password:
-        masked = f"{user}:{MASK}"
+        masked = f"{user}:{mask}"
     elif userinfo:
-        masked = MASK
+        masked = mask
     else:
         return url
     return f"{scheme}://{masked}@{host}{rest}"

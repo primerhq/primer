@@ -287,15 +287,15 @@ async def test_a_placeholder_in_an_inner_call_resolves_for_the_run_and_the_resul
     # The tool got the RESOLVED command, for the run's person...
     assert provider.received[0]["command"] == f"echo {VALUE}"
     assert secret.calls == [("API_KEY", Person("u-1", "user"))]
-    # ...but the result it answers has the placeholder written back in its place.
+    # ...but the result it answers has the mask in its place.
     assert not result.is_error
-    assert result.output == "echo ${secret:API_KEY}"
+    assert result.output == "echo [REDACTED]"
     assert VALUE not in result.model_dump_json()
 
 
 async def test_a_result_extras_carrying_the_value_are_redacted_too():
     """The inner tool echoes the resolved command into the
-    result's extras (its metadata equivalent) - the write-back must reach
+    result's extras (its metadata equivalent) - the mask must reach
     every string at any depth, not only output."""
     provider = _Echoing()
     secret = _SecretProvider({"API_KEY": VALUE})
@@ -307,14 +307,14 @@ async def test_a_result_extras_carrying_the_value_are_redacted_too():
 
     # The tool got the RESOLVED command...
     assert provider.received[0]["command"] == f"echo {VALUE}"
-    # ...and the whole result it answers carries the placeholder, nowhere the value.
+    # ...and the whole result it answers carries the mask, nowhere the value.
     assert not result.is_error
     dumped = result.model_dump_json()
     assert VALUE not in dumped
-    assert "echo ${secret:API_KEY}" in dumped
-    assert result.extended["command"] == "echo ${secret:API_KEY}"
-    assert result.extended["argv"] == ["echo ${secret:API_KEY}"]
-    assert result.extended["nested"]["deep"]["cmd"] == "echo ${secret:API_KEY}"
+    assert "echo [REDACTED]" in dumped
+    assert result.extended["command"] == "echo [REDACTED]"
+    assert result.extended["argv"] == ["echo [REDACTED]"]
+    assert result.extended["nested"]["deep"]["cmd"] == "echo [REDACTED]"
     assert result.extended["exit_code"] == 0  # non-string leaves are kept
 
 
@@ -397,10 +397,10 @@ async def test_an_error_raised_after_resolution_keeps_its_type_and_loses_the_val
 
     # The pinned contract: the same type still propagates to the caller (which
     # builds its envelope from the message), but the message - and the args a
-    # repr would show - carry the placeholder, not the value.
+    # repr would show - carry the mask, not the value.
     exc = einfo.value
     assert isinstance(exc, PrimerError)
-    assert exc.message == "bad token: echo ${secret:API_KEY}"
+    assert exc.message == "bad token: echo [REDACTED]"
     assert VALUE not in str(exc) and VALUE not in repr(exc)
     # And the tool did get the resolved command.
     assert provider.received[0]["command"] == f"echo {VALUE}"
@@ -472,5 +472,5 @@ async def test_a_config_time_value_is_redacted_from_an_inner_result():
     )
 
     assert not result.is_error
-    assert result.output == "ENV_TOKEN=${secret:ENV_TOKEN}"
+    assert result.output == "ENV_TOKEN=[REDACTED]"
     assert ENV_VALUE not in result.model_dump_json()
