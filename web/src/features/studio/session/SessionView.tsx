@@ -318,36 +318,47 @@ export function SessionView({
   );
 }
 
-// The ended banner: plain-language reason + next-step guidance.
+// The agent's own limits end a session unfinished, not failed.
+const LIMIT_REASONS = new Set(["tool_turn_cap", "turn_wall_clock"]);
+const ENDED_NOTES: Record<string, string> = {
+  workspace_lost: "Its workspace was lost.",
+  force_deleted: "It was removed while it was still running.",
+};
+
+// The ended banner: what happened, in plain words. A raw code is never shown.
 function EndedBanner({ session }: { session: SessionRow }) {
   const reason = session.ended_reason ?? null;
   const detail = session.ended_detail ?? null;
   if (reason == null && detail == null) return null;
+  // ``continuation_exhausted`` is only read from stored rows: a finished turn.
+  if (reason === "completed" || reason === "continuation_exhausted") {
+    return <Banner tone="success" title="Session completed" />;
+  }
+  const limit =
+    reason != null && LIMIT_REASONS.has(reason) ? failureWords(reason) : null;
+  if (limit != null) {
+    return (
+      <Banner tone="warning" title="Session stopped before it was finished">
+        <span>
+          {limit.what.charAt(0).toUpperCase() + limit.what.slice(1)}; you can
+          restart it by sending a message.
+        </span>
+      </Banner>
+    );
+  }
   const words = detail != null ? failureWords(detail) : null;
-  const tone =
-    reason === "failed"
-      ? "danger"
-      : reason === "cancelled"
-        ? "info"
-        : "success";
+  const failed = reason === "failed";
+  const note =
+    words != null
+      ? `${words.what}. ${words.next}`
+      : (ENDED_NOTES[reason ?? ""] ??
+        (failed ? "Open the turn's trace to see what went wrong." : null));
   return (
     <Banner
-      tone={tone}
-      title={
-        reason === "failed"
-          ? "Session ended: the turn failed"
-          : reason === "cancelled"
-            ? "Session ended"
-            : "Session completed"
-      }
+      tone={failed ? "danger" : "info"}
+      title={failed ? "Session ended: the turn failed" : "Session ended"}
     >
-      {words != null ? (
-        <span>
-          {words.what}. {words.next}
-        </span>
-      ) : (
-        <span>{detail ?? reason}</span>
-      )}
+      <span>{note}</span>
     </Banner>
   );
 }
