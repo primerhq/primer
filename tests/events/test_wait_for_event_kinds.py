@@ -265,7 +265,7 @@ async def test_even_an_admin_may_not_store_an_expr_that_references_the_opa_packa
 
 
 async def test_a_wait_for_an_event_without_a_timeout_has_no_limit(sp):  # noqa: F811
-    result = await make_wait_for_event_handler(sp)({"event_types": ["canvas.event"]}, ctx=_ctx(USER))
+    result = await make_wait_for_event_handler(sp)({"event_types": ["session.ended"]}, ctx=_ctx(USER))
 
     assert result.timeout is None
 

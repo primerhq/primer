@@ -1,9 +1,7 @@
-"""TimeoutSweeper must be loud about a park it can never time out.
+"""TimeoutSweeper must be loud about a park nothing can wake.
 
-Its sweeps select on ``parked_until`` and ``parked_event_key``, so a parked row missing
-either was skipped silently: nothing recorded that the session was stuck. No current park
-writer produces such a row (``ParkRequest.parked_until`` is typed optional and a test pins
-that), so this is a tripwire for a future writer.
+Every wake reaches a park by its event key, so a parked row without one would sit for ever with no trace. No current park
+writer produces such a row: this is a tripwire for a future one. A park without a deadline is ordinary.
 """
 
 from __future__ import annotations
@@ -53,27 +51,14 @@ def _errors(caplog):
 
 
 @pytest.mark.asyncio
-async def test_a_park_with_no_deadline_is_reported_once(fake_storage_provider, caplog):
+async def test_a_park_with_no_event_key_is_reported_once(fake_storage_provider, caplog):
     storage = fake_storage_provider.get_storage(WorkspaceSession)
-    await storage.create(_parked("se-nodeadline", parked_until=None))
+    await storage.create(_parked("se-nokey", parked_event_key=None))
     sweeper = TimeoutSweeper(bus=_Bus(), session_storage=storage)
     caplog.set_level(logging.ERROR, logger="primer.bus.scheduler_tasks")
 
     await sweeper._tick()
     await sweeper._tick()
-
-    msgs = _errors(caplog)
-    assert len(msgs) == 1, msgs
-    assert "se-nodeadline" in msgs[0] and "parked_until" in msgs[0]
-
-
-@pytest.mark.asyncio
-async def test_a_park_with_no_event_key_is_reported(fake_storage_provider, caplog):
-    storage = fake_storage_provider.get_storage(WorkspaceSession)
-    await storage.create(_parked("se-nokey", parked_event_key=None))
-    caplog.set_level(logging.ERROR, logger="primer.bus.scheduler_tasks")
-
-    await TimeoutSweeper(bus=_Bus(), session_storage=storage)._tick()
 
     msgs = _errors(caplog)
     assert len(msgs) == 1 and "se-nokey" in msgs[0] and "parked_event_key" in msgs[0]
@@ -83,6 +68,7 @@ async def test_a_park_with_no_event_key_is_reported(fake_storage_provider, caplo
 async def test_an_ordinary_park_is_not_reported(fake_storage_provider, caplog):
     storage = fake_storage_provider.get_storage(WorkspaceSession)
     await storage.create(_parked("se-fine"))
+    await storage.create(_parked("se-nolimit", parked_until=None))
     await storage.create(_parked("se-resumable", parked_status="resumable", parked_until=None))
     caplog.set_level(logging.ERROR, logger="primer.bus.scheduler_tasks")
 
@@ -96,18 +82,16 @@ async def test_a_repaired_park_that_breaks_again_is_reported_again(
     fake_storage_provider, caplog,
 ):
     storage = fake_storage_provider.get_storage(WorkspaceSession)
-    await storage.create(_parked("se-flaky", parked_until=None))
+    await storage.create(_parked("se-flaky", parked_event_key=None))
     sweeper = TimeoutSweeper(bus=_Bus(), session_storage=storage)
     caplog.set_level(logging.ERROR, logger="primer.bus.scheduler_tasks")
 
     await sweeper._tick()
     row = await storage.get("se-flaky")
-    await storage.update(row.model_copy(update={
-        "parked_until": datetime.now(timezone.utc) + timedelta(hours=1),
-    }))
+    await storage.update(row.model_copy(update={"parked_event_key": "tool_approval:se-flaky:call_0"}))
     await sweeper._tick()
     row = await storage.get("se-flaky")
-    await storage.update(row.model_copy(update={"parked_until": None}))
+    await storage.update(row.model_copy(update={"parked_event_key": None}))
     await sweeper._tick()
 
     assert len(_errors(caplog)) == 2

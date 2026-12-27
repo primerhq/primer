@@ -89,15 +89,15 @@ DOCS: dict[str, ToolDoc] = {
             "also name its own workspace or session with an eq matcher on "
             "workspace_id or session_id (and may not match a canvas.event's value, "
             "data or whole payload). There is no time limit unless you set "
-            "timeout_seconds: the subscription lasts until the event comes or "
+            "timeout_seconds: it lasts until the event comes or "
             "system__cancel_wait ends it. Workspace sessions only."
         ),
         returns=(
             "`{event: <the event envelope>}` when a matching event lands; "
             "`{timed_out: true, elapsed_seconds, event_types}` when the timeout runs out; "
             "`{cancelled: true, cancel_reason}` on a cancel; "
-            "`{already_ended: true, session_id, ended_reason}` at once when session.ended "
-            "is asked for a session that has ended."
+            "`{already_ended: true, session_id, ended_reason}` at once for session.ended "
+            "of an ended session."
         ),
         errors=(
             ToolErrorDoc(
@@ -109,7 +109,7 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="not-found",
-                meaning="session.ended is asked for a session that does not exist or this run may not read",
+                meaning="session.ended names an unknown or unreadable session",
             ),
             ToolErrorDoc(
                 type="unsupported-surface",
