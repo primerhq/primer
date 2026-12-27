@@ -10,9 +10,12 @@ import pytest
 
 from primer.model.access import Access
 from primer.model.workspace import Workspace
+from primer.workspace.runtime.runtime_client import ConnectionLost
+from primer.workspace.runtime.runtime_client import RuntimeError as RuntimeOpError
+from primer.workspace.sandbox.workspace import SandboxWorkspace
 from primer.workspace.todos import MAX_TODO_BYTES
 from tests.api.test_workspace_state_reads_guarded import _app
-from tests.api.test_workspace_state_reads_real_backends import _local
+from tests.api.test_workspace_state_reads_real_backends import _local, _sandbox
 
 _SHARED = b"- [ ] T-1 shared\n"
 _OWN = b"- [~] T-1 own\n"
@@ -25,9 +28,9 @@ def root(tmp_path) -> Path:
     return ws
 
 
-async def _get(root: Path, role: str = "user", url: str = "/v1/workspaces/w/todos", **params):
+async def _get(root: Path | SandboxWorkspace, role: str = "user", url: str = "/v1/workspaces/w/todos", **params):
     app, registry = _app(role)
-    registry.ws = _local(root)
+    registry.ws = _local(root) if isinstance(root, Path) else root
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
         return await c.get(url, params=params)
 
@@ -87,6 +90,32 @@ async def test_what_is_not_a_file_of_the_workspace_reads_as_no_list(root, plant)
     resp = await _get(root)
     assert resp.status_code == 200, resp.text
     assert resp.json()["workspace"] is None
+
+
+@pytest.mark.parametrize(
+    ("refusal", "status"),
+    [
+        (RuntimeOpError("EACCES", "outside the workspace"), 200),
+        (RuntimeOpError("ENOTDIR", "todos is a file"), 200),
+        (ConnectionLost("the machine is away"), 503),
+    ],
+)
+async def test_a_list_a_container_refuses_does_not_hide_the_other(root, monkeypatch, refusal, status):
+    (root / "workspace.todo").write_bytes(_SHARED)
+    ws = _sandbox(root)
+    stat = ws._sandbox.stat
+
+    async def refuse_own(path: str):
+        if path.endswith("todos/s1.todo"):
+            raise refusal
+        return await stat(path)
+
+    monkeypatch.setattr(ws._sandbox, "stat", refuse_own)
+    resp = await _get(ws, session_id="s1")
+    assert resp.status_code == status, resp.text
+    if status == 200:
+        assert resp.json()["workspace"]["content"] == _SHARED.decode()
+        assert resp.json()["session"] is None
 
 
 async def test_a_link_into_the_state_tree_is_hidden_from_a_user_and_shown_to_an_admin(root):

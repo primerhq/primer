@@ -139,6 +139,8 @@ from primer.workspace.provider_choices import list_provider_choices, machines_by
 from primer.workspace.state_helpers import has_unsafe_commit_chars
 from primer.workspace.reserved import reserved_tree, reserved_tree_for, reserved_tree_for_resolved, reserved_trees
 from primer.workspace.row_writes import WORKSPACE_PHASES, write_workspace_fields
+from primer.workspace.runtime.protocol import ErrorCode
+from primer.workspace.runtime.runtime_client import RuntimeError as RuntimeOpError
 from primer.workspace.diagnostic import (
     DIAGNOSTIC_COMMANDS,
     DiagnosticCommandError,
@@ -3395,6 +3397,11 @@ async def _todo_file(ws: Any, path: str, user: Any) -> TodoFileContent | None:
             return TodoFileContent(path=path, content=None, size_bytes=entry.size_bytes, etag=etag)
         raw = await ws.read_file(path)
     except (NotFoundError, BadRequestError):
+        return None
+    except RuntimeOpError as exc:
+        # A container or a machine answers this for a link out of the workspace, or when ``todos`` is a file.
+        if exc.code not in (ErrorCode.EACCES, ErrorCode.ENOTDIR):
+            raise
         return None
     return TodoFileContent(path=path, content=raw.decode("utf-8", "replace"), size_bytes=len(raw), etag=etag)
 
