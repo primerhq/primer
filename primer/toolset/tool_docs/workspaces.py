@@ -566,14 +566,12 @@ DOCS: dict[str, ToolDoc] = {
             "paused one reads it at its next turn boundary. Returns the session row "
             "plus delivery: woken or queued. From inside a workspace session it is a "
             "message from that session: the target sees a user message that starts "
-            "with [from session <your session id> (agent <your agent id>)], and the "
-            "limits of message_session apply (see the errors below). With no calling "
-            "session the caller must hold full access to the workspace." + _ACCESS
+            "with [from session <your session id> (agent <your agent id>)], and "
+            "message_session's refusals apply. With no calling session the caller must "
+            "hold full access to the workspace." + _ACCESS
         ),
         returns='the session row plus {delivery: "woken"} or {delivery: "queued"}.',
         errors=(
-            ToolErrorDoc(type="hop-limit", meaning="the peer-message chain reached the hop limit (8 by default, PRIMER_MAX_INVOCATION_DEPTH)"),
-            ToolErrorDoc(type="rate-limited", meaning="the session already sent 20 messages in the last 10 minutes; the answer carries the retry time"),
             ToolErrorDoc(type="conflict", meaning="an ended session cannot take a message, or the operator cancelled it"),
         ),
         examples=(
@@ -655,7 +653,11 @@ DOCS: dict[str, ToolDoc] = {
         when=(
             "Use when another session's agent should act on something or learn a "
             "result; not for large outputs (write a file and send its path) and not to "
-            "answer a session's ask_user (a message is never an answer). The target "
+            "answer a session's ask_user (a message is never an answer). Send one only "
+            "when the other session should act on it or needs to know it, and do not "
+            "answer a message that needs no action: every message starts or lengthens a "
+            "turn in the other session, and nothing else ends two that keep answering "
+            "each other. The target "
             "sees a user message that starts with [from session <your session id> "
             "(agent <your agent id>)]. A graph session gets the raw text and restarts "
             "its graph: the message is recorded in its transcript, but the graph never "
@@ -664,20 +666,18 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns=(
             "{message_id, session_id, workspace_id, delivery: \"woken\" or "
-            "\"queued\", hops, target_state, target_parked_on, restarts_graph, note}."
+            "\"queued\", target_state, target_parked_on, restarts_graph, note}."
         ),
         errors=(
             ToolErrorDoc(type="unsupported-surface", meaning="there is no calling workspace session"),
             ToolErrorDoc(type="validation-error", meaning="the text is missing or over 32,000 characters"),
             ToolErrorDoc(type="bad-request", meaning="messaging yourself"),
-            ToolErrorDoc(type="hop-limit", meaning="the peer-message chain reached the hop limit (8 by default, PRIMER_MAX_INVOCATION_DEPTH)"),
-            ToolErrorDoc(type="rate-limited", meaning="the session already sent 20 messages in the last 10 minutes; the answer carries the retry time"),
             ToolErrorDoc(type="conflict", meaning="mode if_idle and the session is busy, or an ended session that cannot reopen"),
         ),
         examples=(
             ToolExample(
                 args={"session_id": "ses-2", "text": "The API spec is in docs/api.md; build the client against it."},
-                returns='{message_id, session_id, workspace_id, delivery: "woken", hops: 1, target_state, target_parked_on, restarts_graph, note}',
+                returns='{message_id, session_id, workspace_id, delivery: "woken", target_state, target_parked_on, restarts_graph, note}',
             ),
         ),
     ),

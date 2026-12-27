@@ -18,13 +18,12 @@ from primer.events.recorder import EVENTS_APPENDED_KEY
 from primer.mcp.safety import is_exposable
 from primer.model.principal import PrincipalRef
 from primer.model.storage import OffsetPage
-from primer.model.workspace_session import AgentSessionBinding, GraphSessionBinding, PeerMessage, PendingSessionMessage, SessionStatus
+from primer.model.workspace_session import AgentSessionBinding, GraphSessionBinding, PendingSessionMessage, SessionStatus
 from primer.model.yield_ import ToolContext
-from primer.session.peer_messages import NOTE_GRAPH, NOTE_WOKEN, PEER_MESSAGE_MAX_CHARS, PEER_RATE_LIMIT
+from primer.session.peer_messages import NOTE_GRAPH, NOTE_WOKEN, PEER_MESSAGE_MAX_CHARS
 from primer.toolset.workspaces import WORKSPACES_TOOLSET_ID, build_workspaces_toolset
 from tests.session._peer_fakes import make_world, records, seed_session, seed_workspace, slot
 from tests.toolset._desc_conformance import assert_tool_conforms
-from tests._support.peer_rows import peer_messages as _ledger
 
 T0 = datetime(2026, 10, 18, 9, 0, tzinfo=UTC)
 NOW = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
@@ -35,7 +34,7 @@ SUMMARY_KEYS = {
     "id", "title", "agent_id", "graph_id", "status", "state", "turn_status", "parked_on", "created_by", "parent_session_id", "last_activity_at", "self",
 }
 RESULT_KEYS = {
-    "message_id", "session_id", "workspace_id", "delivery", "hops", "target_state", "target_parked_on", "restarts_graph", "note",
+    "message_id", "session_id", "workspace_id", "delivery", "target_state", "target_parked_on", "restarts_graph", "note",
 }
 
 
@@ -196,7 +195,7 @@ async def test_the_messaging_tools_are_refused_outside_a_workspace_session(tool,
     result, body = await _call(world, tool, _TOOL_ARGUMENTS[tool], ctx=ctx)
     assert result.is_error
     assert body == {"type": "unsupported-surface", "message": f"{tool} works only inside a workspace session"}
-    assert await _pending(world) == [] and await _ledger(world) == [] and await _events(world, "session.") == []
+    assert await _pending(world) == [] and await _events(world, "session.") == []
     assert records(world, "ses-b") == [] and world.scheduler.enqueued == []
 
 
@@ -209,11 +208,10 @@ async def test_message_session_delivers_and_answers_with_the_result():
     result, body = await _call(world, "message_session", {"session_id": "ses-b", "text": "ping"}, ctx=_ctx())
     assert not result.is_error, result.output
     assert set(body) == RESULT_KEYS
-    assert (body["delivery"], body["hops"], body["note"]) == ("woken", 1, NOTE_WOKEN)
+    assert (body["delivery"], body["note"]) == ("woken", NOTE_WOKEN)
     assert (body["session_id"], body["workspace_id"], body["restarts_graph"]) == ("ses-b", "ws-1", False)
     assert body["message_id"].startswith("pmsg-")
     assert slot(world, "ses-b").appended == ["[from session ses-a (agent planner)]\nping"]
-    assert [(r.delivery, r.from_session_id, r.to_session_id) for r in await _ledger(world)] == [("woken", "ses-a", "ses-b")]
 
 
 async def test_message_session_mode_defaults_to_auto_and_if_idle_is_passed_through():
@@ -225,7 +223,7 @@ async def test_message_session_mode_defaults_to_auto_and_if_idle_is_passed_throu
     assert result.is_error and body == {
         "type": "conflict", "message": "session 'ses-b' is busy; nothing was sent (mode if_idle)",
     }
-    assert len(await _pending(world)) == 1 and len(await _ledger(world)) == 1
+    assert len(await _pending(world)) == 1
 
 
 async def test_message_session_takes_the_sender_from_the_context_and_never_from_the_arguments():
@@ -238,8 +236,8 @@ async def test_message_session_takes_the_sender_from_the_context_and_never_from_
     )
     assert not result.is_error, result.output
     assert slot(world, "ses-b").appended == ["[from session ses-a (agent planner)]\nping"]
-    (message,) = await _ledger(world)
-    assert message.from_session_id == "ses-a"
+    (event,) = await _events(world, "session.messaged")
+    assert event.payload["from_session_id"] == "ses-a"
 
 
 @pytest.mark.parametrize(
@@ -256,7 +254,7 @@ async def test_message_session_maps_a_refusal_to_its_error_type(target, error_ty
     result, body = await _call(world, "message_session", {"session_id": target, "text": "ping"}, ctx=_ctx())
     assert result.is_error
     assert body == {"type": error_type, "message": message}
-    assert await _ledger(world) == [] and await _pending(world) == [] and await _events(world, "session.") == []
+    assert await _pending(world) == [] and await _events(world, "session.") == []
 
 
 async def test_message_session_refuses_a_target_workspace_the_senders_person_lacks_full_on():
@@ -272,7 +270,7 @@ async def test_message_session_refuses_a_target_workspace_the_senders_person_lac
     await seed_session(read_only, sid="ses-b", turn_no=1, initiated_by=USER, created_at=T0 + timedelta(minutes=5))
     result, body = await _call(read_only, "message_session", {"session_id": "ses-b", "text": "ping"}, ctx=_ctx())
     assert result.is_error and body["type"] == "forbidden" and "less than full access" in body["message"]
-    assert await _ledger(read_only) == [] and records(read_only, "ses-b") == []
+    assert records(read_only, "ses-b") == []
 
 
 async def test_message_session_from_a_run_with_no_recorded_initiator_is_not_found():
@@ -282,25 +280,7 @@ async def test_message_session_from_a_run_with_no_recorded_initiator_is_not_foun
     await seed_session(world, sid="ses-b", turn_no=1, created_at=T0 + timedelta(minutes=5))
     result, body = await _call(world, "message_session", {"session_id": "ses-b", "text": "ping"}, ctx=_ctx(initiated_by=None))
     assert result.is_error and body == {"type": "not-found", "message": "Session 'ses-b' does not exist in this workspace"}
-    assert await _ledger(world) == [] and records(world, "ses-b") == []
-
-
-async def test_message_session_stops_a_chain_at_the_hop_limit_and_a_flood_at_the_rate_limit():
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1, created_at=T0 + timedelta(minutes=5))
-    await seed_session(world, sid="ses-h", binding=AgentSessionBinding(agent_id="deep"), initiated_by=USER, peer_hops=8, created_at=T0)
-    result, body = await _call(world, "message_session", {"session_id": "ses-b", "text": "ping"}, ctx=_ctx("ses-h"))
-    assert result.is_error and body["type"] == "hop-limit"
-    assert await _ledger(world) == []
-    for i in range(PEER_RATE_LIMIT):
-        await world.sp.get_storage(PeerMessage).create(PeerMessage(
-            from_session_id="ses-a", from_workspace_id="ws-1", to_session_id="ses-b", to_workspace_id="ws-1", hops=1, delivery="woken",
-            sent_at=datetime.now(UTC) - timedelta(seconds=i),
-        ))
-    result, body = await _call(world, "message_session", {"session_id": "ses-b", "text": "ping"}, ctx=_ctx())
-    assert result.is_error and body["type"] == "rate-limited"
-    assert "sent 20 messages in the last 10 minutes" in body["message"]
-    assert records(world, "ses-b") == [] and await _pending(world) == []
+    assert records(world, "ses-b") == []
 
 
 async def test_message_session_text_is_one_to_32000_characters():
@@ -310,7 +290,7 @@ async def test_message_session_text_is_one_to_32000_characters():
     assert result.is_error and body["type"] == "validation-error"
     result, body = await _call(world, "message_session", {"session_id": "ses-b", "text": ""}, ctx=_ctx())
     assert result.is_error and body["type"] == "validation-error"
-    assert await _ledger(world) == [] and records(world, "ses-b") == []
+    assert records(world, "ses-b") == []
     result, body = await _call(world, "message_session", {"session_id": "ses-b", "text": "x" * PEER_MESSAGE_MAX_CHARS}, ctx=_ctx())
     assert not result.is_error, result.output
 
@@ -325,7 +305,7 @@ async def test_message_session_rejects_a_bad_argument_and_stores_nothing(argumen
     await seed_session(world, sid="ses-b", turn_no=1, created_at=T0 + timedelta(minutes=5))
     result, body = await _call(world, "message_session", arguments, ctx=_ctx())
     assert result.is_error and body["type"] == "validation-error"
-    assert await _ledger(world) == [] and records(world, "ses-b") == [] and world.scheduler.enqueued == []
+    assert records(world, "ses-b") == [] and world.scheduler.enqueued == []
 
 
 async def test_message_session_without_a_scheduler_is_unavailable():
@@ -335,7 +315,7 @@ async def test_message_session_without_a_scheduler_is_unavailable():
     result, body = await _call(world, "message_session", {"session_id": "ses-b", "text": "ping"}, ctx=_ctx(), toolset=toolset)
     assert result.is_error
     assert body == {"type": "unavailable", "message": "session tools unavailable: scheduler/claim_engine not wired"}
-    assert records(world, "ses-b") == [] and await _ledger(world) == []
+    assert records(world, "ses-b") == []
     # reading the sessions needs neither
     result, body = await _call(world, "list_my_sessions", {}, ctx=_ctx(), toolset=toolset)
     assert not result.is_error and [item["id"] for item in body["items"]] == ["ses-b", "ses-a"]
@@ -421,23 +401,19 @@ async def test_the_messaging_tools_say_what_the_plan_says():
     assert flat(
         "Send a message to another session: an idle session starts its next turn with it, a busy one reads it after its current tool call, not after the turn."
     ) in flat(sending.description)
-    # The wording moved to the registry doc (description batch 1); the refusal facts it pins
-    # (the named hop-limit and rate-limited types, the 8 default of PRIMER_MAX_INVOCATION_DEPTH)
-    # sit once, on the Errors line.
     assert flat(
         "Use when another session's agent should act on something or learn a result; not for large outputs (write a file and send its path) "
         "and not to answer a session's ask_user (a message is never an answer). "
+        "Send one only when the other session should act on it or needs to know it, and do not answer a message that needs no action: "
+        "every message starts or lengthens a turn in the other session, and nothing else ends two that keep answering each other. "
         "The target sees a user message that starts with [from session <your session id> (agent <your agent id>)]. "
         "A graph session gets the raw text and restarts its graph: the message is recorded in its transcript, but the graph never reads it "
         "(a run's input comes only from the stored graph_input). "
         "Works only inside a workspace session."
     ) in flat(sending.description)
-    errors_line = flat(sending.description).split("Errors:", 1)[1]
-    assert "hop-limit means the peer-message chain reached the hop limit (8 by default, PRIMER_MAX_INVOCATION_DEPTH)" in errors_line
-    assert "rate-limited means the session already sent 20 messages in the last 10 minutes" in errors_line
     assert sending.examples[0].args == {"session_id": "ses-2", "text": "The API spec is in docs/api.md; build the client against it."}
     assert sending.examples[0].returns == (
-        '{message_id, session_id, workspace_id, delivery: "woken", hops: 1, target_state, target_parked_on, restarts_graph, note}'
+        '{message_id, session_id, workspace_id, delivery: "woken", target_state, target_parked_on, restarts_graph, note}'
     )
     assert set(sending.args_schema["required"]) == {"session_id", "text"}
     assert sending.args_schema["properties"]["text"]["maxLength"] == PEER_MESSAGE_MAX_CHARS

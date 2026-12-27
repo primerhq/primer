@@ -194,8 +194,7 @@ async def deliver_canvas_event(
     carried = {CANVAS_EVENT_PAYLOAD_KEY: event_attribution(event)}
     if route_steer(row) == ROUTE_PENDING:
         await store_pending_steer(
-            storage_provider=storage_provider, session=row, text=block, workspace_registry=workspace_registry, event_bus=event_bus,
-            attribution=carried, by=by,
+            storage_provider=storage_provider, session=row, text=block, attribution=carried, by=by,
             trusted_responder_input=trusted_responder_input,
         )
         await _nudge_queued_event(

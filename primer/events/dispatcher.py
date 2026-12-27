@@ -210,8 +210,8 @@ async def deliver_pending_session_report(
             mode="auto",
         )
     except PeerMessageRefused as exc:
-        # A refusal that can never succeed (the target ended or was deleted, the child's person reaches it no more,
-        # the hop or the rate limit): the dispatcher consumes one like this too; here the delete proceeds.
+        # A refusal that can never succeed (the target ended or was deleted, the child's person reaches it no more):
+        # the dispatcher consumes one like this too; here the delete proceeds.
         logger.info(
             "event-dispatcher: inline session report %s -> %s (subscription %s) refused (%s): %s; the delete proceeds",
             source.id, pending.sink.target_session_id, pending.id, exc.error_type, exc.message,
@@ -754,7 +754,7 @@ class EventDispatcher(_BackgroundTask):
                 mode="auto",
             )
         except PeerMessageRefused as exc:
-            # A refusal that can never succeed (target gone or out of reach, hop or rate limit): log, consume, never retry.
+            # A refusal that can never succeed (target gone or out of reach): log, consume, never retry.
             logger.info(
                 "event-dispatcher: session report %s -> %s (subscription %s) refused (%s): %s; consuming",
                 sink.source_session_id, sink.target_session_id, sub.id, exc.error_type, exc.message,

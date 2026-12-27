@@ -50,7 +50,7 @@ async def test_cancel_found_at_claim_records_announces_and_drains(monkeypatch):
     sp = _FakeStorageProvider()
     sessions = sp.get_storage(WorkspaceSession)
     row = await _seed(sp)
-    await store_pending_steer(storage_provider=sp, session=row, text="actually, do this instead", workspace_registry=None)
+    await store_pending_steer(storage_provider=sp, session=row, text="actually, do this instead")
     bus = _RecBus()
     await bus.initialize()
     io = FakeWorkspaceIO()
@@ -128,7 +128,7 @@ async def test_a_persons_follow_up_queued_behind_the_cancelled_turn_is_realized(
 
     sp = _FakeStorageProvider()
     row = await _seed(sp)
-    await store_pending_steer(storage_provider=sp, session=row, text="actually, do this instead", workspace_registry=None)
+    await store_pending_steer(storage_provider=sp, session=row, text="actually, do this instead")
     bus = _RecBus()
     await bus.initialize()
     scheduler = FakeScheduler()

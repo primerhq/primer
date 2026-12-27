@@ -47,7 +47,7 @@ async def test_a_grant_revoked_while_the_peers_steer_is_queued_refuses_the_turn(
         world, sid="ses-1", status=SessionStatus.RUNNING, turn_status="running", binding=AG1, initiated_by=CAROL, turn_person=CAROL,
     )
     await store_pending_steer(
-        storage_provider=world.sp, session=row, text="from dave", workspace_registry=world.registry, event_bus=world.bus, by=DAVE,
+        storage_provider=world.sp, session=row, text="from dave", by=DAVE,
     )
     await _revoke(world, {})  # carol takes dave's grant away while his steer waits
     await world.sessions.update(row.model_copy(update={"status": SessionStatus.WAITING, "turn_status": "idle"}))

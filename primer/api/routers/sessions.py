@@ -50,6 +50,7 @@ from primer.model.except_ import (
     WorkspaceUnreachableError,
 )
 from primer.session.default_binding import resolve_initial_binding
+from primer.session.pending_messages import queued_messages
 from primer.model.problem_details import record_without_traceback
 from primer.session.usage_cache import UsageCache, fold_usage
 from primer.workspace.segments import SegmentGap, SegmentInfo, SessionLog, ordered, segment_name, session_log_for
@@ -1042,9 +1043,6 @@ class SessionDetail(WorkspaceSession):
     )
 
 
-# A pathological queue must not make a detail read unbounded.
-_PENDING_PAGE = 100
-
 # The session detail's usage fold reads the workspace's log, and a remote machine that is silent keeps that
 # read waiting; the row is the answer and usage is extra, so the extra is bounded.
 _USAGE_TIMEOUT_SECONDS = 10.0
@@ -1256,18 +1254,7 @@ async def get_session_by_id(
 
     pending: list[PendingSessionMessage] = []
     try:
-        page = await storage_provider.get_storage(PendingSessionMessage).find(
-            Predicate(
-                left=FieldRef(name="session_id"), op=Op.EQ,
-                right=Value(value=session_id),
-            ),
-            OffsetPage(offset=0, length=_PENDING_PAGE),
-            order_by=[
-                OrderBy(field="enqueued_at", direction="asc"),
-                OrderBy(field="id", direction="asc"),
-            ],
-        )
-        pending = list(page.items)
+        pending = await queued_messages(storage_provider, session_id)
     except Exception:  # noqa: BLE001 - the row is the answer; the queue is extra
         logger.exception(
             "session detail: reading pending messages failed for %s",

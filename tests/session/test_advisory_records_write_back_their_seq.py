@@ -15,10 +15,10 @@ import pytest
 
 from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.model.chat import TextDelta
-from primer.model.workspace_session import WorkspaceSession
+from primer.model.workspace_session import SessionStatus, WorkspaceSession
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from primer.session.enqueue import SessionWakeDeps, wake_session
-from primer.session.pending_messages import _MAX_PENDING_PER_SESSION, store_pending_steer
+from primer.session.pending_messages import realize_next_pending, store_pending_steer
 from tests.session.test_dispatch import FakeExecutor, _make_lease, _seed_session  # noqa: F401  (fixtures are used by name)
 from tests._support.fake_engines import SilentEngine as _Engine, SilentScheduler as _Scheduler
 from tests._support.fake_workspaces import OneWorkspaceRegistry as _Registry
@@ -150,23 +150,18 @@ async def test_an_automated_wake_queued_behind_a_pause_writes_last_seq_back(fake
 
 
 @pytest.mark.asyncio
-async def test_a_steer_dropped_by_the_pending_cap_writes_last_seq_back(fake_storage_provider, fake_event_bus):
+async def test_a_queued_message_a_cancelled_session_refuses_writes_last_seq_back(fake_storage_provider, fake_event_bus):
     workspace = _Workspace()
-    sessions, row = await _seeded(fake_storage_provider)
+    sessions, row = await _seeded(fake_storage_provider, status=SessionStatus.ENDED, ended_reason="cancelled")
+    peer = {"peer": {"from_session_id": "ses-a", "from_workspace_id": "ws-1"}}
+    await store_pending_steer(storage_provider=fake_storage_provider, session=row, text="too late", attribution=peer)
 
-    for n in range(_MAX_PENDING_PER_SESSION + 1):
-        await store_pending_steer(
-            storage_provider=fake_storage_provider, session=await sessions.get(SID), text=f"steer {n}",
-            workspace_registry=_Registry(workspace), event_bus=fake_event_bus,
-        )
-
-    kinds = [kind for _, kind in _log(workspace)]
-    assert kinds == ["pause_superseded"], f"one drop, one announcement: {kinds}"
-    await _assert_one_seq_per_record_and_the_row_agrees(workspace, sessions)
-    await wake_session(
-        workspace_id=row.workspace_id, session_id=SID, instruction="a human", human_intent=True,
-        deps=_wake_deps(fake_storage_provider, workspace, fake_event_bus),
+    await realize_next_pending(
+        storage_provider=fake_storage_provider, workspace_id=row.workspace_id, session_id=SID,
+        wake_deps=_wake_deps(fake_storage_provider, workspace, fake_event_bus),
     )
+
+    assert [kind for _, kind in _log(workspace)] == ["pause_superseded"]
     await _assert_one_seq_per_record_and_the_row_agrees(workspace, sessions)
 
 

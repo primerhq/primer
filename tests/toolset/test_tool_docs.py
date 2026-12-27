@@ -57,7 +57,6 @@ KNOWN_ERROR_TYPES = frozenset({
     "search-error",
     "not-implemented",
     "approval-required",
-    "hop-limit",
     "tool-call-error",
     "route-tool-app-unavailable",
     "route-tool-recursion",

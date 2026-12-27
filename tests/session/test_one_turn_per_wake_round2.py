@@ -246,8 +246,7 @@ async def test_a_realize_whose_turn_the_sweep_gave_back_still_runs_its_message_o
         world = await _world(new_world, monkeypatch)
         row = await seed_session(world, sid="ses-b", status=SessionStatus.WAITING, turn_status="idle", turn_no=1, last_seq=4,
                                  next_unprocessed_seq=5)
-        await store_pending_steer(storage_provider=world.sp, session=row, text="queued earlier", workspace_registry=world.registry,
-                                  event_bus=world.bus)
+        await store_pending_steer(storage_provider=world.sp, session=row, text="queued earlier")
 
         async def the_sweep_judges_the_wake_dead() -> None:
             assert await _sweeper(world)._heal_unclaimed_turns() == 1
@@ -269,8 +268,7 @@ async def test_a_turn_that_runs_before_the_realize_returns_never_gets_the_realiz
         world = await _world(new_world, monkeypatch)
         row = await seed_session(world, sid="ses-b", status=SessionStatus.WAITING, turn_status="idle", turn_no=1, last_seq=4,
                                  next_unprocessed_seq=5)
-        await store_pending_steer(storage_provider=world.sp, session=row, text="only once", workspace_registry=world.registry,
-                                  event_bus=world.bus)
+        await store_pending_steer(storage_provider=world.sp, session=row, text="only once")
         built: list[int] = []
         deps = _answering_deps(world, built)
         real_enqueue = world.scheduler.enqueue

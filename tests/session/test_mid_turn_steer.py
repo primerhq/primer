@@ -40,7 +40,6 @@ from primer.model.workspace_session import (
     BY_ATTRIBUTION_KEY,
     CANVAS_EVENT_PAYLOAD_KEY,
     GraphSessionBinding,
-    PeerAttribution,
     PendingResponderProof,
     PendingSessionMessage,
     SessionMessageKind,
@@ -50,9 +49,9 @@ from primer.model.workspace_session import (
 from primer.model.yield_ import Yielded, YieldToWorker
 from primer.model_profile import ResolvedModel
 from tests.session._peer_fakes import make_world, seed_session
+from primer.session import pending_messages
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from primer.session.mid_turn_steer import MidTurnSteers, row_qualifies
-from primer.session.peer_messages import MAX_PEER_HOPS, PeerMessageRefused, next_peer_hops
 from primer.session.pending_messages import store_pending_steer, text_of_pending
 from primer.session.persistence import WorkspaceMessageWriter
 from tests._resume_hook_fakes import drain as _drain
@@ -168,11 +167,11 @@ async def test_take_delivers_in_order_and_skips_foreign() -> None:
     world = make_world()
     row = await seed_session(world, sid="s1", turn_status="running")
     await store_pending_steer(storage_provider=world.sp, session=row, text="first",
-                              workspace_registry=None, by=ALICE)
+                              by=ALICE)
     b = await store_pending_steer(storage_provider=world.sp, session=row, text="foreign",
-                                  workspace_registry=None, by=BOB)
+                                  by=BOB)
     await store_pending_steer(storage_provider=world.sp, session=row, text="third",
-                              workspace_registry=None, by=ALICE)
+                              by=ALICE)
     log = _Log()
     source = MidTurnSteers(
         storage_provider=world.sp, workspace_id="ws-1", session_id="s1",
@@ -196,7 +195,7 @@ async def test_take_writes_a_steer_record() -> None:
     row = await seed_session(world, sid="s1", turn_status="running")
     queued = await store_pending_steer(
         storage_provider=world.sp, session=row, text="change course",
-        workspace_registry=None, by=ALICE,
+        by=ALICE,
     )
     log = _Log()
     source = MidTurnSteers(
@@ -215,37 +214,20 @@ async def test_take_writes_a_steer_record() -> None:
     }
 
 
-# 4. The peer hop count rides the delivery
+# 4. Every page of the queue is read
 
 
-async def test_peer_hops_raised() -> None:
+async def test_take_reads_every_page_of_the_queue(monkeypatch) -> None:
+    monkeypatch.setattr(pending_messages, "_PAGE", 2)
     world = make_world()
-    row = await seed_session(world, sid="s1", turn_status="running", peer_hops=1)
-    peer = PeerAttribution(
-        from_session_id="s-other", from_workspace_id="ws-2", from_agent_id="a-other", hops=3,
-    )
-    await store_pending_steer(
-        storage_provider=world.sp, session=row, text="[from session s-other (agent a-other)]\nreply",
-        workspace_registry=None, attribution=peer.as_attribution(),
-    )
-    log = _Log()
+    row = await seed_session(world, sid="s1", turn_status="running")
+    for i in range(5):
+        await store_pending_steer(storage_provider=world.sp, session=row, text=f"m{i}")
     source = MidTurnSteers(
-        storage_provider=world.sp, workspace_id="ws-1", session_id="s1",
-        turn_person=None, event_log=log,
+        storage_provider=world.sp, workspace_id="ws-1", session_id="s1", turn_person=None, event_log=_Log(),
     )
     delivered = await source.take()
-    assert len(delivered) == 1
-    # The session row carries the row's hop count, so a reply sent later in this turn continues the chain.
-    updated = await world.sessions.get("s1")
-    assert updated is not None
-    assert updated.peer_hops == 3
-    # A reply chain still stops at MAX_PEER_HOPS: a session at the limit is refused its next send.
-    await world.sessions.patch_if("s1", {"peer_hops": MAX_PEER_HOPS}, where={"peer_hops": [3]})
-    at_limit = await world.sessions.get("s1")
-    assert at_limit is not None
-    with pytest.raises(PeerMessageRefused) as refused:
-        next_peer_hops(at_limit)
-    assert refused.value.error_type == "hop-limit"
+    assert [m.parts[0].text for m in delivered] == [f"m{i}" for i in range(5)]
 
 
 # The real-executor harness (git-gated tests below)
@@ -382,7 +364,7 @@ async def test_settle_after_persist_only(tmp_path: Path) -> None:
     row = await seed_session(world, sid="s1", turn_status="running")
     queued = await store_pending_steer(
         storage_provider=world.sp, session=row, text="change course",
-        workspace_registry=None, by=ALICE,
+        by=ALICE,
     )
     pending = world.sp.get_storage(PendingSessionMessage)
     backend, session = await _build_workspace(tmp_path)
@@ -439,7 +421,7 @@ async def test_park_then_resume_delivers_once(tmp_path: Path) -> None:
     row = await seed_session(world, sid="s1", turn_status="running")
     queued = await store_pending_steer(
         storage_provider=world.sp, session=row, text="change course",
-        workspace_registry=None, by=ALICE,
+        by=ALICE,
     )
     pending = world.sp.get_storage(PendingSessionMessage)
     backend, session = await _build_workspace(tmp_path)
@@ -597,10 +579,10 @@ async def test_dispatch_names_the_effective_turn_identity() -> None:
     row = await seed_session(world, sid="s1", binding=AgentSessionBinding(agent_id="ag1"),
                              turn_status="running", turn_person=None, initiated_by=ALICE)
     await store_pending_steer(
-        storage_provider=sp, session=row, text="mine", workspace_registry=None, by=ALICE,
+        storage_provider=sp, session=row, text="mine", by=ALICE,
     )
     await store_pending_steer(
-        storage_provider=sp, session=row, text="theirs", workspace_registry=None, by=BOB,
+        storage_provider=sp, session=row, text="theirs", by=BOB,
     )
     executor = _TakingExecutor()
     await _run_dispatch(sp, io, executor)
@@ -743,7 +725,7 @@ async def test_a_message_after_the_last_round_waits_for_the_next_turn(tmp_path: 
     async def _enqueue() -> None:
         await store_pending_steer(
             storage_provider=world.sp, session=row, text="wait for me",
-            workspace_registry=None, by=ALICE,
+            by=ALICE,
         )
 
     backend, session = await _build_workspace(tmp_path)

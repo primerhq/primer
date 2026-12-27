@@ -4,9 +4,9 @@
 :class:`MidTurnSteers` implements :class:`primer.agent.loop.SteerSource`; ``run_agent_turn`` calls
 :meth:`MidTurnSteers.take` at the top of every round and appends what it returns. A delivery writes a ``STEER`` record
 through the turn's OWN event-log writer (so its seq is in order; the payload's pending row id tells two deliveries
-apart), adds a ``user`` Message (a peer keeps its prefix) and raises ``peer_hops`` to a peer row's hop count, so a reply
-continues the chain. Rows leave the queue once the turn's messages or park are durable (:meth:`MidTurnSteers.settle`):
-at-least-once, never lost. The end-of-turn drain handles whatever :func:`row_qualifies` refuses.
+apart) and adds a ``user`` Message (a peer keeps its prefix). Rows leave the queue once the turn's messages or park are
+durable (:meth:`MidTurnSteers.settle`): at-least-once, never lost. The end-of-turn drain handles whatever
+:func:`row_qualifies` refuses.
 """
 
 from __future__ import annotations
@@ -20,38 +20,22 @@ from pydantic import ValidationError
 from primer.model.chat import Message, TextPart
 from primer.model.except_ import NotFoundError
 from primer.model.principal import PrincipalRef
-from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.workspace_session import (
     BY_ATTRIBUTION_KEY,
     CANVAS_EVENT_PAYLOAD_KEY,
-    PeerAttribution,
     PendingSessionMessage,
     SessionMessageKind,
     SessionMessageRecord,
     WorkspaceSession,
 )
-from primer.session.pending_messages import has_queued_messages, text_of_pending
+from primer.session.pending_messages import has_queued_messages, queued_messages, text_of_pending
 
 logger = logging.getLogger(__name__)
-
-# The queue's own cap is 50 rows and a storage page holds at most 200, so one
-# page always covers a whole queue; a row past the page is a storage surprise,
-# not a steering case.
-_QUEUED_PAGE = 200
 
 # The proof domains a queued steer carries: the drain realizes both as steers
 # (primer.session.pending_messages validates exactly these), so a row proving
 # one is what the boundary delivers; any other proof keeps its own path.
 _STEER_PROOF_DOMAINS = ("user_input", "mcp_steer")
-
-_OLDEST_FIRST = [
-    OrderBy(field="enqueued_at", direction="asc"),
-    OrderBy(field="id", direction="asc"),
-]
-
-
-def _queued_for(session_id: str) -> Predicate:
-    return Predicate(left=FieldRef(name="session_id"), op=Op.EQ, right=Value(value=session_id))
 
 
 def row_qualifies(
@@ -132,15 +116,8 @@ class MidTurnSteers:
             # A pause that landed while the turn runs holds delivery, as it
             # holds a wake; the rows keep their place for the drain.
             return []
-        pending = self._storage_provider.get_storage(PendingSessionMessage)
-        page = await pending.find(
-            _queued_for(self._session_id),
-            OffsetPage(offset=0, length=_QUEUED_PAGE),
-            order_by=_OLDEST_FIRST,
-        )
         delivered: list[Message] = []
-        hops = session.peer_hops
-        for row in page.items:
+        for row in await queued_messages(self._storage_provider, self._session_id):
             if row.id in self._delivered:
                 continue
             if not row_qualifies(row, turn_person=self._turn_person, paused=session.pause_requested):
@@ -159,41 +136,9 @@ class MidTurnSteers:
                 payload={"text": text, "attribution": row.attribution, "pending_id": row.id},
                 created_at=datetime.now(UTC),
             ))
-            hops = await self._raise_peer_hops(row, hops)
             self._delivered.append(row.id)
             delivered.append(Message(role="user", parts=[TextPart(text=text)]))
         return delivered
-
-    async def _raise_peer_hops(
-        self,
-        row: PendingSessionMessage,
-        hops: int,
-    ) -> int:
-        """Raise the session row's ``peer_hops`` to a peer row's hop count. ``hops`` tracks the count the row now
-        carries, so several peer rows in one boundary raise it monotonically. A write the fence refuses (the row moved
-        under this turn) is logged and left to whoever moved it; the stored text already holds the peer prefix and is
-        delivered verbatim either way. Returns the count to carry for the next row.
-        """
-        try:
-            peer = PeerAttribution.from_attribution(row.attribution)
-        except ValidationError:
-            logger.warning(
-                "mid-turn steer: ignoring a malformed peer attribution on pending row %s", row.id,
-            )
-            return hops
-        if peer is None or peer.hops <= hops:
-            return hops
-        sessions = self._storage_provider.get_storage(WorkspaceSession)
-        written = await sessions.patch_if(
-            self._session_id, {"peer_hops": peer.hops}, where={"peer_hops": [hops]},
-        )
-        if written is None:
-            logger.warning(
-                "mid-turn steer: session %s moved under a peer hop raise; leaving its count as it stands",
-                self._session_id,
-            )
-            return hops
-        return peer.hops
 
     async def settle(self) -> None:
         """Delete the rows this source delivered. Runs only once the turn's messages are durable (the executor calls it

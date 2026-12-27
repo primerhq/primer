@@ -96,7 +96,6 @@ async def _queued(sp: _SP, *, trusted: bool = True) -> PendingSessionMessage:
         storage_provider=sp,
         session=session,
         text="queued text",
-        workspace_registry=None,
         by=PERSON,
         trusted_responder_input=_trusted() if trusted else None,
     )
@@ -138,7 +137,6 @@ async def test_proof_requires_the_exact_authenticated_person_sender() -> None:
                 storage_provider=sp,
                 session=session,
                 text="queued text",
-                workspace_registry=None,
                 by=by,
                 attribution=attribution,
                 trusted_responder_input=_trusted(starter),

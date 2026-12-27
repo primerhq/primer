@@ -15,7 +15,7 @@ LONG_FUNCTION = 200
 LONG_FILE = 800
 LIMITS = {
     "comment lines that name a ticket, review, plan step or pull request": 7,
-    f"functions over {LONG_FUNCTION} lines": 42,
+    f"functions over {LONG_FUNCTION} lines": 41,
     f"files over {LONG_FILE} lines": 62,
 }
 

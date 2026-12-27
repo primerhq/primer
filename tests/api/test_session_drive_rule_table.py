@@ -29,7 +29,6 @@ from primer.model.user import User
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus
 from primer.model.yield_ import ToolContext
-from primer.session.peer_messages import MAX_PEER_HOPS
 from primer.toolset.workspaces import WORKSPACES_TOOLSET_ID, build_workspaces_toolset
 from primer.trigger.subscribers import DispatchDeps
 from tests.session._peer_fakes import FakeBus, FakeEngine, FakeRegistry, FakeScheduler, World, make_world, seed_session
@@ -38,7 +37,7 @@ NOW = datetime(2026, 10, 23, 9, 0, tzinfo=UTC)
 USER = PrincipalRef(type="user", id="u-user", display="user", role="user", source="local")
 ADMIN = PrincipalRef(type="user", id="u-root", display="root", role="admin", source="local")
 
-D, F, N, C, H, S = "delivered", "forbidden", "not-found", "conflict", "hop-limit", "skipped"
+D, F, N, C, S = "delivered", "forbidden", "not-found", "conflict", "skipped"
 P = "from prime"  # the sending session is in the default workspace, the target in another
 
 #: path -> (kind of drive, what each scenario answers). The columns are the table's. The in-session and no-session TOOL
@@ -48,16 +47,16 @@ P = "from prime"  # the sending session is in the default workspace, the target 
 #inherits (the caller's level on the target's workspace); the trigger row asks the subscription owner's level (a grant
 #the seed gives it) and then the fire's rank.
 TABLE: dict[str, tuple[str, dict[str, str]]] = {
-    "message_session":            ("steer", {"outranked": D, "same rank": D, "out of reach": N, "cancelled": C, "hop limit": H, P: D}),
-    "steer tool, in a session":   ("steer", {"outranked": D, "same rank": D, "out of reach": N, "cancelled": C, "hop limit": H, P: D}),
-    "restart tool, in a session": ("restart", {"outranked": D, "same rank": D, "out of reach": N, "cancelled": C, "hop limit": H, P: D}),
-    "steer tool, no session":     ("steer", {"outranked": D, "same rank": D, "out of reach": N, "cancelled": C, "hop limit": D, P: D}),
-    "restart tool, no session":   ("restart", {"outranked": D, "same rank": D, "out of reach": N, "cancelled": C, "hop limit": D, P: D}),
-    "REST steer":                 ("steer", {"outranked": N, "same rank": D, "out of reach": D, "cancelled": D, "hop limit": D, P: D}),
-    "REST restart":               ("restart", {"outranked": N, "same rank": D, "out of reach": D, "cancelled": D, "hop limit": D, P: D}),
-    "trigger session_append":     ("steer", {"outranked": F, "same rank": D, "out of reach": D, "cancelled": S, "hop limit": D, P: D}),
+    "message_session":            ("steer", {"outranked": D, "same rank": D, "out of reach": N, "cancelled": C, P: D}),
+    "steer tool, in a session":   ("steer", {"outranked": D, "same rank": D, "out of reach": N, "cancelled": C, P: D}),
+    "restart tool, in a session": ("restart", {"outranked": D, "same rank": D, "out of reach": N, "cancelled": C, P: D}),
+    "steer tool, no session":     ("steer", {"outranked": D, "same rank": D, "out of reach": N, "cancelled": C, P: D}),
+    "restart tool, no session":   ("restart", {"outranked": D, "same rank": D, "out of reach": N, "cancelled": C, P: D}),
+    "REST steer":                 ("steer", {"outranked": N, "same rank": D, "out of reach": D, "cancelled": D, P: D}),
+    "REST restart":               ("restart", {"outranked": N, "same rank": D, "out of reach": D, "cancelled": D, P: D}),
+    "trigger session_append":     ("steer", {"outranked": F, "same rank": D, "out of reach": D, "cancelled": S, P: D}),
 }
-SCENARIOS = ["outranked", "same rank", "out of reach", "cancelled", "hop limit", P]
+SCENARIOS = ["outranked", "same rank", "out of reach", "cancelled", P]
 IN_SESSION = {"message_session", "steer tool, in a session", "restart tool, in a session"}
 
 
@@ -85,7 +84,7 @@ async def _seed(world: World, path: str, scenario: str) -> str:
         ))
     await seed_session(
         world, sid="ses-a", workspace_id="ws-1", binding=AgentSessionBinding(agent_id="planner"), initiated_by=USER,
-        peer_hops=MAX_PEER_HOPS if scenario == "hop limit" else 0, created_at=NOW,
+        created_at=NOW,
     )
     workspace = "ws-2" if scenario in ("out of reach", P) else "ws-1"
     creator = ADMIN if scenario == "outranked" else USER

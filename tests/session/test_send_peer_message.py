@@ -8,10 +8,8 @@ The tests drive the REAL ``send_peer_message``, ``deliver_steer``, ``wake_sessio
 from __future__ import annotations
 
 import asyncio
-import gc
 import json
-import logging
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -23,14 +21,11 @@ from primer.model.storage import OffsetPage
 from primer.model.workspace_session import (
     AgentSessionBinding,
     GraphSessionBinding,
-    PeerAttribution,
-    PeerMessage,
     PendingSessionMessage,
     SessionStatus,
 )
 from primer.session import peer_messages, steer_delivery
 from primer.session.peer_messages import (
-    MAX_PEER_HOPS,
     NOTE_GRAPH,
     NOTE_QUEUED_BUSY,
     NOTE_QUEUED_EVENT,
@@ -38,7 +33,6 @@ from primer.session.peer_messages import (
     NOTE_QUEUED_PAUSED,
     NOTE_REOPENED,
     NOTE_WOKEN,
-    PEER_RATE_LIMIT,
     REFUSE_BUSY,
     REFUSE_ENDED,
     REFUSE_NO_CALLER,
@@ -49,7 +43,7 @@ from primer.session.peer_messages import (
     PeerSendResult,
     send_peer_message,
 )
-from primer.session.pending_messages import _MAX_PENDING_PER_SESSION, realize_next_pending, store_pending_steer
+from primer.session.pending_messages import realize_next_pending
 from primer.session.steer_delivery import DELIVERED_SKIPPED_BUSY, SteerDelivery
 from tests.session._peer_fakes import World, make_world, records, seed_session, seed_workspace, slot
 
@@ -69,7 +63,6 @@ async def _world(**sender_fields) -> World:
 
 
 async def _send(world: World, target: str, text: str = "ping", *, sender: str = "ses-a", principal=USER, **kw) -> PeerSendResult:
-    kw.setdefault("now", NOW)
     return await send_peer_message(
         sender_session_id=sender, sender_principal=principal, target_session_id=target, text=text, **kw, **world.deliver_kwargs(),
     )
@@ -83,36 +76,15 @@ async def _pending(world: World) -> list[PendingSessionMessage]:
     return list((await world.sp.get_storage(PendingSessionMessage).find(None, OffsetPage(offset=0, length=200))).items)
 
 
-async def _ledger(world: World) -> list[PeerMessage]:
-    return list((await world.sp.get_storage(PeerMessage).find(None, OffsetPage(offset=0, length=200))).items)
-
-
-async def _fill_queue(world: World, count: int, *, target: str = "ses-b", attribution: dict | None = None) -> list[str]:
-    """Queue ``count`` messages on ``target`` the way a steer does (``store_pending_steer``), and return their
-    ids."""
-    row = await world.sessions.get(target)
-    ids = []
-    for i in range(count):
-        queued = await store_pending_steer(
-            storage_provider=world.sp, session=row, text=f"steer {i}", workspace_registry=world.registry, event_bus=world.bus,
-            attribution=attribution,
-        )
-        ids.append(queued.id)
-    return ids
-
-
 def _kinds(world: World, sid: str, *, workspace_id: str = "ws-1") -> list[str]:
     return [r["kind"] for r in records(world, sid, workspace_id=workspace_id)]
 
 
-async def _assert_nothing_stored(
-    world: World, *, target: str = "ses-b", workspace_id: str = "ws-1", queued: list[str] | None = None,
-) -> None:
-    """A refusal writes nothing: no ledger row, no queued message, no record in either session, no event, no pulse on
-    the scheduler or the claim."""
+async def _assert_nothing_stored(world: World, *, target: str = "ses-b", workspace_id: str = "ws-1") -> None:
+    """A refusal writes nothing: no queued message, no record in either session, no event, no pulse on the scheduler or
+    the claim."""
 
-    assert await _ledger(world) == []
-    assert sorted(p.id for p in await _pending(world)) == sorted(queued or [])
+    assert await _pending(world) == []
     assert await _events(world, "session.") == []
     assert records(world, target, workspace_id=workspace_id) == [] and records(world, "ses-a") == []
     assert world.scheduler.enqueued == [] and world.engine.upserts == []
@@ -157,9 +129,8 @@ def test_the_copy_is_the_plans_character_for_character():
 
 
 def test_the_copy_the_service_adds_beyond_the_plan():
-    """Four refusals the plan does not quote: the level below full on the target's workspace, a queue that is full."""
+    """Refusals the plan does not quote: the level below full on the target's workspace, the text and the mode."""
     assert peer_messages.REFUSE_NO_FULL == "you hold less than full access to workspace {workspace_id!r}, so you cannot message its sessions"
-    assert peer_messages.REFUSE_QUEUE_FULL == "session {session_id!r} is busy and its queue of waiting messages is full; nothing was sent, retry later"
     assert peer_messages.REFUSE_TEXT == "a message is 1 to {limit} characters; write larger outputs to a file and send its path"
     assert peer_messages.REFUSE_MODE == "mode is auto or if_idle, not {mode!r}"
 
@@ -178,24 +149,23 @@ async def test_an_idle_session_starts_its_next_turn_with_the_message(seed):
     world = await _world()
     await seed_session(world, sid="ses-b", **seed)
     result = await _send(world, "ses-b")
-    assert (result.delivery, result.hops, result.note, result.restarts_graph) == ("woken", 1, NOTE_WOKEN, False)
+    assert (result.delivery, result.note, result.restarts_graph) == ("woken", NOTE_WOKEN, False)
     assert (result.session_id, result.workspace_id, result.target_parked_on) == ("ses-b", "ws-1", None)
     assert slot(world, "ses-b").appended == [PREFIXED]
     user_input = [r for r in records(world, "ses-b") if r["kind"] == "user_input"][-1]
     assert user_input["payload"]["text"] == PREFIXED
     assert user_input["payload"]["peer"] == {
         "from_session_id": "ses-a", "from_workspace_id": "ws-1", "from_agent_id": "planner", "from_graph_id": None,
-        "hops": 1, "message_id": result.message_id,
+        "message_id": result.message_id,
     }
     row = await world.sessions.get("ses-b")
-    assert (row.status, row.turn_status, row.peer_hops) == (SessionStatus.RUNNING, "claimable", 1)
+    assert (row.status, row.turn_status) == (SessionStatus.RUNNING, "claimable")
     assert world.scheduler.enqueued == ["ses-b"]
-    assert [(m.id, m.delivery, m.hops) for m in await _ledger(world)] == [(result.message_id, "woken", 1)]
     [event] = await _events(world, "session.messaged")
     assert (event.session_id, event.workspace_id, event.correlation_id, event.actor) == ("ses-b", "ws-1", result.message_id, "user:u1")
     assert event.payload == {
         "message_id": result.message_id, "from_session_id": "ses-a", "from_workspace_id": "ws-1", "from_agent_id": "planner",
-        "from_graph_id": None, "to_session_id": "ses-b", "to_workspace_id": "ws-1", "hops": 1, "mode": "auto", "delivery": "woken",
+        "from_graph_id": None, "to_session_id": "ses-b", "to_workspace_id": "ws-1", "mode": "auto", "delivery": "woken",
     }
     assert await _events(world, "session.steered") == []
 
@@ -207,10 +177,9 @@ async def test_a_running_session_gets_the_message_as_a_steer_at_its_next_turn_bo
     assert (result.delivery, result.note, result.target_state) == ("queued", NOTE_QUEUED_BUSY, "running")
     [queued] = await _pending(world)
     assert queued.parts == [{"type": "text", "text": PREFIXED}]
-    assert queued.attribution["peer"]["from_session_id"] == "ses-a" and queued.attribution["peer"]["hops"] == 1
+    assert queued.attribution["peer"]["from_session_id"] == "ses-a"
     assert world.scheduler.enqueued == [] and world.engine.upserts == []
     assert "user_input" not in _kinds(world, "ses-b") and slot(world, "ses-b").appended == []
-    assert (await world.sessions.get("ses-b")).peer_hops == 0, "a queued message has not started a turn yet"
     [messaged] = await _events(world, "session.messaged")
     [steered] = await _events(world, "session.steered")
     assert messaged.payload["delivery"] == "queued"
@@ -218,7 +187,6 @@ async def test_a_running_session_gets_the_message_as_a_steer_at_its_next_turn_bo
     assert steered.payload == {
         "has_instruction": True, "has_tool_results": False, "has_attachments": False, "from_session_id": "ses-a", "delivery": "queued",
     }
-    assert [m.delivery for m in await _ledger(world)] == ["queued"]
 
 
 async def test_an_armed_turn_counts_as_open_too():
@@ -312,7 +280,6 @@ async def test_a_paused_session_stays_paused_and_queues_the_message():
     assert world.scheduler.enqueued == [] and "user_input" not in _kinds(world, "ses-b")
     assert await _events(world, "session.steered") == [], "the target had no turn open: a paused session is held, not steered"
     assert [e.payload["delivery"] for e in await _events(world, "session.messaged")] == ["queued"]
-    assert [m.delivery for m in await _ledger(world)] == ["queued"]
 
 
 async def test_a_session_paused_while_running_queues_the_message_and_reads_as_paused():
@@ -330,7 +297,7 @@ async def test_an_ended_session_reopens_with_the_message():
     result = await _send(world, "ses-b")
     assert (result.delivery, result.note, result.target_state, result.target_parked_on) == ("woken", NOTE_REOPENED, "ended", None)
     row = await world.sessions.get("ses-b")
-    assert (row.status, row.ended_reason, row.metadata["invocation"], row.peer_hops) == (SessionStatus.RUNNING, None, 2, 1)
+    assert (row.status, row.ended_reason, row.metadata["invocation"]) == (SessionStatus.RUNNING, None, 2)
     assert _kinds(world, "ses-b") == ["invocation_divider", "user_input"]
     assert slot(world, "ses-b").reopened is True and slot(world, "ses-b").appended == [PREFIXED]
 
@@ -368,11 +335,10 @@ async def test_an_ended_session_whose_turn_status_still_reads_running_reopens_wi
 @pytest.mark.parametrize("ended_reason", ["force_deleted", "workspace_lost"])
 async def test_an_ended_session_that_cannot_reopen_is_a_conflict(ended_reason):
     world = await _world()
-    await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason=ended_reason, turn_no=2, peer_hops=2)
+    await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason=ended_reason, turn_no=2)
     with pytest.raises(PeerMessageRefused) as info:
         await _send(world, "ses-b")
     _expect_refusal(info, "conflict", f"session 'ses-b' has ended ({ended_reason}) and cannot take a message")
-    assert (await world.sessions.get("ses-b")).peer_hops == 2
     await _assert_nothing_stored(world)
 
 
@@ -523,193 +489,26 @@ async def test_no_access_is_decided_before_the_level_so_a_hidden_session_leaks_n
     _expect_refusal(info, "not-found")
 
 
-async def test_a_reply_chain_stops_at_the_hop_limit():
-    world = await _world(peer_hops=MAX_PEER_HOPS)
-    await seed_session(world, sid="ses-b", turn_no=1)
-    with pytest.raises(PeerMessageRefused) as info:
-        await _send(world, "ses-b")
-    assert info.value.error_type == "hop-limit"
-    await _assert_nothing_stored(world)
-
-    near = await _world(peer_hops=MAX_PEER_HOPS - 1)
-    await seed_session(near, sid="ses-b", turn_no=1)
-    result = await _send(near, "ses-b")
-    assert result.hops == MAX_PEER_HOPS
-    user_input = [r for r in records(near, "ses-b") if r["kind"] == "user_input"][-1]
-    assert user_input["payload"]["peer"]["hops"] == MAX_PEER_HOPS
-
-
-async def test_a_reply_chain_through_the_queue_is_refused_at_the_hop_limit():
-    """Two agents answer each other, and each reply lands while the other is still in its turn, so it is QUEUED. If
-    the queue dropped the hop count when it realized the message, every reply would restart at hop 1."""
+async def test_two_sessions_answer_each_other_with_no_limit():
+    """Each reply lands while the other side is in its turn, so it is queued and realized. Far more replies than a
+    hop or rate limit would let through."""
 
     world = await _world()
     await seed_session(world, sid="ses-b", binding=AgentSessionBinding(agent_id="builder"), initiated_by=USER,
                        status=SessionStatus.RUNNING, turn_status="running", turn_no=1)
-
-    async def start_turn(sid: str) -> None:
-        row = await world.sessions.get(sid)
-        row.turn_status = "running"
-        await world.sessions.update(row)
-
-    async def end_turn(sid: str) -> None:
-        await world.sessions.patch_if(sid, {"turn_status": "idle"}, where={"turn_status": ["running"]})
-
     sender, target = "ses-a", "ses-b"
-    for expected in range(1, MAX_PEER_HOPS + 1):
-        result = await _send(world, target, sender=sender, text=f"hop {expected}")
-        assert (result.hops, result.delivery) == (expected, "queued"), "the other side is mid-turn, so the reply is queued"
+    for i in range(45):
+        assert (await _send(world, target, sender=sender, text=f"reply {i}")).delivery == "queued"
         # The target's turn ends; the drain realizes the queued message, which starts its next turn.
-
-        await end_turn(target)
+        await world.sessions.patch_if(target, {"turn_status": "idle"}, where={"turn_status": ["running"]})
         assert await realize_next_pending(
             storage_provider=world.sp, workspace_id="ws-1", session_id=target, wake_deps=world.wake_deps(),
         ) is True
-        assert (await world.sessions.get(target)).peer_hops == expected, "the hop count must survive the queue"
-        await start_turn(target)
+        row = await world.sessions.get(target)
+        row.turn_status = "running"
+        await world.sessions.update(row)
         sender, target = target, sender
-    with pytest.raises(PeerMessageRefused) as info:
-        await _send(world, target, sender=sender, text="one too many")
-    assert info.value.error_type == "hop-limit"
-    assert len(await _ledger(world)) == MAX_PEER_HOPS
     assert await _pending(world) == []
-
-
-async def test_the_twenty_first_message_in_ten_minutes_is_refused_and_a_refusal_does_not_spend_the_allowance():
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1)
-    for _ in range(PEER_RATE_LIMIT - 1):
-        await _send(world, "ses-b")
-    for refused in (("ses-a", "bad-request"), ("ses-nope", "not-found")):
-        with pytest.raises(PeerMessageRefused) as info:
-            await _send(world, refused[0])
-        assert info.value.error_type == refused[1]
-    with pytest.raises(PeerMessageRefused) as busy:
-        await _send(world, "ses-b", mode="if_idle")
-    assert busy.value.error_type == "conflict"
-    assert len(await _ledger(world)) == PEER_RATE_LIMIT - 1, "only a delivery is recorded"
-    await _send(world, "ses-b")                                    # the twentieth still goes
-    with pytest.raises(PeerMessageRefused) as limited:
-        await _send(world, "ses-b")
-    assert limited.value.error_type == "rate-limited"
-    assert limited.value.message == "this session sent 20 messages in the last 10 minutes; retry in 600 seconds"
-    assert len(await _ledger(world)) == PEER_RATE_LIMIT
-    assert len(await _pending(world)) == PEER_RATE_LIMIT - 1, "the first woke the target, the rest queued; the refused one stored nothing"
-
-    other = await seed_session(world, sid="ses-other", binding=AgentSessionBinding(agent_id="other"), initiated_by=USER, turn_no=1)
-    assert (await _send(world, "ses-b", sender=other.id)).delivery == "queued", "another sender has its own allowance"
-    later = NOW + timedelta(minutes=10, seconds=1)
-    assert (await _send(world, "ses-b", now=later)).delivery == "queued", "ten minutes on, the allowance is back"
-
-
-async def test_a_refusal_for_the_rate_names_when_to_retry():
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1)
-    for i in range(PEER_RATE_LIMIT):
-        await _send(world, "ses-b", now=NOW - timedelta(seconds=30 * i))
-    with pytest.raises(PeerMessageRefused) as info:
-        await _send(world, "ses-b", now=NOW)
-    assert info.value.message.endswith("retry in 30 seconds")
-
-
-def _slow_ledger_write(monkeypatch) -> None:
-    """Make the ledger write give up control before it writes, as a database call does."""
-
-    real = peer_messages.record_peer_message
-
-    async def record(*args, **kwargs):
-        await asyncio.sleep(0)
-        return await real(*args, **kwargs)
-
-    monkeypatch.setattr(peer_messages, "record_peer_message", record)
-
-
-async def test_concurrent_sends_of_one_sender_cannot_both_pass_the_limit(monkeypatch):
-    """The check, the delivery and the record are one critical section per sender."""
-
-    world = await _world()
-    _slow_ledger_write(monkeypatch)
-    await seed_session(world, sid="ses-b", turn_no=1)
-    target_slot = slot(world, "ses-b")
-
-    async def append_instruction(content, *, extra_parts=None):
-        await asyncio.sleep(0)                         # a real suspension inside the delivery
-
-        target_slot.appended.append(content)
-
-    target_slot.append_instruction = append_instruction
-    outcomes = await asyncio.gather(*(_send(world, "ses-b", text=f"ping {i}") for i in range(PEER_RATE_LIMIT + 5)), return_exceptions=True)
-    delivered = [o for o in outcomes if isinstance(o, PeerSendResult)]
-    refused = [o for o in outcomes if isinstance(o, PeerMessageRefused)]
-    assert len(delivered) == PEER_RATE_LIMIT and len(refused) == 5, outcomes
-    assert {r.error_type for r in refused} == {"rate-limited"}
-    assert len(await _ledger(world)) == PEER_RATE_LIMIT
-    assert len({o.message_id for o in delivered}) == PEER_RATE_LIMIT
-    assert len(await _events(world, "session.messaged")) == PEER_RATE_LIMIT
-
-
-async def test_the_rate_check_and_the_ledger_write_of_one_sender_never_overlap(monkeypatch):
-    """The lock itself, observed directly: between one send's rate check and its ledger write no other send of the
-    sender reads the ledger."""
-
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1)
-    real_check, real_record = peer_messages.check_peer_rate, peer_messages.record_peer_message
-    open_sections = 0
-    peak = 0
-
-    async def check(*args, **kwargs):
-        nonlocal open_sections, peak
-        open_sections += 1
-        peak = max(peak, open_sections)
-        try:
-            await asyncio.sleep(0)                     # a send that is not excluded gets to run its own check
-            return await real_check(*args, **kwargs)
-        except BaseException:
-            open_sections -= 1                         # a refused send never reaches the ledger write
-            raise
-
-    async def record(*args, **kwargs):
-        nonlocal open_sections
-        try:
-            await asyncio.sleep(0)                     # the write gives up control first
-
-            return await real_record(*args, **kwargs)
-        finally:
-            open_sections -= 1
-
-    monkeypatch.setattr(peer_messages, "check_peer_rate", check)
-    monkeypatch.setattr(peer_messages, "record_peer_message", record)
-    outcomes = await asyncio.gather(*(_send(world, "ses-b", text=f"ping {i}") for i in range(PEER_RATE_LIMIT + 3)), return_exceptions=True)
-    assert sum(isinstance(o, PeerSendResult) for o in outcomes) == PEER_RATE_LIMIT
-    assert peak == 1, "two sends of one sender were between their check and their write at once"
-    assert open_sections == 0
-
-
-async def test_two_senders_do_not_wait_for_each_other(monkeypatch):
-    """The lock is per sender: a send that holds one sender's lock does not hold up another
-    sender's."""
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1)
-    await seed_session(world, sid="ses-c", turn_no=1)
-    await seed_session(world, sid="ses-d", binding=AgentSessionBinding(agent_id="other"), initiated_by=USER, turn_no=1)
-    release = asyncio.Event()
-    entered = asyncio.Event()
-    real_check = peer_messages.check_peer_rate
-
-    async def check(storage_provider, sender_session_id, *, now):
-        if sender_session_id == "ses-a":
-            entered.set()
-            await release.wait()                       # ses-a sits inside its critical section
-        return await real_check(storage_provider, sender_session_id, now=now)
-
-    monkeypatch.setattr(peer_messages, "check_peer_rate", check)
-    first = asyncio.create_task(_send(world, "ses-b"))
-    await entered.wait()
-    other = await asyncio.wait_for(_send(world, "ses-c", sender="ses-d"), timeout=5)
-    assert other.delivery == "woken" and not first.done()
-    release.set()
-    assert (await first).delivery == "woken"
 
 
 async def test_two_concurrent_wakes_start_one_turn_and_preserve_both_messages(monkeypatch):
@@ -760,141 +559,6 @@ async def test_two_concurrent_wakes_start_one_turn_and_preserve_both_messages(mo
         "[from session ses-a (agent planner)]\nfirst",
         "[from session ses-c (agent reviewer)]\nsecond",
     }
-    assert {message.delivery for message in await _ledger(world)} == {
-        "woken", "queued",
-    }
-
-
-# ---- ---- the row the delivery is about to look at --------------------
-
-
-def _between_the_check_and_the_delivery(monkeypatch, action) -> None:
-    """Run the async ``action`` where another sender's message or a worker's write can land: after this send holds
-    its lock and passed its rate check, before the delivery."""
-
-    real = peer_messages.check_peer_rate
-
-    async def check(*args, **kwargs):
-        out = await real(*args, **kwargs)
-        await action()
-        return out
-
-    monkeypatch.setattr(peer_messages, "check_peer_rate", check)
-
-
-async def test_a_target_that_got_a_turn_while_the_send_waited_is_queued_and_steered(monkeypatch):
-    """Another sender's message started the target's turn after this send first read it: this one is queued behind
-    the turn."""
-
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1)
-
-    async def another_sender_woke_it():
-        row = await world.sessions.get("ses-b")
-        row.status, row.turn_status = SessionStatus.RUNNING, "running"
-        await world.sessions.update(row)
-
-    _between_the_check_and_the_delivery(monkeypatch, another_sender_woke_it)
-    result = await _send(world, "ses-b")
-    assert (result.delivery, result.note, result.target_state) == ("queued", NOTE_QUEUED_BUSY, "running")
-    assert len(await _pending(world)) == 1 and world.scheduler.enqueued == []
-    [steered] = await _events(world, "session.steered")
-    assert steered.payload["delivery"] == "queued"
-
-
-async def test_a_target_deleted_while_the_send_waited_is_not_found(monkeypatch):
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1)
-
-    async def deleted():
-        await world.sessions.delete("ses-b")
-
-    _between_the_check_and_the_delivery(monkeypatch, deleted)
-    with pytest.raises(PeerMessageRefused) as info:
-        await _send(world, "ses-b")
-    _expect_refusal(info, "not-found", REFUSE_NOT_FOUND.format(session_id="ses-b"))
-    await _assert_nothing_stored(world)
-
-
-async def test_an_if_idle_message_sees_a_pause_that_landed_while_it_waited(monkeypatch):
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1)
-
-    async def paused():
-        row = await world.sessions.get("ses-b")
-        row.status = SessionStatus.PAUSED
-        await world.sessions.update(row)
-
-    _between_the_check_and_the_delivery(monkeypatch, paused)
-    with pytest.raises(PeerMessageRefused) as info:
-        await _send(world, "ses-b", mode="if_idle")
-    _expect_refusal(info, "conflict", REFUSE_BUSY.format(session_id="ses-b", reason="paused"))
-    await _assert_nothing_stored(world)
-
-
-# ---- a delivery is not undone by a ledger that cannot be written ----------------------------------------------------
-
-
-async def test_a_ledger_row_that_cannot_be_written_after_the_delivery_does_not_fail_the_send(monkeypatch, caplog):
-    """The message is delivered. Failing the call would make the sender send it again."""
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1)
-
-    async def broken(storage_provider, message):
-        raise RuntimeError("the database went away")
-
-    monkeypatch.setattr(peer_messages, "record_peer_message", broken)
-    with caplog.at_level(logging.ERROR, logger="primer.session.peer_messages"):
-        result = await _send(world, "ses-b")
-    assert result.delivery == "woken" and slot(world, "ses-b").appended == [PREFIXED]
-    assert await _ledger(world) == []
-    assert len(await _events(world, "session.messaged")) == 1
-    assert "was delivered but its ledger row was not written" in caplog.text and result.message_id in caplog.text
-
-
-async def test_a_failed_trim_after_the_ledger_write_does_not_fail_the_send(monkeypatch):
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1)
-    for i in range(PEER_RATE_LIMIT):                   # outside the window
-
-        await peer_messages.record_peer_message(
-            world.sp,
-            PeerMessage(
-                from_session_id="ses-a", from_workspace_id="ws-1", to_session_id="ses-z", to_workspace_id="ws-1", hops=1, delivery="woken",
-                sent_at=NOW - timedelta(minutes=11, seconds=i),
-            ),
-        )
-    ledger = world.sp.get_storage(PeerMessage)
-
-    async def broken_delete(id, *, conn=None):
-        raise RuntimeError("the database went away")
-
-    monkeypatch.setattr(ledger, "delete", broken_delete)
-    result = await _send(world, "ses-b")
-    assert result.delivery == "woken"
-    assert len(await _ledger(world)) == PEER_RATE_LIMIT + 1, "the new row was written; only the trim failed"
-
-
-async def test_the_ledger_is_written_in_utc_whatever_zone_the_clock_was_given_in():
-    """The storage orders a datetime by its text, so a row in another zone would sort among the wrong
-    neighbours."""
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1)
-    await _send(world, "ses-b", now=NOW.astimezone(timezone(timedelta(hours=4))))
-    await _send(world, "ses-b", now=NOW.replace(tzinfo=None))
-    rows = await _ledger(world)
-    assert [r.sent_at for r in rows] == [NOW, NOW] and {r.sent_at.utcoffset() for r in rows} == {timedelta(0)}
-
-
-async def test_the_locks_of_senders_that_are_done_are_not_kept():
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1)
-    before = set(peer_messages._SENDER_LOCKS)
-    for i in range(4):
-        await seed_session(world, sid=f"ses-s{i}", binding=AgentSessionBinding(agent_id=f"s{i}"), initiated_by=USER, turn_no=1)
-        await _send(world, "ses-b", sender=f"ses-s{i}")
-    gc.collect()
-    assert set(peer_messages._SENDER_LOCKS) - before == set(), "a sender that is not sending must not keep a lock alive"
 
 
 # ---- ---- mode: auto and if_idle --------------------
@@ -985,7 +649,7 @@ async def test_auto_delivers_by_the_targets_state_with_queue_parallelism(monkeyp
     monkeypatch.setattr(peer_messages, "deliver_steer", deliver)
     await _send(world, "ses-b")
     assert (seen["parallelism"], seen["human_intent"]) == ("queue", False), "an agent's message is never a person's intent to resume a pause"
-    assert seen["peer"].from_session_id == "ses-a" and seen["peer"].hops == 1 and seen["text"] == PREFIXED
+    assert seen["peer"].from_session_id == "ses-a" and seen["text"] == PREFIXED
 
 
 # ---- ---- a delivery that cannot happen --------------------
@@ -1003,8 +667,7 @@ async def test_a_workspace_removed_under_the_write_is_a_not_found_in_the_words_o
     with pytest.raises(PeerMessageRefused) as info:
         await _send(world, "ses-b")
     _expect_refusal(info, "not-found", "workspace 'ws-1' was removed while writing session 'ses-b''s instruction")
-    assert await _ledger(world) == [] and await _events(world, "session.") == []
-    assert (await world.sessions.get("ses-b")).peer_hops == 0
+    assert await _events(world, "session.") == []
 
 
 async def test_a_session_deleted_between_the_read_and_the_delivery_is_not_found(monkeypatch):
@@ -1019,112 +682,6 @@ async def test_a_session_deleted_between_the_read_and_the_delivery_is_not_found(
         await _send(world, "ses-b")
     _expect_refusal(info, "not-found", REFUSE_NOT_FOUND.format(session_id="ses-b"))
     await _assert_nothing_stored(world)
-
-
-# ---- a full queue: a peer message never evicts a person's steer ------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "seed",
-    [
-        pytest.param({"status": SessionStatus.RUNNING, "turn_status": "running", "turn_no": 1}, id="a turn is running"),
-        pytest.param({"status": SessionStatus.RUNNING, "turn_status": "claimable", "turn_no": 1}, id="a turn is armed"),
-        pytest.param(
-            {"parked_status": "parked", "parked_event_key": "ask_user:ses-b:call_q", "parked_at": NOW, "turn_no": 1}, id="parked on ask_user",
-        ),
-        pytest.param({"status": SessionStatus.PAUSED, "turn_no": 1}, id="paused while idle: the wake holds it"),
-        pytest.param(
-            {"status": SessionStatus.RUNNING, "turn_status": "running", "pause_requested": True, "turn_no": 1}, id="paused while running",
-        ),
-    ],
-)
-async def test_a_peer_message_to_a_session_with_a_full_queue_is_refused_and_nothing_is_written(seed):
-    """Both ways a message is queued: behind a turn or a park (``deliver_steer`` stores it) and behind a pause
-    (``wake_session`` holds it). Fifty persons' steers wait; the peer message is refused as busy."""
-
-    world = await _world()
-    await seed_session(world, sid="ses-b", **seed)
-    queued = await _fill_queue(world, _MAX_PENDING_PER_SESSION)
-    before = (await world.sessions.get("ses-b")).model_dump()
-    with pytest.raises(PeerMessageRefused) as info:
-        await _send(world, "ses-b")
-    _expect_refusal(info, "conflict", peer_messages.REFUSE_QUEUE_FULL.format(session_id="ses-b"))
-    assert (await world.sessions.get("ses-b")).model_dump() == before
-    await _assert_nothing_stored(world, queued=queued)
-    texts = {p.parts[0]["text"] for p in await _pending(world)}
-    assert texts == {f"steer {i}" for i in range(_MAX_PENDING_PER_SESSION)}, "a person's steer was evicted"
-
-
-async def test_a_queue_full_of_peer_messages_refuses_one_more_too():
-    """The refusal counts the queue, not who filled it."""
-    world = await _world()
-    await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="running", turn_no=1)
-    other = PeerAttribution(from_session_id="ses-c", from_workspace_id="ws-1", from_agent_id="other", hops=1)
-    queued = await _fill_queue(world, _MAX_PENDING_PER_SESSION, attribution=other.as_attribution())
-    with pytest.raises(PeerMessageRefused) as info:
-        await _send(world, "ses-b")
-    _expect_refusal(info, "conflict", peer_messages.REFUSE_QUEUE_FULL.format(session_id="ses-b"))
-    await _assert_nothing_stored(world, queued=queued)
-
-
-async def test_a_queue_one_short_of_full_takes_a_peer_message_and_evicts_nothing():
-    world = await _world()
-    await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="running", turn_no=1)
-    queued = await _fill_queue(world, _MAX_PENDING_PER_SESSION - 1)
-    result = await _send(world, "ses-b")
-    assert result.delivery == "queued"
-    assert set(queued) < {p.id for p in await _pending(world)} and len(await _pending(world)) == _MAX_PENDING_PER_SESSION
-    assert [r for r in records(world, "ses-b") if r["kind"] == "pause_superseded"] == [], "nothing was dropped"
-
-
-async def test_a_refused_peer_message_does_not_spend_the_senders_allowance():
-    world = await _world()
-    await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="running", turn_no=1)
-    await seed_session(world, sid="ses-c", turn_no=1)
-    await _fill_queue(world, _MAX_PENDING_PER_SESSION)
-    for _ in range(PEER_RATE_LIMIT + 3):
-        with pytest.raises(PeerMessageRefused) as info:
-            await _send(world, "ses-b")
-        assert info.value.error_type == "conflict", "a refusal for a full queue must never become a rate limit"
-    assert await _ledger(world) == []
-    for _ in range(PEER_RATE_LIMIT):
-        await _send(world, "ses-c")
-    assert len(await _ledger(world)) == PEER_RATE_LIMIT
-
-
-async def test_two_senders_that_pass_the_check_together_never_evict_a_persons_steer(monkeypatch):
-    """The check and the store are not one step across processes, so two senders can both see room for one. The queue then
-    holds one more than the cap, and what the cap drops is a peer message: the one that arrived first."""
-
-    from primer.session import enqueue as enqueue_mod
-    from primer.session.mutation_lock import KeyedLock
-
-    world = await _world()
-    await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="running", turn_no=1)
-    await seed_session(world, sid="ses-c", binding=AgentSessionBinding(agent_id="other"), initiated_by=USER, turn_no=1)
-    persons = await _fill_queue(world, _MAX_PENDING_PER_SESSION - 1)
-    pending = world.sp.get_storage(PendingSessionMessage)
-    real_find = pending.find
-    monkeypatch.setattr(enqueue_mod, "session_lifecycle_lock", lambda: KeyedLock())
-
-    async def find(*args, **kwargs):
-        out = await real_find(*args, **kwargs)
-        await asyncio.sleep(0)                         # a database read gives up control
-
-        return out
-
-    monkeypatch.setattr(pending, "find", find)
-    outcomes = await asyncio.gather(
-        _send(world, "ses-b", sender="ses-a", text="from a"), _send(world, "ses-b", sender="ses-c", text="from c"), return_exceptions=True,
-    )
-    assert [type(o) for o in outcomes] == [PeerSendResult, PeerSendResult], outcomes   # both passed the check
-
-    after = await _pending(world)
-    assert set(persons) <= {p.id for p in after}, "a peer message evicted a person's queued steer"
-    assert len(after) == _MAX_PENDING_PER_SESSION
-    [dropped] = [r["payload"] for r in records(world, "ses-b") if r["kind"] == "pause_superseded"]
-    assert dropped["action"] == "dropped" and dropped["text"].startswith("[from session ses-"), "the dropped message is a peer's, on the record"
-    assert dropped["text"] not in {p.parts[0]["text"] for p in after}
 
 
 # ---- ---- a cancelled session stays cancelled --------------------
@@ -1143,7 +700,7 @@ async def test_a_peer_message_never_reopens_a_session_an_operator_cancelled(mode
     """Only a person's steer or resume reopens it. The refusal is a conflict, in both modes."""
     world = await _world()
     await seed_session(
-        world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2, peer_hops=2, metadata={"invocation": 1}, **extra,
+        world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2, metadata={"invocation": 1}, **extra,
     )
     before = (await world.sessions.get("ses-b")).model_dump()
     with pytest.raises(PeerMessageRefused) as info:
@@ -1194,31 +751,6 @@ async def test_a_session_cancelled_after_every_check_of_the_send_is_not_reopened
     await _assert_nothing_stored(world)
 
 
-# ---- ---- the ledger time --------------------
-
-
-async def test_the_ledger_time_is_taken_after_the_wait_for_the_senders_lock(monkeypatch):
-    """A send that waited behind another send of the same sender is recorded when it was sent, not when it began to
-    wait."""
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1)
-    clock = {"now": NOW}
-
-    class _Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return clock["now"]
-
-    monkeypatch.setattr(peer_messages, "datetime", _Clock)
-    async with peer_messages._sender_lock("ses-a"):
-        waiting = asyncio.create_task(_send(world, "ses-b", now=None))
-        await asyncio.sleep(0)                          # the send runs up to the lock and waits there
-        clock["now"] = NOW + timedelta(minutes=5)
-    await waiting
-    [row] = await _ledger(world)
-    assert row.sent_at == NOW + timedelta(minutes=5)
-
-
 # ---- ---- the text --------------------
 
 
@@ -1258,7 +790,7 @@ async def test_the_result_is_the_tools_answer():
     result = await _send(world, "ses-b")
     body = result.model_dump(mode="json")
     assert set(body) == {
-        "message_id", "session_id", "workspace_id", "delivery", "hops", "target_state", "target_parked_on", "restarts_graph", "note",
+        "message_id", "session_id", "workspace_id", "delivery", "target_state", "target_parked_on", "restarts_graph", "note",
     }
     assert body["message_id"].startswith("pmsg-")
     assert body["target_state"] == "parked", "a session resting after a turn reads as parked in the served vocabulary; target_parked_on says it waits for no one"

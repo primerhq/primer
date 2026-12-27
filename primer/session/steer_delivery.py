@@ -14,7 +14,6 @@ from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.principal import PrincipalRef
 from primer.model.workspace_session import PeerAttribution, WorkspaceSession
 from primer.session.enqueue import SessionWakeDeps, SessionWakeReceipt, wake_session
-from primer.session.pending_messages import PendingQueueFull
 from primer.session.responder_wake_intent import TrustedResponderInput
 
 logger = logging.getLogger(__name__)
@@ -23,7 +22,6 @@ DELIVERED_WOKEN = "woken"
 DELIVERED_QUEUED = "queued"
 DELIVERED_SKIPPED_BUSY = "skipped_busy"
 DELIVERED_MISSING = "missing"
-DELIVERED_QUEUE_FULL = "queue_full"
 
 
 @dataclass
@@ -65,8 +63,7 @@ async def deliver_steer(
 
     ``DELIVERED_QUEUED`` covers an open turn and a paused session. An ENDED target is never queued: it is woken, which
     reopens it. A row absent or unable to take one (non-restartable ENDED, or CANCELLED with no person behind the
-    message) is ``DELIVERED_MISSING``, so the channel router remaps the thread instead of dropping it. A peer message to
-    a full queue is ``DELIVERED_QUEUE_FULL``: it never takes room from a person.
+    message) is ``DELIVERED_MISSING``, so the channel router remaps the thread instead of dropping it.
     """
     sessions = storage_provider.get_storage(WorkspaceSession)
     row = await sessions.get(session_id)
@@ -93,9 +90,6 @@ async def deliver_steer(
             trusted_responder_input=trusted_responder_input,
             may_answer_ask_user=may_answer_ask_user,
         )
-    except PendingQueueFull:
-        # The pause hold stored nothing: the queue it would have joined is full and the message is a peer's.
-        return SteerDelivery(outcome=DELIVERED_QUEUE_FULL, session_id=session_id)
     except (NotFoundError, ConflictError) as exc:
         # Raced deletion, or an ENDED session whose ended_reason forbids a restart (or, for a wake no person stands
         # behind, a session an operator cancelled). Either way this target cannot receive the message: report it missing
@@ -138,7 +132,6 @@ async def deliver_steer(
 __all__ = [
     "DELIVERED_MISSING",
     "DELIVERED_QUEUED",
-    "DELIVERED_QUEUE_FULL",
     "DELIVERED_SKIPPED_BUSY",
     "DELIVERED_WOKEN",
     "SteerDelivery",

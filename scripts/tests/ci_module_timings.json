@@ -1376,7 +1376,6 @@
     "tests/session/test_park_flip_writes_leaves_live.py": {"seconds": 0.012, "tests": 4},
     "tests/session/test_pause_and_resume_tools_take_the_rest_path.py": {"seconds": 2.447, "tests": 20},
     "tests/session/test_peer_attribution.py": {"seconds": 1.291, "tests": 78},
-    "tests/session/test_peer_ledger_goes_with_its_session.py": {"seconds": 0.07, "tests": 5},
     "tests/session/test_peer_message_guards.py": {"seconds": 0.273, "tests": 36},
     "tests/session/test_pending_messages.py": {"seconds": 0.093, "tests": 17},
     "tests/session/test_per_turn_relay.py": {"seconds": 0.172, "tests": 5},
