@@ -30,7 +30,7 @@ SPECS = (
              "feature", 4,
              related=("agents/create-and-edit", "start-here/roles-and-approvals", "agents/invoke-an-agent")),
     PageSpec("agents/invoke-an-agent", "Invoke another agent",
-             "Run a subagent on a prompt and take its text back, with the depth limit, the subagent identity and the cap error.",
+             "Run a subagent on a prompt and take its text back, with how nesting works, the subagent identity and the cap error.",
              "feature", 5,
              tools=scoped("system", "invoke_agent"),
              related=("agents/switch-and-binding", "agents/compaction"),
