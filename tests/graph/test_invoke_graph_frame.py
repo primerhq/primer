@@ -13,9 +13,12 @@ The frame carries TWO distinct ids:
 * ``node_tcid`` - the CHILD graph's parked-node tcid (the resumed_tcid).
 """
 
-import pytest
+from typing import Any
 
-from primer.graph.invoke_graph import run_invoke_graph
+import pytest
+from pydantic import TypeAdapter
+
+from primer.graph.invoke_graph import _MAX_PARKED_DEPTH, ChildGraphFailed, run_invoke_graph
 from primer.model.yield_ import Yielded, YieldToWorker
 from primer.worker.frames import GraphFrame
 from tests._support.graph_builders import subgraph_service as _svc
@@ -67,6 +70,37 @@ async def test_descent_pushes_graph_frame_and_reraises_child_leaf():
     # The two distinct ids.
     assert gf.tool_call_id == "agent-tc"   # AGENT's invoke_graph call id
     assert gf.node_tcid == "child-node"    # CHILD graph's parked-node id
+
+
+@pytest.mark.parametrize("depth", [_MAX_PARKED_DEPTH, _MAX_PARKED_DEPTH + 1], ids=["storable", "too deep"])
+@pytest.mark.asyncio
+async def test_a_park_too_deep_to_store_fails_the_call(depth):
+    """Each nested invoke_graph puts the child's checkpoint inside its parent's, and pydantic refuses past 255 levels."""
+    checkpoint: dict[str, Any] = {}
+    for _ in range(depth - 1):
+        checkpoint = {"c": checkpoint}
+
+    class _DeepParkingExec:
+        async def invoke(self, messages):
+            y = YieldToWorker(Yielded(tool_name="ask_user", event_key="ask_user:gs:n"), tool_call_id="n")
+            y.graph_checkpoint = checkpoint
+            raise y
+            yield
+
+    async def _build(*, graph, gsid):
+        return _DeepParkingExec()
+
+    call = run_invoke_graph(graph_id="g", graph_input="i", services=_svc(_build), tool_call_id="agent-tc")
+    if depth > _MAX_PARKED_DEPTH:
+        with pytest.raises(ChildGraphFailed) as failed:
+            await call
+        assert failed.value.code == "park_too_deep"
+        return
+    with pytest.raises(YieldToWorker) as parked:
+        await call
+    # As a graph session's row holds it: the deepest park let through still stores.
+    state = {"graph_checkpoint": {"pending_agent_yields": [{"frames": [parked.value.frames[0].to_jsonable()]}]}}
+    TypeAdapter(dict[str, Any]).dump_python(state, mode="json")
 
 
 @pytest.mark.asyncio

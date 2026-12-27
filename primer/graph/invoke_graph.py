@@ -15,6 +15,20 @@ from primer.common.log import redact_credentials
 from primer.model.chat import Message, TextPart
 
 
+#: A park stores each child graph's checkpoint inside its parent's, five lists and objects deeper per nested
+#: invoke_graph, and pydantic refuses to store a value past 255. What is left over is for the session row around it.
+_MAX_PARKED_DEPTH = 230
+
+
+def _nesting(value: Any) -> int:
+    """How many lists and objects deep ``value`` goes."""
+    if isinstance(value, dict):
+        value = value.values()
+    elif not isinstance(value, list):
+        return 0
+    return 1 + max(map(_nesting, value), default=0)
+
+
 #: A run's state folder is one file name (at most 255 bytes), and a nested run's name grows with every level.
 _MAX_STATE_NAME_BYTES = 200
 
@@ -134,7 +148,7 @@ async def run_invoke_graph(
     A gate in the child raises a ``YieldToWorker`` with its OWN leaf. A :class:`~primer.worker.frames.GraphFrame` (the
     child's identity and checkpoint) goes on the yield's ``frames`` and the leaf is raised on unchanged, so the AGENT
     session parks and the resume walks back through ``GraphFrame.resume_leaf``. ``tool_call_id`` is the agent's
-    invoke_graph call, ``node_tcid`` the child's parked node.
+    invoke_graph call, ``node_tcid`` the child's parked node. A park nested too deep to be stored fails the call.
 
     The text is the End node's ``_GraphEndOutputEvent``, else the collected text deltas. A child that ends ``failed``
     raises :class:`ChildGraphFailed`: returning its output would hand the agent an empty success.
@@ -209,10 +223,17 @@ async def run_invoke_graph(
         # worker then routes the park through the generic continuation walk.
         from primer.worker.frames import GraphFrame
 
+        checkpoint = getattr(child_yld, "graph_checkpoint", None)
+        if _nesting(checkpoint) > _MAX_PARKED_DEPTH:  # storing it would fail, and end the turn
+            raise ChildGraphFailed(
+                code="park_too_deep", node_id=None,
+                message=f"graph {graph_id!r} has to wait (for a reply, an approval or an event), and a wait inside this many nested "
+                        "invoke_graph calls cannot be stored (about 40 is the most); call it from a shallower level",
+            ) from child_yld
         gf = GraphFrame(
             graph_id=graph_id,
             gsid=sub_gsid,
-            checkpoint=getattr(child_yld, "graph_checkpoint", None),
+            checkpoint=checkpoint,
             # The AGENT's invoke_graph call id (caller-result id).
             tool_call_id=tool_call_id,
             # The CHILD graph's parked-node id (resumed_tcid).
