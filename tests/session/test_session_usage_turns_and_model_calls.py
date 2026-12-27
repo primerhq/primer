@@ -84,6 +84,16 @@ def test_a_subagents_dones_are_model_calls_and_never_turns():
     assert u.total_input_tokens == 25, "a delegated call's tokens are the session's spend"
 
 
+def test_a_subagents_call_does_not_replace_the_sessions_own_last_call():
+    u = session_usage([
+        _rec(1, "user_input", text="go"),
+        _rec(2, "done", stop_reason="tool_use", usage=_usage(300, 10)),
+        _rec(3, "done", stop_reason="stop", usage=_usage(5, 1), delegated=True, delegate_run_id="r1"),
+    ])
+
+    assert (u.last_input_tokens, u.last_output_tokens) == (300, 10)
+
+
 def test_a_turn_that_has_not_ended_is_not_a_turn_yet():
     u = session_usage([
         _rec(1, "user_input", text="go"),

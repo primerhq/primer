@@ -1,4 +1,4 @@
-"""REST tests for the `usage` / `context_length` fields on
+"""REST tests for the `usage`, `context_length` and compaction-threshold fields on
 GET /v1/sessions/{id} (the console's context meter).
 
 Both fields were computed but never served: session_usage() (primer/
@@ -32,15 +32,16 @@ async def _seed_session(fake_storage_provider, sid: str, *, binding=None):
 
 async def _seed_agent_and_profile(
     fake_storage_provider, *, agent_id="ag1", profile_id="mp-1",
-    context_length=128_000, model_name="scripted-model",
+    context_length=128_000, model_name="scripted-model", soft_ratio=None,
 ):
-    from primer.model.agent import Agent, AgentModel
+    from primer.model.agent import Agent, AgentModel, SoftCompaction
     from primer.model.model_profile import ModelProfile
 
     await fake_storage_provider.get_storage(Agent).create(
         Agent(
             id=agent_id, description="test agent",
             model=AgentModel(profile_id=profile_id), tools=[], system_prompt=[],
+            soft_compaction=SoftCompaction(trigger_ratio=soft_ratio) if soft_ratio else None,
         )
     )
     await fake_storage_provider.get_storage(ModelProfile).create(
@@ -82,6 +83,20 @@ async def test_usage_and_context_length_populated(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("soft_ratio", "soft_at"), [(None, None), (0.5, 27_904)])
+async def test_compaction_thresholds_of_an_agent_session(
+    client: httpx.AsyncClient, fake_storage_provider, soft_ratio, soft_at,
+):
+    """64000 minus the 8192 output reserve is a budget of 55808; the default hard trigger is 0.9 of it."""
+    await _seed_session(fake_storage_provider, "s-8")
+    await _seed_agent_and_profile(fake_storage_provider, context_length=64_000, soft_ratio=soft_ratio)
+
+    body = (await client.get("/v1/sessions/s-8")).json()
+
+    assert (body["model_profile_id"], body["soft_compaction_at"], body["compaction_at"]) == ("mp-1", soft_at, 50_227)
+
+
+@pytest.mark.asyncio
 async def test_usage_null_when_log_unreadable(
     client: httpx.AsyncClient, app, fake_storage_provider,
 ):
@@ -120,7 +135,10 @@ async def test_context_length_null_for_graph_binding(
 
     r = await client.get("/v1/sessions/s-3")
     assert r.status_code == 200, r.text
-    assert r.json()["context_length"] is None
+    body = r.json()
+    assert (body["context_length"], body["model_profile_id"], body["soft_compaction_at"], body["compaction_at"]) == (
+        None, None, None, None,
+    )
     # usage is independent of the binding kind - still populated.
     assert r.json()["usage"]["total_input_tokens"] == 1000
 
@@ -175,7 +193,8 @@ async def test_context_length_null_for_the_legacy_seeded_value(
 
     r = await client.get("/v1/sessions/s-6")
     assert r.status_code == 200, r.text
-    assert r.json()["context_length"] is None
+    body = r.json()
+    assert (body["context_length"], body["model_profile_id"], body["compaction_at"]) == (None, "mp-1", None)
     # usage is unaffected - it does not go through this precedence rule.
     assert r.json()["usage"]["total_input_tokens"] == 1000
 

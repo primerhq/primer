@@ -583,6 +583,7 @@
  },
  "usage_totals": {
   "fold": {
+   "compacted_to_tokens": 0,
    "last_input_tokens": 0,
    "last_output_tokens": 0,
    "model_calls": 1,
@@ -593,6 +594,7 @@
    "turns": 1
   },
   "totals": {
+   "compacted_to_tokens": 0,
    "last_input_tokens": 0,
    "last_output_tokens": 0,
    "model_calls": 1,

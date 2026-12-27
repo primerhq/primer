@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from primer.model.workspace_session import SessionMessageKind
 from primer.session.replay import _COMPACTION, _REWIND, visible_records
-from primer.session.terminals import CLOSES, TurnWindowScanner, is_graph_end, payload_of
+from primer.session.terminals import CLOSES, TurnWindowScanner, is_delegated, is_graph_end, payload_of
 
 _DONE = SessionMessageKind.DONE.value
 _LLM_CALL = SessionMessageKind.LLM_CALL.value
@@ -24,7 +24,8 @@ class SessionUsage:
     ``turn_no``), because a compaction folds the turns it replaced away and a rewind drops the rewound ones.
     ``model_calls`` counts the visible ``done`` records (delegated runs' and graph nodes' too, not the graph's own end,
     which calls no model) and the ``llm_call`` records marked ``no_done``. ``total_*`` are summed over those calls;
-    ``last_*`` come from ``done`` records alone.
+    ``last_*`` come from the session's own ``done`` records: a subagent's small prompt does not stand for the
+    session's. ``compacted_to_tokens`` is the newest summary's ``tokens_after``, 0 without one.
     """
 
     turns: int = 0
@@ -35,6 +36,7 @@ class SessionUsage:
     total_output_tokens: int = 0
     total_cached_input_tokens: int = 0
     total_reasoning_tokens: int = 0
+    compacted_to_tokens: int = 0
 
 
 def session_usage(raw_lines: list[str]) -> SessionUsage:
@@ -60,7 +62,7 @@ class UsageFold:
 
     def _reset(self) -> None:
         self.turns = self.model_calls = self.last_in = self.last_out = 0
-        self.tot_in = self.tot_out = self.tot_cached = self.tot_reasoning = 0
+        self.tot_in = self.tot_out = self.tot_cached = self.tot_reasoning = self.compacted_to = 0
         self.scanner = TurnWindowScanner()
 
     def feed(self, raw_lines: list[str]) -> bool:
@@ -81,6 +83,8 @@ class UsageFold:
         if self.scanner.feed(rec) == CLOSES:
             self.turns += 1
         kind, payload = rec.get("kind"), payload_of(rec)
+        if kind == _COMPACTION:
+            self.compacted_to = payload.get("tokens_after") or 0
         if kind == _DONE and not is_graph_end(rec):          # the graph's own end is a done, but not a model call
             usage = payload.get("usage")
         elif kind == _LLM_CALL and payload.get("no_done"):
@@ -91,7 +95,7 @@ class UsageFold:
         if not isinstance(usage, dict):
             return  # a turn can terminate without a usage envelope
         tokens_in, tokens_out = usage.get("input_tokens") or 0, usage.get("output_tokens") or 0
-        if kind == _DONE:
+        if kind == _DONE and not is_delegated(rec):
             self.last_in, self.last_out = tokens_in, tokens_out
         self.tot_in += tokens_in
         self.tot_out += tokens_out
@@ -102,7 +106,7 @@ class UsageFold:
         return SessionUsage(
             turns=self.turns, model_calls=self.model_calls, last_input_tokens=self.last_in, last_output_tokens=self.last_out,
             total_input_tokens=self.tot_in, total_output_tokens=self.tot_out, total_cached_input_tokens=self.tot_cached,
-            total_reasoning_tokens=self.tot_reasoning,
+            total_reasoning_tokens=self.tot_reasoning, compacted_to_tokens=self.compacted_to,
         )
 
 

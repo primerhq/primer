@@ -1002,7 +1002,10 @@ class SessionDetail(WorkspaceSession):
             "`turn_no`). `model_calls`: every visible model call "
             "(tool rounds and subagent runs included). `total_input_tokens`, "
             "`total_output_tokens`, etc. are summed over those model "
-            "calls. Null when the log could not be read."
+            "calls. `last_input_tokens` / `last_output_tokens` are the newest "
+            "call of the session's own turns (a subagent's calls are left "
+            "out). `compacted_to_tokens`: the prompt size the newest summary "
+            "left, 0 without one. Null when the log could not be read."
         ),
     )
     context_length: int | None = Field(
@@ -1012,6 +1015,26 @@ class SessionDetail(WorkspaceSession):
             "the same way compaction budgets it. Null for a graph-bound "
             "session or one whose agent/model can no longer be resolved."
         ),
+    )
+    model_profile_id: str | None = Field(
+        default=None,
+        description=(
+            "The model profile the session runs with: the binding's override, "
+            "else the agent's. Null for a graph-bound session or one that can "
+            "no longer be resolved."
+        ),
+    )
+    soft_compaction_at: int | None = Field(
+        default=None,
+        description=(
+            "Prompt size in tokens from which the agent is asked to compact its "
+            "own context. Null without `soft_compaction` on the agent, or when "
+            "the window is unknown."
+        ),
+    )
+    compaction_at: int | None = Field(
+        default=None,
+        description="Prompt size in tokens at which primer summarises the older history. Null when the window is unknown.",
     )
 
 
@@ -1167,39 +1190,47 @@ async def _session_usage_totals(
 _LEGACY_SEEDED_CONTEXT_LENGTH = 32000
 
 
-async def _session_context_length(
-    session: WorkspaceSession, storage_provider,
-) -> int | None:
-    """The bound model's context window for display, ``None`` when unknown or untrustworthy.
+async def _session_window(session: WorkspaceSession, storage_provider) -> dict[str, Any]:
+    """The profile, window and compaction thresholds of an agent session; what is unknown is left out.
 
-    Stricter than compaction's ``lookup_context_length`` because a user sees it: a curated value wins, then the stored
-    one unless it is the legacy seed.
+    The window shown is stricter than compaction's because a user sees it: a curated value wins, then the stored one
+    unless it is the legacy seed. The thresholds use the window the runtime budgets with, so they are where it acts.
     """
-    from primer.agent.compaction import MODEL_CONTEXT_FALLBACK
+    from primer.agent.compaction import (
+        DEFAULT_TRIGGER_RATIO, MODEL_CONTEXT_FALLBACK, CompactionStrategy, effective_budget,
+    )
     from primer.model.agent import Agent
     from primer.model_profile import resolve_model
 
     binding = session.binding
     if getattr(binding, "kind", None) != "agent":
-        return None
+        return {}
     agent = getattr(binding, "agent_snapshot", None)
     if agent is None:
         agent_id = getattr(binding, "agent_id", None)
         if not agent_id:
-            return None
+            return {}
         agent = await storage_provider.get_storage(Agent).get(agent_id)
     if agent is None:
-        return None
+        return {}
     llm_model = await resolve_model(
         storage_provider,
         default_profile_id=agent.model.profile_id,
         override_profile_id=getattr(binding, "profile_id", None),
     )
-    if llm_model.model_name in MODEL_CONTEXT_FALLBACK:
-        return MODEL_CONTEXT_FALLBACK[llm_model.model_name]
-    if llm_model.context_length == _LEGACY_SEEDED_CONTEXT_LENGTH:
-        return None
-    return llm_model.context_length
+    window = MODEL_CONTEXT_FALLBACK.get(llm_model.model_name)
+    if window is None and llm_model.context_length != _LEGACY_SEEDED_CONTEXT_LENGTH:
+        window = llm_model.context_length
+    if window is None:
+        return {"model_profile_id": llm_model.profile_id}
+    budget = effective_budget(llm_model.context_length, CompactionStrategy.DEFAULT_RESERVED_OUTPUT)
+    soft = agent.soft_compaction
+    return {
+        "model_profile_id": llm_model.profile_id,
+        "context_length": window,
+        "soft_compaction_at": int(soft.trigger_ratio * budget) if soft else None,
+        "compaction_at": int((agent.compaction_trigger_ratio or DEFAULT_TRIGGER_RATIO) * budget),
+    }
 
 
 @top_session_router.get(
@@ -1253,20 +1284,17 @@ async def get_session_by_id(
             "session detail: computing usage failed for %s", session_id,
         )
 
-    context_length: int | None = None
+    window: dict[str, Any] = {}
     try:
-        context_length = await _session_context_length(s, storage_provider)
+        window = await _session_window(s, storage_provider)
     except Exception:  # noqa: BLE001 - same as usage above
-        logger.exception(
-            "session detail: resolving context_length failed for %s",
-            session_id,
-        )
+        logger.exception("session detail: resolving the model window failed for %s", session_id)
 
     return SessionDetail(
         **s.model_dump(), pending_messages=pending,
         parked_priority_token=parked_priority_token(s),
         parked_priority_max=WORK_PRIORITY_MAX,
-        usage=usage, context_length=context_length,
+        usage=usage, **window,
     )
 
 

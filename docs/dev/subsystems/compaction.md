@@ -98,6 +98,9 @@ A context overflow of the summariser call is retried once, text only, on input f
 ## 8. Public surfaces
 
 - `POST /v1/workspaces/{workspace_id}/sessions/{session_id}/compact` (`compact_session_endpoint`): summarises the idle history. It counts the rendered system prompt (workspace fragment and `agents.md` included) but not tool schemas, so its figures are a floor. 409 if a steer or park moved the row, 422 if nothing can be summarised, 413 if the summariser cannot fit.
+- `GET /v1/sessions/{session_id}` serves `soft_compaction_at` (null without `soft_compaction`) and `compaction_at`, the
+  prompt sizes where the note and the summary act (`effective_budget` on the window the runtime budgets with), with
+  `context_length`, `model_profile_id` and `usage.compacted_to_tokens` (the newest marker's `tokens_after`).
 - The tap stream carries compaction and `history_edit` events. Metrics: `compaction_outcomes_total`, `compaction_soft_note_total`, `compaction_soft_edits_total{op}`.
 - `scripts/measure_fixed_overhead.py` measures the fixed part. A fixed part above half the trigger cannot be helped by compaction.
 
