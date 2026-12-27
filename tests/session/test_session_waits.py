@@ -28,6 +28,7 @@ from primer.model.yield_ import YieldCancelled, Yielded, with_wake_entry
 from primer.session.waits import (
     WaitDeps,
     _wait_on_description,
+    _wait_view,
     cancel_wait,
     create_wait,
     fire_wait,
@@ -394,6 +395,25 @@ async def test_an_event_for_a_deleted_session_is_harmless(world: World) -> None:
 )
 def test_what_a_wait_waits_for_in_plain_words(tool: str, meta: dict, words: str) -> None:
     assert _wait_on_description(tool, meta) == words
+
+
+@pytest.mark.parametrize(
+    ("matches", "watched"),
+    [
+        ([{"path": "session_id", "op": "eq", "value": "sess-3f9a"}], "sess-3f9a"),
+        ([{"path": "parent_session_id", "op": "eq", "value": "sess-3f9a"}], None),
+        ([{"path": "session_id", "op": "prefix", "value": "sess-3"}], None),
+        ([], None),
+    ],
+)
+def test_a_view_names_the_one_session_a_wait_watches(matches: list, watched: str | None) -> None:
+    from primer.model.session_wait import SessionWait
+
+    wait = SessionWait(
+        session_id="sess-1", workspace_id="ws", tool_name="wait_for_event", tool_call_id="tc", on="x",
+        event_keys=["k"], resume_metadata={"matches": matches}, created_at=datetime.now(UTC),
+    )
+    assert _wait_view(wait, may_cancel=True).waits_for_session == watched
 
 
 # --- cancel, list, drop ----------------------------------------------------

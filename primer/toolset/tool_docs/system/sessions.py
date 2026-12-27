@@ -166,7 +166,8 @@ DOCS: dict[str, ToolDoc] = {
             "`{items: [...]}`, waits oldest first, then triggers. Each has id (what "
             "cancel_wait takes), tool_name (`trigger` for a trigger), on (what it "
             "waits for), description, repeat, fired_count, ends_at (null: no time "
-            "limit), last_fired_at, state and can_cancel."
+            "limit), last_fired_at, state, can_cancel and waits_for_session (the "
+            "session it watches, when it names one)."
         ),
         errors=(
             ToolErrorDoc(
