@@ -12365,11 +12365,8 @@ export interface components {
             };
             /** On */
             on: string;
-            /**
-             * Deadline
-             * Format: date-time
-             */
-            deadline: string;
+            /** Deadline */
+            deadline?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -13252,7 +13249,7 @@ export interface components {
             approval: components["schemas"]["RequiredApprovalConfig"] | components["schemas"]["PolicyApprovalConfig"] | components["schemas"]["LlmApprovalConfig"];
             /**
              * Timeout Seconds
-             * @description Optional per-policy timeout. None falls back to the global yield cap.
+             * @description Optional per-policy time limit. None waits until somebody decides.
              */
             timeout_seconds?: number | null;
             /** @description Who may decide calls this policy gates. None means anyone. A policy/llm evaluation may narrow this per call by returning an 'approvers' object in its verdict, never widen it: the decider must satisfy both. */
