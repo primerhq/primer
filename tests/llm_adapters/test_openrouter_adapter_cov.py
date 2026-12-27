@@ -512,7 +512,8 @@ class TestDiscover:
         out = await _discover_openrouter_models(OpenRouterConfig(api_key=SecretStr("sk-or-v1-abc")))
         assert len(out) == 1
         row = out[0]
-        assert row["id"] == "anthropic/claude-3.5-sonnet"
+        assert row["id"] == row["name"] == "anthropic/claude-3.5-sonnet"
+        assert row["display_name"] == "Claude 3.5 Sonnet"
         assert row["input_price_per_million"] == "3"
         assert row["output_price_per_million"] == "15"
         assert row["modality"] == "text"

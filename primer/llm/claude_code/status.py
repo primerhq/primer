@@ -2,28 +2,42 @@
 
 The check runs the operator's own CLI the way a worker would reach it: a
 short, bounded, process-group-isolated subprocess. Only locally verifiable
-facts come back: installed, version, logged in, meets minimum. ``claude auth
-status`` also prints account details (email, org); those are dropped at the
-source."""
+facts and model names come back. ``claude auth status`` and the model listing
+also print account details (email, org); those are dropped at the source."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import socket
-from collections.abc import Mapping
+import tempfile
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from primer.common.process_group import NEW_SESSION, kill_process_group
 from primer.llm.agent_runtime.process import parse_version
+from primer.llm.claude_code.process import child_env
 
 #: The minimum claude CLI version the provider runs. The stream-json contract
 #: the adapter relies on is pinned to it; older CLIs get a clean 400 instead
 #: of a half-working stream.
 MINIMUM_VERSION = (2, 1, 322)
 
-#: The model aliases the CLI accepts in place of a pinned model name.
-CLAUDE_CODE_ALIASES = ("sonnet", "opus", "haiku")
+#: The stripped stream-json call that lists the models: no turn, so no model call.
+_LIST_MODELS_ARGV = (
+    "-p",
+    "--input-format", "stream-json",
+    "--output-format", "stream-json",
+    "--verbose",
+    "--tools", "",
+    "--strict-mcp-config",
+    "--setting-sources", "",
+    "--no-session-persistence",
+    "--disable-slash-commands",
+)
+_INITIALIZE_LINE = (
+    json.dumps({"type": "control_request", "request_id": "models", "request": {"subtype": "initialize"}}) + "\n"
+)
 
 #: Each CLI call is bounded; a hung CLI is group-killed and reported as missing.
 _CALL_TIMEOUT_S = 10.0
@@ -53,7 +67,30 @@ def _parse_logged_in(text: str) -> bool:
         return False
 
 
-async def _run(binary_path: str, *args: str, env: Mapping[str, str]) -> str | None:
+def _parse_models(text: str) -> list[dict[str, str]]:
+    """The models of the ``initialize`` answer, ``default`` (a pick that moves) left out; [] on any miss.
+
+    The same answer holds the account (email, organisation): nothing else of it is read, and it is never
+    logged or put into an error."""
+    for line in text.splitlines():
+        try:
+            entries = json.loads(line)["response"]["response"]["models"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        if not isinstance(entries, list):
+            return []
+        models: dict[str, dict[str, str]] = {}
+        for entry in entries:
+            value = entry.get("value") if isinstance(entry, dict) else None
+            if isinstance(value, str) and value and value != "default":
+                models[value] = {"name": value, "display_name": str(entry.get("displayName") or value)}
+        return list(models.values())
+    return []
+
+
+async def _run(
+    binary_path: str, *args: str, env: Mapping[str, str], stdin: str | None = None, cwd: str | None = None
+) -> str | None:
     """Run ``binary_path *args`` and return its stdout, or None when it cannot be used.
 
     ``None`` when the binary is missing, it exits non-zero, or it does not finish
@@ -66,7 +103,8 @@ async def _run(binary_path: str, *args: str, env: Mapping[str, str]) -> str | No
             binary_path,
             *args,
             env=dict(env),
-            stdin=asyncio.subprocess.DEVNULL,
+            cwd=cwd,
+            stdin=asyncio.subprocess.DEVNULL if stdin is None else asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
             **NEW_SESSION,
@@ -74,7 +112,8 @@ async def _run(binary_path: str, *args: str, env: Mapping[str, str]) -> str | No
     except OSError:
         return None  # missing or not executable
     try:
-        out, _ = await asyncio.wait_for(proc.communicate(), timeout=_CALL_TIMEOUT_S)
+        data = None if stdin is None else stdin.encode("utf-8")
+        out, _ = await asyncio.wait_for(proc.communicate(data), timeout=_CALL_TIMEOUT_S)
     except TimeoutError:
         await asyncio.shield(kill_process_group(proc))
         return None  # a hung CLI is group-killed and reported as missing
@@ -109,3 +148,19 @@ async def runtime_status(binary_path: str, *, env: Mapping[str, str]) -> Runtime
         logged_in=logged_in,
         meets_minimum=meets_minimum,
     )
+
+
+async def discover_models(
+    binary_path: str, *, pass_env: Sequence[str] = ()
+) -> tuple[list[dict[str, str]], RuntimeStatus]:
+    """The models the operator's claude CLI can serve, on this host.
+
+    ``([], status)`` when the CLI is missing, below the minimum or not logged in. Otherwise the CLI is asked
+    itself, in an empty folder so nothing of the server's own is in reach."""
+    env = child_env(pass_env)
+    st = await runtime_status(binary_path, env=env)
+    if not (st.installed and st.meets_minimum and st.logged_in):
+        return [], st
+    with tempfile.TemporaryDirectory(prefix="primer-cc-models-") as cwd:
+        out = await _run(binary_path, *_LIST_MODELS_ARGV, env=env, stdin=_INITIALIZE_LINE, cwd=cwd)
+    return ([] if out is None else _parse_models(out)), st

@@ -9,6 +9,10 @@ The surfaces it speaks:
 - ``--version`` -> prints ``$FAKE_CLAUDE_VERSION`` (default ``2.1.322``);
 - ``auth status`` -> prints the real CLI's JSON shape. ``loggedIn`` comes from
   ``FAKE_CLAUDE_LOGGED_IN`` (``1``/``0``, default ``1``);
+- an ``initialize`` control request on stdin (the model listing) -> prints the
+  control response, account email and organisation included as the real CLI
+  does, or ``FAKE_CLAUDE_INITIALIZE`` verbatim. With ``FAKE_CLAUDE_RECORD``
+  set it writes ``{"argv", "stdin", "cwd", "cwd_entries"}`` there;
 - anything else (the provider's stream call) -> drains stdin, then prints the
   NDJSON file named by ``FAKE_CLAUDE_FIXTURE``. With ``FAKE_CLAUDE_DELAY`` set
   it sleeps that long BEFORE each printed fixture line.
@@ -27,6 +31,33 @@ import time
 from pathlib import Path
 
 import pytest
+
+
+#: The models of the listing: the moving ``default`` pick, two aliases and a pinned id.
+_MODELS = [
+    {"value": "default", "displayName": "Default (recommended)", "description": "Account default."},
+    {"value": "opus", "displayName": "Opus"},
+    {"value": "fable", "displayName": "Fable"},
+    {"value": "claude-opus-4-8", "displayName": "Opus 4.8"},
+]
+
+
+def _is_initialize(stdin_text: str) -> bool:
+    try:
+        first = json.loads(stdin_text.splitlines()[0])
+        return first["type"] == "control_request" and first["request"]["subtype"] == "initialize"
+    except (IndexError, KeyError, TypeError, ValueError):
+        return False
+
+
+def _initialize_answer() -> str:
+    return json.dumps({"type": "control_response", "response": {
+        "subtype": "success", "request_id": "models",
+        "response": {
+            "models": _MODELS,
+            "account": {"email": "fake@primer.example", "organization": "Primer Test Org"},
+        },
+    }})
 
 
 def _arg_after(argv: list[str], flag: str) -> str | None:
@@ -95,6 +126,8 @@ def main() -> None:
     # The stream case reads the whole conversation before answering (the real
     # CLI does the same); --version / auth status never touch stdin.
     stdin_text = sys.stdin.read() if mode == "stream" else ""
+    if mode == "stream" and _is_initialize(stdin_text):
+        mode = "initialize"
 
     tools = None
     if mode == "stream" and os.environ.get("FAKE_CLAUDE_TOOLS_LIST") == "1":
@@ -114,6 +147,15 @@ def main() -> None:
                 "orgName": "Primer Test Org",
             }
         ))
+    elif mode == "initialize":
+        record_path = os.environ.get("FAKE_CLAUDE_RECORD")
+        if record_path:
+            cwd = os.getcwd()
+            Path(record_path).write_text(
+                json.dumps({"argv": sys.argv, "stdin": stdin_text, "cwd": cwd, "cwd_entries": os.listdir(cwd)}),
+                encoding="utf-8",
+            )
+        print(os.environ.get("FAKE_CLAUDE_INITIALIZE") or _initialize_answer())
     else:
         # One fixture per stream invocation (FAKE_CLAUDE_FIXTURE_SEQ when set,
         # counting down through the counter file; FAKE_CLAUDE_FIXTURE otherwise).

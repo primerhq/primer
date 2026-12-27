@@ -26,7 +26,7 @@ export function renderPage(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
@@ -35,6 +35,7 @@ export function renderPage(
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 export const ACCESS: Full<Schemas["Access"]> = {

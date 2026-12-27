@@ -48,7 +48,7 @@ class TestDiscoverOpenRouter:
         assert r.status_code == 200, r.text
         body = r.json()
         assert "models" in body
-        assert body["models"][0]["id"] == "anthropic/claude-3.5-sonnet"
+        assert body["models"][0]["id"] == body["models"][0]["name"] == "anthropic/claude-3.5-sonnet"
         assert body["models"][0]["context_length"] == 200000
         assert body["models"][0]["input_price_per_million"] == "3"
         assert body["models"][0]["output_price_per_million"] == "15"

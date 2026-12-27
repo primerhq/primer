@@ -346,10 +346,11 @@ async def _discover_openrouter_models(
     """Probe OpenRouter's ``GET /api/v1/models`` with the draft credentials.
 
     Live probe behind the UI's *Fetch Models* button. Returns one dict per model:
-    ``id``, ``name``, ``context_length`` (``None`` when omitted),
-    ``input_price_per_million`` / ``output_price_per_million`` (strings),
-    ``modality`` (defaults to ``"text"``). Uses a plain
-    :class:`httpx.AsyncClient`."""
+    ``id`` and ``name`` (both the model id: the console saves ``name`` as the
+    profile's model), ``display_name`` (the title), ``context_length``
+    (``None`` when omitted), ``input_price_per_million`` /
+    ``output_price_per_million`` (strings), ``modality`` (defaults to
+    ``"text"``). Uses a plain :class:`httpx.AsyncClient`."""
     headers = {
         "Authorization": f"Bearer {draft_config.api_key.get_secret_value()}",
         **_attribution_headers(draft_config),
@@ -372,7 +373,8 @@ async def _discover_openrouter_models(
         architecture = entry.get("architecture") or {}
         out.append({
             "id": slug,
-            "name": entry.get("name") or slug,
+            "name": slug,
+            "display_name": entry.get("name") or slug,
             "context_length": entry.get("context_length"),
             "input_price_per_million": pricing.get("prompt"),
             "output_price_per_million": pricing.get("completion"),
