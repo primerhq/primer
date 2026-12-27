@@ -7,6 +7,7 @@ check call by it. The seeded Primer is shared server state: its model is re-poin
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import pytest
@@ -33,10 +34,16 @@ def _assistant_texts(items: list[dict]) -> list[str]:
     ]
 
 
-def _terminal(items: list[dict]) -> dict:
-    completed = [r for r in items if r.get("kind") == "completed"]
-    assert completed, f"no completed turn record: {items[-3:]}"
-    return completed[-1]
+async def _turn_end(client, sid: str) -> dict:
+    """The turn's last log line. The server writes it just after the session row says that the turn is over."""
+    items: list[dict] = []
+    for _ in range(50):
+        items = (await client.get(f"/v1/sessions/{sid}/turn_log", params={"limit": 1000})).json()["items"]
+        completed = [r for r in items if r.get("kind") == "completed"]
+        if completed:
+            return completed[-1]
+        await asyncio.sleep(0.2)
+    raise AssertionError(f"no completed turn record: {items[-3:]}")
 
 
 def _requests_for(registry, model: str) -> list[dict]:
@@ -156,12 +163,7 @@ async def test_primer_answers_the_completion_check_after_tool_work(
             assert _REPLY in reasoning, items
 
             # The model's own stop reason, not the exhaustion mark, and one spent step.
-            tlog = (
-                await authed_client.get(
-                    f"/v1/sessions/{sid}/turn_log", params={"limit": 1000}
-                )
-            ).json()["items"]
-            terminal = _terminal(tlog)
+            terminal = await _turn_end(authed_client, sid)
             assert terminal["finish_reason"] == "stop", terminal
             assert terminal["continuations"] == 1, terminal
 
@@ -209,12 +211,7 @@ async def test_primer_answers_the_completion_check_after_tool_work(
             reqs = _requests_for(registry, chat_model)
             assert [_has_notice(r) for r in reqs] == [False, False], reqs
 
-            tlog = (
-                await authed_client.get(
-                    f"/v1/sessions/{sid}/turn_log", params={"limit": 1000}
-                )
-            ).json()["items"]
-            terminal = _terminal(tlog)
+            terminal = await _turn_end(authed_client, sid)
             assert terminal["finish_reason"] == "stop", terminal
             assert "continuations" not in terminal, terminal
         finally:
