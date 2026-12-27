@@ -16,7 +16,8 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, ValidationInfo, field_validator
+from pydantic_core import PydanticCustomError
 
 from primer.access.person import person_for_tool
 from primer.access.policy import readable_parent_filter, require, visible_predicate
@@ -71,6 +72,7 @@ from primer.session.peer_messages import (
     REFUSE_RESTART_NEEDS_INPUT,
     PeerMessageRefused,
     PeerSendResult,
+    list_child_session_summaries,
     list_workspace_session_summaries,
     send_peer_message,
 )
@@ -79,6 +81,7 @@ from primer.tap.cursor import TapCursor
 from primer.tap.reader import read_batch
 from primer.tap.selector import TapSelector, TapSelectorError, TapSelectorTimeout, check_selector
 from primer.session.slot_view import overlay_row_on_slot_info, overlay_rows_on_infos
+from primer.session.children import NotAChildError, resolve_child
 from primer.toolset._describe import make_tool
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.toolset._system_guards import (
@@ -223,6 +226,9 @@ def _unknown_workspace(workspace_id: str) -> NotFoundError:
     """What a workspace that does not exist answers, in the registry's words (``WorkspaceRegistry.get_workspace_row``): an out-of-reach workspace
     answers exactly this, so its id is never confirmed."""
     return NotFoundError(f"Workspace {workspace_id!r} does not exist")
+
+
+_CHILD_OUTSIDE_A_SESSION = "child: true works only from inside a session, whose child sessions it means"
 
 
 def _session_not_on_workspace(args: "_WorkspaceSessionArgs") -> str:
@@ -463,9 +469,26 @@ class _CreateSessionArgs(SessionPriorityRequest):
         return value
 
 
+_CHILD_TARGET = (
+    "True when the target is a session below yours (a child, a child's child and so on); workspace_id is then not "
+    "needed, and any other session is refused as not-a-child."
+)
+
+
 class _WorkspaceSessionArgs(BaseModel):
-    workspace_id: str = Field(..., min_length=1)
+    child: bool = Field(default=False, description=_CHILD_TARGET)
+    # Declared after ``child``, which its check reads.
+    workspace_id: str | None = Field(
+        default=None, min_length=1, validate_default=True, description="The session's workspace. Required unless child is true.",
+    )
     session_id: str = Field(..., min_length=1)
+
+    @field_validator("workspace_id")
+    @classmethod
+    def _required_without_child(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is None and not info.data.get("child"):
+            raise PydanticCustomError("missing", "Field required")
+        return value
 
 
 class _SessionMessagesArgs(_WorkspaceSessionArgs):
@@ -524,6 +547,10 @@ class _FindSessionsArgs(BaseModel):
         description="How many matching rows to skip; page past the first 200.",
     )
     limit: int = Field(20, ge=1, le=200)
+    child: bool = Field(
+        default=False,
+        description="Only your own child sessions (the direct ones), with child_count on each row.",
+    )
 
 
 class _ListMySessionsArgs(BaseModel):
@@ -532,6 +559,10 @@ class _ListMySessionsArgs(BaseModel):
         description="Only the sessions in this state (waiting, running, parked or ended); omit it for all of them.",
     )
     limit: int = Field(default=50, ge=1, le=200, description="How many sessions to return, newest first.")
+    child: bool = Field(
+        default=False,
+        description="Your child sessions (the direct ones) in every workspace, instead of your workspace's sessions.",
+    )
 
 
 class _MessageSessionArgs(BaseModel):
@@ -547,6 +578,10 @@ class _MessageSessionArgs(BaseModel):
         ...,
         min_length=1,
         description="The message. Write larger outputs to a file and send its path.",
+    )
+    child: bool = Field(
+        default=False,
+        description="True to refuse (not-a-child) a session that is not below yours, before anything is sent.",
     )
     mode: Literal["auto", "if_idle"] = Field(
         default="auto",
@@ -1578,6 +1613,20 @@ def build_workspaces_toolset(
         except AccessDeniedError as exc:
             return _err(exc.message, error_type="forbidden")
 
+    async def _child_target(args: Any, ctx: ToolContext | None) -> tuple[Any, ToolCallResult | None]:
+        """``child: true`` names a session below the caller: check that, and take its workspace from its row."""
+        if not args.child:
+            return args, None
+        if ctx is None or not ctx.session_id:
+            return args, _err(_CHILD_OUTSIDE_A_SESSION, error_type="bad-request")
+        try:
+            row = await resolve_child(storage_provider, caller_id=ctx.session_id, session_id=args.session_id)
+        except NotAChildError as exc:
+            return args, _err(exc.message, error_type="not-a-child")
+        if "workspace_id" in type(args).model_fields:
+            args = args.model_copy(update={"workspace_id": row.workspace_id})
+        return args, None
+
     async def _workspace_visible(ctx: ToolContext | None, workspace_id: str) -> bool:
         """``get_workspace`` answers a row the caller's person holds no level on exactly as a missing one (a read is enough)."""
         return await workspace_level(storage_provider, person_for_tool(ctx), workspace_id) is not None
@@ -1903,6 +1952,9 @@ def build_workspaces_toolset(
             args = _WorkspaceSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
+        args, refusal = await _child_target(args, ctx)
+        if refusal is not None:
+            return refusal
         # The run's person needs full on the workspace: the old reach and rank rules are subsumed by the level held,
         # and a workspace the person holds no level on is answered exactly as an unknown session (cancel_session's own words).
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
@@ -1949,6 +2001,9 @@ def build_workspaces_toolset(
             args = _WorkspaceSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
+        args, refusal = await _child_target(args, ctx)
+        if refusal is not None:
+            return refusal
         # The run's person needs full on the workspace; the rank rule the Stop once asked is subsumed by the level.
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
@@ -2026,6 +2081,12 @@ def build_workspaces_toolset(
             return _err_from_validation(exc)
         filters: list[Predicate] = []
         person = person_for_tool(ctx)
+        if args.child:
+            if ctx is None or not ctx.session_id:
+                return _err(_CHILD_OUTSIDE_A_SESSION, error_type="bad-request")
+            filters.append(
+                Predicate(left=FieldRef(name="parent_session_id"), op=Op.EQ, right=Value(value=ctx.session_id))
+            )
         # The run's person finds the sessions of the workspaces it can read: a named workspace it holds no level on
         # answers exactly as one that does not exist; otherwise the search is confined to the workspaces at read level and above.
         if args.workspace_id is not None:
@@ -2094,7 +2155,11 @@ def build_workspaces_toolset(
             OffsetPage(offset=args.offset, length=args.limit),
             order_by=order_by,
         )
-        return _ok(page)
+        if not args.child:
+            return _ok(page)
+        counts = await _session_row_storage().count_by("parent_session_id", [row.id for row in page.items])
+        body = page.model_dump(mode="json")
+        return _ok({**body, "items": [{**item, "child_count": counts.get(item["id"], 0)} for item in body["items"]]})
 
     name, entry = _tool(
         "find_sessions",
@@ -2109,6 +2174,9 @@ def build_workspaces_toolset(
             args = _WorkspaceSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
+        args, refusal = await _child_target(args, ctx)
+        if refusal is not None:
+            return refusal
         # A read is enough to inspect one session on the workspace: out of access is answered exactly as a workspace
         # that does not exist (the registry's own words).
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.READ)
@@ -2153,6 +2221,9 @@ def build_workspaces_toolset(
             args = _SessionMessagesArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
+        args, refusal = await _child_target(args, ctx)
+        if refusal is not None:
+            return refusal
         # Out of the caller's person's read answers exactly as a workspace that does not exist, asked before the row
         # lookup (as ``get_workspace_session`` asks it): a no-read caller cannot probe for a session's existence.
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.READ)
@@ -2206,6 +2277,9 @@ def build_workspaces_toolset(
             args = _WorkspaceSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
+        args, refusal = await _child_target(args, ctx)
+        if refusal is not None:
+            return refusal
         # The run's person needs full on the workspace; the rank rule the pause once asked is subsumed by the level.
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
@@ -2234,6 +2308,9 @@ def build_workspaces_toolset(
             args = _WorkspaceSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
+        args, refusal = await _child_target(args, ctx)
+        if refusal is not None:
+            return refusal
         # The run's person needs full on the workspace; the rank rule the resume once asked is subsumed by the level.
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
@@ -2302,6 +2379,9 @@ def build_workspaces_toolset(
             args = _SteerArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
+        args, refusal = await _child_target(args, ctx)
+        if refusal is not None:
+            return refusal
         from primer.events.recorder import recorder_for
         from primer.session.steer_delivery import DELIVERED_MISSING, DELIVERED_QUEUED, deliver_steer
 
@@ -2404,6 +2484,9 @@ def build_workspaces_toolset(
             args = _RestartArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
+        args, refusal = await _child_target(args, ctx)
+        if refusal is not None:
+            return refusal
         from primer.session.enqueue import SessionWakeDeps
         from primer.session.reset import SessionResetDeps, restart_session
 
@@ -2483,6 +2566,13 @@ def build_workspaces_toolset(
             args = _ListMySessionsArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
+        if args.child:
+            return _ok(
+                await list_child_session_summaries(
+                    storage_provider, caller_session_id=ctx.session_id, person=person_for_tool(ctx), state=args.state,
+                    limit=args.limit,
+                )
+            )
         # The person may have lost read on its own workspace since the session started; a lost level answers as a missing workspace.
         refusal = await _access_guard(ctx, ctx.workspace_id, AccessLevel.READ)
         if refusal is not None:
@@ -2518,6 +2608,9 @@ def build_workspaces_toolset(
             args = _MessageSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
+        args, refusal = await _child_target(args, ctx)
+        if refusal is not None:
+            return refusal
         try:
             result = await _send_from_session(
                 ctx, ctx.session_id, target_session_id=args.session_id, text=args.text, mode=args.mode,

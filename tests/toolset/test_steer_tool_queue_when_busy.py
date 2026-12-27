@@ -495,7 +495,7 @@ async def test_the_tool_says_what_a_steer_does_for_each_state_and_what_it_return
     assert toolset.required_role("steer_workspace_session") == "user"
     assert tool.interruptible is False and tool.requires_workspace is False
     assert is_exposable(tool, provider=toolset) == (True, None)
-    assert set(tool.args_schema["required"]) == {"workspace_id", "session_id", "instruction"}
+    assert set(tool.args_schema["required"]) == {"session_id", "instruction"}
     # "in any workspace" was dropped: from a session outside the default workspace only its own is reachable.
     # The wording moved to the registry doc (description batch 1); the same facts stay pinned:
     # the redirect purpose, the pause/resume exclusion, the owner's-steer-answers-ask_user rule, the state-based delivery, the returns.
