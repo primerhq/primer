@@ -133,7 +133,7 @@ DOCS: dict[str, ToolDoc] = {
             "emit, set_value, play, pause, ended, open; at most 8); without kinds "
             "it waits for an event that wakes (a Button click or an Html emit). It "
             "returns at once if such an event arrived since your last canvas read. "
-            "timeout_s defaults to 600 (at most 86400). A wait nothing could end "
+            "timeout_s defaults to 600. A wait nothing could end "
             "(an element that never sends such an event, or an empty canvas) is "
             "refused. Workspace sessions only."
         ),
@@ -149,8 +149,8 @@ DOCS: dict[str, ToolDoc] = {
                 type="validation-error",
                 meaning=(
                     "ids name no element of the canvas; kinds name a kind outside "
-                    "the vocabulary or hold more than 8; timeout_s is outside 1 to "
-                    "86400; or the wait could never end"
+                    "the vocabulary or hold more than 8; timeout_s is below 1; or the "
+                    "wait could never end"
                 ),
             ),
         ),

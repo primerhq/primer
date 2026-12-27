@@ -114,7 +114,7 @@ the click must not be lost.
 with the current values, or `{timeout: true}`. An event matches when its element is in `ids` (or
 `ids` is empty) and, when `kinds` is given, its kind is in `kinds`; without `kinds` only waking
 events match. The same rule builds the subscription filter and the Python predicate, and a test
-pins that they agree. Default timeout 600 s, at most 86400. A wait nothing could end (an element
+pins that they agree. Default timeout 600 s, with no upper bound. A wait nothing could end (an element
 that never sends such an event, or an empty canvas) is refused.
 
 **The digest.** `wake_session` adds a digest to any instruction it writes (a typed message, a

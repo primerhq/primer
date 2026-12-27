@@ -219,8 +219,8 @@ class _CanvasWaitArgs(BaseModel):
     timeout_s: float = Field(
         default=600,
         ge=1,
-        le=86400,
-        description="Give up after this many seconds (1 to 86400, default 600); the tool then returns {timeout: true}.",
+        allow_inf_nan=False,
+        description="Give up after this many seconds (at least 1, default 600); the tool then returns {timeout: true}.",
     )
 
     @field_validator("kinds")

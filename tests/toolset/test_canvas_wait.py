@@ -262,12 +262,12 @@ async def test_a_graph_node_wait_has_a_node_scoped_key(provider, ctx, world):
     assert sub.sink.event_key == "canvaswait:s1:worker[0]:call-1"
 
 
-@pytest.mark.parametrize("timeout_s", [1, 1.5, 600, 86400])
+@pytest.mark.parametrize("timeout_s", [1, 1.5, 600, 10**9])
 async def test_timeouts_in_range_are_taken(provider, ctx, timeout_s):
     assert (await _wait(provider, ctx, timeout_s=timeout_s)).timeout == timeout_s
 
 
-@pytest.mark.parametrize("timeout_s", [0, 0.5, 86401, -5, "soon"])
+@pytest.mark.parametrize("timeout_s", [0, 0.5, -5, "soon", "inf", "nan"])
 async def test_timeouts_out_of_range_are_refused_and_store_nothing(provider, ctx, world, timeout_s):
     result = await provider.call(tool_name="canvas_wait", arguments={"timeout_s": timeout_s}, ctx=ctx)
     assert result.is_error and json.loads(result.output)["type"] == "validation-error"
@@ -394,7 +394,7 @@ async def test_without_a_session_the_wait_refuses(provider):
 async def test_the_kinds_are_the_kinds_a_canvas_sends(provider):
     schema = {t.id: t async for t in provider.list_tools()}["canvas_wait"].args_schema
     assert schema["properties"]["kinds"]["anyOf"][0]["items"]["enum"] == list(CANVAS_EVENT_KINDS)
-    assert schema["properties"]["timeout_s"]["minimum"] == 1 and schema["properties"]["timeout_s"]["maximum"] == 86400
+    assert schema["properties"]["timeout_s"]["minimum"] == 1 and "maximum" not in schema["properties"]["timeout_s"]
     assert schema["properties"]["ids"]["anyOf"][0]["maxItems"] == 50
     assert schema["properties"]["kinds"]["anyOf"][0]["maxItems"] == 8
 
@@ -818,7 +818,7 @@ async def test_the_tool_is_declared_as_the_plan_says(provider):
     assert provider.is_yielding("canvas_wait") and provider.requires_workspace("canvas_wait") and provider.required_role("canvas_wait") == "user"
     assert wait.description.startswith("Wait for the user to act on the canvas; the call returns at once, and the matching events (with the current values, or {timeout: true}) arrive later as a message.")
     assert "without kinds it waits for an event that wakes (a Button click or an Html emit)" in wait.description
-    assert "It returns at once if such an event arrived since your last canvas read. timeout_s defaults to 600 (at most 86400)." in wait.description
+    assert "It returns at once if such an event arrived since your last canvas read. timeout_s defaults to 600." in wait.description
     assert "A wait nothing could end (an element that never sends such an event, or an empty canvas) is refused." in wait.description
     assert 'Example: {"ids":["ok","cancel"]} -> ``{events: [{id, element, kind, ...}], values, rev}``  (yielding; worker released)' in wait.description
     assert [name for name in tools] == ["canvas_get", "canvas_apply", "canvas_wait"]
