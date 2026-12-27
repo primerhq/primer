@@ -299,8 +299,8 @@ def _wake_is_for_an_earlier_park(session: WorkspaceSession, *, event_key: str, p
     """Whether a MACHINE wake belongs to an earlier park than the pending one on ``event_key``; a refusal writes nothing
     (``session_wake_stale_refused_total``).
 
-    A TIMEOUT marker or TIMER fire applies only to a key whose own deadline has passed (a few seconds of skew); a key
-    with no time limit refuses it. A wake naming the park its producer read (``WAKE_PARK_KEY``) must name the pending one,
+    A TIMEOUT marker or TIMER fire applies only to a key whose own deadline has passed (a few seconds of skew). With none
+    a timeout is refused, and for a timer the key decides. A wake naming its producer's park (``WAKE_PARK_KEY``) must match,
     except on a graph park, which re-parks with a fresh ``parked_at``. A cancel is judged by its stamp, never the
     deadline; a human decision (fenced by its gate id), a watcher event or an MCP result by the key.
     """
@@ -312,7 +312,8 @@ def _wake_is_for_an_earlier_park(session: WorkspaceSession, *, event_key: str, p
         from primer.session.pending_gates import pending_key_deadlines
 
         due = pending_key_deadlines(session).get(event_key)
-        if due is None or due > datetime.now(timezone.utc) + _TIMEOUT_CLOCK_SKEW:
+        early = not is_timer_fire if due is None else due > datetime.now(timezone.utc) + _TIMEOUT_CLOCK_SKEW
+        if early:
             _metrics.session_wake_stale_refused_total.inc()
             logger.warning(
                 "session %s: refused a %s on %r: the pending wait's deadline (%s) is still ahead (it was redelivered after the session re-parked under the same "
