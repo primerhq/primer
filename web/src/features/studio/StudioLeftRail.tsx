@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, Crown, Plus } from "lucide-react";
 import { apiGet } from "@/api/client";
 import { useFallbackPollMs } from "@/api/event-stream";
 import { queryKeys } from "@/api/query-client";
@@ -346,6 +346,8 @@ function WorkspaceSessions({
     );
   }
 
+  const mainId = items.at(-1)?.id;
+
   return (
     <ul className="ml-7 flex flex-col gap-0.5 py-1">
       {items.map((s) => (
@@ -383,6 +385,16 @@ function WorkspaceSessions({
                 parkedStatus={s.parked_status ?? null}
                 turnStatus={s.turn_status ?? null}
               />
+              {s.id === mainId ? (
+                <Tooltip content="Main session: the first one in this workspace">
+                  <Crown
+                    role="img"
+                    aria-label="Main session"
+                    size={13}
+                    className="shrink-0 text-accent"
+                  />
+                </Tooltip>
+              ) : null}
               <span className="min-w-0 flex-1 truncate text-[13px] text-text-secondary">
                 {s.name ?? s.id}
               </span>

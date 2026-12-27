@@ -194,6 +194,35 @@ describe("StudioLeftRail", () => {
     );
   });
 
+  it("crowns the oldest session, also when the list stops before it", async () => {
+    const session = (n: number) => ({
+      id: `sess-${n}`,
+      workspace_id: "ws-alpha",
+      name: `Run ${n}`,
+      status: "waiting",
+      created_at: new Date(Date.UTC(2026, 0, 2, 0, n)).toISOString(),
+    });
+    // Sessions 0 to 50, answered as the server does: sorted, then cut.
+    const all = Array.from({ length: 51 }, (_, n) => session(n));
+    mockedPost.mockImplementation(async (_path, body) => {
+      const { order_by, page } = body as {
+        order_by: [{ direction: string }];
+        page: { length: number };
+      };
+      const sorted = order_by[0].direction === "asc" ? all : [...all].reverse();
+      return { items: sorted.slice(0, page.length) };
+    });
+
+    renderRail();
+    await userEvent.click(
+      await screen.findByLabelText("Expand workspace Alpha project"),
+    );
+    // findByRole fails on a second crown.
+    const crown = await screen.findByRole("img", { name: "Main session" });
+    expect(crown.closest("button")).toHaveTextContent("Run 0");
+    expect(screen.getAllByText(/^Run \d+$/)).toHaveLength(51);
+  });
+
   it("never shows internal jargon for pending items", async () => {
     mockedGet.mockImplementation(async (path: string) => {
       if (path.startsWith("/workspaces")) {

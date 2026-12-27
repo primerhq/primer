@@ -1,13 +1,9 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { History, ScrollText } from "lucide-react";
-import { apiPost } from "@/api/client";
-import { useFallbackPollMs } from "@/api/event-stream";
-import { queryKeys } from "@/api/query-client";
 import { EmptyState, Input, Skeleton } from "@/components/ui";
 import { relativeTime } from "@/lib/time";
-import type { WorkspaceSession } from "@/api/types";
+import { useWorkspaceSessions } from "./use-workspace-sessions";
 
 // The audit tab: this workspace's sessions, with an instant client-side
 // filter over the loaded page (no extra network per keystroke).
@@ -15,25 +11,7 @@ export function AuditPanel({ workspaceId }: { workspaceId: string }) {
   const [filter, setFilter] = useState("");
   const navigate = useNavigate();
 
-  const sessions = useQuery({
-    queryKey: queryKeys.sessions(workspaceId),
-    queryFn: ({ signal }) =>
-      apiPost<{ items: WorkspaceSession[] }>(
-        "/sessions/find",
-        {
-          predicate: {
-            kind: "predicate",
-            left: { kind: "field", name: "workspace_id" },
-            op: "=",
-            right: { kind: "value", value: workspaceId },
-          },
-          page: { kind: "offset", offset: 0, length: 50 },
-          order_by: [{ field: "created_at", direction: "desc" }],
-        },
-        { signal },
-      ),
-    refetchInterval: useFallbackPollMs(30_000),
-  });
+  const sessions = useWorkspaceSessions(workspaceId);
 
   const needle = filter.trim().toLowerCase();
   const items = (sessions.data?.items ?? []).filter((s) => {
