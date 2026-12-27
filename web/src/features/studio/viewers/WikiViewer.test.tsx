@@ -97,6 +97,20 @@ describe("WikiViewer", () => {
     ).toBeInTheDocument();
   });
 
+  it("scrolls to the heading, not to a list item with the same text", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    mockedGet.mockResolvedValue({
+      document: { title: "Doc", path: "doc.md" },
+      content: "- Alpha\n\n## Alpha",
+    });
+    renderViewer();
+    await userEvent.click(await screen.findByRole("button", { name: "Alpha" }));
+    expect(scroll).toHaveBeenCalledOnce();
+    const target = scroll.mock.contexts[0] as Element;
+    expect(target.closest("li")).toBeNull();
+  });
+
   it("goes to the target page when a link to it is clicked", async () => {
     mockedGet.mockResolvedValue({
       document: { title: "Start", path: "guides/start.md" },

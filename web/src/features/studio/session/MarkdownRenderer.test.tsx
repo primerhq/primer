@@ -50,6 +50,21 @@ describe("MarkdownRenderer blocks", () => {
       "ul(li(p(run:)code(a\n\n- b))li(p(done)))",
     ],
     [
+      "code that starts a nested item",
+      "1. a\n   - ```\n     x\n     ```\n2. b",
+      "ol@1(li(p(a)ul(li(code(x))))li(p(b)))",
+    ],
+    [
+      "code without the indentation of its fence",
+      "- run:\n\n    ```\n    a\n      b\n    ```",
+      "ul(li(p(run:)code(a\n  b)))",
+    ],
+    [
+      "a second paragraph in an item",
+      "- one\n\n  two\n- three",
+      "ul(li(p(one)p(two))li(p(three)))",
+    ],
+    [
       "bullets then numbers as two lists",
       "- a\n1. b",
       "ul(li(p(a)))ol@1(li(p(b)))",
@@ -67,11 +82,14 @@ describe("MarkdownRenderer blocks", () => {
     expect(Array.from(root.children, shape).join("")).toBe(expected);
   });
 
-  it("stops nesting at a fixed depth, however deep the source goes", () => {
+  it.each([
+    ["blockquote", ">"],
+    ["ol", "1. "],
+  ])("stops nesting %s at a fixed depth", (tag, marker) => {
     const { container } = render(
-      <MarkdownRenderer source={">".repeat(5000)} />,
+      <MarkdownRenderer source={marker.repeat(5000)} />,
     );
-    expect(container.querySelectorAll("blockquote")).toHaveLength(10);
+    expect(container.querySelectorAll(tag)).toHaveLength(10);
   });
 
   it("renders a fenced code block with a Copy button that copies the code", async () => {

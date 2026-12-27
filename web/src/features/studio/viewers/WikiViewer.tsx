@@ -91,6 +91,7 @@ export function WikiViewer({ wid, path }: WikiViewerProps) {
     const host = bodyRef.current;
     if (host == null) return;
     for (const el of host.querySelectorAll("p, h1, h2, h3, h4")) {
+      if (el.closest("li, blockquote") != null) continue;
       if (el.textContent?.trim() === text.trim()) {
         el.scrollIntoView({ behavior: "smooth", block: "start" });
         return;
