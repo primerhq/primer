@@ -39,6 +39,7 @@ export const queryKeys = {
   sessionWaits: (sid: string) => ["session", sid, "waits"] as const,
   pendingYields: ["pending-yields"] as const,
   filesTree: (wid: string, path: string) => ["files", wid, path] as const,
+  todos: (wid: string, sid: string) => ["todos", wid, sid] as const,
   agents: ["agents"] as const,
   graphs: ["graphs"] as const,
   providers: ["providers"] as const,

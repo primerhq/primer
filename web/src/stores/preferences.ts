@@ -2,6 +2,7 @@ import { create } from "zustand";
 
 export type ThemeChoice = "light" | "dark" | "system";
 export type RightPanelTab = "files" | "audit";
+export type TodoListKind = "workspace" | "session";
 
 // Layout bounds: every clamp lives here so no caller can invent a width.
 export const LEFT_RAIL_MIN = 220;
@@ -63,6 +64,8 @@ interface LayoutSnapshot {
   terminalOpen: boolean;
   terminalHeight: number;
   focusMode: boolean;
+  // null: the person never folded it, so the panel decides by its width.
+  todoFolded: Record<TodoListKind, boolean | null>;
 }
 
 interface PreferencesState extends LayoutSnapshot {
@@ -84,6 +87,7 @@ interface PreferencesState extends LayoutSnapshot {
   setTerminalOpen: (open: boolean) => void;
   setTerminalHeight: (height: number) => void;
   toggleFocusMode: () => void;
+  setTodoFolded: (list: TodoListKind, folded: boolean) => void;
   setActiveWorkspace: (id: string | null) => void;
   toggleWorkspaceExpanded: (id: string) => void;
 }
@@ -110,6 +114,7 @@ function defaultLayout(): LayoutSnapshot {
     terminalOpen: false,
     terminalHeight: 260,
     focusMode: false,
+    todoFolded: { workspace: null, session: null },
   };
 }
 
@@ -138,6 +143,10 @@ export const usePreferences = create<PreferencesState>((set, get) => ({
     TERMINAL_MAX,
   ),
   focusMode: stored.focusMode ?? false,
+  todoFolded: {
+    workspace: stored.todoFolded?.workspace ?? null,
+    session: stored.todoFolded?.session ?? null,
+  },
   activeWorkspaceId: null,
   expandedWorkspaceIds: {},
   preFocus: null,
@@ -209,6 +218,9 @@ export const usePreferences = create<PreferencesState>((set, get) => ({
     }
   },
 
+  setTodoFolded: (list, folded) =>
+    set((s) => ({ todoFolded: { ...s.todoFolded, [list]: folded } })),
+
   setActiveWorkspace: (id) => set({ activeWorkspaceId: id }),
 
   // Pure tree state: never touches activeWorkspaceId.
@@ -232,6 +244,7 @@ usePreferences.subscribe((state) => {
     terminalOpen: state.terminalOpen,
     terminalHeight: state.terminalHeight,
     focusMode: state.focusMode,
+    todoFolded: state.todoFolded,
   };
   try {
     window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(snapshot));

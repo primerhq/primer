@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { ChevronRight, Plus } from "lucide-react";
-import { apiGet, apiPost } from "@/api/client";
+import { apiGet } from "@/api/client";
 import { useFallbackPollMs } from "@/api/event-stream";
 import { queryKeys } from "@/api/query-client";
 import {
@@ -18,11 +18,11 @@ import { useDialogStore, useResizeStore } from "@/lib/ui-stores";
 import { usePreferences } from "@/stores/preferences";
 import { useAuth } from "@/features/auth/useAuth";
 import { useWorkspaces } from "./use-workspaces";
+import { useWorkspaceSessions } from "./use-workspace-sessions";
 import type {
   PendingYieldItem,
   PendingYieldsResp,
   Workspace,
-  WorkspaceSession,
 } from "@/api/types";
 
 // The studio's left rail: what needs a human, then the workspace tree.
@@ -328,25 +328,7 @@ function WorkspaceSessions({
   onCopyId: (id: string) => void;
 }) {
   const navigate = useNavigate();
-  const query = useQuery({
-    queryKey: queryKeys.sessions(wsId),
-    queryFn: ({ signal }) =>
-      apiPost<{ items: WorkspaceSession[] }>(
-        "/sessions/find",
-        {
-          predicate: {
-            kind: "predicate",
-            left: { kind: "field", name: "workspace_id" },
-            op: "=",
-            right: { kind: "value", value: wsId },
-          },
-          page: { kind: "offset", offset: 0, length: 30 },
-          order_by: [{ field: "created_at", direction: "desc" }],
-        },
-        { signal },
-      ),
-    refetchInterval: useFallbackPollMs(15_000),
-  });
+  const query = useWorkspaceSessions(wsId);
 
   if (query.isLoading) {
     return (

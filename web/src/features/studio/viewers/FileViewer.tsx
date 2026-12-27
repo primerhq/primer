@@ -2,7 +2,8 @@
 // preview for images, and a calm binary info card for everything else.
 // Read-only workspaces get a strictly read-only editor (EditorState.readOnly,
 // Save hidden, a quiet "Read-only" badge). Markdown files get a Code |
-// Preview toggle. Saves carry the read's etag (a 412 means the file changed
+// Preview toggle, .todo files a List | Code one that opens on the list and
+// follows the agents. Saves carry the read's etag (a 412 means the file changed
 // on disk); dirty state syncs into the tabs store (which also promotes the
 // tab: an edit is never ephemeral). The buffer lives in ../drafts, so it
 // outlives the editor, which is gone whenever another tab is shown.
@@ -31,10 +32,14 @@ import {
   useToastStore,
 } from "@/components/ui";
 import { ApiError, apiGet, apiPut, readRefusal } from "@/api/client";
+import { UNANNOUNCED_POLL_MS } from "@/api/event-stream";
 import { useAuth } from "@/features/auth/useAuth";
 import { MarkdownRenderer } from "../session/MarkdownRenderer";
 import { useTabsStore, tabIdFor } from "../tabs/tabs-store";
 import { fileKey, isUnsaved, useDrafts } from "../drafts";
+import { isTodoPath } from "../todos/todo-format";
+import { TodoFileView } from "../todos/TodoFileView";
+import { useToolResultRefresh } from "../todos/use-tool-result-refresh";
 import type { Access } from "@/api/types";
 
 interface FileReadResponse {
@@ -140,6 +145,7 @@ export function FileViewer({ wid, path }: FileViewerProps) {
   const { isAdmin, auth } = useAuth();
   const ext = extOf(path);
   const isImage = IMAGE_EXTS.has(ext);
+  const isTodo = isTodoPath(path);
 
   // Write access, the same rule the files panel uses: owners plus "full"
   // grants write; admins always write.
@@ -164,6 +170,11 @@ export function FileViewer({ wid, path }: FileViewerProps) {
   // base64 when the server answers 400 (the bytes are not valid UTF-8).
   const contentQuery = useQuery({
     queryKey: ["file-content", wid, path, isImage ? "base64" : "text"],
+    // A list changes under the reader: read it when shown again, and on the
+    // clock for what no tool made (a terminal, another console).
+    ...(isTodo
+      ? { staleTime: 0, refetchInterval: UNANNOUNCED_POLL_MS }
+      : undefined),
     queryFn: async ({ signal }): Promise<FileContent> => {
       const base = `/workspaces/${encodeURIComponent(wid)}/files/read?path=${encodeURIComponent(path)}`;
       const toContent = (
@@ -215,7 +226,15 @@ export function FileViewer({ wid, path }: FileViewerProps) {
       </div>
     );
   }
-  if (contentQuery.error != null || data == null) {
+  // A list re-reads itself: a read that fails for a moment keeps it on screen,
+  // while a file that is gone still says so.
+  const keepList =
+    isTodo &&
+    !(
+      contentQuery.error instanceof ApiError &&
+      contentQuery.error.status === 404
+    );
+  if (data == null || (contentQuery.error != null && !keepList)) {
     return (
       <div className="p-4">
         <Banner
@@ -326,12 +345,18 @@ function TextEditor({
   // keymap never rides a stale closure.
   const saveRef = useRef<() => void>(() => undefined);
   const [dirty, setDirty] = useState(false);
-  const [mdView, setMdView] = useState<"code" | "preview">("code");
+  const isTodo = isTodoPath(path);
+  const [shown, setShown] = useState<"code" | "preview">(
+    isTodo ? "preview" : "code",
+  );
+  const previewing = (isMd || isTodo) && shown === "preview";
   const [docText, setDocText] = useState(initial.content);
   const [conflict, setConflict] = useState(false);
   const queryClient = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
   const key = fileKey(wid, path);
+  // Never over unsaved text: the save's etag owns that conflict.
+  useToolResultRefresh(wid, () => void onReload(), isTodo && !dirty);
 
   // The one place that says what the buffer holds and whether it is unsaved.
   const track = useCallback(
@@ -374,6 +399,7 @@ function TextEditor({
         queryKey: ["file-content", wid, path],
       });
       void queryClient.invalidateQueries({ queryKey: ["files", wid] });
+      void queryClient.invalidateQueries({ queryKey: ["todos", wid] });
       pushToast({ tone: "success", message: "File saved" });
     },
     onError: (err: unknown) => {
@@ -533,24 +559,27 @@ function TextEditor({
           {path}
         </span>
         {!canWrite ? <Badge tone="neutral">Read-only</Badge> : null}
-        {isMd ? (
+        {isMd || isTodo ? (
           <fieldset
-            aria-label="Markdown view"
+            aria-label={isTodo ? "To-do list view" : "Markdown view"}
             className="m-0 flex min-w-0 overflow-hidden rounded-md border border-border-control p-0"
           >
-            {(["code", "preview"] as const).map((mode) => (
+            {(isTodo
+              ? (["preview", "code"] as const)
+              : (["code", "preview"] as const)
+            ).map((mode) => (
               <button
                 key={mode}
                 type="button"
-                aria-pressed={mdView === mode}
-                onClick={() => setMdView(mode)}
+                aria-pressed={shown === mode}
+                onClick={() => setShown(mode)}
                 className={
-                  mdView === mode
+                  shown === mode
                     ? "bg-accent-dim px-3 py-1 text-[12px] text-accent"
                     : "px-3 py-1 text-[12px] text-text-muted hover:bg-bg-hover"
                 }
               >
-                {mode === "code" ? "Code" : "Preview"}
+                {mode === "code" ? "Code" : isTodo ? "List" : "Preview"}
               </button>
             ))}
           </fieldset>
@@ -606,9 +635,12 @@ function TextEditor({
           ref={hostRef}
           className="h-full"
           data-testid="cm-host"
-          hidden={isMd && mdView === "preview"}
+          hidden={previewing}
         />
-        {isMd && mdView === "preview" ? (
+        {previewing && isTodo ? (
+          <TodoFileView wid={wid} path={path} text={docText} />
+        ) : null}
+        {previewing && !isTodo ? (
           <div className="h-full overflow-auto p-4" data-testid="md-preview">
             <MarkdownRenderer source={docText} />
           </div>

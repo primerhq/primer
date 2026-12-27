@@ -11,6 +11,7 @@ export type Capabilities = components["schemas"]["CapabilitiesResponse"];
 export type Workspace = components["schemas"]["Workspace"];
 export type WorkspaceSession = components["schemas"]["WorkspaceSession"];
 export type FileEntry = components["schemas"]["FileEntry"];
+export type WorkspaceTodos = components["schemas"]["WorkspaceTodosResponse"];
 export type Access = components["schemas"]["Access"];
 export type Agent = components["schemas"]["Agent"];
 export type Graph = components["schemas"]["Graph"];
