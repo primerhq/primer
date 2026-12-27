@@ -75,7 +75,7 @@ def openai_family(model: str | None) -> str | None:
     if name.startswith("ft:"):
         name = name[3:]
     name = name.rsplit("/", 1)[-1]
-    if name.startswith(("gpt-4", "gpt-3.5", "chatgpt-")) or "-chat" in name:
+    if name.startswith(("gpt-4", "gpt-3.5", "chatgpt-")) or ("gpt-" in name and "-chat" in name):
         return "no-reasoning"
     if re.match(r"o\d", name):
         if name.startswith(("o1-mini", "o1-preview")):

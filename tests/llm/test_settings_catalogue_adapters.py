@@ -9,12 +9,14 @@ nested dicts the adapter already builds).
 
 from __future__ import annotations
 
+import inspect
 import json
 import logging
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from openai.resources.chat.completions import AsyncCompletions
 
 from primer.llm.antigravity import AntigravityLLM
 from primer.llm.anthropic import _extract_extended_kwargs as _anthropic_extract
@@ -153,8 +155,11 @@ def test_openresponses_verbosity_context_and_mode_placements() -> None:
     assert out["reasoning"] == {"context": "all_turns", "mode": "pro"}
 
 
-def test_openchat_extras_of_every_server_in_extra_body() -> None:
-    extras = {"top_k": 5, "min_p": 0.2, "thinking_token_budget": 100, "ttl": 60.0, "draft_model": "draft-1"}
+def test_openchat_keys_the_sdk_does_not_take_go_in_extra_body() -> None:
+    """One left out of ``_BODY_KEYS`` would be a TypeError on a real call."""
+    sdk_keys = inspect.signature(AsyncCompletions.create).parameters
+    extras = {s.key: _valid_value(s) for s in catalogue_for("openchat").settings if s.key not in sdk_keys}
+    assert "top_k" in extras
     out = _openchat_extract(extras, provider_id=f"t2-{uuid4().hex}")
     assert out["extra_body"] == extras
 
