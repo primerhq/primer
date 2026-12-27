@@ -189,6 +189,12 @@ stored event is what replays a lost publish or a failed flip.
 
 A provider reuses `tool_call_id` across rounds, so the park's pending entry must carry this subscription's id.
 
+**Deleting.** A deleted source never fires and a wait has no time limit, so `delete_trigger` and `delete_subscription`
+first end every wait on the rows (`end_waits_for_deleted`, the same lookup as a fire): a stored wait, a park, a tool
+job's gate, a graph node behind another gate. The result is `{cancelled: true, cancel_reason}`, stored before the row
+goes, and no fire refusal applies to it. While a session is still writing its park the delete answers a conflict and
+can be called again. A disabled trigger keeps its waits.
+
 The resume result is `{ok, fire_context, payload}` for a fire, `{timed_out: true, ...}` at the cap and
 `{cancelled: true, ...}` for a cancel. A timed-out or cancelled subscription stays until a later fire reaches and
 removes it.
@@ -197,7 +203,8 @@ removes it.
 
 `Trigger`, `Subscription`, `WebhookDelivery`, `WebhookSignature` and `TriggerSkipClaim` are storage rows. Slug
 uniqueness is a lookup before create. `delete_trigger` reads all subscriptions first (deleting while paging skips
-rows), deletes them, then the trigger, and stops on any error other than "already gone", so the delete can be retried.
+rows), ends their waits, deletes them, then the trigger, and stops on any error other than "already gone", so the delete
+can be retried.
 The lease is a row of the claim engine's table, with `next_attempt_at = next_fire_at`.
 
 ## 8. Public surfaces
@@ -237,7 +244,7 @@ false unless the creator set it, and an update keeps the stored value unless it 
 | 401 | `hmac_mismatch`, `timestamp_invalid`, `timestamp_stale`, `timestamp_required`, `replayed` |
 | 403 | `access_denied`, `webhook_disabled` |
 | 404 | `trigger_not_found`, `subscription_not_found`, `webhook_not_found`, `delivery_not_found` |
-| 409 | `trigger_slug_conflict`, `trigger_kind_immutable` |
+| 409 | `trigger_slug_conflict`, `trigger_kind_immutable`, a delete while a session is still starting to wait |
 | 413, 429 | `payload_too_large`, `rate_limited` |
 | 422 | `cron_invalid`, `timezone_invalid`, `not_a_webhook_trigger`, `webhook_token_invalid`, `parked_session_only_from_yield`, `reply_target_channel_not_found`, `text_pattern_unsafe` |
 
