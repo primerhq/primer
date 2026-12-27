@@ -200,12 +200,13 @@ class Agent(Owned, Describeable):
     max_output_tokens: PositiveInt | None = Field(
         default=None,
         description=(
-            "Hard cap on the tokens the model may generate in a single "
-            "turn. ``None`` (default) defers to the adapter / model-server "
-            "default, which is often unbounded. Set this to bound runaway "
-            "or looping generations -- e.g. an agent that rambles on a "
-            "list-shaped input and never stops emitting tokens, which on a "
-            "single-slot backend reads as a multi-minute hang."
+            "Hard cap on the tokens of one reply. A reply that reaches it ends "
+            "there, and an unattended session then ends ``failed``. ``None`` "
+            "(default) leaves each model call to the adapter / model-server "
+            "limit, and a text reply cut by it goes on in one more call. Set "
+            "this to bound runaway generations, e.g. an agent that rambles on "
+            "a list-shaped input, which on a single-slot backend reads as a "
+            "multi-minute hang."
         ),
     )
     tools: list[str] = Field(

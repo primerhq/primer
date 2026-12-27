@@ -206,6 +206,8 @@ _AUTONOMOUS_ENDS = {
     ("graph_ended", None): (SessionStatus.ENDED, "completed"),
     ("graph_failed", None): (SessionStatus.ENDED, "failed"),
     ("tool_turn_cap", None): (SessionStatus.ENDED, "tool_turn_cap"),
+    ("max_tokens", None): (SessionStatus.ENDED, "failed"),
+    ("content_filter", None): (SessionStatus.ENDED, "failed"),
     (None, None): (SessionStatus.ENDED, "completed"),
     ("stop", SessionStatus.ENDED): (SessionStatus.ENDED, "completed"),
     ("error", SessionStatus.ENDED): (SessionStatus.ENDED, "failed"),

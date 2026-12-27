@@ -57,6 +57,7 @@ from primer.model.turn_log import (
 )
 from primer.model.yield_ import CANCEL_REASON_PREEMPTED, YIELD_KIND_PREFIXES, ToolWaitPark, YieldToWorker, wait_ends_at
 from primer.authz import PROFILE_UNUSABLE_CODE, RUN_REFUSED_CODE, RUN_REFUSED_MESSAGE, ProfileUnusable, RunRefused
+from primer.agent.cut_reply import CUT_STOP_REASONS
 from primer.session.autonomy import session_is_autonomous
 from primer.session.end_jobs import end_unanswered_jobs
 from primer.session.enqueue import SessionWakeDeps
@@ -1313,6 +1314,7 @@ async def run_one_session_turn(
                     session,
                     new_status=new_status,
                     ended_reason=ended_reason,
+                    ended_detail=last_done_reason if ended_reason == "failed" and last_done_reason in CUT_STOP_REASONS else None,
                     executor=executor,
                     expected_epoch=session.binding_epoch,
                 )
@@ -1427,7 +1429,9 @@ async def run_one_session_turn(
     # shapes (thread-mapped, autonomous ENDED/<reason>, plain interactive WAITING), as a stopped-short message and not
     # as a reply: none of the arms above covered it (an autonomous capped
     # run posted nothing at all; a thread-mapped one posted its partial text as if it were the answer).
-    capped_now = last_done_reason in ("tool_turn_cap", "turn_wall_clock")
+    capped_now = last_done_reason in ("tool_turn_cap", "turn_wall_clock") or (
+        ended_reason == "failed" and last_done_reason in CUT_STOP_REASONS
+    )
     # A turn the turn-continuation gate let end on the model's word (its steps spent) relayed as a PLAIN reply: the
     # model produced a real final message - unlike a cap trip it is not stopped-short - but the ENDED/completed arm
     # above does not cover it (the row carries the gate's own reason), and none of the other arms would either.
@@ -1478,7 +1482,7 @@ async def run_one_session_turn(
                 if capped_now:
                     # The notice does not depend on the read: a run that stopped at its tool-turn cap is told to the
                     # channel even when its partial text could not be read, and the partial text is never posted bare.
-                    final_text = stopped_short_message(final_text)
+                    final_text = stopped_short_message(final_text, last_done_reason)
                 if final_text:
                     try:
                         # Bounded like the read, for the same reason: the lease release comes after this, and
@@ -2134,6 +2138,9 @@ def _post_turn_status(
         and agent_status != SessionStatus.ENDED
     ):
         return (SessionStatus.WAITING, None)
+    # Half a reply is not a finished run, and an unattended session has nobody to ask for the rest.
+    if autonomous and last_done_reason in CUT_STOP_REASONS:
+        return (SessionStatus.ENDED, "failed")
     # An executor-set ENDED is authoritative.
     if agent_status == SessionStatus.ENDED:
         # Translate ended-but-stop-reason into a finer reason when we can.
@@ -2153,9 +2160,7 @@ def _post_turn_status(
     if last_done_reason is None:
         return (SessionStatus.ENDED, "completed")
     mapped = _STOP_REASON_TO_STATUS.get(last_done_reason)
-    if mapped is None or (autonomous and mapped[0] == SessionStatus.WAITING):
-        # An autonomous session never rests WAITING (``max_tokens``, ``content_filter``): a resting one-shot holds a
-        # ``parallelism="skip"`` gate shut for ever.
+    if mapped is None:
         return (SessionStatus.ENDED, "completed")
     return mapped
 
