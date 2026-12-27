@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+import primer.bus.scheduler_tasks as scheduler_tasks
 from primer.bus.scheduler_tasks import SessionMessagingSweeper
 from primer.int.claim import ClaimKind
 from primer.int.coordinator import ROLE_SESSION_MESSAGING_SWEEPER
@@ -156,6 +157,29 @@ async def test_the_sweep_realizes_the_queue_head_of_a_session_at_rest_that_nothi
 
         assert await sweeper._tick() == 0
         assert _user_inputs(world) == ["older"] and await _pending(world) == ["newer"]
+
+
+async def test_the_sweep_does_not_read_a_long_queue_to_learn_that_it_is_there(monkeypatch):
+    """A queue has no limit: each page starts past the last session seen, and the oldest head is still served first."""
+    monkeypatch.setattr(scheduler_tasks, "_MAX_PAGE", 2)
+    async with asyncio.timeout(BOUND_S):
+        world = _world()
+        for sid in ("ses-a", "ses-b"):
+            await seed_session(world, sid=sid, turn_no=1, created_at=T0)
+        await _queue(world, "ses-b", "first")
+        await _queue(world, "ses-a", "1", "2", "3", "4", "5")
+        store = world.sp.get_storage(PendingSessionMessage)
+        real, read = store.find, []
+
+        async def find(predicate, page, **kwargs):
+            found = await real(predicate, page, **kwargs)
+            read.extend(found.items)
+            return found
+
+        monkeypatch.setattr(store, "find", find)
+
+        assert await _sweeper(world)._sessions_with_queued_messages() == ["ses-b", "ses-a"]
+        assert len(read) == 3
 
 
 async def test_the_sweep_leaves_a_session_a_turn_holds():
