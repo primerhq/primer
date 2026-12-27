@@ -20,12 +20,18 @@ _log = logging.getLogger(__name__)
 # What a channel is told when a turn was stopped by the agent's ``max_tool_turns`` instead of finishing: said as a
 # notice, never posted as if it were the answer (the partial text, when there is any, follows it).
 TOOL_TURN_CAP_NOTICE = "This run stopped at its tool-turn cap (the agent's max_tool_turns) before it finished."
+# The same for a turn whose last reply was left unfinished.
+_CUT_NOTICES = {
+    "max_tokens": "This run's reply was cut off at the agent's output limit before it finished.",
+    "content_filter": "This run's reply was stopped by the model provider's content filter before it finished.",
+}
 
 
-def stopped_short_message(partial_text: str | None) -> str:
-    """The message a tool-turn-cap trip posts: the notice, then what the agent had so far when it had something."""
+def stopped_short_message(partial_text: str | None, reason: str | None = None) -> str:
+    """The message a turn stopped short posts: the notice, then what the agent had so far when it had something."""
     partial = (partial_text or "").strip()
-    return f"{TOOL_TURN_CAP_NOTICE}\n\nWhat it had so far:\n\n{partial}" if partial else TOOL_TURN_CAP_NOTICE
+    notice = _CUT_NOTICES.get(reason or "", TOOL_TURN_CAP_NOTICE)
+    return f"{notice}\n\nWhat it had so far:\n\n{partial}" if partial else notice
 
 
 

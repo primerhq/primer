@@ -201,7 +201,7 @@ async def test_loop_runs_double_encoded_arguments() -> None:
     assert results[0].output == "ok"
 
 
-def _anthropic_tool_events(payload: str) -> list[NS]:
+def _anthropic_tool_events(payload: str, stop_reason: str = "max_tokens") -> list[NS]:
     """A real (fake-SDK) Anthropic stream whose tool_use input JSON is
     ``payload``: fragments stream, then the stop settles the args on ``{}``
     when they do not parse."""
@@ -220,7 +220,7 @@ def _anthropic_tool_events(payload: str) -> list[NS]:
         NS(type="content_block_stop", index=0),
         NS(
             type="message_delta",
-            delta=NS(stop_reason="max_tokens", stop_sequence=None),
+            delta=NS(stop_reason=stop_reason, stop_sequence=None),
             usage=NS(output_tokens=3),
         ),
         NS(type="message_stop"),
@@ -443,7 +443,7 @@ async def test_anthropic_no_argument_tool_runs(
     treat that as valid empty arguments and RUN the call, not refuse it."""
     client = _patched_anthropic(monkeypatch)
     client.messages.create.side_effect = [
-        _aiter(_anthropic_tool_events("")),
+        _aiter(_anthropic_tool_events("", stop_reason="tool_use")),     # a whole call: at max_tokens it was cut
         _aiter(_anthropic_text_events()),
     ]
     tm = _RecordingToolManager()

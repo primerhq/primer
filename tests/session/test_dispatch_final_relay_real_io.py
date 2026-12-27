@@ -64,8 +64,8 @@ class _Registry:
 
 
 class _Run:
-    def __init__(self, dispatcher: Any, outcome, reads: list[str]) -> None:
-        self.dispatcher, self.outcome, self.reads = dispatcher, outcome, reads
+    def __init__(self, dispatcher: Any, outcome, reads: list[str], row: WorkspaceSession) -> None:
+        self.dispatcher, self.outcome, self.reads, self.row = dispatcher, outcome, reads, row
 
     @property
     def texts(self) -> list[str]:
@@ -116,7 +116,7 @@ class _RaisingRegistry:
 
 async def _run_with_the_pools_io(tmp_path, *, metadata: dict, text: str = "here is the answer", stop_reason: str = "stop",
                                  registry_in_deps: bool = True, deps_registry=None, hang_reads: bool = False,
-                                 dispatcher=None):
+                                 dispatcher=None, autonomous: bool | None = None):
     """One turn through ``run_one_session_turn`` with the REAL shim over a REAL workspace."""
     backend, workspace, session = await open_session(tmp_path)
     try:
@@ -128,6 +128,7 @@ async def _run_with_the_pools_io(tmp_path, *, metadata: dict, text: str = "here 
         await sp.get_storage(WorkspaceSession).create(WorkspaceSession(
             id=session.session_id, workspace_id=WORKSPACE_ID, binding=AgentSessionBinding(agent_id="ag1"),
             status=SessionStatus.RUNNING, created_at=datetime.now(UTC), turn_status="running", metadata=metadata,
+            autonomous=autonomous,
         ))
         bus = InMemoryEventBus()
         await bus.initialize()
@@ -142,7 +143,7 @@ async def _run_with_the_pools_io(tmp_path, *, metadata: dict, text: str = "here 
             workspace_registry=deps_registry if deps_registry is not None else (registry if registry_in_deps else None),
         )), timeout=15)
         await bus.aclose()
-        return _Run(dispatcher, outcome, reads)
+        return _Run(dispatcher, outcome, reads, await sp.get_storage(WorkspaceSession).get(session.session_id))
     finally:
         await session.aclose()
         await backend.aclose()
@@ -160,6 +161,15 @@ class TestTheRelayReadsThroughTheWorkspaceTheWayProductionIsWired:
             tmp_path, metadata={SESSION_REPLY_BINDING_KEY: BINDING, RELAY_EVERY_TURN_KEY: True}, stop_reason="max_tokens",
         )
         assert run.texts == ["here is the answer"]
+
+    @pytest.mark.parametrize("reason", ["max_tokens", "content_filter"])
+    async def test_an_unattended_reply_left_unfinished_fails_and_says_so(self, tmp_path, reason) -> None:
+        run = await _run_with_the_pools_io(
+            tmp_path, metadata={SESSION_REPLY_BINDING_KEY: BINDING}, stop_reason=reason, autonomous=True,
+        )
+        assert (run.row.status, run.row.ended_reason, run.row.ended_detail) == (SessionStatus.ENDED, "failed", reason)
+        assert len(run.texts) == 1 and run.texts[0] != "here is the answer", "never posted as if it were the answer"
+        assert run.texts[0].endswith("here is the answer") and "before it finished" in run.texts[0]
 
     async def test_a_session_without_a_reply_binding_stays_silent(self, tmp_path) -> None:
         run = await _run_with_the_pools_io(tmp_path, metadata={})

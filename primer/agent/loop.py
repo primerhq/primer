@@ -6,7 +6,8 @@ toolsets the manager left out of the turn are named in a notice on the system me
 persisted. Content is yielded live, except the reply to the finish check, which waits until its meaning is known
 (``primer.agent.finish_check``). Tool calls are dispatched through the manager, answered as
 ``_ExecutorToolResult`` events and appended for the next call; the loop ends on a non-tool stop or a stream with nothing
-convertible. Messages go into the caller's ``messages_out``.
+convertible. Messages go into the caller's ``messages_out``. A reply cut by the model's length limit goes on in one
+more call and stays ONE message with one ``Done`` (``primer.agent.cut_reply``).
 
 A call that asks to park (``YieldToWorker``) leaves mid-round: the finished calls' client actions and results are
 yielded first, the park carries them and the calls after it, and the round is NOT appended to ``messages_out``; the
@@ -27,6 +28,16 @@ from typing import TYPE_CHECKING, Any, Protocol
 import primer.observability.metrics as _metrics
 
 from primer.agent.context_edits import _ANCHOR_LEADING, _ANCHOR_TRAILING, strip_anchor
+from primer.agent.cut_reply import (
+    CUT_CALL_REFUSAL,
+    CUT_REPLY_NOTICE,
+    joined,
+    refuse_a_cut_result,
+    repeated_reply,
+    repeats,
+    so_far,
+    unfinished_call_ends,
+)
 from primer.agent.finish_check import (
     AFTER_CHECK_NOTE,
     FORMAT_CONTINUATION_NOTICE,
@@ -457,13 +468,17 @@ async def run_agent_turn(
     * ``continuations_out``: the steps spent, appended once on the model-stop exit (0 if none); the cap, deadline, error
       and overflow exits append nothing.
 
+    A text reply that stops on ``max_tokens`` with no ``agent.max_output_tokens`` set is not the end: the loop asks for
+    the rest (:mod:`primer.agent.cut_reply`). A Stop, the wall clock or an error ends it like any other call.
+
     Raises:
 
     * :class:`~primer.model.except_.AuthRequiredError` from a tool dispatch (chat: terminal Error; workspace: WAITING;
       graph: node FAILED).
     * :class:`~primer.model.chat.TurnStreamOverflow`, a ``TurnStreamFailure`` subclass.
     * :class:`~primer.model.chat.TurnStreamFailure`: the stream ended in a terminal ``Error``, content or not; a caller
-      must not treat an unraised return as success without checking.
+      must not treat an unraised return as success without checking. Also a reply that only repeats itself, and, with
+      ``autonomous`` None, one that ends cut.
     """
     if tools is None:
         # The remote-toolset listing is inside the Stop scope, so a Stop during it, or before the turn began, ends the
@@ -492,6 +507,9 @@ async def run_agent_turn(
     tool_round_at_last_check = 0
     # Active while the next call answers the check: the questioned message's ``Done`` and that call's content wait there.
     check = HeldCheck()
+    # A reply cut by the length limit: its text so far and the ``Done`` of its last piece, held until it is whole.
+    cut_text = ""
+    cut_done: Done | None = None
     # The turn's wall-clock cap (Agent.max_turn_seconds), measured once at the turn's
     # start: None (the default) means no cap, so the boundary check below is a
     # no-op for every agent that does not set it.
@@ -512,8 +530,12 @@ async def run_agent_turn(
         if turn_deadline is not None and time.monotonic() >= turn_deadline:
             # The wall-clock cap is checked between rounds: end here, without a new terminal, before spending a model
             # call; the flag carries the attribution. A round in flight may overshoot it by one.
+            if cut_text and not check.active and messages_out is not None:
+                messages_out.append(so_far(cut_text))
             for ev in check.release():
                 yield ev
+            if cut_done is not None:
+                yield cut_done      # the log writes the streamed text only at a ``Done``
             if wall_capped_out is not None:
                 wall_capped_out.append(True)
             logger.warning(
@@ -523,7 +545,7 @@ async def run_agent_turn(
             )
             return
         try:
-            if take_steers is not None:
+            if take_steers is not None and not cut_text:
                 # A message queued mid-turn reaches the model at the next round boundary, after the Stop and wall-clock
                 # checks (a Stop wins, it stays queued) and before hydration and the guard. The loop only APPENDS, so a
                 # delivered message keeps its identity and an anchor an edit planned against it still resolves.
@@ -537,22 +559,25 @@ async def run_agent_turn(
                         messages_out.extend(delivered)
             if artifact_storage is not None:
                 prompt = await hydrate_prompt_parts(artifact_storage, prompt)
+            turn_prompt = [*prompt, so_far(cut_text)] if cut_text else prompt
             if budget is not None:
                 # ``prompt`` stays the unreduced accumulation: a guard that prunes must re-derive on every call, never
                 # rely on this variable holding its previous output.
-                send_prompt = await budget.before_call(prompt, tools=tools)
+                send_prompt = await budget.before_call(turn_prompt, tools=tools)
                 # Unreduced messages keep their identity through a guard, so "sent unchanged" is decidable.
-                guard_state = (
-                    "kept" if len(send_prompt) == len(prompt) and all(a is b for a, b in zip(send_prompt, prompt))
-                    else "reduced"
-                )
+                unchanged = len(send_prompt) == len(turn_prompt) and all(a is b for a, b in zip(send_prompt, turn_prompt))
+                guard_state = "kept" if unchanged else "reduced"
             else:
-                send_prompt = prompt
+                send_prompt = turn_prompt
                 guard_state = "none"
         except Exception:
             for ev in check.release():
                 yield ev
             raise
+        # A cut reply closes the outgoing prompt, so every notice goes in front of it.
+        partial: list[Message] = []
+        if cut_text:
+            send_prompt, partial = send_prompt[:-1], send_prompt[-1:]
         # An MCP toolset that could not list is named to the model in the OUTGOING copy only, after the guard judged the
         # real prompt: ``prompt`` and ``messages_out`` never carry it, as it describes this turn's catalogue.
         # ``getattr``: a duck-typed manager without the method sends the prompt unchanged.
@@ -573,6 +598,8 @@ async def run_agent_turn(
             )
         elif continuations_fired:
             send_prompt = with_closing_user_notice(send_prompt, AFTER_CHECK_NOTE)
+        if partial:
+            send_prompt = [*send_prompt, *partial, Message(role="user", parts=[TextPart(text=CUT_REPLY_NOTICE)])]
         # A reasoning-only or empty round is re-invoked on the SAME round (same prompt and tools) up to
         # ``reasoning_only_retries`` times. A retried attempt must leave no trace in the log, so the round's events are
         # buffered and delivered once its outcome is known. Hard errors and intercepted overflows never retry.
@@ -593,7 +620,8 @@ async def run_agent_turn(
                 messages=send_prompt,
                 temperature=agent.temperature,
                 max_output_tokens=agent.max_output_tokens,
-                response_format=response_format,
+                # The rest of a reply is not a whole document; the joined reply is what gets validated.
+                response_format=None if cut_text else response_format,
                 tools=tools,
                 # No ``tool_choice`` without tools: Anthropic's response_format emulation rejects an explicit one.
                 tool_choice="auto" if tools else None,
@@ -690,6 +718,16 @@ async def run_agent_turn(
                         check.reply.append(TextDelta(index=index, text=tail))
                     else:
                         yield TextDelta(index=index, text=tail)
+            # Some adapters never finish a call the limit cut, and a call with no end is dropped without a word.
+            cut_calls: set[str] = set()
+            if isinstance(held_done, Done) and held_done.stop_reason == "max_tokens":
+                for end in unfinished_call_ends(buffered):
+                    cut_calls.add(end.id)
+                    buffered.append(end)
+                    if check.active:
+                        check.reply.append(end)
+                    else:
+                        yield end
             try:
                 assistant_msg = output_to_message(buffered)
                 if _soft:
@@ -710,6 +748,26 @@ async def run_agent_turn(
                 no_content: ValueError | None = None
             except ValueError as exc:
                 assistant_msg, no_content = None, exc
+            piece = message_text(assistant_msg) if assistant_msg is not None else ""
+            if cut_text:
+                # A call that adds nothing ends the reply with what it had, unless it was refused or cut again.
+                if assistant_msg is None and (
+                    isinstance(held_done, Error)
+                    or (isinstance(held_done, Done) and held_done.stop_reason not in ("content_filter", "max_tokens"))
+                ):
+                    assistant_msg, no_content = so_far(""), None
+                if assistant_msg is not None:
+                    assistant_msg = joined(cut_text, assistant_msg)
+            # The model's length limit stopped a reply the agent set no cap on: it goes on, unless time is up.
+            cut = (
+                agent.max_output_tokens is None
+                and isinstance(held_done, Done)
+                and held_done.stop_reason == "max_tokens"
+                and assistant_msg is not None
+                and bool(message_text(assistant_msg))
+                and not any(isinstance(p, ToolCallPart) for p in assistant_msg.parts)
+            )
+            goes_on = cut and not (turn_deadline is not None and time.monotonic() >= turn_deadline)
             # An error-only overflow stream, for a caller that recovers: the Error is held back, not yielded.
             intercepted = (
                 intercept_context_overflow
@@ -739,6 +797,17 @@ async def run_agent_turn(
                     status=call_status,
                 )
             )
+            if goes_on:
+                for ev in pending:
+                    if not isinstance(ev, Usage):       # the reply's one ``Done`` carries the last call's usage
+                        yield ev
+                yield ExtendedEvent(extended=llm_call_event.extended.model_copy(update={"no_done": True}))
+                if cut_text and repeats(cut_text, piece):
+                    if messages_out is not None:
+                        messages_out.append(assistant_msg)
+                    raise repeated_reply(assistant_msg, tool_round)
+                cut_text, cut_done = message_text(assistant_msg), held_done
+                break
             # Decided BEFORE the round's ``Done`` is delivered, so the durable record of the round that trips the cap
             # says so (``raw_reason`` keeps the model's). A Stop that landed beats the cap. The capped ``Done`` is
             # delivered AFTER the refusal results (the cap branch below): ``closes_turn`` closes the window, and the
@@ -845,6 +914,8 @@ async def run_agent_turn(
                     continuations_out.append(continuations_fired)
                 if check.done is not None:
                     yield check.done
+                if autonomous is None:
+                    refuse_a_cut_result(check.done, assistant_msg or so_far(""), tool_round)
                 return
             if not retried:
                 # The round's deferred events (in stream order), then its llm_call -
@@ -955,6 +1026,9 @@ async def run_agent_turn(
             # A good round: its events were delivered above. On to the tool
             # processing below.
             break
+        if goes_on:
+            continue
+        cut_text, cut_done = "", None
 
         tool_calls = [
             p for p in assistant_msg.parts if isinstance(p, ToolCallPart)
@@ -980,6 +1054,10 @@ async def run_agent_turn(
                 continuations_out.append(continuations_fired)
             if exhausted_done is not None:
                 yield exhausted_done
+            if cut and wall_capped_out is not None:
+                wall_capped_out.append(True)      # only the deadline ends a turn on a cut reply with no cap set
+            if autonomous is None and not cut:
+                refuse_a_cut_result(held_done, assistant_msg, tool_round)
             return
 
         # ``and not will_cap`` is DEFENSIVE ONLY and untested: nothing suspends between the decision above and this
@@ -1019,13 +1097,24 @@ async def run_agent_turn(
         # naming the parse failure. The Stop and cap branches above already answered the whole round, so only a round
         # about to dispatch reaches this filter.
         round_calls = list(tool_calls)  # the round's call order, for the merged tool message below
-        invalid_calls = [call for call in tool_calls if _arguments_invalid(call, buffered)]
+        # A call the limit cut before its first argument reads as a call with none: the round's last one.
+        last = tool_calls[-1]
+        if isinstance(held_done, Done) and held_done.stop_reason == "max_tokens" and not last.arguments:
+            written = "".join(e.arguments_delta for e in buffered if isinstance(e, ToolCallDelta) and e.id == last.id)
+            if not written.strip():
+                cut_calls.add(last.id)
         invalid_by_id = {
-            call.id: ToolResultPart(id=call.id, output=_INVALID_ARGS_REFUSAL, error=True)
-            for call in invalid_calls
+            call.id: ToolResultPart(
+                id=call.id, output=CUT_CALL_REFUSAL if call.id in cut_calls else _INVALID_ARGS_REFUSAL, error=True
+            )
+            for call in tool_calls
+            if call.id in cut_calls or _arguments_invalid(call, buffered)
         }
+        invalid_calls = [call for call in tool_calls if call.id in invalid_by_id]
         if invalid_calls:
-            for answer_event in _answer_undispatched(invalid_calls, _INVALID_ARGS_REFUSAL, messages_out):
+            for answer_event in _answer_undispatched(
+                invalid_calls, _INVALID_ARGS_REFUSAL, messages_out, results=invalid_by_id
+            ):
                 yield answer_event
             tool_calls = [call for call in tool_calls if call.id not in invalid_by_id]
             # A round whose calls are ALL malformed does not end the turn: the refusal asks the model to resend a
