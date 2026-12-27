@@ -134,7 +134,8 @@ async def _find_waiter(sub: Subscription, deps: DispatchDeps) -> _Waiter | Subsc
             error_message="session ended",
         )
     if session.parked_status != "parked":
-        if session.turn_status == "running" or session.parked_status == "resumable":
+        in_flight = session.turn_status == "running" or session.parked_status == "resumable"
+        if in_flight and not await _wait_is_over(sub, deps):
             # The fire raced a park write (turn in flight, or 'resumable' with a wait made in it): keep the subscription for a later fire.
             # Only a row that is none of parked, resumable or running may delete it.
             return SubscriptionDispatchResult(
@@ -197,6 +198,16 @@ async def _find_waiter(sub: Subscription, deps: DispatchDeps) -> _Waiter | Subsc
     # A job's wait has its own key, which ``respond_to_yield`` publishes to.
     primary = "task_id" in entry or entry.get("event_key") == (parked_state.get("yielded") or {}).get("event_key")
     return _Waiter(session, [], primary)
+
+
+async def _wait_is_over(sub: Subscription, deps: DispatchDeps) -> bool:
+    """Whether the wait on ``sub`` was stored and has ended (a cancel leaves the row): a leftover, not a park being written.
+    Without this the session could not delete it from its own turn.
+    """
+    from primer.session.waits import list_waits
+
+    waits = await list_waits(deps.storage_provider, session_id=sub.config.session_id, state=None)
+    return any(w.state != "waiting" and (w.resume_metadata or {}).get("subscription_id") == sub.id for w in waits)
 
 
 async def _wake(sub: Subscription, waiter: _Waiter, result: dict, deps: DispatchDeps) -> SubscriptionDispatchResult:

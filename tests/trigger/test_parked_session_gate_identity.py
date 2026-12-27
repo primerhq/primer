@@ -330,15 +330,19 @@ async def test_a_deleted_source_wakes_the_park_waiting_on_it(session, sub_id, ke
     assert await sp.get_storage(Subscription).get(sub_id) is None
 
 
+def _stored_wait(sub_id: str, state: str) -> SessionWait:
+    return SessionWait(
+        id="wait-d", session_id=SESSION, workspace_id="ws-g", tool_name="subscribe_to_trigger", tool_call_id=RAW, event_keys=[JOB_KEY],
+        resume_metadata={"subscription_id": sub_id}, on="a trigger", created_at=datetime.now(UTC), state=state,
+    )
+
+
 @pytest.mark.asyncio
 async def test_a_deleted_source_fires_the_stored_wait():
     sp = _FakeStorageProvider()
     idle = _session(_trigger_park("sb-d")).model_copy(update={"parked_status": None, "parked_state": None, "status": SessionStatus.WAITING})
     await sp.get_storage(WorkspaceSession).create(idle)
-    await sp.get_storage(SessionWait).create(SessionWait(
-        id="wait-d", session_id=SESSION, workspace_id="ws-g", tool_name="subscribe_to_trigger", tool_call_id=RAW, event_keys=[JOB_KEY],
-        resume_metadata={"subscription_id": "sb-d"}, on="a trigger", created_at=datetime.now(UTC),
-    ))
+    await sp.get_storage(SessionWait).create(_stored_wait("sb-d", "waiting"))
     sub = _sub("sb-d")
     await sp.get_storage(Subscription).create(sub)
 
@@ -351,18 +355,21 @@ async def test_a_deleted_source_fires_the_stored_wait():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("row", "refused"),
+    ("row", "wait_state", "refused"),
     [
-        ({"turn_status": "running", "parked_status": None}, True),
-        ({"status": SessionStatus.ENDED, "parked_status": None}, False),
+        ({"turn_status": "running", "parked_status": None}, None, True),
+        ({"turn_status": "running", "parked_status": None}, "cancelled", False),
+        ({"status": SessionStatus.ENDED, "parked_status": None}, None, False),
     ],
-    ids=["the park is still being written", "the session ended"],
+    ids=["the park is still being written", "its wait was cancelled in the running turn", "the session ended"],
 )
-async def test_a_delete_never_strands_a_session_it_cannot_wake(row, refused):
+async def test_a_delete_never_strands_a_session_it_cannot_wake(row, wait_state, refused):
     sp, bus = _FakeStorageProvider(), _Bus()
     await sp.get_storage(WorkspaceSession).create(_session(_trigger_park("sb-d")).model_copy(update=row))
     sub = _sub("sb-d")
     await sp.get_storage(Subscription).create(sub)
+    if wait_state is not None:
+        await sp.get_storage(SessionWait).create(_stored_wait("sb-d", wait_state))
 
     if refused:
         with pytest.raises(ConflictError):
