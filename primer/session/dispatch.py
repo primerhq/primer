@@ -666,7 +666,11 @@ async def run_one_session_turn(
             "session.turn_failed",
             workspace_id=session.workspace_id,
             session_id=session_id,
-            payload={"code": failure_code, "ended": written.status == SessionStatus.ENDED},
+            payload={
+                "code": failure_code,
+                "ended": written.status == SessionStatus.ENDED,
+                "parent_session_id": session.parent_session_id,
+            },
         )
         # What the ROW says: if the session was ended by something else while the turn failed, that is
         # the reason the event log must carry (the turn's own failure is still counted below).
@@ -1370,6 +1374,7 @@ async def run_one_session_turn(
             payload={
                 "turn_no": session.turn_no,
                 "finish_reason": last_done_reason,
+                "parent_session_id": session.parent_session_id,
             },
         )
     await _publish_terminal(
@@ -1383,7 +1388,9 @@ async def run_one_session_turn(
             "session.turn_failed",
             workspace_id=session.workspace_id,
             session_id=session_id,
-            payload={"code": last_done_reason or "turn_failed", "ended": True},
+            payload={
+                "code": last_done_reason or "turn_failed", "ended": True, "parent_session_id": session.parent_session_id,
+            },
         )
 
     # Every terminal exit drains, not just this one: a queued steer is
@@ -2795,7 +2802,7 @@ async def _publish_terminal(
             "session.ended",
             workspace_id=session.workspace_id,
             session_id=session_id,
-            payload={"ended_reason": ended_reason},
+            payload={"ended_reason": ended_reason, "parent_session_id": session.parent_session_id},
         )
     if deps.event_bus is None:
         return
@@ -2825,7 +2832,7 @@ async def publish_session_ended(
         "session.ended",
         workspace_id=session.workspace_id,
         session_id=session.id,
-        payload={"ended_reason": ended_reason},
+        payload={"ended_reason": ended_reason, "parent_session_id": session.parent_session_id},
     )
 
 

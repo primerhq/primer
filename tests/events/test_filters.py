@@ -8,6 +8,9 @@ import pytest
 
 from primer.events.filters import evaluate_filter_expr, matches, validate_filter_expr
 from primer.model.event import Event, EventFilter, FieldMatcher
+from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
+from primer.session.dispatch import publish_session_ended
+from tests.conftest import _FakeStorageProvider
 
 
 def _event(**kwargs) -> Event:
@@ -200,3 +203,19 @@ def test_http_send_remote_jwks_and_dns_are_unavailable_to_a_filter_expr():
             listener.accept()  # nothing ever connected
     finally:
         listener.close()
+
+
+@pytest.mark.asyncio
+async def test_a_parents_filter_matches_its_childs_event_and_not_a_strangers():
+    sp = _FakeStorageProvider()
+    for sid, parent in (("ses-child", "ses-lead"), ("ses-stranger", None)):
+        row = WorkspaceSession(
+            id=sid, workspace_id="ws-1", binding=AgentSessionBinding(agent_id="a"), status=SessionStatus.ENDED,
+            created_at=datetime.now(timezone.utc), parent_session_id=parent,
+        )
+        await publish_session_ended(storage_provider=sp, event_bus=None, session=row, ended_reason="completed")
+    events = await sp.get_event_store().read_after(0, event_type_prefix="session.ended")
+    mine = EventFilter(fields=[FieldMatcher(path="payload.parent_session_id", op="eq", value="ses-lead")])
+
+    assert len(events) == 2
+    assert [e.session_id for e in events if matches(e, mine)] == ["ses-child"]

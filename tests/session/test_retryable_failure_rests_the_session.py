@@ -115,7 +115,7 @@ async def test_an_error_the_adapter_raised_before_the_stream_opened_rests_the_se
     row = await _row(fake_storage_provider, "s-raised")
     assert (row.status, row.ended_reason, row.ended_detail) == (SessionStatus.WAITING, None, None)
     assert row.last_turn_error is not None and row.last_turn_error.code == code
-    assert [p for n, p in emitted.events if n == "session.turn_failed"] == [{"code": code, "ended": False}]
+    assert [p for n, p in emitted.events if n == "session.turn_failed"] == [{"code": code, "ended": False, "parent_session_id": None}]
 
 
 @pytest.mark.asyncio
@@ -237,7 +237,7 @@ async def test_a_crash_is_announced_as_a_failed_turn_too(fake_workspace_io, fake
     _, emitted = await _run(fake_storage_provider, fake_workspace_io, fake_event_bus, monkeypatch, session, [RuntimeError("kaboom")])
 
     turn_failed = [payload for name, payload in emitted.events if name == "session.turn_failed"]
-    assert turn_failed == [{"code": "turn_failed", "ended": True}], emitted.events
+    assert turn_failed == [{"code": "turn_failed", "ended": True, "parent_session_id": None}], emitted.events
 
 
 @pytest.mark.asyncio
@@ -248,8 +248,8 @@ async def test_the_event_says_whether_the_session_ended(fake_workspace_io, fake_
     _, rest_events = await _run(fake_storage_provider, fake_workspace_io, fake_event_bus, monkeypatch, rested, [_failure("rate_limit")])
     _, end_events = await _run(fake_storage_provider, fake_workspace_io, fake_event_bus, monkeypatch, ended, [_failure("auth_error")])
 
-    assert [p for n, p in rest_events.events if n == "session.turn_failed"] == [{"code": "rate_limit", "ended": False}]
-    assert [p for n, p in end_events.events if n == "session.turn_failed"] == [{"code": "auth_error", "ended": True}]
+    assert [p for n, p in rest_events.events if n == "session.turn_failed"] == [{"code": "rate_limit", "ended": False, "parent_session_id": None}]
+    assert [p for n, p in end_events.events if n == "session.turn_failed"] == [{"code": "auth_error", "ended": True, "parent_session_id": None}]
 
 
 @pytest.mark.asyncio
@@ -338,7 +338,7 @@ async def test_a_raised_transport_error_with_no_code_is_classified_by_its_class(
     row = await _row(fake_storage_provider, "s-bycls")
     assert (row.status, row.ended_reason) == (SessionStatus.WAITING, None)
     assert row.last_turn_error is not None and row.last_turn_error.code == code
-    assert [p for n, p in emitted.events if n == "session.turn_failed"] == [{"code": code, "ended": False}]
+    assert [p for n, p in emitted.events if n == "session.turn_failed"] == [{"code": code, "ended": False, "parent_session_id": None}]
 
 
 @pytest.mark.asyncio
@@ -423,7 +423,7 @@ async def test_a_failure_the_clean_arm_ends_is_announced_too(
 
     row = await _row(fake_storage_provider, f"s-{reason}")
     assert (row.status, row.ended_reason) == (SessionStatus.ENDED, "failed")
-    assert [p for n, p in emitted.events if n == "session.turn_failed"] == [{"code": reason, "ended": True}]
+    assert [p for n, p in emitted.events if n == "session.turn_failed"] == [{"code": reason, "ended": True, "parent_session_id": None}]
 
 
 @pytest.mark.asyncio
@@ -435,4 +435,32 @@ async def test_turn_failed_is_announced_before_session_ended(fake_workspace_io, 
 
     types = emitted.types()
     assert types.index("session.turn_failed") < types.index("session.ended"), types
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("events", "reason", "announced"),
+    [
+        pytest.param([Done(stop_reason="stop", raw_reason="stop")], "stop", ["session.ended", "session.replied"], id="a reply"),
+        pytest.param(
+            [Done(stop_reason="error", raw_reason="error")], "error",
+            ["session.ended", "session.replied", "session.turn_failed"], id="a failure the clean arm ends",
+        ),
+        pytest.param([_failure("auth_error")], None, ["session.ended", "session.turn_failed"], id="a failed stream"),
+    ],
+)
+async def test_every_event_of_a_childs_turn_names_its_parent(
+    events, reason, announced, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
+):
+    """A parent waits on ``payload.parent_session_id``, so an event without it never reaches the parent."""
+    seeded = await _seed_session(fake_storage_provider, "s-child", autonomous=True)
+    sessions = fake_storage_provider.get_storage(WorkspaceSession)
+    session = await sessions.update(seeded.model_copy(update={"parent_session_id": "s-lead"}))
+
+    _, emitted = await _run(
+        fake_storage_provider, fake_workspace_io, fake_event_bus, monkeypatch, session, events, last_done_reason=reason,
+    )
+
+    named = [(n, p["parent_session_id"]) for n, p in emitted.events if n in announced]
+    assert sorted(named) == [(n, "s-lead") for n in announced], emitted.events
 
