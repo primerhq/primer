@@ -938,7 +938,7 @@ class SessionInterruptDeps:
 
 
 def graph_round_is_resuming(s: WorkspaceSession) -> bool:
-    """A graph's round park that a worker may be resuming: the graph runs inside that resume, where no Stop reaches it."""
+    """A graph's round park that a worker may be resuming: the graph runs inside that resume."""
     state = s.parked_state or {}
     return (
         s.status == SessionStatus.RUNNING and s.parked_status == "resumable" and not s.interrupt_requested
@@ -952,17 +952,17 @@ async def interrupt_session(
     """Stop (interrupt) the running turn without ending the session (shared by the REST route + the workspaces tool).
 
     RUNNING: flag ``interrupt_requested`` on the session row, then publish ``session:{sid}:cancel``. The worker running
-    the turn stops it at its next wait for the model and lands the session in WAITING (alive). The bus message is the
-    fast path; the flag is the durable one, which the worker re-reads every couple of seconds while the turn runs. So a
-    publish that fails here is logged and counted but still answers 200: the Stop is delayed, not lost. Non-running: 200
-    no-op. ENDED: 409. PARKED: 409, and nothing is recorded, because no turn is running and a flag left on the row would
-    kill the continuation after a later decision.
+    the turn (or resuming its park) stops it at its next wait and lands the session in WAITING (alive). The bus message
+    is the fast path; the flag is the durable one, which the worker re-reads every couple of seconds while the turn runs.
+    So a publish that fails here is logged and counted but still answers 200: the Stop is delayed, not lost.
+    Non-running: 200 no-op. ENDED: 409. PARKED: 409, and nothing is recorded, because no turn is running and a flag left
+    on the row would kill the continuation after a later decision.
 
     A session parked on a round of tool jobs is different: its jobs are running or waiting, so the Stop is recorded, the
     round is woken and its jobs are told to stop.
 
-    Raises NotFoundError (missing/mismatched) / ConflictError (ended, parked, resuming). ``guard`` is the caller's rank
-    rule, run on the row read under the lock before anything is recorded or published.
+    Raises NotFoundError (missing/mismatched) / ConflictError (ended, parked). ``guard`` is the caller's rank rule, run
+    on the row read under the lock before anything is recorded or published.
     """
     sessions = deps.storage_provider.get_storage(WorkspaceSession)
     event_bus = deps.event_bus
@@ -979,21 +979,13 @@ async def interrupt_session(
         if s.status == SessionStatus.ENDED:
             raise ConflictError(f"Session {session_id!r} has ended")
         round_of_jobs = s.parked_status is not None and is_tool_wait_park(s.parked_state)
-        nothing_to_stop = s.parked_status is not None and (not round_of_jobs or graph_round_is_resuming(s))
-        if s.status == SessionStatus.RUNNING and nothing_to_stop:
+        if s.status == SessionStatus.RUNNING and s.parked_status == "parked" and not round_of_jobs:
             # Parked (waiting on an approval, an answer or a timer): no turn is running, so there
             # is nothing to stop. Recording the flag anyway would let it outlive the park and kill
             # the continuation after a LATER human decision (approve hours later, the approved tool
             # runs, then the continuation is killed before its first token). A later explicit human
             # action wins over an earlier Stop, so the Stop is refused instead of parked on the row.
-            if s.parked_status == "resumable":
-                # The event already fired and a worker is resuming the parked turn. A graph or subagent
-                # resume runs model calls inline, so "no turn is running" would be untrue; the Stop is
-                # refused for the same reason as above (no flag may outlive the resume).
-                raise ConflictError(
-                    f"Session {session_id!r}: the session is resuming; Stop is not available "
-                    "during a resume. Use Cancel to end it."
-                )
+            # A resumable park is not this: a worker resumes it and watches for the Stop.
             if park_has_jobs(s.parked_state):
                 raise ConflictError(
                     f"Session {session_id!r}: a step of its graph waits for you while tool calls of another step run; "

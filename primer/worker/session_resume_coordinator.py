@@ -264,6 +264,8 @@ async def resume_parked_call(
     the job's). ``parked`` is ``blob`` parsed; ``payload`` is the classified resume payload.
     """
     import json
+    from primer.agent.loop import _PARK_STOPPED_REFUSAL
+    from primer.agent.stoppable_call import run_under_stop
     from primer.model.chat import ToolResultPart
 
     sid = session.id
@@ -288,14 +290,17 @@ async def resume_parked_call(
         # the gate the decision named, read from the RAW wake: the payload below is the classified one and has lost it
         wake_gate = wake_gate_id_of(parked.resume_event_payload)
         try:
-            outcome = await resume_continuation(
-                parked.frames,
-                parked.yielded,
-                payload,
-                services,
-                fired_key=fired_key,
-                leaf_tool_call_id=parked.tool_call_id,
-                **({"gate_id": wake_gate} if wake_gate is not None else {}),
+            outcome = await run_under_stop(
+                lambda: resume_continuation(
+                    parked.frames,
+                    parked.yielded,
+                    payload,
+                    services,
+                    fired_key=fired_key,
+                    leaf_tool_call_id=parked.tool_call_id,
+                    **({"gate_id": wake_gate} if wake_gate is not None else {}),
+                ),
+                name="resume continuation",
             )
         except Exception as exc:  # noqa: BLE001 - fail-closed synthesis
             logger.exception(
@@ -321,6 +326,11 @@ async def resume_parked_call(
                 error=True,
             )
         else:
+            if outcome is None:        # a Stop: the session's own pending call is answered with it
+                return ToolResultPart(
+                    id=parked.frames[0].tool_call_id or parked.tool_call_id or "unknown",
+                    output=_PARK_STOPPED_REFUSAL, error=True,
+                )
             if isinstance(outcome, Repark):
                 # A frame (or the leaf re-dispatch) raised a fresh yield
                 # mid-unwind -> re-park the reconstructed stack + new leaf.

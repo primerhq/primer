@@ -49,7 +49,9 @@ from primer.session.dispatch import (
     _end_cancelled_at_claim,
     _publish_terminal,
     clear_interrupt_for_resume,
+    land_resume_stop,
     pause_session_for_refused_workspace,
+    resume_stop,
     run_one_session_turn,
 )
 from primer.session.slot_view import rows_for_session_ids
@@ -1288,7 +1290,13 @@ class WorkerPool:
                                 io_shim.register_session(sid, session_row.workspace_id)
                                 outcome = await tool_wait_resume_coordinator.stop_round(self, deps, session_row)
                             else:
-                                outcome = await handler(engine_lease, session_row)
+                                async with resume_stop(self._event_bus, sid, session_storage) as stop:
+                                    outcome = await handler(engine_lease, session_row)
+                                if stop.is_set():
+                                    io_shim.register_session(sid, session_row.workspace_id)
+                                    outcome = await land_resume_stop(deps, session_row, outcome)
+                                    if outcome.success and outcome.park is None:   # as after a Stop of a round of jobs
+                                        await session_resume_coordinator._mark_resume_applied(self, session_row)
                     except (WorkspaceRefusedError, ProfileUnusable, executor_builders.RunRefused):
                         # the typed arms below decide these
                         raise

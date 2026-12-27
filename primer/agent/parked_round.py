@@ -118,7 +118,10 @@ async def finish_round(
     ``results_out`` holds EVERY answer of the round, once and in order.
     """
     # Function-local: primer.agent.loop imports the tool manager and its transitive graph.
-    from primer.agent.loop import _dispatch_tool_calls
+    from primer.agent.call_scope import current_interrupt
+    from primer.agent.loop import _PARK_STOPPED_REFUSAL, _dispatch_tool_calls
+
+    interrupt = current_interrupt()
 
     done: list[ToolResultPart] = [*parked_round.completed, *answers]
     remaining = list(parked_round.remaining)
@@ -138,10 +141,14 @@ async def finish_round(
             part = ToolResultPart(id=call.id, output=_NO_MANAGER_REFUSAL, error=True)
         else:
             try:
-                messages = await _dispatch_tool_calls([call], tool_manager=tool_manager, principal=principal, actions_out=actions)
+                messages = await _dispatch_tool_calls(
+                    [call], tool_manager=tool_manager, principal=principal, actions_out=actions, interrupt=interrupt,
+                )
             except YieldToWorker as park:
-                ParkedRound(completed=tuple(done), remaining=tuple(remaining[index + 1:])).stamp(park)
-                raise
+                if interrupt is None or not interrupt.is_set():
+                    ParkedRound(completed=tuple(done), remaining=tuple(remaining[index + 1:])).stamp(park)
+                    raise
+                part = ToolResultPart(id=call.id, output=_PARK_STOPPED_REFUSAL, error=True)
             except Exception as exc:  # noqa: BLE001 - fail-closed synthesis: every call of the round is answered
                 logger.exception("resume: tool call %r (%s) of the parked round raised; answering it with an error result", call.id, call.name)
                 part = ToolResultPart(id=call.id, output=redact_credentials(str(exc)) or type(exc).__name__, error=True)

@@ -120,10 +120,7 @@ SCENARIOS = {
     "paused": (SessionStatus.PAUSED, {}, "ok", False, False, ()),
     "ended": (SessionStatus.ENDED, {}, "conflict", False, False, ("has ended",)),
     "parked": (SessionStatus.RUNNING, {"parked_status": "parked"}, "conflict", False, False, ("no turn is running", "Cancel")),
-    "resuming": (
-        SessionStatus.RUNNING, {"parked_status": "resumable"}, "conflict", False, False,
-        ("resuming", "Stop is not available during a resume", "Cancel"),
-    ),
+    "resuming": (SessionStatus.RUNNING, {"parked_status": "resumable"}, "ok", True, True, ()),
     "a-graph-gate-beside-jobs": (
         SessionStatus.RUNNING, {"parked_status": "parked", "parked_state": {"graph_checkpoint": _GRAPH_ROUND}}, "conflict", False,
         False, ("a step of its graph waits for you", "Cancel"),
@@ -131,7 +128,7 @@ SCENARIOS = {
     "a-graph-round-resuming": (
         SessionStatus.RUNNING,
         {"parked_status": "resumable", "parked_state": {"kind": "tool_wait", "graph_checkpoint": _GRAPH_ROUND}},
-        "conflict", False, False, ("resuming", "Cancel"),
+        "ok", True, True, (),
     ),
 }
 

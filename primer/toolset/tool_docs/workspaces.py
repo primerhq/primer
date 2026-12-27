@@ -401,9 +401,8 @@ DOCS: dict[str, ToolDoc] = {
             "approval, an answer or a timer (cancel it instead); a session waiting on "
             "tool calls that run as jobs takes the Stop, also when paused, and its "
             "jobs are ended. A session may stop "
-            "itself; an autonomous session that does waits until something wakes it, "
-            "and a graph session stops between graph events, not at the next model "
-            "call. Needs full access on the workspace." + _ACCESS
+            "itself; an autonomous session that does waits until something wakes it. "
+            "Needs full access on the workspace." + _ACCESS
         ),
         returns="the session row, with ``interrupt_requested`` set to whether a Stop was recorded.",
         errors=(

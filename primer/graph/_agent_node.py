@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
 from primer.agent.context_edits import AnchoredMessage, HistoryEdit, edit_to_dict
+from primer.agent.call_scope import current_interrupt
 from primer.agent.context_tools import CTX_TOOLS
 from primer.agent.loop import run_agent_turn
 from primer.agent.parked_round import ParkedRound, finish_round
@@ -23,6 +24,7 @@ from primer.agent.tool_manager import ToolExecutionManager
 from primer.common.log import redact_credentials
 from primer.graph._node_identity import current_graph_node_id
 from primer.graph._node_refs import (
+    _GraphStopped,
     _fanout_scope,
     _NodeDone,
     _PendingAgentYield,
@@ -292,6 +294,7 @@ class _AgentNodeMixin:
         produced_messages: list[Message] = []
         capped: list[bool] = []
         wall_capped: list[bool] = []
+        interrupted: list[bool] = []
         try:
             async for event in run_agent_turn(
                 agent=agent,
@@ -304,6 +307,8 @@ class _AgentNodeMixin:
                 messages_out=produced_messages,
                 capped_out=capped,
                 wall_capped_out=wall_capped,
+                interrupt=current_interrupt(),
+                interrupted_out=interrupted,
                 artifact_storage=self._artifact_storage,
                 turn_no=self._turn_no,
                 # _node_dispatch.py's own `except ToolWaitPark` arm catches whatever this raises. Without that arm a
@@ -353,6 +358,9 @@ class _AgentNodeMixin:
             if new_edits and not getattr(exc, "context_edits", None):
                 exc.context_edits = [edit_to_dict(e) for e in new_edits]
             raise
+
+        if interrupted:
+            raise _GraphStopped         # a cut node records nothing
 
         # Persist the new user msg + every message produced this turn
         # (assistant + any tool result messages from the loop).
@@ -574,6 +582,7 @@ class _AgentNodeMixin:
         produced_messages: list[Message] = []
         capped: list[bool] = []
         wall_capped: list[bool] = []
+        interrupted: list[bool] = []
         try:
             async for event in run_agent_turn(
                 agent=agent,
@@ -586,6 +595,8 @@ class _AgentNodeMixin:
                 messages_out=produced_messages,
                 capped_out=capped,
                 wall_capped_out=wall_capped,
+                interrupt=current_interrupt(),
+                interrupted_out=interrupted,
                 artifact_storage=self._artifact_storage,
                 turn_no=self._turn_no,
                 # resume_from_checkpoint's own `except ToolWaitPark` arms (ay_pending and tw_pending loops) catch
@@ -627,6 +638,9 @@ class _AgentNodeMixin:
             if new_edits and not getattr(exc, "context_edits", None):
                 exc.context_edits = [edit_to_dict(e) for e in new_edits]
             raise
+
+        if interrupted:
+            raise _GraphStopped         # a cut node records nothing
 
         all_new = [new_user_msg, *rehydrated_assistant, tool_result_msg, *produced_messages]
         new_edits = turn_edits[len(stored_edits):]

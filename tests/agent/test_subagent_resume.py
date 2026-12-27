@@ -14,6 +14,9 @@ mirroring ``test_run_subagent_yield``.
 
 from __future__ import annotations
 
+import asyncio
+
+from primer.agent.call_scope import stop_scope
 from primer.model_profile import ResolvedModel
 from primer.model.access import Access
 from primer.model.model_profile import ModelProfile, ModelProfileConfig
@@ -232,6 +235,30 @@ async def test_resume_subagent_completes_returns_text():
 
     assert isinstance(out, str)
     assert "the answer is 42" in out
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_subagents_turn_has_the_stop_of_the_code_around_it():
+    """A resume runs outside any turn: without the Stop its turn would call the model and carry on."""
+    from primer.agent.invoke import resume_subagent
+
+    llm = _RecordingScriptedLLM(scripts=[_final_text_script("carried on")])
+    registry = _ProviderRegistry(llm=llm, toolset=_PlainToolsetProvider())
+    stop = asyncio.Event()
+    stop.set()
+
+    with stop_scope(stop), pytest.raises(asyncio.CancelledError):
+        await resume_subagent(
+            agent_id="agent-sub",
+            context=_context(tools=[]),
+            llm_messages=_parked_llm_messages("t1__do_it", "call-1"),
+            child_result=ToolResultPart(id="call-1", output="42", error=False),
+            depth=1,
+            storage_provider=_StorageProvider(agent=_agent(tools=[]), provider_row=_provider_row()),
+            provider_registry=registry,
+        )
+
+    assert llm.requests == []
 
 
 @pytest.mark.asyncio

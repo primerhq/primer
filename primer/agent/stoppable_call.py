@@ -17,7 +17,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
 
-from primer.agent.call_scope import CallScope, bind_call_scope, current_call_scope
+from primer.agent.call_scope import CallScope, bind_call_scope, current_call_scope, current_interrupt
 from primer.model.except_ import AuthRequiredError
 from primer.model.yield_ import ToolWaitPark, YieldToWorker
 
@@ -85,6 +85,20 @@ async def run_stoppable(
         _abandon(task, name, scope)
         return None
     return _outcome(task, interrupt, stopped_first=stopped_first, name=name)
+
+
+async def run_under_stop(
+    call: Callable[[], Awaitable[T]], *, name: str, interruptible: Callable[[], bool] = lambda: True,
+) -> T | None:
+    """:func:`run_stoppable` against the Stop of the code around it, if there is one. None when that Stop fired, before
+    the call (which then does not start) or during it.
+    """
+    interrupt = current_interrupt()
+    if interrupt is None:
+        return await call()
+    if interrupt.is_set():
+        return None
+    return await run_stoppable(call, interrupt=interrupt, interruptible=interruptible, name=name)
 
 
 def _outcome(task: asyncio.Task, interrupt: asyncio.Event, *, stopped_first: bool, name: str):
