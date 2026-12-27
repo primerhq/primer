@@ -136,12 +136,12 @@ class TestCheckProfileSettings:
         assert exc.message.count(";") == 2
 
     async def test_a_valid_profile_passes(self) -> None:
-        # vLLM takes top_k and passes the body through; a reserved-free body field is fine.
+        # The body takes a field that is neither reserved nor a setting of its own.
         sp = _StorageProvider({"prov-vllm": _openchat_provider()})
         entity = _profile(
             provider_id="prov-vllm",
             config=ModelProfileConfig(
-                extended={"top_k": 5, "body": {"return_progress": True}},
+                extended={"top_k": 5, "body": {"vendor_field": True}},
             ),
         )
         await check_profile_settings(entity, storage_provider=sp)
