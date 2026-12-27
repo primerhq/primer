@@ -25,7 +25,7 @@ from primer.model.external_tool import (
     validate_external_tool_defs,
 )
 
-from primer.access.person import person_from_request
+from primer.access.person import Person, person_from_request
 from primer.access.workspaces import require_session, require_workspace, scope_to_readable_workspaces
 from primer.model.access import AccessLevel
 from primer.api.deps import (
@@ -43,10 +43,12 @@ from primer.api.pagination import FindRequest, empty_page, parse_order_by, parse
 from primer.session.mutation_lock import session_lifecycle_lock
 from primer.session.timeline import TimelineSources, build_turn_timeline_from, parse_sources
 from primer.model.except_ import (
+    AccessDeniedError,
     BadRequestError,
     ConflictError,
     NotFoundError,
     PrimerError,
+    ValidationError,
     WorkspaceUnreachableError,
 )
 from primer.session.default_binding import resolve_initial_binding
@@ -132,15 +134,11 @@ class SessionCreateBody(SessionPriorityRequest):
             "page that is missing is a 404."
         ),
     )
-    parent_session_id: str | None = None
-    report_back: bool = Field(
-        default=False,
+    parent_session_id: str | None = Field(
+        default=None,
         description=(
-            "When true, the new session reports its end to the report target "
-            "with a message naming the end reason and its final answer: the "
-            "parent_session_id when given, else the session this request is "
-            "called from (422 when there is neither). The new session's row "
-            "records that target as its parent."
+            "The session the new one is a child of. It must exist and you need full access to its workspace, "
+            "else 422. Omit for an independent session."
         ),
     )
     auto_start: bool = False
@@ -219,6 +217,8 @@ async def create_session(
         start_workspace_session,
     )
 
+    if body.parent_session_id is not None:
+        await _require_parent(storage_provider, person_from_request(request), body.parent_session_id)
     deps = SessionFactoryDeps(
         storage_provider=storage_provider,
         claim_engine=engine,
@@ -268,8 +268,19 @@ async def create_session(
         trusted_starter=person_ref(initiated_by),
         deps=deps,
         external_tools=body.external_tools,
-        report_back=body.report_back,
     )
+
+
+async def _require_parent(storage_provider: Any, person: Person, parent_session_id: str) -> None:
+    """A named parent exists and ``person`` has full access to its workspace; one 422 for both, so ids do not leak."""
+    refused = ValidationError("parent_session_id must name a session in a workspace you have full access to")
+    parent = await storage_provider.get_storage(WorkspaceSession).get(parent_session_id)
+    if parent is None:
+        raise refused
+    try:
+        await require_workspace(storage_provider, person, parent.workspace_id, AccessLevel.FULL)
+    except (AccessDeniedError, NotFoundError) as exc:
+        raise refused from exc
 
 
 # ===========================================================================

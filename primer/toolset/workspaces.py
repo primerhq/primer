@@ -441,15 +441,11 @@ class _CreateSessionArgs(SessionPriorityRequest):
     auto_start: bool = True
     autonomous: bool | None = None
     graph_input: Any | None = None
-    parent_session_id: str | None = None
-    report_back: bool = Field(
-        default=False,
+    child: bool = Field(
+        default=True,
         description=(
-            "When true, the new session reports its end to the report target "
-            "with a message naming the end reason and its final answer: the "
-            "parent_session_id when given, else this session (bad-request "
-            "when there is neither). The new session's row records that "
-            "target as its parent."
+            "When true (the default) and the call is made from a session, the new session is that session's child: "
+            "its row records the caller as its parent. False starts an independent session."
         ),
     )
     metadata: dict[str, Any] = Field(default_factory=dict)
@@ -1838,16 +1834,6 @@ def build_workspaces_toolset(
             start_workspace_session,
         )
 
-        # report-back (design 3.1): the report target is the explicit parent, else the calling session. The factory answers
-        # the same miss as a validation-error; the tool's surface for a miss on ITS OWN arguments is a bad-request naming
-        # the field, decided here, before anything is written.
-        if args.report_back and not (args.parent_session_id or (ctx.session_id if ctx is not None else None)):
-            return _err(
-                "report_back needs a target: the new session would report its end to no one. Pass parent_session_id, or "
-                "call this from a session (the report goes to the calling session by default).",
-                error_type="bad-request",
-            )
-
         deps = SessionFactoryDeps(
             storage_provider=storage_provider,
             claim_engine=claim_engine,
@@ -1869,9 +1855,8 @@ def build_workspaces_toolset(
                 graph_input=args.graph_input,
                 auto_start=args.auto_start,
                 metadata=args.metadata,
-                parent_session_id=args.parent_session_id,
+                parent_session_id=ctx.session_id if args.child and ctx is not None else None,
                 autonomous=args.autonomous,
-                report_back=args.report_back,
                 # No ctx (the MCP endpoint hands handlers none) means no
                 # known caller: fail closed to an ordinary user, never the
                 # system principal that clears every role floor.

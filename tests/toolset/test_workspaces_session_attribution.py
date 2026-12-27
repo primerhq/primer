@@ -280,8 +280,7 @@ async def test_previous_turn_cannot_start_a_child(session_toolset, sp, seeded):
         tool_call_id="call", session_id=caller.id, workspace_id=seeded, turn_no=1,
         initiated_by=PrincipalRef(type="user", id="u-1", user_id="u-1", role="user", source="local", display="u1"),
     )
-    args = {"workspace_id": seeded, "binding": {"kind": "agent", "agent_id": "code-reviewer"},
-            "parent_session_id": "unrelated-lineage", "auto_start": False}
+    args = {"workspace_id": seeded, "binding": {"kind": "agent", "agent_id": "code-reviewer"}, "auto_start": False}
     stale = await session_toolset.call(tool_name="create_workspace_session", arguments=args, ctx=ctx)
     assert stale.is_error and json.loads(stale.output)["type"] == "conflict"
 
@@ -290,7 +289,7 @@ async def test_previous_turn_cannot_start_a_child(session_toolset, sp, seeded):
     result = await session_toolset.call(tool_name="create_workspace_session", arguments=args, ctx=replace(ctx, turn_no=2))
     assert not result.is_error, result.output
     child = await store.get(json.loads(result.output)["id"])
-    assert child.id < caller.id and child.parent_session_id == "unrelated-lineage"
+    assert child.id < caller.id and child.parent_session_id == caller.id
     assert child.status == SessionStatus.CREATED and child.turn_status == "idle"
 
 
@@ -308,7 +307,7 @@ async def test_tool_priority_uses_the_active_caller_and_enforces_its_floor(sessi
         initiated_by=PrincipalRef(type="user", id="u-1", user_id="u-1", role="user", source="local", display="u1"),
     )
     args = {"workspace_id": seeded, "binding": {"kind": "agent", "agent_id": "code-reviewer"},
-            "parent_session_id": "unrelated-lineage", "metadata": {"priority": 0}, "auto_start": False}
+            "metadata": {"priority": 0}, "auto_start": False}
 
     async def create(fields, *, context=ctx):
         return await session_toolset.call(tool_name="create_workspace_session", arguments={**args, **fields}, ctx=context)
@@ -324,6 +323,6 @@ async def test_tool_priority_uses_the_active_caller_and_enforces_its_floor(sessi
         result = await create(fields, context=context)
         assert not result.is_error, result.output
         child = await rows.get(json.loads(result.output)["id"])
-        assert child.priority == expected and child.parent_session_id == "unrelated-lineage"
+        assert child.priority == expected and child.parent_session_id == (caller.id if context is not None else None)
     refused = await create({"priority": 13})
     assert refused.is_error and json.loads(refused.output)["type"] == "forbidden"

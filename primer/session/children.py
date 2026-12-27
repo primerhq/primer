@@ -63,4 +63,12 @@ async def resolve_child(storage_provider: Any, *, caller_id: str, session_id: st
     raise NotAChildError(f"session {session_id!r} is not a child of session {caller_id!r}")
 
 
-__all__ = ["NotAChildError", "descendants", "resolve_child"]
+async def live_parent_id(storage_provider: Any, row: WorkspaceSession) -> str | None:
+    """The row's parent while that session exists: a parent id that points nowhere reads as no parent."""
+    if row.parent_session_id is None:
+        return None
+    parent = await storage_provider.get_storage(WorkspaceSession).get(row.parent_session_id)
+    return None if parent is None else row.parent_session_id
+
+
+__all__ = ["NotAChildError", "descendants", "live_parent_id", "resolve_child"]

@@ -31,3 +31,15 @@ def test_the_fragment_keeps_the_sessions_own_list_apart_from_the_shared_one():
     assert ("The list everyone here shares is `workspace.todo` at the root. When the user asks to add, show or finish a todo, use "
             "that one. The session named `main` looks after it; other sessions change only the item they work on.") in text
     assert "The wiki page `runbooks/maintain-todos` has the rules." in text
+
+
+def test_a_session_with_a_parent_reads_two_more_lines_after_the_first():
+    alone = workspace_system_prompt_fragment("ses-1")
+    first, rest = alone.split("\n", 1)
+
+    assert workspace_system_prompt_fragment("ses-1", "ses-0") == (
+        f"{first}\n"
+        "You were started by session `ses-0`. When you need a decision from it, message it with message_session.\n"
+        "It sees when you finish, so do not send it a message only to say so.\n"
+        f"{rest}"
+    )

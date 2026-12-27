@@ -328,10 +328,9 @@ DOCS: dict[str, ToolDoc] = {
             "``get_workspace_session`` and read outputs with ``read_workspace_file``; "
             "stop it with ``cancel_workspace_session``. Give the session a ``name`` that "
             "says its task in a few words, never an id. An agent binding's ``profile_id`` "
-            "runs it on another model. ``report_back`` true ends your wait: the new "
-            "session messages you when it ends, with its end reason and final answer "
-            "(to ``parent_session_id`` when given, else to this session). Needs full "
-            "access on the workspace." + _ACCESS
+            "runs it on another model. Called from a session, the new session is your "
+            "child (``child`` false starts an independent one). Needs full access on "
+            "the workspace." + _ACCESS
         ),
         returns=(
             "the created session, e.g. {id, status: \"running\"}. ``binding`` is the "
@@ -339,13 +338,6 @@ DOCS: dict[str, ToolDoc] = {
             "``auto_start`` false stores the session without starting it."
         ),
         errors=(
-            ToolErrorDoc(
-                type="bad-request",
-                meaning=(
-                    "report_back true has no target: no parent_session_id and the "
-                    "call is not made from a session"
-                ),
-            ),
             ToolErrorDoc(
                 type="not-found",
                 meaning=(

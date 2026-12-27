@@ -438,6 +438,7 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
     """
     from primer.agent.workspace_executor import WorkspaceAgentExecutor
     from primer.session.autonomy import session_is_autonomous
+    from primer.session.children import live_parent_id
     from primer.worker.pool import _TurnDriver
     from primer.workspace.instructions import load_workspace_instructions
 
@@ -497,6 +498,7 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         # build, so the claim re-read, every turn and every resume carry it
         # without any resume plumbing.
         session_base_prompt=session.base_prompt,
+        session_parent_id=await live_parent_id(pool._storage, session),
         # The loop's turn-continuation gate applies to self-driving turns only. A chat's conversation is started by a
         # trigger and so is autonomous for how it ends, but a person reads each answer: it is not asked.
         autonomous=session_is_autonomous(session) and not (session.metadata or {}).get(RELAY_EVERY_TURN_KEY),
@@ -533,6 +535,7 @@ async def build_graph_executor(pool: "WorkerPool", session: WorkspaceSession, wo
     from primer.model.agent import Agent
     from primer.model.except_ import ConfigError, NotFoundError
     from primer.model.graph import Graph
+    from primer.session.children import live_parent_id
     from primer.worker.pool import _GraphTurnDriver
     from primer.workspace.instructions import load_workspace_instructions
 
@@ -720,6 +723,7 @@ async def build_graph_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         # The row's launch-time base prompt, for every node
         # agent of this run; read on every build, so resume carries it too.
         session_base_prompt=session.base_prompt,
+        session_parent_id=await live_parent_id(pool._storage, session),
         # The prime-workspace flag the Primer agent's manager prompt part renders on.
         workspace_is_prime=await _workspace_is_prime(pool._storage, session.workspace_id),
     )

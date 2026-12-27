@@ -19,6 +19,7 @@ from primer.agent.compaction import CompactionStrategy
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.agent.workspace_executor import WorkspaceAgentExecutor
 from primer.model.chat import Done, Message, TextDelta, TextPart
+from primer.workspace.session import workspace_system_prompt_fragment
 from tests.agent.test_workspace_executor import (
     _FakeLLM,
     _agent,
@@ -40,6 +41,7 @@ def _executor(
     *,
     system_prompt=None,
     session_base_prompt=None,
+    session_parent_id=None,
     llm=None,
 ) -> WorkspaceAgentExecutor:
     return WorkspaceAgentExecutor(
@@ -49,6 +51,7 @@ def _executor(
         tool_manager=ToolExecutionManager.for_workspace(toolset_providers={}, session=session),
         session=session,
         session_base_prompt=session_base_prompt,
+        session_parent_id=session_parent_id,
     )
 
 
@@ -62,6 +65,16 @@ async def test_the_base_prompt_comes_first_in_the_composite(tmp_path: Path) -> N
     try:
         ex = _executor(session, session_base_prompt=BASE)
         assert ex._agent.system_prompt == [BASE, "base", session.system_prompt_fragment]
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
+async def test_the_rows_parent_reaches_the_fragment(tmp_path: Path) -> None:
+    backend, _ws, session = await _build_session(tmp_path)
+    try:
+        ex = _executor(session, session_parent_id="ses-0")
+        assert ex._agent.system_prompt == ["base", workspace_system_prompt_fragment(session.session_id, "ses-0")]
     finally:
         await session.aclose()
         await backend.aclose()
