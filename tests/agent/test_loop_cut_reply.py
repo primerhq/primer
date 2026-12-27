@@ -215,6 +215,14 @@ async def test_a_cut_reply_that_cannot_be_finished_fails_the_turn(rounds, code) 
 
 
 @pytest.mark.asyncio
+async def test_a_check_reply_that_only_repeats_keeps_the_answer_it_asked_about() -> None:
+    turn = _Turn()
+    with pytest.raises(TurnStreamFailure):
+        await _drive(_ScriptedLLM(_end("The answer."), _cut("abc "), _cut("abc ")), turn, steps=1, autonomous=True)
+    assert (turn.texts(), turn.streamed, turn.stops) == (["The answer.", "abc abc "], "The answer.abc abc ", ["stop", "max_tokens"])
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("reason", "settings"), [("max_tokens", {"cap": 5}), ("content_filter", {})])
 async def test_a_node_or_a_subagent_does_not_hand_half_a_reply_on(reason, settings) -> None:
     with pytest.raises(TurnStreamFailure) as failed:
