@@ -18,8 +18,10 @@ import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 
+import httpx2
 import mcp.types as mcp_types
 import pytest
+from mcp.shared.exceptions import MCPError
 
 from primer.bus.in_memory import InMemoryEventBus
 from primer.bus.mcp_tasks import McpTaskBridge, _find_parked_mcp_task_keys
@@ -535,5 +537,77 @@ async def test_a_task_that_can_no_longer_be_followed_ends_the_wait(mapping, says
 
         [payload] = woken
         assert payload["result"]["isError"] is True and says in payload["result"]["content"][0]["text"]
+    finally:
+        await scheduler.aclose()
+
+
+class _FailingSession(_FakeSession):
+    """Raises ``error`` for one ``tasks/*`` method, else answers as :class:`_FakeSession` does."""
+
+    def __init__(self, method: str, error: Exception) -> None:
+        super().__init__(tools=[], task_id="t-abc")
+        self.method, self.error = method, error
+
+    async def send_request(self, request, result_type, **kwargs):
+        if request.method == self.method:
+            raise self.error
+        return await super().send_request(request, result_type, **kwargs)
+
+
+def _bridge_on(session: _FailingSession, *, scheduler=None) -> McpTaskBridge:
+    provider = _FakeStdioProvider(session, toolset_id="srv-1")
+    return McpTaskBridge(bus=InMemoryEventBus(), scheduler=scheduler, provider_registry=_MockProviderRegistry({"srv-1": provider}))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "error", "ends"),
+    [
+        ("tasks/get", MCPError(mcp_types.INVALID_PARAMS, "Failed to retrieve task: Task not found"), True),
+        ("tasks/result", MCPError(mcp_types.INVALID_PARAMS, "Failed to retrieve task: Task has expired"), True),
+        ("tasks/get", MCPError(mcp_types.INTERNAL_ERROR, "boom"), False),
+        ("tasks/get", httpx2.ConnectError("refused"), False),
+        ("tasks/get", TimeoutError(), False),
+    ],
+    ids=["unknown", "expired", "internal error", "unreachable", "timeout"],
+)
+async def test_only_a_server_that_does_not_know_the_task_ends_the_wait(method, error, ends):
+    """The wait has no time limit: a definite answer ends it, every passing failure is tried again."""
+    bridge = _bridge_on(_FailingSession(method, error))
+    woken: list[dict] = []
+
+    async def record(event_key: str, payload: dict) -> None:
+        woken.append(payload)
+
+    bridge._publish_wake = record  # type: ignore[method-assign]
+    park = {"event_key": "mcp_task:srv-1:t-abc", "toolset_id": "srv-1", "task_id": "t-abc", "person": None}
+
+    if not ends:
+        with pytest.raises(Exception):
+            await bridge._handle_one_park(park)
+        assert woken == []
+        return
+    await bridge._handle_one_park(park)
+
+    [payload] = woken
+    assert payload["result"]["isError"] is True and "no longer knows task t-abc" in payload["result"]["content"][0]["text"]
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_stays_down_is_logged_once_per_change(caplog):
+    scheduler = InMemoryScheduler(storage_provider=_FakeStorageProvider())
+    await scheduler.initialize()
+    try:
+        sess = _make_mcp_task_parked_session(session_id="sess-1", tool_call_id="tc-1", toolset_id="srv-1", task_id="t-abc")
+        await scheduler._storage.get_storage(WorkspaceSession).create(sess)
+        session = _FailingSession("tasks/get", httpx2.ConnectError("refused"))
+        bridge = _bridge_on(session, scheduler=scheduler)
+
+        for reason in ("refused", "refused", "refused", "reset"):
+            session.error = httpx2.ConnectError(reason)
+            await bridge._tick()
+
+        [first, second] = [r.getMessage() for r in caplog.records if "poll failed" in r.getMessage()]
+        assert "refused" in first and "reset" in second
     finally:
         await scheduler.aclose()

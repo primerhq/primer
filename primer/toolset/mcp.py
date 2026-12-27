@@ -28,7 +28,7 @@ from primer.common.mcp_errors import classify_mcp_exception
 from primer.int.toolset import ToolsetProvider
 from primer.llm._failure import mask_values
 from primer.model.chat import Tool, ToolCallResult
-from primer.model.except_ import AuthRequiredError, ConfigError, PrimerError
+from primer.model.except_ import AuthRequiredError, ConfigError, NotFoundError, PrimerError, ProviderError
 from primer.model.mcp_oauth import McpSignInRequiredError
 from primer.model.provider import (
     HttpConfig,
@@ -74,6 +74,10 @@ logger = logging.getLogger(__name__)
 #: How long a tool listing is kept, and a listing failure (a dead server is asked once per this, not once per turn).
 LIST_CACHE_TTL_SECONDS = 30.0
 LIST_FAILURE_TTL_SECONDS = 15.0
+
+
+class McpTaskGone(NotFoundError):
+    """The server answered that it does not know a task (unknown or expired), so no later poll will say more."""
 
 
 class McpEgressRefused(ConfigError):
@@ -211,6 +215,15 @@ class McpToolsetProvider(ToolsetProvider):
         if masked != err.message:
             err.message = masked
             err.args = (masked,)
+        return err
+
+    def _task_failure(self, exc: Exception) -> PrimerError:
+        """``_classified`` for a ``tasks/*`` request, except that INVALID_PARAMS, the protocol's answer for an unknown or
+        expired task, is :class:`McpTaskGone`. Every other failure may pass.
+        """
+        err = self._classified(exc)
+        if isinstance(err, ProviderError) and err.code == str(mcp_types.INVALID_PARAMS):
+            return McpTaskGone(err.message, cause=exc)
         return err
 
     def _header_secrets(self) -> list[str]:
@@ -443,7 +456,7 @@ class McpToolsetProvider(ToolsetProvider):
                     request, mcp_types.GetTaskResult,
                 )
             except Exception as exc:
-                raise self._classified(exc) from exc
+                raise self._task_failure(exc) from exc
 
     async def fetch_task_result(
         self,
@@ -470,7 +483,7 @@ class McpToolsetProvider(ToolsetProvider):
                     request, mcp_types.CallToolResult,
                 )
             except Exception as exc:
-                raise self._classified(exc) from exc
+                raise self._task_failure(exc) from exc
         # by_alias=True keeps the historical camelCase wire shape
         # (isError/content/structuredContent) the bridge
         # (primer/bus/mcp_tasks.py) and mcp_task_resume below both
