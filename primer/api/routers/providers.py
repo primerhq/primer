@@ -32,7 +32,11 @@ from primer.llm.antigravity.status import (
     runtime_status as antigravity_runtime_status,
 )
 from primer.llm.claude_code.process import child_env
-from primer.llm.claude_code.status import CLAUDE_CODE_ALIASES, MINIMUM_VERSION, runtime_status
+from primer.llm.claude_code.status import (
+    MINIMUM_VERSION,
+    discover_models as discover_claude_code_models,
+    runtime_status,
+)
 from primer.llm.codex.process import child_env as codex_child_env
 from primer.llm.codex.status import (
     MINIMUM_VERSION as CODEX_MINIMUM_VERSION,
@@ -1180,15 +1184,15 @@ async def _dispatch_llm_probe(provider: str, config: dict[str, Any]) -> dict:
     elif provider == "gemini":
         result = await _probe_gemini_models(config, method="generateContent")
     elif provider == "claude_code":
-        # Agent runtime: nothing to list upstream. The probe checks the CLI on THIS host (present, new enough, logged
-        # in) and lists its aliases, in the scrubbed ``child_env``.
+        # Agent runtime: nothing to list upstream. The list is what the CLI on THIS host (present, new enough, logged
+        # in) reports itself, in the scrubbed ``child_env``.
         try:
             cc_draft = ClaudeCodeConfig.model_validate(config)
         except ValidationError as exc:
             raise _probe_failure(
                 f"invalid claude_code config: {_validation_detail(exc)}",
             ) from exc
-        st = await runtime_status(cc_draft.binary_path, env=child_env(cc_draft.pass_env))
+        models, st = await discover_claude_code_models(cc_draft.binary_path, pass_env=cc_draft.pass_env)
         if not st.installed:
             raise _probe_failure(
                 f"claude CLI on {st.host}: not installed (looked for "
@@ -1204,7 +1208,11 @@ async def _dispatch_llm_probe(provider: str, config: dict[str, Any]) -> dict:
                 f"claude CLI on {st.host}: not logged in (run `claude` on "
                 f"that host once)",
             )
-        result = {"models": list(CLAUDE_CODE_ALIASES), "runtime": asdict(st)}
+        if not models:
+            raise _probe_failure(
+                f"claude CLI on {st.host}: model discovery returned no models",
+            )
+        result = {"models": models, "runtime": asdict(st)}
     elif provider == "codex":
         # Agent runtime, as above: the list is the app-server's ``model/list`` (context windows from the operator's
         # models_cache.json), in the scrubbed ``child_env``.

@@ -279,7 +279,8 @@ A worker drives the operator's locally installed, logged-in CLI (`claude`, `code
 - Status and discovery run on the host that serves the request: the CLI must be installed, logged in and at least
   2.1.322 (claude), 0.171.0 (codex) or 1.5.0 (agy). `GET /v1/llm_providers/{provider_id}/runtime_status` (admin)
   returns `{host, installed, version, logged_in, meets_minimum}`. Account details the CLI prints are reduced to a
-  boolean or model names and never leave the probe. Claude answers discovery with `sonnet`, `opus`, `haiku`.
+  boolean or model names and never leave the probe. Claude's model list is the CLI's answer to an `initialize`
+  control request (no model call), run in an empty folder; the moving `default` pick is left out.
 - `temperature`, `top_p`, `stop` and `max_output_tokens` are ignored; `tool_choice` `none` exposes no tools;
   `response_format` uses the CLI's schema option; `count_tokens` raises.
 - Errors: a missing binary is `ConfigError` naming the host; not logged in is `AuthenticationError`; a plan limit is

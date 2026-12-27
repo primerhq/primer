@@ -1,8 +1,8 @@
 """The claude_code discovery branch and the runtime_status route.
 
 Discovery probes the CLI on the host this worker runs on (child_env scrubbed,
-pass_env passed through) and answers the three model aliases; the route serves
-the same check for a stored row and must never leak the CLI's account details.
+pass_env passed through) and answers the models the CLI reports; both it and
+the status route must never leak the CLI's account details.
 """
 
 from __future__ import annotations
@@ -20,11 +20,13 @@ def _draft(fake_claude: str) -> dict:
     }
 
 
-async def test_discovery_returns_aliases_and_status(client, fake_claude):
+async def test_discovery_returns_the_cli_models_and_status(client, fake_claude):
     r = await client.post("/v1/llm_providers/_discover_models", json=_draft(fake_claude))
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["models"] == ["sonnet", "opus", "haiku"]
+    assert [m["name"] for m in body["models"]] == ["opus", "fable", "claude-opus-4-8"]
+    assert body["models"][0] == {"name": "opus", "display_name": "Opus"}
+    assert "@" not in r.text and "Primer Test Org" not in r.text
     assert body["runtime"]["installed"] is True
     assert body["runtime"]["version"] == "2.1.322"
     assert body["runtime"]["logged_in"] is True
@@ -35,6 +37,16 @@ async def test_discovery_logged_out_is_400_naming_host(client, fake_claude, monk
     monkeypatch.setenv("FAKE_CLAUDE_LOGGED_IN", "0")
     r = await client.post("/v1/llm_providers/_discover_models", json=_draft(fake_claude))
     assert r.status_code == 400
+    assert socket.gethostname() in r.json()["detail"]
+
+
+async def test_discovery_without_models_is_400_naming_host(client, fake_claude, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_INITIALIZE", "{}")
+    draft = _draft(fake_claude)
+    draft["config"]["pass_env"] = "FAKE_CLAUDE_INITIALIZE"
+    r = await client.post("/v1/llm_providers/_discover_models", json=draft)
+    assert r.status_code == 400
+    assert "model discovery returned no models" in r.json()["detail"]
     assert socket.gethostname() in r.json()["detail"]
 
 

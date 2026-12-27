@@ -155,13 +155,10 @@ function ProfileForm({
   });
   // Discovered models for the selected provider, with manual-entry fallback.
   const selectedProvider = form.watch("provider_id");
+  // Keyed outside ["platform", "/llm_providers"]: the probe stamps the row, and the
+  // llm_provider.updated that announces would ask the upstream again, without end.
   const discovered = useQuery({
-    queryKey: [
-      "platform",
-      "/llm_providers",
-      selectedProvider ?? "",
-      "discovered",
-    ],
+    queryKey: ["discovered-models", selectedProvider ?? ""],
     queryFn: ({ signal }) =>
       apiGet<{ models: Array<{ name?: string }> }>(
         `/llm_providers/${encodeURIComponent(selectedProvider ?? "")}/discovered_models`,
@@ -296,6 +293,11 @@ function ProfileForm({
                 aria-label="Provider"
               />
             </FormField>
+            {discovered.error ? (
+              <p role="alert" className="text-[13px] text-danger">
+                {readRefusal(discovered.error).message}
+              </p>
+            ) : null}
             {discovered.data?.models?.length ? (
               <div
                 className="flex flex-wrap gap-1"

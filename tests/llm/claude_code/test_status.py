@@ -1,20 +1,23 @@
-"""runtime_status: the state of the claude CLI on the host.
+"""runtime_status and discover_models: the claude CLI on the host.
 
-Only the four facts a worker can check locally are produced: installed, version,
-logged in and meets-minimum. The CLI's auth output carries account details
-(email, org); those are dropped at the source and must never appear here.
+Only facts a worker can check locally are produced: installed, version,
+logged in, meets-minimum and the model names. The CLI's auth output and model
+listing carry account details (email, org); those are dropped at the source
+and must never appear here.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
 import time
+from pathlib import Path
 
 import pytest
 
-from primer.llm.claude_code.status import runtime_status
+from primer.llm.claude_code.status import discover_models, runtime_status
 
 from tests.llm.claude_code.fake_claude import fake_claude  # noqa: F401  (fixture)
 
@@ -37,6 +40,41 @@ async def test_status_old_version(fake_claude):
 async def test_status_logged_out(fake_claude):
     s = await runtime_status(fake_claude, env={"FAKE_CLAUDE_LOGGED_IN": "0"})
     assert (s.installed, s.logged_in, s.meets_minimum) == (True, False, True)
+
+
+async def test_discovery_lists_what_the_cli_reports(fake_claude, tmp_path, monkeypatch):
+    record = tmp_path / "record.json"
+    monkeypatch.setenv("FAKE_CLAUDE_RECORD", str(record))
+    models, st = await discover_models(fake_claude, pass_env=["FAKE_CLAUDE_RECORD"])
+    assert st.logged_in is True
+    assert models == [  # no "default", and nothing of the account
+        {"name": "opus", "display_name": "Opus"},
+        {"name": "fable", "display_name": "Fable"},
+        {"name": "claude-opus-4-8", "display_name": "Opus 4.8"},
+    ]
+    seen = json.loads(record.read_text(encoding="utf-8"))
+    assert json.loads(seen["stdin"])["request"] == {"subtype": "initialize"}
+    assert seen["argv"][seen["argv"].index("--setting-sources") + 1] == ""
+    assert seen["cwd_entries"] == [] and Path(seen["cwd"]) != Path.cwd()
+
+
+@pytest.mark.parametrize("answer", [
+    "not json",
+    '{"type": "control_response", "response": {"subtype": "error", "error": "no"}}',
+    '{"type": "control_response", "response": {"subtype": "success", "response": {}}}',
+    '{"type": "control_response", "response": {"subtype": "success", "response": {"models": "opus"}}}',
+    '{"type": "control_response", "response": {"subtype": "success", "response": {"models": [{"value": "default"}]}}}',
+], ids=["broken", "error", "no-models", "not-a-list", "only-default"])
+async def test_discovery_of_an_unusable_answer_is_empty(fake_claude, monkeypatch, answer):
+    monkeypatch.setenv("FAKE_CLAUDE_INITIALIZE", answer)
+    models, st = await discover_models(fake_claude, pass_env=["FAKE_CLAUDE_INITIALIZE"])
+    assert (models, st.logged_in) == ([], True)
+
+
+async def test_discovery_logged_out_lists_nothing(fake_claude, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_LOGGED_IN", "0")
+    models, st = await discover_models(fake_claude, pass_env=["FAKE_CLAUDE_LOGGED_IN"])
+    assert (models, st.logged_in) == ([], False)
 
 
 async def test_a_cancelled_status_check_kills_the_child(tmp_path):

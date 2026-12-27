@@ -382,7 +382,8 @@ class TestDiscoverHelper:
         assert len(out) == 2
         first = out[0]
         assert first["id"] == "anthropic/claude-3.5-sonnet"
-        assert first["name"] == "Claude 3.5 Sonnet"
+        assert first["name"] == "anthropic/claude-3.5-sonnet"  # what a profile saves
+        assert first["display_name"] == "Claude 3.5 Sonnet"
         assert first["context_length"] == 200000
         assert first["input_price_per_million"] == "3"
         assert first["output_price_per_million"] == "15"
