@@ -294,7 +294,7 @@ async def test_a_session_wake_sink_event_fires_it_and_completes_the_subscription
     detached its yield, so the wait instead of a park fires on the key and the one-shot subscription completes
     BEFORE the park-state checks run (they would call the event over, or a failure, and collect the subscription
     with no delivery)."""
-    sid = await _seed(world)
+    sid = await _seed(world, initiated_by=PrincipalRef.system())
     key = f"evwait:{sid}:c1"
     wait = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
@@ -317,6 +317,35 @@ async def test_a_session_wake_sink_event_fires_it_and_completes_the_subscription
     assert row.state == "fired" and row.delivered is True, "the wait fired before the park checks"
     assert len(_instructions(world, sid)) == 1
     assert await world.sp.get_storage(EventSubscription).get("sub-ws") is None, "the one-shot is complete"
+
+
+@pytest.mark.asyncio
+async def test_an_event_the_sessions_person_may_not_read_leaves_the_wait_waiting(world: World) -> None:
+    """Access is judged when the event comes, not only when the wait was made. The event is consumed and the
+    subscription stays for the next one."""
+    sid = await _seed(world)
+    key = f"evwait:{sid}:c1"
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=[key], resume_metadata={"subscription_id": f"sub-{sid}"}),
+        tool_call_id="call-blocked",
+    )
+    sub = EventSubscription(
+        id=f"sub-{sid}", description="t",
+        filter=EventFilter(),
+        sink=SessionWakeSink(event_key=key, session_id=sid),
+    )
+    await world.sp.get_storage(EventSubscription).create(sub)
+    store = world.sp.get_event_store()
+    after_id = await store.max_id()
+    await store.append(event_type="thing.happened", workspace_id="ws-not-readable", payload={"x": 1})
+    event = await _appended_event(store, after_id, "thing.happened")
+    d = EventDispatcher(storage_provider=world.sp, wait_deps=_deps(world))
+    assert await d._deliver_session_wake(sub, sub.sink, event) is True
+    assert (await _wait_row(world, wait.id)).state == "waiting"
+    assert _instructions(world, sid) == []
+    assert await world.sp.get_storage(EventSubscription).get(sub.id) is not None
+    assert await store.get_cursor(sub.id) == event.id
 
 
 # --- the sweeper: timers, timeouts, retries ------------------------------------------------------------------------
