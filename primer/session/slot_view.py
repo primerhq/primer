@@ -2,8 +2,8 @@
 disagree.
 
 Every reader that serves a slot passes it through :func:`overlay_row_on_info` / :func:`overlay_rows_on_infos`. The
-overlay owns ``status``, ``ended_reason``, ``ended_detail``, ``ended_at``, ``last_turn_error`` and the binding summary,
-and corrects four cases only: a row ENDED; a slot ENDED on a live row; a RUNNING slot on a WAITING row; a RUNNING or
+overlay owns ``status``, ``ended_reason``, ``ended_detail``, ``ended_at``, ``last_turn_error``, ``parent_session_id``
+and the binding summary, and corrects four cases only: a row ENDED; a slot ENDED on a live row; a RUNNING slot on a WAITING row; a RUNNING or
 WAITING slot on a PAUSED one. Other live-state differences are in-turn writes. It never rewrites ``session.json``, and
 readers that DECIDE from the slot read it directly.
 """
@@ -49,7 +49,9 @@ def overlay_row_on_info(
     else:
         binding["graph_id"] = row.binding.graph_id
     # The failure of the last turn is the row's too, including a session that rests after a failed turn.
-    row_fields = {"last_turn_error": row.last_turn_error, "binding": binding}
+    row_fields = {
+        "last_turn_error": row.last_turn_error, "binding": binding, "parent_session_id": row.parent_session_id,
+    }
     if row.status == SessionStatus.ENDED:
         return info.model_copy(update={
             "status": SessionStatus.ENDED,

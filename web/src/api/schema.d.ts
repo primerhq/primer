@@ -11924,14 +11924,11 @@ export interface components {
              * @description Optional system runbook to seed the session with: the slug path of a page under runbooks/ in the platform wiki (for example runbooks/plan-a-large-task). The server reads the page and stores its text verbatim at the head of the session base prompt, ahead of a base_prompt given alongside it, and records the page with the wiki content hash on the row. The text is written once here and never changed again. Only runbooks/ paths may be named (any other path is a 422); a page that is missing is a 404.
              */
             base_runbook?: string | null;
-            /** Parent Session Id */
-            parent_session_id?: string | null;
             /**
-             * Report Back
-             * @description When true, the new session reports its end to the report target with a message naming the end reason and its final answer: the parent_session_id when given, else the session this request is called from (422 when there is neither). The new session's row records that target as its parent.
-             * @default false
+             * Parent Session Id
+             * @description The session the new one is a child of. It must exist and you need full access to its workspace, else 422. Omit for an independent session.
              */
-            report_back: boolean;
+            parent_session_id?: string | null;
             /**
              * Auto Start
              * @default false

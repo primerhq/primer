@@ -34,6 +34,7 @@ from primer.model.yield_ import ToolWaitPark, YieldToWorker
 from primer.session.persistence import WorkspaceWriteTimeout
 from primer.workspace.instructions import workspace_instructions_parts
 from primer.workspace.local import rooted
+from primer.workspace.session import session_prompt_fragment
 
 
 class _EventLog(Protocol):
@@ -125,6 +126,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         tool_calls_as_claims_enabled: bool = False,
         workspace_instructions: str | None = None,
         session_base_prompt: str | None = None,
+        session_parent_id: str | None = None,
         autonomous: bool = False,
         workspace_is_prime: bool = False,
     ) -> None:
@@ -139,7 +141,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         composite_system_prompt = [
             *base_parts,
             *agent.system_prompt,
-            session.system_prompt_fragment,
+            session_prompt_fragment(session, session_parent_id),
             *workspace_instructions_parts(agent, workspace_instructions),
         ]
         composite_agent = agent.model_copy(

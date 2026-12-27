@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pydantic import TypeAdapter
 
@@ -58,17 +58,30 @@ _waiting_state_adapter: TypeAdapter[WaitingState] = TypeAdapter(WaitingState)
 # ===========================================================================
 
 
-def workspace_system_prompt_fragment(session_id: str) -> str:
+def workspace_system_prompt_fragment(session_id: str, parent_session_id: str | None = None) -> str:
     """The markdown the executor appends to every agent's system prompt in a workspace session.
 
-    A function of the session id alone, so a caller with no live session (the manual compaction route,
-    which sizes the fixed part of the prompt) renders exactly what the executor does."""
-    fragment = _SYSTEM_PROMPT_TEMPLATE.format(session_id=session_id, log_name=LOG_NAME)
+    A function of the two ids, so a caller with no live session (the manual compaction route, which sizes the
+    fixed part of the prompt) renders exactly what the executor does."""
+    parent = "" if parent_session_id is None else _PARENT_LINES.format(parent_session_id=parent_session_id)
+    fragment = _SYSTEM_PROMPT_TEMPLATE.format(session_id=session_id, log_name=LOG_NAME, parent_lines=parent)
     return f"{fragment}\n{COMMON_TOOL_ERRORS}\n"
 
 
+def session_prompt_fragment(session: Any, parent_session_id: str | None) -> str:
+    """The live session's fragment, with the parent lines when its row names a parent."""
+    if parent_session_id is None:
+        return session.system_prompt_fragment
+    return workspace_system_prompt_fragment(session.session_id, parent_session_id)
+
+
+_PARENT_LINES = """
+You were started by session `{parent_session_id}`. When you need a decision from it, message it with message_session.
+It sees when you finish, so do not send it a message only to say so."""
+
+
 _SYSTEM_PROMPT_TEMPLATE = """\
-You are running inside a primer Workspace as session `{session_id}`.
+You are running inside a primer Workspace as session `{session_id}`.{parent_lines}
 
 You have access to the following workspace tools (file + shell):
 ls, read, write, edit, glob, grep, exec.

@@ -2007,6 +2007,7 @@ async def compact_session_endpoint(
         summarise_session_history,
     )
     from primer.workspace.instructions import load_workspace_instructions, workspace_instructions_parts
+    from primer.session.children import live_parent_id
     from primer.workspace.session import reconstruct_compacted_history, workspace_system_prompt_fragment
     from primer.worker.io_shim import _WorkspaceIOShim
 
@@ -2090,7 +2091,7 @@ async def compact_session_endpoint(
     system_prompt = [
         *([row.base_prompt] if row.base_prompt else []),
         *agent.system_prompt,
-        workspace_system_prompt_fragment(session_id),
+        workspace_system_prompt_fragment(session_id, await live_parent_id(storage_provider, row)),
         *workspace_instructions_parts(agent, await load_workspace_instructions(workspace)),
     ]
     system_messages = [Message(role="system", parts=[TextPart(text=render_system_prompt_or_raw(

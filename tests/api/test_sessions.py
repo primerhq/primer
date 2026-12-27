@@ -2296,7 +2296,7 @@ async def test_rest_priority_direct_creation(
     sp = app.state.storage_provider
     await sp.get_storage(type(seeded_agent)).update(seeded_agent.model_copy(update={"default_priority": 23}))
     url = f"/v1/workspaces/{seeded_workspace.id}/sessions"
-    body = {"binding": {"kind": "agent", "agent_id": seeded_agent.id}, "parent_session_id": "lineage"}
+    body = {"binding": {"kind": "agent", "agent_id": seeded_agent.id}}
     headers = {"primer.route_tool_session_id": "lineage", "primer.route_tool_dispatch": "true"}
     response = await sessions_client.post(url, json={**body, "priority": 1}, headers=headers)
     assert response.status_code == 201, response.text
@@ -2326,7 +2326,7 @@ async def test_rest_create_honors_trusted_caller_and_turn(sessions_client, app, 
         created_at=datetime.now(timezone.utc), status=SessionStatus.RUNNING, turn_no=3, priority=25,
     ))
     path = f"/v1/workspaces/{seeded_workspace.id}/sessions"
-    body = {"binding": {"kind": "agent", "agent_id": seeded_agent.id}, "parent_session_id": "unrelated-lineage"}
+    body = {"binding": {"kind": "agent", "agent_id": seeded_agent.id}}
     wrapper = _TrustedAsgiApp(app, Person(None, "system"), session_id=caller.id, turn_no=3)
     async with AsyncClient(transport=ASGITransport(app=wrapper), base_url="http://t",
                            cookies=sessions_client.cookies) as client:

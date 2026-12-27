@@ -573,3 +573,38 @@ async def test_a_delete_conflict_does_not_name_a_row_the_caller_cannot_read(worl
     await sp.get_storage(Workspace).create(_workspace(owners=[cast.carol_id], grants={}))
     readable = await cast.carol.delete("/v1/agents/ag-pub")
     assert readable.json()["detail"] == "in_use_by: 1 session(s) reference 'ag-pub' (first: 'ses-mallory-secret')"
+
+
+# ===========================================================================
+# Create: a named parent must sit in a workspace the person has full access to
+# ===========================================================================
+
+
+@pytest.mark.parametrize(("parent", "status"), [(SID, 201), ("ses-read", 422), ("ses-missing", 422)])
+async def test_a_named_parent_needs_full_access_to_its_workspace(app, client, cast, parent, status):
+    from primer.model.agent import Agent, AgentModel
+    from tests.api.test_session_create_attribution import _FakeWorkspaceRegistry
+
+    app.state.workspace_registry = _FakeWorkspaceRegistry()
+    sp = app.state.storage_provider
+    await _seed_world(sp, cast)
+    await sp.get_storage(Workspace).create(
+        _workspace(owners=[cast.carol_id], grants={cast.dave_id: "read"}).model_copy(update={"id": "ws-2"}),
+    )
+    await sp.get_storage(WorkspaceSession).create(WorkspaceSession(
+        id="ses-read", workspace_id="ws-2", binding=AgentSessionBinding(agent_id="operator"), created_at=NOW,
+    ))
+    await sp.get_storage(Agent).create(Agent(
+        id="operator", description="d", model=AgentModel(profile_id="p--m"),
+        access=Access(owners=[cast.carol_id], public=True),
+    ))
+
+    made = await cast.dave.post(f"/v1/workspaces/{WS}/sessions", json={
+        "binding": {"kind": "agent", "agent_id": "operator"}, "parent_session_id": parent, "auto_start": False,
+    })
+
+    assert made.status_code == status, made.text
+    if status == 201:
+        assert made.json()["parent_session_id"] == parent
+    else:
+        assert made.json()["detail"] == "parent_session_id must name a session in a workspace you have full access to"
