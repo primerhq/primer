@@ -13044,6 +13044,11 @@ export interface components {
              * @default false
              */
             can_cancel: boolean;
+            /**
+             * Waits For Session
+             * @description The one session it watches, when it names one.
+             */
+            waits_for_session?: string | null;
         };
         /**
          * TavilyConfig

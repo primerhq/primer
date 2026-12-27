@@ -486,6 +486,15 @@ class SubscriptionView(BaseModel):
     state: str = Field(default="waiting", description="waiting, fired, timed_out or cancelled.")
     end_note: str | None = Field(default=None, description="Why it was cancelled.")
     can_cancel: bool = Field(default=False, description="Whether the one who asks may cancel it.")
+    waits_for_session: str | None = Field(default=None, description="The one session it watches, when it names one.")
+
+
+def _watched_session(wait: SessionWait) -> str | None:
+    """The one session a wait is on: the ``session_id`` match its caller wrote."""
+    for match in wait.resume_metadata.get("matches") or []:
+        if match.get("path") == "session_id" and match.get("op") == "eq":
+            return str(match.get("value"))
+    return None
 
 
 def _wait_view(wait: SessionWait, *, may_cancel: bool) -> SubscriptionView:
@@ -495,6 +504,7 @@ def _wait_view(wait: SessionWait, *, may_cancel: bool) -> SubscriptionView:
         last_fired_at=wait.last_fired_at if wait.repeat else wait.fired_at,
         fired_count=wait.fired_count if wait.repeat else int(wait.state == "fired"),
         state=wait.state, end_note=wait.end_note, can_cancel=may_cancel and wait.state == "waiting",
+        waits_for_session=_watched_session(wait),
     )
 
 

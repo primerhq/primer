@@ -30,7 +30,8 @@ DOCS: dict[str, ToolDoc] = {
             "the answer: `{items: [...]}` - waits oldest first, then the triggers "
             "that feed the session. Each row has its id, tool_name (`trigger` for a "
             "trigger), what it waits for (`on`), description, repeat, fired_count, "
-            "ends_at (null: no time limit), last_fired_at, state and can_cancel."
+            "ends_at (null: no time limit), last_fired_at, state, can_cancel and "
+            "waits_for_session (the session it watches, when it names one)."
         ),
         examples=(
             ToolExample(
