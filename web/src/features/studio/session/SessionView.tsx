@@ -32,6 +32,7 @@ import { retainWorkspaceTap, hubConnState } from "./tap-hub";
 import { SessionHeader, type SessionRow } from "./SessionHeader";
 import { TranscriptList } from "./TranscriptList";
 import { WaitControls } from "./WaitControls";
+import { TodoPanel } from "../todos/TodoPanel";
 import { Composer } from "./Composer";
 import { TraceDrawer } from "./TraceDrawer";
 import type { GateInfo } from "./GateCard";
@@ -277,6 +278,8 @@ export function SessionView({
         />
 
         <WaitControls sid={sid} session={session} canDecide={canWrite} />
+
+        <TodoPanel wid={wid} sid={sid} />
 
         <Composer
           wid={wid}

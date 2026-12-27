@@ -71,6 +71,15 @@ route, so a stale bookmark lands on the console instead of a 404.
 - Wire contract from the server schema: `web/scripts/gen-api-types.mjs`
   generates `web/src/api/schema.d.ts` from the running server's OpenAPI schema
   (`pnpm gen:api`); API types are generated, not hand-maintained.
+- To-do lists (`web/src/features/studio/todos/`): `todo-format.ts` is the only
+  reader of `.todo` files, and it keeps a line that looks like an item and is
+  not one as a stray, so a hand edit never hides a row. `TodoPanel`, above the
+  message box, reads `GET /v1/workspaces/{wid}/todos?session_id=` and draws
+  nothing without a list with rows. No server event announces a list, so it
+  reads again after a `tool_result` frame of any session on the tap (at most
+  once a second, `use-tool-result-refresh.ts`), after a save in the console and
+  every `UNANNOUNCED_POLL_MS`. A `.todo` file tab opens on the same list
+  (List | Code) and follows the same signals while nothing is unsaved.
 
 ## 4. Code layout
 
@@ -140,8 +149,8 @@ the route after a page reload; a genuinely missing asset is a real 404.
 ## 7. Persistence
 
 Client-side only, and deliberately thin: the theme preference persists per
-user in `localStorage` (restored on boot), and the mobile viewport escape
-hatch likewise. No server state is cached to disk; the query cache dies with
+user in `localStorage` (restored on boot), the studio layout (with the folded
+to-do cards) and the mobile viewport escape hatch likewise. No server state is cached to disk; the query cache dies with
 the document.
 
 ## 8. Public surfaces

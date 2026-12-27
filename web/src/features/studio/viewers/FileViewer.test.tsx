@@ -1,15 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { EditorView } from "@codemirror/view";
-import { ApiError, apiGet, apiPut } from "@/api/client";
+import { ApiError, apiGet, apiPost, apiPut } from "@/api/client";
+import { FakeEventSource } from "@/test/stream";
 import { isUnsaved, useDrafts } from "../drafts";
 import { FileViewer } from "./FileViewer";
 
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/client")>();
-  return { ...actual, apiGet: vi.fn(), apiPut: vi.fn() };
+  return { ...actual, apiGet: vi.fn(), apiPost: vi.fn(), apiPut: vi.fn() };
 });
 
 // Write access from the first render: the editor is built once.
@@ -27,6 +28,11 @@ beforeEach(() => {
   useDrafts.setState({ owner: null, files: {}, messages: {} });
   disk = "disk";
   mockedPut.mockReset();
+  vi.mocked(apiPost).mockResolvedValue({
+    items: [{ id: "sess-1", name: "Invoices" }],
+  });
+  vi.stubGlobal("EventSource", FakeEventSource);
+  FakeEventSource.opened = [];
   mockedGet.mockImplementation(async () => ({
     path: "a.txt",
     encoding: "text",
@@ -36,12 +42,17 @@ beforeEach(() => {
   }));
 });
 
-function renderViewers(client: QueryClient, panes = 1) {
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function renderViewers(client: QueryClient, panes = 1, path = "a.txt") {
   return render(
     <QueryClientProvider client={client}>
       {Array.from({ length: panes }, (_, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: the panes are fixed
-        <FileViewer key={i} wid="ws-1" path="a.txt" />
+        <FileViewer key={i} wid="ws-1" path={path} />
       ))}
     </QueryClientProvider>,
   );
@@ -161,5 +172,68 @@ describe("FileViewer unsaved edits", () => {
     await waitFor(() =>
       expect(screen.queryByText("Changed on disk")).toBeNull(),
     );
+  });
+
+  it("have the to-do lists read again when saved", async () => {
+    mockedPut.mockResolvedValue(null);
+    const client = new QueryClient();
+    client.setQueryData(["todos", "ws-1", "sess-1"], {});
+    renderViewers(client);
+    type(await editor(), " mine");
+    await userEvent.click(screen.getByTestId("file-save"));
+
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["todos", "ws-1", "sess-1"])?.isInvalidated,
+      ).toBe(true),
+    );
+  });
+});
+
+describe("FileViewer on a .todo file", () => {
+  const PATH = "todos/sess-1.todo";
+
+  it("opens as a list with the unsaved text, and Code shows the editor", async () => {
+    disk = "# Steps\n\n- [ ] T-1 Read the parser\n";
+    renderViewers(new QueryClient(), 1, PATH);
+    const view = await editor();
+    expect(screen.getByTestId("todo-view")).toBeInTheDocument();
+    expect(screen.getByTestId("cm-host")).not.toBeVisible();
+    // A session's list is headed by the session's name.
+    expect(
+      await screen.findByRole("heading", { name: "Invoices" }),
+    ).toBeInTheDocument();
+
+    type(view, "- [ ] T-2 Write the test\n");
+    expect(screen.getAllByTestId("todo-row")).toHaveLength(2);
+
+    await userEvent.click(screen.getByRole("button", { name: "Code" }));
+    expect(screen.getByTestId("cm-host")).toBeVisible();
+    expect(screen.queryByTestId("todo-view")).toBeNull();
+  });
+
+  it("follows a tool result while nothing is unsaved", async () => {
+    disk = "- [ ] T-1 Read the parser\n";
+    renderViewers(new QueryClient(), 1, PATH);
+    const view = await editor();
+    vi.useFakeTimers();
+    let seq = 0;
+    const toolResult = async () => {
+      seq += 1;
+      FakeEventSource.opened[0]?.onmessage?.({
+        data: JSON.stringify({ class: "tool_result", session_id: "s", seq }),
+      } as MessageEvent);
+      // A second for the read, and a little for the answer to be told.
+      await act(() => vi.advanceTimersByTimeAsync(1100));
+    };
+
+    disk = "- [x] T-1 Read the parser\n";
+    await toolResult();
+    expect(doc(view)).toBe(disk);
+
+    type(view, "- [ ] T-2 mine\n");
+    const reads = mockedGet.mock.calls.length;
+    await toolResult();
+    expect(mockedGet.mock.calls.length).toBe(reads);
   });
 });

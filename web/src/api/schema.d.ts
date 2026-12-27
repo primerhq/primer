@@ -4378,6 +4378,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/todos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the to-do lists of a workspace */
+        get: operations["get_workspace_todos_v1_workspaces__workspace_id__todos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/files/download": {
         parameters: {
             query?: never;
@@ -13128,6 +13145,23 @@ export interface components {
          */
         TextToSpeechProviderType: "openai";
         /**
+         * TodoFileContent
+         * @description One to-do list file.
+         */
+        TodoFileContent: {
+            /** Path */
+            path: string;
+            /**
+             * Content
+             * @description The file's text. Null when the file is over 262144 bytes.
+             */
+            content: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Etag */
+            etag: string;
+        };
+        /**
          * ToolApprovalPendingResponse
          * @description Response payload for GET .../tool_approval/pending.
          *
@@ -14599,6 +14633,16 @@ export interface components {
         WorkspaceTerminalAccessBody: {
             /** Enabled */
             enabled: boolean;
+        };
+        /**
+         * WorkspaceTodosResponse
+         * @description Body returned by ``GET /v1/workspaces/{id}/todos``.
+         */
+        WorkspaceTodosResponse: {
+            /** @description ``workspace.todo``. Null when there is no such file. */
+            workspace: components["schemas"]["TodoFileContent"] | null;
+            /** @description The session's own list. Null without ``session_id`` or when there is no such file. */
+            session: components["schemas"]["TodoFileContent"] | null;
         };
         /**
          * WorkspaceUpdateBody
@@ -31778,6 +31822,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FileReadResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Model Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    get_workspace_todos_v1_workspaces__workspace_id__todos_get: {
+        parameters: {
+            query?: {
+                /** @description Also read this session's own list. */
+                session_id?: string | null;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceTodosResponse"];
                 };
             };
             /** @description Bad Request */

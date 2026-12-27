@@ -95,6 +95,21 @@ beforeEach(() => {
 // reaches the loaded session header.
 describe("SessionView smoke", () => {
   it("renders the session header once the session row loads", async () => {
+    const answer = mockedGet.getMockImplementation();
+    mockedGet.mockImplementation(async (path: string) =>
+      path === "/workspaces/ws-1/todos?session_id=sess-1"
+        ? {
+            workspace: {
+              path: "workspace.todo",
+              content: "- [ ] T-1 Do it\n",
+              size_bytes: 16,
+              etag: "e1",
+            },
+            session: null,
+          }
+        : answer?.(path),
+    );
+    mockedPost.mockResolvedValue({ items: [] });
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -115,6 +130,7 @@ describe("SessionView smoke", () => {
     expect(screen.getByTestId("session-title")).toHaveTextContent(
       "Smoke session",
     );
+    expect(await screen.findByTestId("todo-panel")).toBeInTheDocument();
   });
 
   it("syncs the session's real name into the open tab's title", async () => {
