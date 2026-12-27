@@ -24,13 +24,13 @@ from typing import Any
 
 
 HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "put"})
-EXPECTED_OPERATION_COUNT = 400
-EXPECTED_PATH_COUNT = 272
+EXPECTED_OPERATION_COUNT = 401
+EXPECTED_PATH_COUNT = 273
 EXPECTED_TOOL_COUNT = 478
 #: The reviewed state split of the 394 operations, and the curated operations whose two tools are aggregated under one
 #: review (the "pairs" of the curated annotation). Pinned here, the single place the tests read them from;
 #: validate_manifest checks the manifest against them.
-EXPECTED_STATE_COUNTS = {"generated": 239, "curated": 139, "skip": 22}
+EXPECTED_STATE_COUNTS = {"generated": 239, "curated": 139, "skip": 23}
 EXPECTED_CURATION_PAIR_COUNT = 9
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
@@ -58,6 +58,7 @@ CONSOLE_ONLY_PATHS = frozenset(
         ("GET", "/v1/workspaces/{workspace_id}/files/download"),
         ("POST", "/v1/workspaces/{workspace_id}/files/dir"),
         ("POST", "/v1/workspaces/{workspace_id}/files/move"),
+        ("GET", "/v1/workspaces/{workspace_id}/todos"),
         ("GET", "/v1/workspaces/{workspace_id}/log"),
         ("GET", "/v1/workspaces/{workspace_id}/commit/{sha}"),
         ("GET", "/v1/self_repair/patches"),

@@ -155,6 +155,7 @@ from primer.workspace.template_privilege import (
     refusal_message,
 )
 from primer.workspace.template_secrets import restore_template_secrets
+from primer.workspace.todos import MAX_TODO_BYTES, WORKSPACE_TODO_PATH, session_todo_path
 from primer.bus.watch_notify import wake_watchers_best_effort
 from primer.session.end_jobs import end_unanswered_jobs
 from primer.session.mutation_lock import KeyedLock, session_lifecycle_lock
@@ -264,6 +265,24 @@ class FileReadResponse(BaseModel):
     mtime: float | None = None
     mtime_iso: str | None = None
     etag: str | None = None
+
+
+class TodoFileContent(BaseModel):
+    """One to-do list file."""
+
+    path: str
+    content: str | None = Field(description="The file's text. Null when the file is over 262144 bytes.")
+    size_bytes: int
+    etag: str
+
+
+class WorkspaceTodosResponse(BaseModel):
+    """Body returned by ``GET /v1/workspaces/{id}/todos``."""
+
+    workspace: TodoFileContent | None = Field(description="``workspace.todo``. Null when there is no such file.")
+    session: TodoFileContent | None = Field(
+        description="The session's own list. Null without ``session_id`` or when there is no such file.",
+    )
 
 
 class DiagnosticExecBody(BaseModel):
@@ -3359,6 +3378,50 @@ async def read_file(
         mtime=mtime,
         mtime_iso=mtime_iso,
         etag=etag,
+    )
+
+
+async def _todo_file(ws: Any, path: str, user: Any) -> TodoFileContent | None:
+    """One to-do list, or ``None`` when there is no regular file the caller may read there."""
+    try:
+        # A read follows links, so one pointing into the runtime's trees is hidden from a non-admin.
+        if not _is_admin(user) and await reserved_tree_for_resolved(ws, path) is not None:
+            return None
+        entry = await ws.file_info(path)
+        if entry.kind != "file":
+            return None
+        etag = _file_etag(entry)  # before the read, as in the file read route
+        if entry.size_bytes > MAX_TODO_BYTES:
+            return TodoFileContent(path=path, content=None, size_bytes=entry.size_bytes, etag=etag)
+        raw = await ws.read_file(path)
+    except (NotFoundError, BadRequestError):
+        return None
+    return TodoFileContent(path=path, content=raw.decode("utf-8", "replace"), size_bytes=len(raw), etag=etag)
+
+
+@files_router.get(
+    "/workspaces/{workspace_id}/todos",
+    response_model=WorkspaceTodosResponse,
+    summary="Read the to-do lists of a workspace",
+    responses=common_responses(400, 404, 500),
+)
+@route_tool(mapping_state="skip", skip_code="console_only")
+async def get_workspace_todos(
+    request: Request,
+    workspace_id: str = Path(...),
+    session_id: str | None = Query(default=None, description="Also read this session's own list."),
+    registry: WorkspaceRegistry = Depends(get_workspace_registry),
+    user=Depends(require_user),
+) -> WorkspaceTodosResponse:
+    await _require_workspace(request, workspace_id, AccessLevel.READ)
+    try:
+        session_path = None if session_id is None else session_todo_path(session_id)
+    except ValueError as exc:
+        raise BadRequestError(str(exc)) from exc
+    ws = await registry.get_workspace(workspace_id)
+    return WorkspaceTodosResponse(
+        workspace=await _todo_file(ws, WORKSPACE_TODO_PATH, user),
+        session=None if session_path is None else await _todo_file(ws, session_path, user),
     )
 
 

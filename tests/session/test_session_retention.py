@@ -58,6 +58,30 @@ async def test_the_helper_removes_the_session_and_what_hangs_off_it(sp):
     assert await sp.get_storage(SessionCanvas).get("s-1") is None
 
 
+@pytest.mark.parametrize("slot_fails", [False, True])
+async def test_the_helper_takes_the_sessions_own_to_do_list_and_no_other_file(sp, slot_fails):
+    from primer.session.purge import delete_session_rows
+
+    files = {"todos/s-1.todo", "todos/s-2.todo", "workspace.todo"}
+
+    class _Workspace:
+        async def remove_session(self, session_id):
+            if slot_fails:
+                raise RuntimeError("the slot is stuck")
+
+        async def delete_file(self, path):
+            files.remove(path)
+
+    class _Registry:
+        async def get_workspace(self, workspace_id):
+            return _Workspace()
+
+    await _session(sp, "s-1")
+    await delete_session_rows(sp, "s-1", workspace_registry=_Registry(), workspace_id="ws-1")
+    assert files == {"todos/s-2.todo", "workspace.todo"}
+    assert await _ids(sp) == set()
+
+
 async def test_the_sweep_deletes_only_ended_sessions_past_the_window(sp):
     from primer.session.purge import sweep_ended_sessions
 
