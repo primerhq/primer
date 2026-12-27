@@ -130,11 +130,11 @@ def test_an_allowed_bulky_argument_is_still_counted_not_shipped() -> None:
 
 
 def test_the_scrubber_still_runs_on_an_allowed_value() -> None:
-    """Defense in depth: ``<redacted>`` is the word for a secret FOUND in a value the allowlist let through; ``<hidden>`` is the word for one never read."""
+    """Defense in depth: ``[REDACTED]`` is the word for a secret FOUND in a value the allowlist let through; ``<hidden>`` is the word for one never read."""
     got = _preview({"url": "https://deploy:hunter2@host/x", "description": "key ghp_abcdefghijklmnopqrstuvwxyz0123456789"}, _stamp("url", "description"))
 
     assert "hunter2" not in got["arguments"] and "ghp_abcdefghijkl" not in got["arguments"]
-    assert "<redacted>" in got["arguments"] and "<hidden>" not in got["arguments"]
+    assert "[REDACTED]" in got["arguments"] and "<hidden>" not in got["arguments"]
     assert got["truncated"] is True and got["hidden_keys"] == []
 
 
@@ -559,7 +559,7 @@ def test_a_declared_allowance_is_not_held_to_the_default_rule() -> None:
 def test_a_withheld_value_under_a_secret_looking_key_is_drawn_as_redacted() -> None:
     got = _preview({"path": "/a", "password_hint": "x", "api_token": "y"}, _stamp("path"))
 
-    assert "password_hint=<redacted>" in got["arguments"] and "api_token=<redacted>" in got["arguments"], got["arguments"]
+    assert "password_hint=[REDACTED]" in got["arguments"] and "api_token=[REDACTED]" in got["arguments"], got["arguments"]
     assert "<hidden>" not in got["arguments"]
     assert set(got["hidden_keys"]) == {"password_hint", "api_token"}, "withheld all the same: the card says what it did not read"
     assert got["truncated"] is True
@@ -568,7 +568,7 @@ def test_a_withheld_value_under_a_secret_looking_key_is_drawn_as_redacted() -> N
 def test_a_withheld_value_under_an_ordinary_key_is_still_drawn_as_hidden() -> None:
     got = _preview({"path": "/a", "note": "x"}, _stamp("path"))
 
-    assert "note=<hidden>" in got["arguments"] and "<redacted>" not in got["arguments"], got["arguments"]
+    assert "note=<hidden>" in got["arguments"] and "[REDACTED]" not in got["arguments"], got["arguments"]
 
 
 # ---- the same rules at the edges the first tests leave open (added with the fix; each pins a branch a mutant could drop) ------------------------------------------------

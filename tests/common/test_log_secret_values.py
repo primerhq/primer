@@ -50,7 +50,7 @@ async def test_a_traceback_inside_the_context_is_masked(
 ) -> None:
     # The filter pre-formats exc_text from exc_info (before any handler's
     # format would) and masks it there, so the traceback text the handler
-    # serves carries the placeholder-free mask.
+    # serves carries the mask.
     with caplog.at_level(logging.INFO):
         with secret_redaction([VALUE]):
             try:
@@ -60,4 +60,4 @@ async def test_a_traceback_inside_the_context_is_masked(
     record = caplog.records[-1]
     assert record.exc_text
     assert VALUE not in record.exc_text
-    assert "***" in record.exc_text
+    assert "[REDACTED]" in record.exc_text

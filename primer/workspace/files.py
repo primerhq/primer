@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 import aiohttp
 from yarl import URL
 
+from primer.common.log import REDACTED
 from primer.common.ssrf import BlockedDestinationError, PublicOnlyResolver, refuse_private_literal
 from primer.common.url_userinfo import mask_userinfo
 from primer.model.except_ import ValidationError as SemanticValidationError
@@ -50,7 +51,7 @@ def _http_session() -> aiohttp.ClientSession:
 
 def _shown(url: str) -> str:
     """``url`` with its password masked, for an error text (read by others) and the log."""
-    return mask_userinfo(url)
+    return mask_userinfo(url, REDACTED)
 
 
 class UrlSourceRefusedError(SemanticValidationError, RuntimeError):

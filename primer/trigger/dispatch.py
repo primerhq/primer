@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from jinja2.exceptions import SecurityError
 
 from primer.common.bounded_template import off_loop
+from primer.common.log import REDACTED
 from primer.model.channel_event import ChannelEvent
 from primer.model.event_matcher import EventTextBudget, current_event_text_budget, match_outcome
 from primer.model.principal import PrincipalRef
@@ -86,7 +87,7 @@ def _safe_error_message(message: object) -> str | None:
     """
     if not message:
         return None
-    text = _BEARER_RE.sub("Bearer <redacted>", _URL_RE.sub("<url>", str(message)))
+    text = _BEARER_RE.sub(f"Bearer {REDACTED}", _URL_RE.sub("<url>", str(message)))
     if len(text) > _MAX_ERROR_MESSAGE:
         text = text[:_MAX_ERROR_MESSAGE] + "..."
     return text

@@ -15,11 +15,9 @@ from typing import Any
 
 from pydantic import BaseModel, SecretStr
 
+from primer.common.log import REDACTED as MASK
 from primer.common.log import redact_url_secrets
-from primer.common.url_userinfo import MASK as URL_MASK
 from primer.common.url_userinfo import mask_userinfo
-
-MASK = "•••redacted•••"
 
 _SENSITIVE_KEY_RE = re.compile(
     r"(?i)(?:^|[_-])("
@@ -91,7 +89,7 @@ def _mask_inflight(text: str) -> str:
     """Mask in-flight secret values. Runs before the URL handling so no value inside a URL reaches the URL redactor in the clear."""
     from primer.secret.placeholders import mask_values
 
-    return mask_values(text, mask=MASK)
+    return mask_values(text)
 
 
 def redact_payload(payload: Any) -> Any:
@@ -123,7 +121,7 @@ def _redact_leaf(text: str) -> str:
         return spaced
     lead = _LEADING_URL.match(text)
     if lead is not None and "@" in lead.group(0):
-        return mask_userinfo(lead.group(0)) + redact_url_secrets(text[lead.end() :])
+        return mask_userinfo(lead.group(0), MASK) + redact_url_secrets(text[lead.end() :])
     return redact_url_secrets(text)          # a credentialed URL inside free text (an error text, a copied log line)
 
 
@@ -146,7 +144,7 @@ def _mask_spaced_userinfo(text: str) -> str | None:
     if not at or not colon or not password or any(ch.isspace() for ch in user):
         return None
     start = whole.start(1)
-    return f"{text[:start]}{user}:{URL_MASK}@" + redact_url_secrets(text[start + len(userinfo) + 1 :])
+    return f"{text[:start]}{user}:{MASK}@" + redact_url_secrets(text[start + len(userinfo) + 1 :])
 
 
 def redact_event(event: Any) -> Any:

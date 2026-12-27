@@ -144,7 +144,7 @@ def _manager(
 
 
 @pytest.mark.asyncio
-async def test_the_command_resolves_for_the_run_and_the_echo_prints_the_placeholder() -> (
+async def test_the_command_resolves_for_the_run_and_the_echo_prints_the_mask() -> (
     None
 ):
     provider = _EchoProvider()
@@ -160,9 +160,9 @@ async def test_the_command_resolves_for_the_run_and_the_echo_prints_the_placehol
     # The tool received the RESOLVED command (the run's person may use it)...
     assert provider.received[0]["command"] == f"echo {VALUE}"
     assert secret.calls == [("API_KEY", Person("u-1", "user"))]
-    # ...but the output the model reads has the placeholder back in place of the value.
+    # ...but the output the model reads has the mask in place of the value.
     assert not result.error
-    assert result.output == "echo ${secret:API_KEY}"
+    assert result.output == "echo [REDACTED]"
     assert VALUE not in result.model_dump_json()
     # The transcript keeps what the model wrote: the call's own arguments are untouched.
     assert call.arguments["command"] == "echo ${secret:API_KEY}"
@@ -176,9 +176,8 @@ async def test_the_command_resolves_for_the_run_and_the_echo_prints_the_placehol
 async def test_a_workspace_tool_that_echoes_the_command_into_metadata_carries_no_value(
 ) -> None:
     """The workspace exec echoes the resolved command into the
-    result's metadata, which only the output was written back out of - the
-    value reached the model, the transcript and the events unredacted. The
-    write-back must reach every string at any depth of the extras."""
+    result's metadata: the mask must reach every string at any depth of the
+    extras, not only the output."""
     provider = _EchoProvider()
     secret = _FakeSecretProvider({"API_KEY": VALUE})
     recorder = _Recorder()
@@ -212,13 +211,13 @@ async def test_a_workspace_tool_that_echoes_the_command_into_metadata_carries_no
     # The tool received the RESOLVED command...
     assert received == [f"echo {VALUE}"]
     # ...but the whole result the model, the transcript and the events see
-    # carries the placeholder and nowhere the value.
+    # carries the mask and nowhere the value.
     dumped = result.model_dump_json()
     assert VALUE not in dumped
-    assert "echo ${secret:API_KEY}" in dumped
-    assert result.metadata["command"] == "echo ${secret:API_KEY}"
-    assert result.metadata["argv"] == ["echo ${secret:API_KEY}"]
-    assert result.metadata["nested"]["deep"]["cmd"] == "echo ${secret:API_KEY}"
+    assert "echo [REDACTED]" in dumped
+    assert result.metadata["command"] == "echo [REDACTED]"
+    assert result.metadata["argv"] == ["echo [REDACTED]"]
+    assert result.metadata["nested"]["deep"]["cmd"] == "echo [REDACTED]"
     assert result.metadata["exit_code"] == 0  # non-string leaves are kept
     for _type, payload in recorder.events:
         assert VALUE not in str(payload)
@@ -239,7 +238,7 @@ async def test_headers_resolve_before_dispatch_and_the_echo_is_redacted() -> Non
 
     assert provider.received[0]["headers"]["Authorization"] == f"Bearer {VALUE}"
     assert not result.error
-    assert result.output == "Bearer ${secret:API_KEY}"
+    assert result.output == "Bearer [REDACTED]"
     assert VALUE not in result.model_dump_json()
 
 
@@ -263,9 +262,9 @@ async def test_an_error_echoing_the_resolved_command_is_redacted(
         with caplog.at_level(logging.INFO):
             result = await manager.execute(call)
 
-        # The in-band error the model reads has the placeholder back...
+        # The in-band error the model reads has the mask...
         assert result.error
-        assert result.output == "boom: echo ${secret:API_KEY}"
+        assert result.output == "boom: echo [REDACTED]"
         assert VALUE not in result.model_dump_json()
         # ...and no log record the call produced carries the value.
         assert VALUE not in caplog.text
@@ -305,9 +304,9 @@ async def test_an_escaping_exception_loses_the_value_before_the_server_logs_it(
     # ...no event the run emitted carries the value...
     for _type, payload in recorder.events:
         assert VALUE not in str(payload)
-    # ...and the server-side log of the exception has the placeholder back.
+    # ...and the server-side log of the exception has the mask.
     assert VALUE not in caplog.text
-    assert "bad token: echo ${secret:API_KEY}" in caplog.text
+    assert "bad token: echo [REDACTED]" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -517,9 +516,9 @@ async def test_a_call_tool_inner_call_resolves_and_no_surface_carries_the_value(
     # The inner tool got the RESOLVED command, for the run's person...
     assert inner.received[0]["command"] == f"echo {VALUE}"
     assert ("API_KEY", Person("u-1", "user")) in secret.calls
-    # ...and the value is back in the inner result the outer one carries...
+    # ...and the inner result the outer one carries has the mask...
     assert not result.error
-    assert result.output == "echo ${secret:API_KEY}"
+    assert result.output == "echo [REDACTED]"
     assert VALUE not in result.model_dump_json()
     # ...nor in the transcript (the call the model wrote keeps the placeholder)...
     assert call.arguments["arguments"]["command"] == "echo ${secret:API_KEY}"
@@ -588,12 +587,12 @@ async def test_a_call_tool_inner_error_loses_the_value_from_the_envelope(
 
     # The inner tool got the RESOLVED command and raised it...
     assert inner.received[0]["command"] == f"echo {VALUE}"
-    # ...but the outer envelope the model reads has the placeholder back...
+    # ...but the outer envelope the model reads has the mask...
     assert result.error
     refusal = json.loads(result.output)
     assert refusal["type"] == "tool-call-error"
     assert VALUE not in result.model_dump_json()
-    assert "${secret:API_KEY}" in refusal["message"]
+    assert "echo [REDACTED]" in refusal["message"]
     # ...nor the transcript (the call the model wrote keeps the placeholder)...
     assert call.arguments["arguments"]["command"] == "echo ${secret:API_KEY}"
     assert VALUE not in str(call.arguments)
@@ -653,10 +652,9 @@ async def test_a_workspace_env_value_resolved_at_attach_is_redacted_from_a_later
         # The tool received no resolved argument (the command held no
         # placeholder)...
         assert provider.received[0]["command"] == "printenv"
-        # ...but the value the environment carries comes back as the
-        # placeholder, not the value.
+        # ...but the value the environment carries comes back as the mask.
         assert not result.error
-        assert result.output == "ENV_TOKEN=${secret:ENV_TOKEN}"
+        assert result.output == "ENV_TOKEN=[REDACTED]"
         assert ENV_VALUE not in result.model_dump_json()
         # No log record the call produced carries the value.
         assert ENV_VALUE not in caplog.text
@@ -694,7 +692,7 @@ async def test_an_mcp_stdio_env_value_resolved_at_build_is_redacted_from_the_ech
     result = await manager.execute(call)
 
     assert not result.error
-    assert result.output == "ENV_TOKEN=${secret:ENV_TOKEN}"
+    assert result.output == "ENV_TOKEN=[REDACTED]"
     assert ENV_VALUE not in result.model_dump_json()
 
 
@@ -725,7 +723,7 @@ async def test_a_provider_credential_error_quoting_the_value_is_masked_everywher
             result = await manager.execute(call)
 
         assert result.error
-        assert result.output == "provider refused: ${secret:LLM_KEY}"
+        assert result.output == "provider refused: [REDACTED]"
         assert ENV_VALUE not in result.model_dump_json()
         assert ENV_VALUE not in caplog.text
     finally:

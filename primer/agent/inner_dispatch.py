@@ -96,7 +96,7 @@ async def dispatch_inner_tool(
     the inner result. With a ``storage_provider`` the run's person must also be allowed the tool
     (:func:`inner_access_refusal`), so an approved re-run after a revoke is refused too. With a ``secret_provider`` the
     listed argument fields resolve for the run's person: a name the run may not use is the same ``forbidden`` as the
-    role refusal, naming the secret, and the value is written back out of the inner result before it answers. The inner
+    role refusal, naming the secret, and the value is masked in the inner result before it answers. The inner
     provider gets ``ctx`` itself and ``ctx.principal`` as its principal, and runs as the run's person (an approved
     re-run included).
     """
@@ -123,7 +123,7 @@ async def dispatch_inner_tool(
             )
     with acting_as(person_for_tool(ctx)) if ctx is not None else nullcontext():
         # While the inner call is in flight the value is masked in log records (the log filter reads the in-flight set),
-        # and written back out of the result before it answers.
+        # and in the result before it answers.
         with secret_redaction([value for _name, value in used]) if used else nullcontext():
             try:
                 result = await provider.call(
@@ -138,12 +138,11 @@ async def dispatch_inner_tool(
                 # pairs plus the process-wide registry, so a value resolved at
                 # config time is scrubbed too), so the exception keeps its type
                 # and its propagation and every envelope, log record or event the
-                # caller builds from it carries the placeholder.
+                # caller builds from it carries the mask.
                 redact_exception_message(exc, used)
                 raise
             # A tool that echoes an argument into the result's extras leaks the
-            # same way as output (fix round 3): the placeholder is written back
-            # into the whole result, not only the output.
+            # same way as output: the whole result is masked, not only the output.
             if (result.output or result.extended) and (used or all_pairs()):
                 result = redact_result(result, used)
             return result

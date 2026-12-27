@@ -75,7 +75,10 @@ scrubbed before it is reported.
   (`primer/secret/registry.py`), and every redaction point (the seams'
   output and error, `redact_payload` for events, the logging filter) masks
   against the whole registry, so a value resolved at config time stays
-  redacted where it surfaces later.
+  redacted where it surfaces later. The mask is one word in every text the
+  server writes, `[REDACTED]` (`REDACTED` in `primer/common/log.py`), and it
+  does not name the secret. The masks a served row shows (`***`,
+  `**********`) are not it: a save sends them back to mean "unchanged".
 
 ## 4. Code layout
 
@@ -298,12 +301,12 @@ key of its own.
   `EntityCheckError` (kind `conflict`, field `name`).
 - `resolve(text, *, identity, provider)` returns `(text, used)` where
   `used` is the `(name, value)` pairs, first-appearance order; the pairs
-  feed `redact` and `redact_exception_message`, which replace every value
-  with the placeholder it came from (the value is never replaced by the
-  mask: the mask would leak that the name resolved).
+  feed `redact_result` and `redact_exception_message`, which replace every
+  value with the mask. The call's own arguments keep the placeholder the
+  model wrote.
 - Every resolution registers its pairs in the process-wide registry
   (`primer/secret/registry.py`, `register_pairs`): the per-call
-  `resolve_arguments` and the config-time `resolve_row`. `redact`,
+  `resolve_arguments` and the config-time `resolve_row`. `redact_result`,
   `redact_exception_message` and `mask_values` (the log filter and
   `redact_payload` mask through it) act on the union of the call's pairs
   and the whole registry; the in-flight `secret_redaction` window is a

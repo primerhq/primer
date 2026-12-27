@@ -134,7 +134,7 @@ async def test_last_fire_error_is_scrubbed_on_the_trigger_row(fake_storage_provi
         fake_storage_provider, monkeypatch, "connect failed: https://user:hunter2@internal.example/hook?token=abc Bearer sk-live-123",
     )
     message = json.loads(row.last_fire_error)["message"]
-    assert message == "connect failed: <url> Bearer <redacted>"
+    assert message == "connect failed: <url> Bearer [REDACTED]"
 
 
 # ---------------------------------------------------------------------------

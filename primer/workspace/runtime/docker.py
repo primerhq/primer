@@ -14,6 +14,7 @@ import posixpath
 import secrets
 from typing import Any, Literal
 
+from primer.common.log import REDACTED
 from primer.int.sandbox import Sandbox
 from primer.model.except_ import ConfigError
 from primer.model.workspace import (
@@ -103,7 +104,7 @@ def _sanitize_readiness_text(
     text = "\n".join(parts)[-retained_chars:]
     for secret in secrets_to_redact:
         if secret:
-            text = text.replace(secret, "<redacted>")
+            text = text.replace(secret, REDACTED)
     text = "".join(
         char if char in "\n\r\t" or char.isprintable() else "?"
         for char in text

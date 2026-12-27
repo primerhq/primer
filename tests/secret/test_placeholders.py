@@ -11,7 +11,6 @@ from primer.secret.placeholders import (
     SecretNotAvailableError,
     find_placeholders,
     mask_values,
-    redact,
     redact_exception_message,
     resolve,
     resolve_arguments,
@@ -133,37 +132,24 @@ async def test_resolve_refuses_a_name_the_identity_may_not_use() -> None:
         await resolve("${secret:API_KEY}", identity=STRANGER, provider=provider)
 
 
-# ---- redact ------------------------------------------------------------------
+# ---- the mask ----------------------------------------------------------------
 
 
-def test_redact_writes_the_placeholder_back_in_place_of_the_value() -> None:
-    out = redact(f"got {PLAINTEXT} and again {PLAINTEXT}", [("API_KEY", PLAINTEXT)])
-    assert out == "got ${secret:API_KEY} and again ${secret:API_KEY}"
-    assert PLAINTEXT not in out
+def test_every_value_is_masked_wherever_it_shows() -> None:
+    register_pairs([("API_KEY", PLAINTEXT), ("TOKEN", "tok-9")])
+    assert mask_values(f"a {PLAINTEXT} b tok-9 c {PLAINTEXT}") == "a [REDACTED] b [REDACTED] c [REDACTED]"
 
 
-def test_redact_holds_multiple_values() -> None:
-    out = redact(
-        f"a {PLAINTEXT} b tok-9 c",
-        [("API_KEY", PLAINTEXT), ("TOKEN", "tok-9")],
-    )
-    assert out == "a ${secret:API_KEY} b ${secret:TOKEN} c"
+def test_a_value_that_begins_a_longer_one_leaves_none_of_it() -> None:
+    register_pairs([("SHORT", "tok"), ("LONG", "tok-9-long")])
+    assert mask_values("x tok-9-long y tok") == "x [REDACTED] y [REDACTED]"
 
 
-def test_redact_leaves_text_without_values_untouched() -> None:
-    assert redact("nothing here", [("API_KEY", PLAINTEXT)]) == "nothing here"
-
-
-def test_redact_masks_a_rotated_names_old_value_too() -> None:
-    # A rotation registers the new value without dropping the old one: a
-    # long-lived process attached before the rotation may still hold the old
-    # value in its environment, and it must be written back, not passed through.
+def test_a_rotated_names_old_value_is_masked_too() -> None:
+    # A process attached before the rotation may still hold the old value in its environment.
     register_pairs([("API_KEY", "old-rotated")])
     register_pairs([("API_KEY", PLAINTEXT)])
-    out = redact(f"env shows old-rotated and {PLAINTEXT}", [])
-    assert out == "env shows ${secret:API_KEY} and ${secret:API_KEY}"
-    assert "old-rotated" not in out
-    assert PLAINTEXT not in out
+    assert mask_values(f"env shows old-rotated and {PLAINTEXT}") == "env shows [REDACTED] and [REDACTED]"
 
 
 # ---- the redaction context ----------------------------------------------------
@@ -185,7 +171,7 @@ async def test_the_context_exposes_the_values_and_restores() -> None:
 
 def test_mask_values_masks_only_current_values() -> None:
     with secret_redaction([PLAINTEXT]):
-        assert mask_values(f"x {PLAINTEXT} y") == "x *** y"
+        assert mask_values(f"x {PLAINTEXT} y") == "x [REDACTED] y"
     assert mask_values(f"x {PLAINTEXT} y") == f"x {PLAINTEXT} y"
 
 
@@ -195,7 +181,7 @@ def test_mask_values_skips_an_empty_value_in_the_window() -> None:
     with secret_redaction([""]):
         assert mask_values("hello world") == "hello world"
     with secret_redaction(["", "v1"]):
-        assert mask_values("hello v1 world") == "hello *** world"
+        assert mask_values("hello v1 world") == "hello [REDACTED] world"
 
 
 # ---- resolve_arguments (the tool manager's listed fields) --------
@@ -298,23 +284,23 @@ def test_a_primer_error_message_loses_the_value_but_keeps_its_type() -> None:
     exc = PrimerError(f"bad token {PLAINTEXT}")
     redact_exception_message(exc, [("API_KEY", PLAINTEXT)])
     assert isinstance(exc, PrimerError)
-    assert exc.message == "bad token ${secret:API_KEY}"
-    assert str(exc) == "bad token ${secret:API_KEY}"
+    assert exc.message == "bad token [REDACTED]"
+    assert str(exc) == "bad token [REDACTED]"
     assert PLAINTEXT not in repr(exc)
 
 
 def test_a_prefixed_primer_error_keeps_its_prefix_once() -> None:
     exc = ConfigError(f"bad token {PLAINTEXT}", code="oops", status_code=500)
     redact_exception_message(exc, [("API_KEY", PLAINTEXT)])
-    assert str(exc) == "[500 oops] bad token ${secret:API_KEY}"
+    assert str(exc) == "[500 oops] bad token [REDACTED]"
     assert PLAINTEXT not in str(exc)
 
 
 def test_an_ordinary_exception_loses_the_value_from_its_args() -> None:
     exc = ValueError(f"bad token {PLAINTEXT}")
     redact_exception_message(exc, [("API_KEY", PLAINTEXT)])
-    assert str(exc) == "bad token ${secret:API_KEY}"
-    assert exc.args == ("bad token ${secret:API_KEY}",)
+    assert str(exc) == "bad token [REDACTED]"
+    assert exc.args == ("bad token [REDACTED]",)
 
 
 def test_a_message_without_the_value_is_left_alone() -> None:
@@ -332,14 +318,9 @@ def test_no_resolved_values_is_a_no_op() -> None:
 # ---- the process-wide registry at the redaction points (fix round 1, C-1) ----
 
 
-def test_redact_writes_back_a_registered_value_that_is_not_in_used() -> None:
-    register_pairs([("CONFIG_KEY", "cfg-1")])
-    assert redact("x cfg-1 y", [("API_KEY", PLAINTEXT)]) == "x ${secret:CONFIG_KEY} y"
-
-
 def test_mask_values_masks_a_registered_value_outside_the_window() -> None:
     register_pairs([("CONFIG_KEY", "cfg-1")])
-    assert mask_values("x cfg-1 y") == "x *** y"
+    assert mask_values("x cfg-1 y") == "x [REDACTED] y"
 
 
 @pytest.mark.asyncio
@@ -350,7 +331,7 @@ async def test_resolve_arguments_registers_the_pairs_it_resolves() -> None:
     )
     # Outside any redaction window the value is still masked: the call that
     # resolved it is long over by the time a later tool dumps it.
-    assert mask_values(f"x {PLAINTEXT} y") == "x *** y"
+    assert mask_values(f"x {PLAINTEXT} y") == "x [REDACTED] y"
 
 
 @pytest.mark.asyncio
@@ -361,7 +342,7 @@ async def test_resolve_row_registers_the_pairs_it_resolves() -> None:
     )
     provider = _FakeProvider({"LLM_KEY": "llm-1", "OTHER": "oth-1"})
     await resolve_row(row, provider, identity=OWNER)
-    assert mask_values("llm-1 oth-1") == "*** ***"
+    assert mask_values("llm-1 oth-1") == "[REDACTED] [REDACTED]"
 
 
 class _StrictKey(BaseModel):
@@ -399,7 +380,7 @@ async def test_a_config_time_error_is_masked_in_the_log_outside_the_window(
             except ValidationError:
                 log.exception("provider build failed")
         assert "llm-cred-77" not in caplog.text
-        assert "***" in caplog.text
+        assert "[REDACTED]" in caplog.text
     finally:
         log.removeFilter(_URL_SECRET_FILTER)
 
@@ -423,7 +404,7 @@ def test_the_scrub_reaches_the_cause_and_context_chain() -> None:
     assert wrapped.__cause__ is cause and wrapped.__context__ is cause
     redact_exception_message(wrapped, [("API_KEY", PLAINTEXT)])
     assert PLAINTEXT not in str(wrapped)
-    assert str(cause) == "cause quotes ${secret:API_KEY}"
+    assert str(cause) == "cause quotes [REDACTED]"
 
 
 def test_the_scrub_reaches_a_registered_value_in_the_chain() -> None:
@@ -440,7 +421,7 @@ def test_the_scrub_reaches_a_registered_value_in_the_chain() -> None:
     except RuntimeError as w:
         wrapped = w
     redact_exception_message(wrapped, [])
-    assert str(cause) == "cause quotes ${secret:API_KEY}"
+    assert str(cause) == "cause quotes [REDACTED]"
 
 
 def test_the_chain_scrub_is_cycle_safe() -> None:

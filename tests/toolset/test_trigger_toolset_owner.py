@@ -161,7 +161,7 @@ async def test_create_channel_binding_records_the_owner(fake_storage_provider) -
 # The webhook token through the tools
 # ---------------------------------------------------------------------------
 
-MASK = "•••redacted•••"
+MASK = "[REDACTED]"
 
 
 async def _admin_webhook(tools, sp) -> tuple[str, str]:

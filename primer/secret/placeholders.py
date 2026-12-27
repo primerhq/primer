@@ -1,9 +1,9 @@
 """``${secret:NAME}`` placeholders: find, resolve, redact.
 
 A value is substituted at the last moment, in the process that needs it, and never handed back: ``resolve`` writes it
-in, ``redact`` writes the placeholder back, :func:`secret_redaction` masks logs and events meanwhile. Every resolution
-also registers its pairs process-wide, and every redaction point masks against all of them, so a value resolved at
-config time stays redacted later.
+in, and a tool result, an error, a log record or an event that would show it says ``[REDACTED]``. Every resolution
+registers its pairs process-wide, and every redaction point masks against all of them, so a value resolved at config
+time stays redacted later.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, SecretStr
 
+from primer.common.log import REDACTED
 from primer.model.except_ import ConfigError, PrimerError
 from primer.secret.registry import all_pairs, register_pairs
 
@@ -30,7 +31,6 @@ __all__ = [
     "SecretNotAvailableError",
     "find_placeholders",
     "mask_values",
-    "redact",
     "redact_exception_message",
     "redact_result",
     "resolve",
@@ -91,7 +91,7 @@ async def resolve(
     identity: "Person | None",
     provider: "SecretProvider",
 ) -> tuple[str, list[tuple[str, str]]]:
-    """Substitute every placeholder; returns the text and the ``(name, value)`` pairs for :func:`redact`.
+    """Substitute every placeholder; returns the text and the ``(name, value)`` pairs to redact.
 
     ``identity=None`` reads only public and env secrets. A refused name raises :class:`SecretNotAvailableError` before
     any substitution.
@@ -110,38 +110,29 @@ async def resolve(
     return text, used
 
 
-def _write_back(text: str, pairs: Iterable[tuple[str, str]]) -> str:
-    """Replace each value with its placeholder, longest first so a value that prefixes another cannot break it; a
-    rotated name's old values map to it too.
-    """
-    seen: set[str] = set()
-    for name, value in sorted(pairs, key=lambda pair: len(pair[1]), reverse=True):
-        if value and value not in seen:
-            seen.add(value)
-            text = text.replace(value, f"${{secret:{name}}}")
+def _known_values(used: Iterable[tuple[str, str]]) -> set[str]:
+    """The values to hide: this call's and every one in the process-wide registry (a rotated name's old values too)."""
+    return {value for _name, value in (*all_pairs(), *used) if value}
+
+
+def _mask(text: str, values: Iterable[str]) -> str:
+    """Replace each value with the mask, longest first so a value that prefixes another cannot break it."""
+    for value in sorted(values, key=len, reverse=True):
+        text = text.replace(value, REDACTED)
     return text
 
 
-def redact(text: str, used: list[tuple[str, str]]) -> str:
-    """Write the placeholder back for ``used`` and for every value in the process-wide registry."""
-    pairs: list[tuple[str, str]] = list(all_pairs())
-    for name, value in used:
-        if value:
-            pairs.append((name, value))
-    return _write_back(text, pairs)
-
-
-def _redact_structure(value: Any, pairs: list[tuple[str, str]]) -> Any:
+def _redact_structure(value: Any, values: set[str]) -> Any:
     """Redact every string at any depth of a JSON-shaped value, dict keys included; other leaves stay."""
     if isinstance(value, str):
-        return _write_back(value, pairs)
+        return _mask(value, values)
     if isinstance(value, dict):
         return {
-            _redact_structure(k, pairs): _redact_structure(v, pairs)
+            _redact_structure(k, values): _redact_structure(v, values)
             for k, v in value.items()
         }
     if isinstance(value, (list, tuple)):
-        return type(value)(_redact_structure(item, pairs) for item in value)
+        return type(value)(_redact_structure(item, values) for item in value)
     return value
 
 
@@ -151,20 +142,17 @@ def redact_result(
     """Redact EVERY string of a tool result, its ``metadata`` / ``extended`` extras included (a tool may echo an
     argument there). Returns the same object when nothing changed.
     """
-    pairs: list[tuple[str, str]] = list(all_pairs())
-    for name, value in used:
-        if value:
-            pairs.append((name, value))
-    if not pairs:
+    values = _known_values(used)
+    if not values:
         return result
     updates: dict[str, Any] = {}
-    output = _write_back(result.output, pairs)
+    output = _mask(result.output, values)
     if output != result.output:
         updates["output"] = output
     extras_field = "metadata" if hasattr(result, "metadata") else "extended"
     extras = getattr(result, extras_field)
     if isinstance(extras, dict):
-        scrubbed = _redact_structure(extras, pairs)
+        scrubbed = _redact_structure(extras, values)
         if scrubbed != extras:
             updates[extras_field] = scrubbed
     return result.model_copy(update=updates) if updates else result
@@ -174,13 +162,13 @@ def redact_result(
 _CHAIN_LINKS = 32
 
 
-def _scrub_one(exc: BaseException, pairs: list[tuple[str, str]]) -> None:
+def _scrub_one(exc: BaseException, values: set[str]) -> None:
     """Scrub one exception's message: ``message`` for a :class:`PrimerError`, ``args`` for anything else."""
     stored = getattr(exc, "message", None)
     if isinstance(stored, str):
         # Its ``__str__`` renders this attribute, so the scrub belongs here
         # (``args`` is kept in line for a ``repr`` that shows it).
-        scrubbed = _write_back(stored, pairs)
+        scrubbed = _mask(stored, values)
         exc.message = scrubbed
         exc.args = (scrubbed,)
         return
@@ -188,22 +176,19 @@ def _scrub_one(exc: BaseException, pairs: list[tuple[str, str]]) -> None:
         text = str(exc)
     except Exception:  # noqa: BLE001 - an exception whose str() raises keeps its message
         return
-    redacted = _write_back(text, pairs)
+    redacted = _mask(text, values)
     if redacted != text:
         exc.args = (redacted,)
 
 
 def redact_exception_message(exc: BaseException, used: list[tuple[str, str]]) -> None:
-    """Write placeholders back into an exception's message and its ``__cause__`` / ``__context__`` chain, in place.
+    """Redact an exception's message and its ``__cause__`` / ``__context__`` chain, in place.
 
     The message reaches envelopes, logs and events outside the redaction context; in place keeps the type and traceback.
     Uses ``used`` and the registry, bounded and cycle-safe.
     """
-    pairs: list[tuple[str, str]] = list(all_pairs())
-    for name, value in used:
-        if value:
-            pairs.append((name, value))
-    if not pairs:
+    values = _known_values(used)
+    if not values:
         return
     seen: set[int] = set()
     pending: list[BaseException] = [exc]
@@ -212,7 +197,7 @@ def redact_exception_message(exc: BaseException, used: list[tuple[str, str]]) ->
         if id(current) in seen:
             continue
         seen.add(id(current))
-        _scrub_one(current, pairs)
+        _scrub_one(current, values)
         if current.__cause__ is not None:
             pending.append(current.__cause__)
         if current.__context__ is not None:
@@ -234,15 +219,9 @@ def secret_redaction(values: Iterable[str]) -> Iterator[None]:
         _in_flight.reset(token)
 
 
-def mask_values(text: str, *, mask: str = "***") -> str:
-    """Replace every registered or in-flight value with ``mask``; an empty value masks nothing."""
-    values = {value for value in _in_flight.get() or () if value}
-    values.update(value for _name, value in all_pairs())
-    if not values:
-        return text
-    for value in sorted(values, key=len, reverse=True):
-        text = text.replace(value, mask)
-    return text
+def mask_values(text: str) -> str:
+    """Replace every registered or in-flight value with the mask; an empty value masks nothing."""
+    return _mask(text, _known_values(()) | {value for value in _in_flight.get() or () if value})
 
 
 #: The listed fields: a ``command`` string and the string values of a ``headers`` dict.
@@ -267,7 +246,7 @@ async def resolve_arguments(
 
     def _collect(used_here: list[tuple[str, str]]) -> None:
         # The same name in two fields resolves to the same value: keep one
-        # pair so the redaction context and the write-back see it once.
+        # pair so the redaction sees it once.
         for name, value in used_here:
             if name not in seen:
                 seen.add(name)

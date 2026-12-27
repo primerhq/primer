@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 import aiohttp
 
+from primer.common.log import REDACTED
 from primer.model.except_ import ConfigError, NotFoundError
 from primer.model.runner import CreateResult
 from primer.model.workspace import (
@@ -84,7 +85,7 @@ def _answer_of(exc: BaseException, secrets: Iterable[str]) -> str:
         message = ""
     for value in sorted(secrets, key=len, reverse=True):
         if len(value) >= _MIN_BLANKED:
-            message = message.replace(value, "***")
+            message = message.replace(value, REDACTED)
     said = f"{exc.status} {exc.reason}" + (f": {message}" if message else "")
     return f"The cluster answered {said}"[:_MAX_ANSWER_CHARS]
 

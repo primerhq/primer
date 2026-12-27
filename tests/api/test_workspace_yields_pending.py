@@ -1164,8 +1164,8 @@ class TestApprovalPreview:
             "client_secret": "s", "access_token": "t", "private-key": "k", "credentials": "c", "user": "ana",
         }})
         assert got["arguments"] == (
-            "url=https://x.test/a, Authorization=<redacted>, access_token=<redacted>, api_key=<redacted>, "
-            "client_secret=<redacted>, credentials=<redacted>, password=<redacted>, private-key=<redacted>, user=ana"
+            "url=https://x.test/a, Authorization=[REDACTED], access_token=[REDACTED], api_key=[REDACTED], "
+            "client_secret=[REDACTED], credentials=[REDACTED], password=[REDACTED], private-key=[REDACTED], user=ana"
         )
         assert got["truncated"] is True
         for leaked in ("sk-123", "Bearer abc", "hunter2", "abc"):
@@ -1173,12 +1173,12 @@ class TestApprovalPreview:
 
     def test_secrets_nested_inside_a_value_are_redacted_too(self) -> None:
         got = self._preview({"name": "http_get", "arguments": {"headers": {"Authorization": "Bearer abc", "accept": "json"}}})
-        assert got["arguments"] == 'headers={"Authorization": "<redacted>", "accept": "json"}'
+        assert got["arguments"] == 'headers={"Authorization": "[REDACTED]", "accept": "json"}'
         assert got["truncated"] is True
 
     def test_arguments_sent_as_a_json_string_get_the_same_treatment(self) -> None:
         got = self._preview({"name": "t", "arguments": '{"path": "p", "password": "x", "content": "abc"}'})
-        assert got["arguments"] == "path=p, password=<redacted>, content=<3 chars>" and got["truncated"] is True
+        assert got["arguments"] == "path=p, password=[REDACTED], content=<3 chars>" and got["truncated"] is True
 
     def test_arguments_that_are_not_json_at_all_are_shown_as_text_after_the_same_cut(self) -> None:
         got = self._preview({"name": "t", "arguments": "not { json"})
@@ -1225,10 +1225,10 @@ class TestApprovalPreviewScrubsWhatItShows:
     def test_a_secret_shaped_value_is_scrubbed_even_under_a_harmless_key(self, secret: str, core: str) -> None:
         got = self._args({"note": secret})
         assert core not in got["arguments"], got
-        assert "<redacted>" in got["arguments"] and got["truncated"] is True
+        assert "[REDACTED]" in got["arguments"] and got["truncated"] is True
 
     def test_a_bearer_value_keeps_the_scheme_word_and_loses_the_credential(self) -> None:
-        assert self._args({"note": "Bearer sk-live-abcdef123456"})["arguments"] == "note=Bearer <redacted>"
+        assert self._args({"note": "Bearer sk-live-abcdef123456"})["arguments"] == "note=Bearer [REDACTED]"
 
     def test_credentials_in_a_url_are_scrubbed_and_the_host_stays(self) -> None:
         got = self._args({"url": "https://ana:hunter2@host.test/x"})
@@ -1252,44 +1252,44 @@ class TestApprovalPreviewScrubsWhatItShows:
 
     def test_a_blob_is_over_32_characters_not_32(self) -> None:
         assert self._args({"h": "f" * 32})["arguments"] == "h=" + "f" * 32
-        assert self._args({"h": "f" * 33})["arguments"] == "h=<redacted>"
+        assert self._args({"h": "f" * 33})["arguments"] == "h=[REDACTED]"
 
     # --- header pairs, lists, nested JSON ----------------------------------------------------------------------------------------
 
     def test_a_header_written_as_name_and_value_has_its_value_redacted(self) -> None:
         from primer.api.routers.workspaces import _redact
 
-        assert _redact({"name": "Authorization", "value": "Bearer abc"}) == ({"name": "Authorization", "value": "<redacted>"}, True)
-        assert _redact({"header": "X-Api-Key", "value": "z1"}) == ({"header": "X-Api-Key", "value": "<redacted>"}, True)
-        assert _redact({"key": "Cookie", "value": "sid=1"})[0]["value"] == "<redacted>"
+        assert _redact({"name": "Authorization", "value": "Bearer abc"}) == ({"name": "Authorization", "value": "[REDACTED]"}, True)
+        assert _redact({"header": "X-Api-Key", "value": "z1"}) == ({"header": "X-Api-Key", "value": "[REDACTED]"}, True)
+        assert _redact({"key": "Cookie", "value": "sid=1"})[0]["value"] == "[REDACTED]"
         assert _redact({"name": "Accept", "value": "json"}) == ({"name": "Accept", "value": "json"}, False)
 
     def test_a_header_written_as_a_pair_has_its_value_redacted(self) -> None:
         from primer.api.routers.workspaces import _redact
 
         got, changed = _redact([["Authorization", "Bearer abc"], ["Accept", "json"]])
-        assert got == [["Authorization", "<redacted>"], ["Accept", "json"]] and changed is True
-        assert _redact(["--token", "abc123xyz"]) == (["--token", "<redacted>"], True)
+        assert got == [["Authorization", "[REDACTED]"], ["Accept", "json"]] and changed is True
+        assert _redact(["--token", "abc123xyz"]) == (["--token", "[REDACTED]"], True)
 
     def test_the_list_branch_redacts_inside_list_members_and_reports_change_only_when_something_changed(self) -> None:
         from primer.api.routers.workspaces import _redact
 
-        assert _redact(["a", {"password": "p"}]) == (["a", {"password": "<redacted>"}], True)
+        assert _redact(["a", {"password": "p"}]) == (["a", {"password": "[REDACTED]"}], True)
         assert _redact(["a", "b", {"n": 1}]) == (["a", "b", {"n": 1}], False)
 
     def test_headers_in_a_list_of_pairs_are_redacted_through_the_preview(self) -> None:
         got = self._args({"h": [["Authorization", "Bearer abc"]]})
-        assert got["arguments"] == 'h=[["Authorization", "<redacted>"]]' and got["truncated"] is True
+        assert got["arguments"] == 'h=[["Authorization", "[REDACTED]"]]' and got["truncated"] is True
 
     def test_a_json_string_inside_a_harmless_key_is_parsed_and_redacted(self) -> None:
         got = self._args({"payload": '{"api_key": "abc", "ok": 1}'})
-        assert got["arguments"] == 'payload={"api_key": "<redacted>", "ok": 1}' and got["truncated"] is True
+        assert got["arguments"] == 'payload={"api_key": "[REDACTED]", "ok": 1}' and got["truncated"] is True
 
     def test_a_json_string_inside_a_json_string_is_parsed_at_every_depth(self) -> None:
         import json
 
         got = self._args({"payload": json.dumps({"inner": json.dumps({"password": "p4ss"})})})
-        assert "p4ss" not in got["arguments"] and "<redacted>" in got["arguments"]
+        assert "p4ss" not in got["arguments"] and "[REDACTED]" in got["arguments"]
 
     def test_nesting_deeper_than_the_walker_goes_is_hidden_not_passed_through(self) -> None:
         import json
@@ -1315,7 +1315,7 @@ class TestApprovalPreviewScrubsWhatItShows:
     def test_key_cookie_and_session_credential_names_are_redacted_but_a_session_id_is_a_target(self) -> None:
         got = self._args({"key": "abc123", "cookie": "sid=xyz", "session_token": "t", "sessionid": "s", "session_id": "ses-1"})
         assert got["arguments"] == (
-            "cookie=<redacted>, key=<redacted>, session_id=ses-1, session_token=<redacted>, sessionid=<redacted>"
+            "cookie=[REDACTED], key=[REDACTED], session_id=ses-1, session_token=[REDACTED], sessionid=[REDACTED]"
         )
 
     def test_a_key_name_is_a_whole_word_not_a_substring(self) -> None:
@@ -1325,7 +1325,7 @@ class TestApprovalPreviewScrubsWhatItShows:
 
     def test_a_curl_header_inside_a_command_is_scrubbed_before_the_cut(self) -> None:
         got = self._args({"command": "curl -H 'Authorization: Bearer sk-live-abcdef123456' https://x.test"})
-        assert got["arguments"] == "command=curl -H 'Authorization: <redacted>' https://x.test" and got["truncated"] is True
+        assert got["arguments"] == "command=curl -H 'Authorization: [REDACTED]' https://x.test" and got["truncated"] is True
 
     @pytest.mark.parametrize(
         ("command", "secret"),
@@ -1337,7 +1337,7 @@ class TestApprovalPreviewScrubsWhatItShows:
     )
     def test_secret_flags_and_assignments_in_a_command_are_scrubbed(self, command: str, secret: str) -> None:
         got = self._args({"command": command})
-        assert secret not in got["arguments"] and "<redacted>" in got["arguments"]
+        assert secret not in got["arguments"] and "[REDACTED]" in got["arguments"]
 
     def test_a_secret_that_straddles_the_cut_is_scrubbed_before_it_is_cut(self) -> None:
         got = self._args({"command": "x" * 70 + " Bearer sk-live-abcdef123456"})
@@ -1345,7 +1345,7 @@ class TestApprovalPreviewScrubsWhatItShows:
 
     def test_a_list_of_arguments_is_scrubbed_like_a_mapping(self) -> None:
         got = self._args('["Bearer abcdefgh", "ok"]')
-        assert got["arguments"] == '["Bearer <redacted>", "ok"]' and got["truncated"] is True
+        assert got["arguments"] == '["Bearer [REDACTED]", "ok"]' and got["truncated"] is True
 
     def test_arguments_that_are_a_python_list_are_scrubbed_too(self) -> None:
         got = self._args(["--api-key", "abc123"])
@@ -1353,11 +1353,11 @@ class TestApprovalPreviewScrubsWhatItShows:
 
     def test_malformed_json_is_scrubbed_as_text_not_passed_through(self) -> None:
         got = self._args('{"api_key": "abcdef123", ')
-        assert "abcdef123" not in got["arguments"] and "<redacted>" in got["arguments"] and got["truncated"] is True
+        assert "abcdef123" not in got["arguments"] and "[REDACTED]" in got["arguments"] and got["truncated"] is True
 
     def test_raw_text_arguments_are_scrubbed(self) -> None:
         got = self._args("Authorization: Bearer abcdefgh12345")
-        assert got["arguments"] == "Authorization: <redacted>" and got["truncated"] is True
+        assert got["arguments"] == "Authorization: [REDACTED]" and got["truncated"] is True
 
     # --- one line -----------------------------------------------------------------------------------------------------------------
 
@@ -1382,10 +1382,10 @@ class TestApprovalPreviewScrubsWhatItShows:
         looked at as a pair, so ``{"name": "DB_PASSWORD", "value": "hunter2"}`` showed ``value=hunter2``."""
         got = self._args(arguments)
         assert secret not in got["arguments"], got
-        assert "<redacted>" in got["arguments"] and got["truncated"] is True
+        assert "[REDACTED]" in got["arguments"] and got["truncated"] is True
 
     def test_the_top_level_pair_keeps_its_name_and_leaves_a_harmless_pair_alone(self) -> None:
-        assert self._args({"name": "DB_PASSWORD", "value": "hunter2"})["arguments"] == "name=DB_PASSWORD, value=<redacted>"
+        assert self._args({"name": "DB_PASSWORD", "value": "hunter2"})["arguments"] == "name=DB_PASSWORD, value=[REDACTED]"
         harmless = self._args({"name": "region", "value": "eu-west-1"})
         assert harmless["arguments"] == "name=region, value=eu-west-1" and harmless["truncated"] is False
 
@@ -1395,8 +1395,8 @@ class TestApprovalPreviewScrubsWhatItShows:
         assert got["arguments"] == "note=" + prose and got["truncated"] is False
 
     def test_basic_before_a_base64_credential_still_is(self) -> None:
-        assert self._args({"note": "Basic dXNlcjpwYXNz"})["arguments"] == "note=Basic <redacted>"
-        assert self._args({"note": "basic aGVsbG8="})["arguments"] == "note=basic <redacted>"
+        assert self._args({"note": "Basic dXNlcjpwYXNz"})["arguments"] == "note=Basic [REDACTED]"
+        assert self._args({"note": "basic aGVsbG8="})["arguments"] == "note=basic [REDACTED]"
 
     # --- the keys the passive rail line shows ------------------------------------------------------------------------------------
 
@@ -1418,7 +1418,7 @@ class TestAttentionRowsScrubTheirProse:
         state = _approval_state("tc-s1", None, tool_name="ask_user")
         state["yielded"]["resume_metadata"]["prompt"] = "Use Bearer sk-live-abcdef123456 to call the API?"
         row = await TestAttentionRowsDescribeTheCall._row(client, sp, "sess-s-1", state)
-        assert row["prompt"] == "Use Bearer <redacted> to call the API?"
+        assert row["prompt"] == "Use Bearer [REDACTED] to call the API?"
 
     @pytest.mark.asyncio
     async def test_the_aggregate_row_carries_the_argument_names(self, client, sp) -> None:

@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from typing import Any
 from urllib.parse import unquote
 
-from primer.common.log import redact_credentials
+from primer.common.log import REDACTED, redact_credentials
 from primer.model.except_ import (
     AuthenticationError,
     NetworkError,
@@ -43,7 +43,6 @@ _DUMP_DEPTH = 4
 _DUMP_ITEMS = 16
 
 _ELLIPSIS = "..."
-_REDACTED = "[REDACTED]"
 #: A configured value shorter than this is not masked (a one-, two- or three-letter "key" would blank ordinary words everywhere).
 _MIN_SECRET_LENGTH = 4
 #: From here up a configured value is masked wherever it appears. Below it (4 to 7 characters) it is masked as a TOKEN
@@ -132,8 +131,8 @@ def _secrets(provider: Any) -> list[str]:
 
 def _mask(text: str, secret: str) -> str:
     if len(secret) >= _EVERYWHERE_LENGTH:
-        return text.replace(secret, _REDACTED)
-    return re.sub(_TOKEN_START + re.escape(secret) + r"(?![A-Za-z0-9])", _REDACTED, text)
+        return text.replace(secret, REDACTED)
+    return re.sub(_TOKEN_START + re.escape(secret) + r"(?![A-Za-z0-9])", REDACTED, text)
 
 
 def mask_values(text: str, values: Iterable[str]) -> str:

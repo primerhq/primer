@@ -22,7 +22,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from primer.common.bounded_read import ACCEPT_ENCODING, UnsupportedContentEncoding, read_capped
-from primer.common.log import redact_credentials, redact_url_secrets
+from primer.common.log import REDACTED, redact_credentials, redact_url_secrets
 from primer.common.mcp_errors import classify_mcp_exception
 from primer.common.netguard import EgressRefused
 from primer.common.origin import origin_of
@@ -543,7 +543,7 @@ def _masked(text: str, secrets_sent: Iterable[str | None]) -> str:
         if not secret:
             continue
         for form in {secret, quote(secret, safe=""), quote_plus(secret, safe="")}:
-            text = text.replace(form, "[REDACTED]")
+            text = text.replace(form, REDACTED)
     return text
 
 

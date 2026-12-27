@@ -13,8 +13,8 @@ def test_register_then_snapshot_round_trips() -> None:
 def test_an_empty_value_is_skipped() -> None:
     register_pairs([("EMPTY", ""), ("API_KEY", PLAINTEXT)])
     assert dict(all_pairs()) == {"API_KEY": PLAINTEXT}
-    # An empty value would write the placeholder back into every empty
-    # stretch of text, so it must never be in the snapshot.
+    # An empty value would scatter the mask between all characters of a
+    # text, so it must never be in the snapshot.
     assert all(value for _name, value in all_pairs())
 
 

@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 
-from primer.common.url_userinfo import MASK
+from primer.common.log import REDACTED as MASK
 from primer.events.redaction import redact_event, redact_payload
 from primer.events.registry import register_event_kind
 from primer.model.provider import SqliteConfig
@@ -102,10 +102,10 @@ def test_a_credentialed_url_inside_free_text_is_masked_too(text: str, masked: st
 @pytest.mark.parametrize(
     ("text", "secrets", "kept"),
     [
-        pytest.param("http://svc:pw1@h/v1 failed; fallback http://svc2:pw2@i/v1 failed too", ("pw1", "pw2"), "http://svc:**********@h/v1 failed", id="a leaf that begins with a URL and holds a second one"),
+        pytest.param("http://svc:pw1@h/v1 failed; fallback http://svc2:pw2@i/v1 failed too", ("pw1", "pw2"), "http://svc:[REDACTED]@h/v1 failed", id="a leaf that begins with a URL and holds a second one"),
         pytest.param("http://x said hi to bob@example.com, see http://u:pw2@h/", ("pw2",), "bob@example.com", id="free text that begins with a scheme, an e-mail address and then a URL"),
-        pytest.param("http://u:p1@h/?next=http://v:p2@i/", ("p1", "p2"), "http://u:**********@h/?next=", id="two URLs with no whitespace between them"),
-        pytest.param("https://u:pw1@h/x?token=tok2", ("pw1", "tok2"), "https://u:**********@h/x?token=", id="a URL with userinfo and a token in its query"),
+        pytest.param("http://u:p1@h/?next=http://v:p2@i/", ("p1", "p2"), "http://u:[REDACTED]@h/?next=", id="two URLs with no whitespace between them"),
+        pytest.param("https://u:pw1@h/x?token=tok2", ("pw1", "tok2"), "https://u:[REDACTED]@h/x?token=", id="a URL with userinfo and a token in its query"),
     ],
 )
 def test_a_leaf_that_begins_with_a_credentialed_url_does_not_keep_a_second_secret(text: str, secrets: tuple[str, ...], kept: str) -> None:
@@ -119,13 +119,13 @@ def test_a_leaf_that_begins_with_a_credentialed_url_does_not_keep_a_second_secre
 @pytest.mark.parametrize(
     ("text", "secrets", "kept"),
     [
-        pytest.param("https://bot:correct horse battery@mcp.example/mcp", ("correct", "horse", "battery"), "https://bot:**********@mcp.example/mcp", id="a password with spaces"),
-        pytest.param("https://bot:pass\tword@mcp.example/mcp", ("pass", "word"), "https://bot:**********@mcp.example/mcp", id="a password with a tab"),
-        pytest.param("https://u:p ss@host.example and https://u3:p3@h3/", ("p ss", "p3"), "https://u:**********@host.example and ", id="a password with a space and then a second URL"),
-        pytest.param("https://u:p ss@host.example/x?token=tok9", ("p ss", "tok9"), "https://u:**********@host.example/x?token=", id="a password with a space and a query token"),
+        pytest.param("https://bot:correct horse battery@mcp.example/mcp", ("correct", "horse", "battery"), "https://bot:[REDACTED]@mcp.example/mcp", id="a password with spaces"),
+        pytest.param("https://bot:pass\tword@mcp.example/mcp", ("pass", "word"), "https://bot:[REDACTED]@mcp.example/mcp", id="a password with a tab"),
+        pytest.param("https://u:p ss@host.example and https://u3:p3@h3/", ("p ss", "p3"), "https://u:[REDACTED]@host.example and ", id="a password with a space and then a second URL"),
+        pytest.param("https://u:p ss@host.example/x?token=tok9", ("p ss", "tok9"), "https://u:[REDACTED]@host.example/x?token=", id="a password with a space and a query token"),
         # a raw "@" BEFORE the whitespace made the whitespace-free lead hold an "@", so the lead branch ran first and the tail after the whitespace stayed in clear (round 2 review, B2r)
-        pytest.param("https://u:p@ss word@host.example/x", ("p@ss", "ss word", "word@"), "https://u:**********@host.example/x", id="a raw @ and then a space in the password"),
-        pytest.param("https://u:p@ss\tword@host.example/x", ("p@ss", "ss\tword", "word@"), "https://u:**********@host.example/x", id="a raw @ and then a tab in the password"),
+        pytest.param("https://u:p@ss word@host.example/x", ("p@ss", "ss word", "word@"), "https://u:[REDACTED]@host.example/x", id="a raw @ and then a space in the password"),
+        pytest.param("https://u:p@ss\tword@host.example/x", ("p@ss", "ss\tword", "word@"), "https://u:[REDACTED]@host.example/x", id="a raw @ and then a tab in the password"),
     ],
 )
 def test_a_url_password_that_holds_whitespace_is_masked(text: str, secrets: tuple[str, ...], kept: str) -> None:
@@ -140,13 +140,13 @@ def test_a_url_password_that_holds_whitespace_is_masked(text: str, secrets: tupl
 @pytest.mark.parametrize(
     ("text", "kept"),
     [
-        pytest.param("https://user:@host.example/x", "https://**********@host.example/x", id="an empty password"),
-        pytest.param("https://ghp_abcdefghij@github.com/org/repo failed again", "https://**********@github.com/org/repo failed again", id="a lone token"),
+        pytest.param("https://user:@host.example/x", "https://[REDACTED]@host.example/x", id="an empty password"),
+        pytest.param("https://ghp_abcdefghij@github.com/org/repo failed again", "https://[REDACTED]@github.com/org/repo failed again", id="a lone token"),
     ],
 )
 def test_the_whitespace_reading_that_runs_first_leaves_a_lone_userinfo_to_the_whole_mask(text: str, kept: str) -> None:
     """Round 3 runs the whitespace-aware reading before the whitespace-free lead. It must not take over a userinfo with no password: the username is then the only candidate secret and is masked whole
-    (the rule of ``mask_userinfo``), which a ``user:**********`` rewrite would have shown."""
+    (the rule of ``mask_userinfo``), which a ``user:[REDACTED]`` rewrite would have shown."""
     out = redact_payload({"leaf": text})["leaf"]
 
     assert out == kept, out

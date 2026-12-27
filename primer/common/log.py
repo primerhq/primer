@@ -28,6 +28,10 @@ _RESERVED_RECORD_ATTRS = frozenset({
 })
 
 
+#: What stands in for a secret value in any text the server writes. A served row's mask, which a save sends back to mean
+#: "unchanged", is another word.
+REDACTED = "[REDACTED]"
+
 # Credentials that travel in URLs: httpx logs request URLs at INFO and uvicorn logs request paths.
 _URL_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # Query-string credentials. A backslash ends the value (in a JSON string the URL's closing quote is escaped), except a
@@ -38,20 +42,20 @@ _URL_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
             r"refresh_token|id_token|client_secret|secret|password)=)"
             r"(?:[^&#\s'\"<>\\]|\\(?=u[0-9A-Fa-f]{4}))+"
         ),
-        r"\1[REDACTED]",
+        r"\1" + REDACTED,
     ),
     # Telegram Bot API: https://api.telegram.org/bot<id>:<secret>/method
-    (re.compile(r"(/bot)\d+:[A-Za-z0-9_-]+"), r"\1[REDACTED]"),
+    (re.compile(r"(/bot)\d+:[A-Za-z0-9_-]+"), r"\1" + REDACTED),
     # Webhook capability tokens: keep the last 4 chars for correlation.
     (
         re.compile(r"(/v1/webhooks/)[A-Za-z0-9_-]*([A-Za-z0-9_-]{4})\b"),
-        r"\1***\2",
+        r"\1" + REDACTED + r"\2",
     ),
     # A canvas file URL's capability token (the route takes no cookie): itsdangerous, so it holds "." and may end in "-".
     # The last 4 characters stay for correlation.
     (
         re.compile(r"(/canvas/sessions/[^/\s'\"<>\\?#]{1,256}/files/)[A-Za-z0-9_.-]*([A-Za-z0-9_-]{4})(?![A-Za-z0-9_.-])"),
-        r"\1***\2",
+        r"\1" + REDACTED + r"\2",
     ),
 )
 
@@ -67,14 +71,14 @@ _OAUTH_CALLBACK_SECRET = re.compile(r"(?i)((?:^|&)(?:code|state)=)[^&]*")
 
 
 def _mask_oauth_callback(match: re.Match[str]) -> str:
-    return match.group(1) + _OAUTH_CALLBACK_SECRET.sub(r"\1[REDACTED]", match.group(2))
+    return match.group(1) + _OAUTH_CALLBACK_SECRET.sub(r"\1" + REDACTED, match.group(2))
 
 
 def redact_url_secrets(text: str) -> str:
     """Mask URL-borne credentials in ``text``."""
     # Userinfo needs both "://" and "@": a substring test is far cheaper than the regex on the text of every record.
     if "@" in text and "://" in text:
-        text = _USERINFO.sub(r"\1[REDACTED]@", text)
+        text = _USERINFO.sub(r"\1" + REDACTED + "@", text)
     if "/callback?" in text:
         text = _OAUTH_CALLBACK_QUERY.sub(_mask_oauth_callback, text)
     for pattern, repl in _URL_SECRET_PATTERNS:
@@ -86,7 +90,6 @@ def redact_url_secrets(text: str) -> str:
 # as "Basic authentication" stays.
 _BEARER = re.compile(r"(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}")
 _BASIC = re.compile(r"(?i)(\bbasic\s+)([A-Za-z0-9+/]{4,}={0,2})")
-_REDACTED = "[REDACTED]"
 
 
 def _mask_basic(match: re.Match[str]) -> str:
@@ -96,7 +99,7 @@ def _mask_basic(match: re.Match[str]) -> str:
         decoded = base64.b64decode(token + "=" * (-len(token) % 4), validate=True).decode("utf-8")
     except ValueError:                                  # not base64 (binascii.Error), or not text (UnicodeDecodeError): both are ValueErrors
         return match.group(0)
-    return match.group(1) + _REDACTED if ":" in decoded and decoded.isprintable() else match.group(0)
+    return match.group(1) + REDACTED if ":" in decoded and decoded.isprintable() else match.group(0)
 
 
 def redact_credentials(text: str) -> str:
@@ -104,7 +107,7 @@ def redact_credentials(text: str) -> str:
 
     A configured key of any other shape is ``primer.llm._failure.scrub``'s job.
     """
-    return _BASIC.sub(_mask_basic, _BEARER.sub(r"\1" + _REDACTED, redact_url_secrets(text)))
+    return _BASIC.sub(_mask_basic, _BEARER.sub(r"\1" + REDACTED, redact_url_secrets(text)))
 
 
 def _redact_arg(arg: Any) -> Any:

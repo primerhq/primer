@@ -528,7 +528,7 @@ class TestUrlSecretRedaction:
             access.handlers, access.propagate, access.level = saved
         out = buf.getvalue()
         assert _WEBHOOK_TOKEN not in out
-        assert "/v1/webhooks/***cdef?x=1" in out
+        assert "/v1/webhooks/[REDACTED]cdef?x=1" in out
         assert "202" in out
 
     def test_uvicorn_access_line_masks_the_canvas_file_token(self):
@@ -556,7 +556,7 @@ class TestUrlSecretRedaction:
             access.handlers, access.propagate, access.level = saved
         out = buf.getvalue()
         assert token not in out and token.split(".")[0] not in out and token.split(".")[-1] not in out
-        assert f"/canvas/sessions/ses-01a1/files/***{token[-4:]} HTTP/1.1" in out
+        assert f"/canvas/sessions/ses-01a1/files/[REDACTED]{token[-4:]} HTTP/1.1" in out
 
     @pytest.mark.parametrize("token_end, after", [
         ("p0", ""), ("p0", "?x=1"), ("p0", " HTTP/1.1"), ("p0", '"'), ("x-", ""), ("x-", " HTTP/1.1"), ("_-", '"'),
@@ -566,7 +566,7 @@ class TestUrlSecretRedaction:
         from primer.common.log import redact_url_secrets
 
         token = "eyJzIjoiczEiLCJwIjoiYS5wbmcifQ.aBcD9w.Q1w2E3r4T5y6U7i8O9" + token_end
-        assert redact_url_secrets(f"/canvas/sessions/s1/files/{token}{after}") == f"/canvas/sessions/s1/files/***{token[-4:]}{after}"
+        assert redact_url_secrets(f"/canvas/sessions/s1/files/{token}{after}") == f"/canvas/sessions/s1/files/[REDACTED]{token[-4:]}{after}"
 
     def test_the_frame_url_is_left_alone(self):
         from primer.common.log import redact_url_secrets
@@ -642,7 +642,7 @@ class TestUrlSecretRedaction:
         out = buf.getvalue()
         assert _WEBHOOK_TOKEN not in out and _GEMINI_KEY not in out
         record = json.loads(out.strip())
-        assert record["path"] == "/v1/webhooks/***cdef"
+        assert record["path"] == "/v1/webhooks/[REDACTED]cdef"
         assert record["count"] == 3
 
     def test_underscore_attributes_are_left_alone(self):
