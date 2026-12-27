@@ -79,6 +79,11 @@ const type = (view: EditorView, insert: string) =>
     view.dispatch({ changes: { from: view.state.doc.length, insert } });
   });
 
+const undoIn = (view: EditorView) =>
+  act(() => {
+    undo(view);
+  });
+
 const doc = (view: EditorView) => view.state.doc.toString();
 const held = () => useDrafts.getState().files["ws-1:a.txt"];
 
@@ -125,14 +130,36 @@ describe("FileViewer unsaved edits", () => {
 
   it("are not claimed for a clean file that is read again", async () => {
     const client = new QueryClient();
-    renderViewers(client);
-    const view = await editor();
+    renderViewers(client, 2);
+    const views = await editors(2);
     disk = "changed elsewhere";
     await act(() => client.invalidateQueries({ queryKey: ["file-content"] }));
 
-    await waitFor(() => expect(doc(view)).toBe("changed elsewhere"));
+    for (const view of views) {
+      await waitFor(() => expect(doc(view)).toBe("changed elsewhere"));
+      // What came from the disk is not an edit to undo.
+      undoIn(view);
+      expect(doc(view)).toBe("changed elsewhere");
+    }
     expect(isUnsaved(held())).toBe(false);
-    expect(screen.getByTestId("file-revert")).toBeDisabled();
+    for (const revert of screen.getAllByTestId("file-revert")) {
+      expect(revert).toBeDisabled();
+    }
+  });
+
+  it("can still be undone after they were saved and read back", async () => {
+    mockedPut.mockImplementationOnce(async () => {
+      disk = "disk mine";
+      return null;
+    });
+    renderViewers(new QueryClient());
+    const view = await editor();
+    type(view, " mine");
+    await userEvent.click(screen.getByTestId("file-save"));
+    await waitFor(() => expect(held()?.etag).toBe("disk mine"));
+
+    undoIn(view);
+    expect(doc(view)).toBe("disk");
   });
 
   const changedOnDisk = () =>
@@ -230,11 +257,6 @@ describe("FileViewer on a .todo file", () => {
 
     disk = "- [x] T-1 Read the parser\n";
     await toolResult();
-    expect(doc(view)).toBe(disk);
-    // What came from the disk is not an edit to undo.
-    act(() => {
-      undo(view);
-    });
     expect(doc(view)).toBe(disk);
 
     type(view, "- [ ] T-2 mine\n");

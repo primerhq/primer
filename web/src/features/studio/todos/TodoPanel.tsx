@@ -18,8 +18,9 @@ import { TodoListView } from "./TodoListView";
 import { useToolResultRefresh } from "./use-tool-result-refresh";
 
 // Below this width of its own the panel starts folded, so that the
-// conversation stays readable on a phone or in half a split.
-const NARROW_PX = 640;
+// conversation stays readable on a phone or in half a split. It is the 640 px
+// at which the cards stand side by side, and the padding around them.
+const NARROW_PX = 672;
 
 const TITLES: Record<TodoListKind, string> = {
   workspace: "Workspace",
