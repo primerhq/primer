@@ -209,37 +209,36 @@ class TestEncodeSync:
         )
 
 
+_BGE = "Represent this sentence for searching relevant passages: "
+_WEB = "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:"
+# (model id as a server spells it, query prompt, document prompt)
+_FAMILY_ROWS: list[tuple[str, str | None, str | None]] = [
+    ("BAAI/bge-small-en-v1.5", _BGE, None),
+    ("BAAI/BGE-Large-EN-v1.5", _BGE, None),
+    ("BAAI/bge-m3", None, None),
+    ("intfloat/multilingual-e5-large", "query: ", "passage: "),
+    ("intfloat/multilingual-e5-large-instruct", f"{_WEB} ", None),
+    ("intfloat/e5-mistral-7b-instruct", f"{_WEB} ", None),
+    ("Qwen/Qwen3-Embedding-0.6B", _WEB, None),
+    ("text-embedding-qwen3-embedding-0.6b", _WEB, None),
+    ("qwen3-embedding:0.6b", _WEB, None),
+    ("microsoft/harrier-oss-v1-270m", f"{_WEB} ", None),
+    ("google/embeddinggemma-300m", "task: search result | query: ", "title: none | text: "),
+    ("nomic-ai/nomic-embed-text-v1.5", "search_query: ", "search_document: "),
+    ("sentence-transformers/all-MiniLM-L6-v2", None, None),
+    ("ibm-granite/granite-embedding-97m-multilingual-r2", None, None),
+]
+
+
 class TestPromptResolution:
     """Model-family → prompt mapping."""
 
-    def test_bge_query_prompt(self) -> None:
+    @pytest.mark.parametrize(
+        ("model", "query", "document"), _FAMILY_ROWS, ids=[row[0] for row in _FAMILY_ROWS],
+    )
+    def test_family_prompts(self, model: str, query: str | None, document: str | None) -> None:
         from primer.embedder.huggingface import _resolve_prompts_for_model
-        q, d = _resolve_prompts_for_model("BAAI/bge-small-en-v1.5")
-        assert q == "Represent this sentence for searching relevant passages: "
-        assert d is None
-
-    def test_bge_match_is_case_insensitive(self) -> None:
-        from primer.embedder.huggingface import _resolve_prompts_for_model
-        q, d = _resolve_prompts_for_model("BAAI/BGE-Large-EN-v1.5")
-        assert q is not None
-        assert d is None
-
-    def test_e5_has_symmetric_prefixes(self) -> None:
-        from primer.embedder.huggingface import _resolve_prompts_for_model
-        q, d = _resolve_prompts_for_model("intfloat/multilingual-e5-large")
-        assert q == "query: "
-        assert d == "passage: "
-
-    def test_nomic_embed_text_has_symmetric_prefixes(self) -> None:
-        from primer.embedder.huggingface import _resolve_prompts_for_model
-        q, d = _resolve_prompts_for_model("nomic-ai/nomic-embed-text-v1.5")
-        assert q == "search_query: "
-        assert d == "search_document: "
-
-    def test_unknown_model_returns_none_pair(self) -> None:
-        from primer.embedder.huggingface import _resolve_prompts_for_model
-        q, d = _resolve_prompts_for_model("sentence-transformers/all-MiniLM-L6-v2")
-        assert (q, d) == (None, None)
+        assert _resolve_prompts_for_model(model) == (query, document)
 
     def test_select_prompt_routes_by_task_type(self) -> None:
         from primer.embedder.huggingface import _select_prompt

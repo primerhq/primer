@@ -101,7 +101,7 @@ def test_cross_encoder_spec_constructs_pydantic_model():
     assert provider.id == RESERVED_HUGGINGFACE_CROSS_ENCODER
     assert provider.provider.value == "huggingface"
     assert len(provider.models) == 1
-    assert provider.models[0].name == "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    assert provider.models[0].name == "cross-encoder/ettin-reranker-17m-v1"
     assert provider.limits.max_concurrency == 2
 
 

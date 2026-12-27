@@ -98,7 +98,7 @@ def _cross_encoder_body(provider_id: str) -> dict:
     return {
         "id": provider_id,
         "provider": "huggingface",
-        "models": [{"name": "cross-encoder/ms-marco-MiniLM-L-6-v2", "max_pair_length": None}],
+        "models": [{"name": "cross-encoder/ettin-reranker-17m-v1", "max_pair_length": None}],
         "config": {"token": None},
         "limits": {"max_concurrency": 2},
     }

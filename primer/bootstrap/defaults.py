@@ -98,7 +98,7 @@ RESERVED_CROSS_ENCODERS: dict[str, dict] = {
         "provider": "huggingface",
         "models": [
             {
-                "name": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+                "name": "cross-encoder/ettin-reranker-17m-v1",
                 "max_pair_length": None,
             },
         ],
