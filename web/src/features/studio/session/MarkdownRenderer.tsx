@@ -46,6 +46,8 @@ const HEADING_RE = /^\s{0,3}(#{1,6})\s+(.*)$/;
 const QUOTE_RE = /^\s{0,3}>/;
 // Captures the number of a numbered item; a bullet has none.
 const LIST_RE = /^\s{0,3}(?:[-*+]|(\d+)[.)])\s+/;
+// A line's indentation and the markers of the lists that start on it.
+const LEAD_RE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*/;
 const TABLE_RE = /^\s*\|?/;
 
 // The pattern that closes the fence a line opens, or null if it opens none.
@@ -56,6 +58,8 @@ function fenceCloser(line: string): RegExp | null {
 }
 
 const columns = (space: string): number => space.replace(/\t/g, "    ").length;
+const indentOf = (line: string): number =>
+  columns(line.slice(0, line.length - line.trimStart().length));
 
 // Removes up to `width` columns of indentation, a tab counting as four.
 function dedent(line: string, width: number): string {
@@ -72,8 +76,6 @@ function readList(
   lines: string[],
   from: number,
 ): { items: string[][]; end: number } {
-  const indentOf = (line: string): number =>
-    columns(line.slice(0, line.length - line.trimStart().length));
   const first = lines[from] ?? "";
   const base = indentOf(first);
   const ordered = LIST_RE.exec(first)?.[1] != null;
@@ -88,6 +90,7 @@ function readList(
   const items: string[][] = [];
   let width = 0;
   let closer: RegExp | null = null;
+  let fenceAt = 0;
   let i = from;
   for (; i < lines.length; i += 1) {
     const line = lines[i] ?? "";
@@ -113,8 +116,12 @@ function readList(
     const content =
       marker != null ? line.slice(marker.length) : dedent(line, width);
     items.at(-1)?.push(content);
-    if (closer == null) closer = fenceCloser(content);
-    else if (closer.test(content)) closer = null;
+    if (closer == null) {
+      // The fence may belong to a list inside this item.
+      const lead = LEAD_RE.exec(content)?.[0] ?? "";
+      closer = fenceCloser(content.slice(lead.length));
+      fenceAt = columns(lead);
+    } else if (closer.test(dedent(content, fenceAt))) closer = null;
   }
   return { items, end: i };
 }
@@ -146,13 +153,11 @@ export function splitBlocks(source: string): Block[] {
       const body: string[] = [];
       i += 1;
       while (i < lines.length) {
-        const cur = lines[i];
-        if (cur != null && closeRe.test(cur)) {
-          i += 1;
-          break;
-        }
-        body.push(cur ?? "");
+        // Code indented along with its fence starts at the fence's column.
+        const cur = dedent(lines[i] ?? "", indentOf(line));
         i += 1;
+        if (closeRe.test(cur)) break;
+        body.push(cur);
       }
       blocks.push({ type: "fenced-code", text: body.join("\n"), lang });
       continue;
