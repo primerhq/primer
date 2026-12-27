@@ -86,8 +86,9 @@ scrubbed before it is reported.
   `placeholders.py` (the placeholder grammar, resolution, and the redaction
   helpers), `references.py` (the write-time reference check
   `check_secret_references`, the `secret_referrer` stamp diff
-  `secret_referrer_after_write`, and the identity a build resolves the
-  row's references as, `referrer_identity`), `registry.py` (the
+  `secret_referrer_after_write`, the identity a build resolves the
+  row's references as, `referrer_identity`, and `referrer_to_record`, the
+  admin-row rule of 6), `registry.py` (the
   process-wide registry of resolved values),
   `usage.py` (`rows_referencing`, the shared scan of every row kind's
   `SecretStr` credential fields for the placeholder, and
@@ -98,7 +99,8 @@ scrubbed before it is reported.
   `SecretProvider` backends), `factory.py` (the discriminated-config
   factory), `invalidation.py` (`invalidate_secret_builds` and
   `invalidate_referrer_builds`, the spec 5.7 drop: scan the referencing or
-  referrer rows and evict their cached builds through each registry),
+  referrer rows and evict their cached builds through each registry, which
+  `registries_of` reads from `app.state`),
   `__init__.py` (exports).
 - `primer/common/secret_box.py` - `SecretBox`: the Fernet box the app owns
   (`SecretBox.from_key_material`), `encrypt`, and `is_sealed`, the marker
@@ -157,7 +159,11 @@ configuration, and env vars still resolve through the store's
 
 Every row kind that can carry a reference carries a `secret_referrer`
 field (a user id): the person the row's references resolve as, stamped by
-the write that adds or changes the reference (see 6).
+the write that adds or changes the reference (see 6). The kinds are the
+ones `_ROW_KINDS` (`primer/secret/usage.py`) names: the LLM, embedding,
+cross-encoder, semantic search, speech-to-text, text-to-speech, web search,
+web fetch, artifact storage, workspace and channel providers, toolsets,
+channels, workspace templates, OIDC providers and triggers.
 
 ## 6. Lifecycle
 
@@ -190,6 +196,13 @@ the recorded person, and a reference-less write records nobody
 the stored one). That stamp runs on every write surface, the REST pre-write
 hooks and the tool doors, exactly where the write-time check runs, so a
 reference saved through a tool is stamped as its writer the same way.
+A semantic search or speech provider is written by admins alone, so saving
+one also records the saver when the recorded person is missing, deleted,
+disabled or may no longer use the secrets (`referrer_to_record`), and an
+admin who switches search on does the same for every provider the search
+names, before anything is written; an admin who may not use a secret is
+refused (`secret_not_usable`). Other kinds keep the recorded person, since
+recording an editor would lend a user's row the editor's access.
 A build resolves the row's references as that recorded
 person (`referrer_identity`): the live user row is loaded fresh so the
 current role counts (an admin's rights hold, a user's `read` is checked as
@@ -225,6 +238,7 @@ a cache to expire); the admin user routes run that drop on a role or
 `disabled` change and on a delete. The scan is the shared
 `primer/secret/invalidation.py` (`invalidate_secret_builds` over
 `rows_referencing`, `invalidate_referrer_builds` over `rows_with_referrer`),
+whose callers pass the registries by their `app.state` names (`registries_of`),
 and a kind whose builds are not cached (a template, an OIDC provider, a
 trigger) has nothing to drop.
 

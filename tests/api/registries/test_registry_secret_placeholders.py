@@ -7,6 +7,9 @@ the secret."""
 import pytest
 from pydantic import SecretStr
 
+from primer.api.app import create_app
+from primer.api.config import AppConfig
+from primer.api.registries._per_row import PerRowRegistry
 from primer.api.registries.artifact_storage_registry import ArtifactStorageRegistry
 from primer.api.registries.provider_registry import ProviderRegistry
 from primer.api.registries.web_fetch_registry import WebFetchRegistry
@@ -29,6 +32,7 @@ from primer.model.providers.toolset import (
     ToolsetProviderType,
     TransportType,
 )
+from primer.model.scheduler import RuntimeMode
 from primer.model.web_fetch import (
     FirecrawlFetchConfig,
     WebFetchProvider,
@@ -41,6 +45,7 @@ from primer.model.web_search import (
 )
 from primer.model_profile import ResolvedModel
 from tests._support.fake_secrets import RecordingSecretProvider as _FakeSecretProvider
+from tests._support.secret_rows import KINDS, MODELS, Built, build, credential_of, credential_row
 
 VALUE = "s3cr3t-value-42"
 
@@ -239,3 +244,60 @@ async def test_an_artifact_storage_credential_placeholder_resolves_at_build(
     # The stored row keeps the placeholders.
     stored = await sp.get_storage(ArtifactStorageProvider).get("s3-1")
     assert stored.config.access_key.get_secret_value() == "${secret:AK}"
+
+
+# Search and speech providers: the password or api key of the row, built through their own registries.
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", KINDS)
+async def test_a_search_or_speech_credential_resolves_at_build(fake_storage_provider, kind: str) -> None:
+    sp = fake_storage_provider
+    secret = _FakeSecretProvider({"DB_KEY": VALUE})
+    sp.get_storage(MODELS[kind])._data["row-1"] = credential_row(kind, "${secret:DB_KEY}")
+    captured: list = []
+
+    await build(kind, sp, secret_provider=secret, factory=lambda row: (captured.append(row), Built())[1])
+
+    assert [credential_of(row) for row in captured] == [VALUE]
+    assert secret.calls == [("DB_KEY", None)]
+    assert credential_of(await sp.get_storage(MODELS[kind]).get("row-1")) == "${secret:DB_KEY}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", KINDS)
+async def test_an_unknown_search_or_speech_secret_fails_closed_before_the_build(fake_storage_provider, kind: str) -> None:
+    sp = fake_storage_provider
+    sp.get_storage(MODELS[kind])._data["row-1"] = credential_row(kind, "${secret:NOPE}")
+    captured: list = []
+
+    with pytest.raises(ConfigError, match="NOPE"):
+        await build(kind, sp, secret_provider=_FakeSecretProvider({}), factory=lambda row: captured.append(row))
+
+    assert captured == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", KINDS)
+async def test_a_literal_search_or_speech_credential_never_touches_the_provider(fake_storage_provider, kind: str) -> None:
+    sp = fake_storage_provider
+    secret = _FakeSecretProvider({})
+    sp.get_storage(MODELS[kind])._data["row-1"] = credential_row(kind, "literal-value")
+    captured: list = []
+
+    await build(kind, sp, secret_provider=secret, factory=lambda row: (captured.append(row), Built())[1])
+
+    assert [credential_of(row) for row in captured] == ["literal-value"]
+    assert secret.calls == []
+
+
+@pytest.mark.asyncio
+async def test_every_per_row_registry_of_a_started_app_can_resolve_a_reference(fake_storage_provider, monkeypatch) -> None:
+    monkeypatch.setattr("primer.api.app._build_storage_provider", lambda _cfg: fake_storage_provider)
+    app = create_app(AppConfig(runtime_mode=RuntimeMode.API_PLUS_WORKER, scheduler=None))
+    async with app.router.lifespan_context(app):
+        registries = {n: v for n, v in app.state._state.items() if isinstance(v, PerRowRegistry)}  # noqa: SLF001
+        unwired = [n for n, r in registries.items() if r._secret_provider is None or r._storage_provider is None]  # noqa: SLF001
+
+    assert {"semantic_search_registry", "stt_registry", "tts_registry"} <= set(registries), sorted(registries)
+    assert unwired == []

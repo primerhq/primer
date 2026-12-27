@@ -18,7 +18,9 @@ from primer.model.provider import SpeechToTextProvider, TextToSpeechProvider
 if TYPE_CHECKING:
     from primer.int.asr import ASR
     from primer.int.coordinator import RateLimiter
+    from primer.int.secret_provider import SecretProvider
     from primer.int.storage import Storage
+    from primer.int.storage_provider import StorageProvider
     from primer.int.tts import TTS
 
 
@@ -37,11 +39,13 @@ class SpeechRegistry(PerRowRegistry[Any]):
         factory: Callable[[Any], Any],
         label: str = "speech",
         retire_idle_seconds: float = RETIRE_IDLE_SECONDS,
+        secret_provider: "SecretProvider | None" = None,
+        storage_provider: "StorageProvider | None" = None,
     ) -> None:
         topics = {"tts": InvalidationTopic.TEXT_TO_SPEECH_PROVIDER, "stt": InvalidationTopic.SPEECH_TO_TEXT_PROVIDER}
         super().__init__(
             topic=topics.get(label), label=label, storage=storage, factory=factory,
-            retire_idle_seconds=retire_idle_seconds,
+            retire_idle_seconds=retire_idle_seconds, secret_provider=secret_provider, storage_provider=storage_provider,
         )
         self._base_factory = factory  # kept unwrapped, so a rebind wraps the original rather than a wrapper
 

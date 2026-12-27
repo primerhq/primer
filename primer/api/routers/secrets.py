@@ -21,7 +21,7 @@ from primer.model.access import AccessLevel
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.secret import Secret, prepare_secret_write
 from primer.secret.checks import check_secret_name
-from primer.secret.invalidation import invalidate_referrer_builds, invalidate_secret_builds
+from primer.secret.invalidation import invalidate_secret_builds, registries_of
 from primer.secret.usage import rows_referencing
 
 
@@ -54,17 +54,7 @@ async def _on_pre_update(entity: Secret, existing: Secret, request: Request) -> 
 
 async def _invalidate_referencing(names: set[str], request: Request) -> None:
     """A secret write drops the cached builds of every row that references it."""
-    state = request.app.state
-    await invalidate_secret_builds(
-        names,
-        storage_provider=get_storage_provider(request),
-        provider_registry=getattr(state, "provider_registry", None),
-        channel_registry=getattr(state, "channel_registry", None),
-        web_search_registry=getattr(state, "web_search_registry", None),
-        web_fetch_registry=getattr(state, "web_fetch_registry", None),
-        artifact_storage_registry=getattr(state, "artifact_storage_registry", None),
-        workspace_registry=getattr(state, "workspace_registry", None),
-    )
+    await invalidate_secret_builds(names, storage_provider=get_storage_provider(request), **registries_of(request.app.state))
 
 
 def make_secret_router() -> APIRouter:

@@ -3,7 +3,7 @@
 The REST door is pinned in ``tests/api/test_secret_reference_write_surfaces.py``; the tool door answers
 ``type=validation-error`` with the same text (the field path first, then the field and the name) and
 stores nothing: a non-admin saving a toolset that references another user's private secret, through
-``create_toolset`` and through ``update_toolset``.
+``create_toolset`` and through ``update_toolset``. The search provider tools do the same for the database password.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from pydantic import SecretStr
 from primer.api.registries import ProviderRegistry
 from primer.common.secret_box import SecretBox
 from primer.model.access import Access
-from primer.model.provider import Toolset
+from primer.model.provider import SemanticSearchProvider, Toolset
 from primer.model.secret import Secret
 from primer.secret.store import StoreSecretProvider
 from primer.toolset.system import build_system_toolset
@@ -119,3 +119,33 @@ async def test_the_create_tool_lets_an_admin_reference_any_secret() -> None:
     assert not result.is_error, result.output
     row = await sp.get_storage(Toolset).get("ts2")
     assert row.config.config.env["API_KEY"].get_secret_value() == BOB_REF
+
+
+def _search_entity(password: str) -> dict:
+    return {"id": "ssp-1", "provider": "pgvector",
+            "config": {"hostname": "h", "database": "d", "username": "u", "password": password}}
+
+
+@pytest.mark.asyncio
+async def test_the_search_provider_tools_check_and_stamp_a_password_reference() -> None:
+    sp = _FakeStorageProvider()
+    await _seed(sp)
+    toolset = _toolset(sp)
+    missing = _search_entity("${secret:NO_SUCH_NAME}")
+
+    async def call(tool: str, **arguments):
+        return await toolset.call(tool_name=tool, arguments=arguments, principal=None, ctx=caller("admin"))
+
+    message = _refused(await call("create_semantic_search_provider", entity=missing))["message"]
+    assert "config.password" in message and "NO_SUCH_NAME" in message
+    assert await sp.get_storage(SemanticSearchProvider).get("ssp-1") is None
+
+    created = await call("create_semantic_search_provider", entity=_search_entity("literal-value"))
+    assert not created.is_error, created.output
+    _refused(await call("update_semantic_search_provider", id="ssp-1", entity=missing))
+
+    updated = await call("update_semantic_search_provider", id="ssp-1", entity=_search_entity(MINE_REF))
+    assert not updated.is_error, updated.output
+    row = await sp.get_storage(SemanticSearchProvider).get("ssp-1")
+    assert row.secret_referrer == "user-1"
+    assert row.config.password.get_secret_value() == MINE_REF

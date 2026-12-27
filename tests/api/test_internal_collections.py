@@ -12,6 +12,7 @@ Covers:
 from __future__ import annotations
 
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -46,7 +47,9 @@ async def _bootstrap_and_wait(
 from pydantic import SecretStr
 
 from primer.api.registries import ProviderRegistry
+from primer.common.secret_box import SecretBox
 from primer.int.vector_store import VectorStore
+from primer.model.access import Access
 from primer.model.agent import Agent, AgentModel
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.provider import (
@@ -59,7 +62,12 @@ from primer.model.provider import (
     SemanticSearchProvider,
     SemanticSearchProviderType,
 )
+from primer.model.principal import PrincipalRef
+from primer.model.secret import Secret
 from primer.model.storage import OffsetPage, OffsetPageResponse
+from primer.model.yield_ import ToolContext
+from primer.secret.store import StoreSecretProvider
+from tests._support.api_users import user_client
 from tests._support.app import create_test_app
 
 
@@ -317,6 +325,9 @@ class _FakeSSR:
 
     async def get_store(self, ssp_id: str) -> _FakeStore:
         return self._store
+
+    async def invalidate(self, ssp_id: str) -> None:
+        return
 
     async def aclose(self) -> None:
         return
@@ -743,3 +754,158 @@ async def test_user_write_to_system_collection_403(client):
         "/v1/collections/system/docs", json={"parent": "", "slug": "x", "body": "y"}
     )
     assert r.status_code == 403
+
+
+# ===========================================================================
+# The secrets the named providers reference
+# ===========================================================================
+
+_BOX = SecretBox.from_key_material("test-encryption-key-0123456789")
+
+
+@pytest.fixture
+async def secret_app(fake_storage_provider, embedder, store):
+    """Two stored providers naming private secrets, with nobody recorded, as a row written before the record existed."""
+    sp = fake_storage_provider
+    for name in ("SEARCH_EMBEDDER_TOKEN", "SEARCH_DB_PASSWORD"):
+        await sp.get_storage(Secret).create(
+            Secret(name=name, description="A dummy secret", value=SecretStr(_BOX.encrypt("dummy-value")), access=Access())
+        )
+    await sp.get_storage(EmbeddingProvider).create(
+        EmbeddingProvider(
+            id="hf-1",
+            provider=EmbeddingProviderType.HUGGINGFACE,
+            models=[EmbeddingModel(name="all-MiniLM-L6-v2")],
+            config=HuggingFaceConfig(token=SecretStr("${secret:SEARCH_EMBEDDER_TOKEN}")),
+            limits=Limits(max_concurrency=2),
+        )
+    )
+    await _put_ssp(sp, "${secret:SEARCH_DB_PASSWORD}")
+    secrets = StoreSecretProvider(sp, _BOX)
+    registry = ProviderRegistry(
+        sp,
+        llm_factory=lambda p: object(),
+        embedder_factory=lambda p: embedder,
+        cross_encoder_factory=lambda p: object(),
+        toolset_factory=lambda t: object(),
+        secret_provider=secrets,
+    )
+    test_app = create_test_app(storage_provider=sp, provider_registry=registry)
+    test_app.state.secret_provider = secrets
+    test_app.state.semantic_search_registry = _FakeSSR(store)
+    from primer.knowledge.system_collection import regenerate_system_collection
+
+    await regenerate_system_collection(sp, toolset_providers={})
+    return test_app
+
+
+async def _put_ssp(sp, password: str) -> None:
+    await sp.get_storage(SemanticSearchProvider).create(
+        SemanticSearchProvider(
+            id="ssp-test",
+            provider=SemanticSearchProviderType.PGVECTOR,
+            config=PgVectorConfig(hostname="x", username="u", password=SecretStr(password), database="d"),
+        )
+    )
+
+
+@pytest.fixture
+async def signed_in(secret_app):
+    """The admin ``a1`` and the plain user ``u1``, each with a session."""
+    admin = await user_client(secret_app, "a1", role="admin")
+    plain = await user_client(secret_app, "u1")
+    async with admin, plain:
+        yield {"a1": admin, "u1": plain}
+
+
+async def _recorded(app) -> tuple[str | None, str | None]:
+    sp = app.state.storage_provider
+    embedding = await sp.get_storage(EmbeddingProvider).get("hf-1")
+    ssp = await sp.get_storage(SemanticSearchProvider).get("ssp-test")
+    return embedding.secret_referrer, ssp.secret_referrer
+
+
+async def _activated_at(admin) -> str | None:
+    return (await admin.get("/v1/internal_collections/config")).json()["activated_at"]
+
+
+async def _start(client, app, door: str, uid: str, role: str) -> tuple[int, str]:
+    """Bootstrap over REST as ``client``, or through the agent's tool for ``uid``; the status and the body as text."""
+    if door == "rest":
+        resp = await client.post("/v1/internal_collections/bootstrap")
+        return resp.status_code, resp.text
+    ref = PrincipalRef(type="user", id=uid, display=uid, role=role, source="local", user_id=uid)
+    result = await app.state.generated_route_toolsets.providers["internal_collections"].call(
+        tool_name="bootstrap",
+        arguments={},
+        ctx=ToolContext(tool_call_id="call-1", session_id=None, workspace_id=None, initiated_by=ref),
+    )
+    return (json.loads(result.output)["status"] if result.is_error else 200), result.output
+
+
+@pytest.mark.parametrize("door", ["rest", "tool"])
+class TestBootstrapUsesTheActingPersonsAccess:
+    async def test_an_admin_records_themselves_and_the_collection_indexes(self, signed_in, secret_app, door) -> None:
+        admin = signed_in["a1"]
+        await admin.put("/v1/internal_collections/config", json=_config_body())
+
+        status, text = await _start(admin, secret_app, door, "a1", "admin")
+
+        assert status == 200, text
+        deadline = asyncio.get_running_loop().time() + 30.0
+        while True:
+            body = (await admin.get("/v1/internal_collections/bootstrap/status")).json()
+            if body["state"] in ("ready", "error") or asyncio.get_running_loop().time() >= deadline:
+                break
+            await asyncio.sleep(0.05)
+        assert body["state"] == "ready", body
+        assert body["documents_indexed"] > 0, body
+        assert await _recorded(secret_app) == ("a1", "a1")
+        assert await _activated_at(admin) is not None
+
+    async def test_a_plain_user_is_refused_and_nothing_is_written(self, signed_in, secret_app, door) -> None:
+        await signed_in["a1"].put("/v1/internal_collections/config", json=_config_body())
+
+        status, text = await _start(signed_in["u1"], secret_app, door, "u1", "user")
+
+        assert status == 403, text
+        assert "forbidden_role" in text
+        assert await _recorded(secret_app) == (None, None)
+        assert await _activated_at(signed_in["a1"]) is None
+
+    async def test_a_start_that_names_a_missing_secret_leaves_no_trace(self, signed_in, secret_app, door) -> None:
+        admin = signed_in["a1"]
+        sp = secret_app.state.storage_provider
+        await sp.get_storage(SemanticSearchProvider).delete("ssp-test")
+        await _put_ssp(sp, "${secret:NOPE}")
+        await admin.put("/v1/internal_collections/config", json=_config_body())
+
+        status, text = await _start(admin, secret_app, door, "a1", "admin")
+
+        assert status == 422, text
+        assert "/errors/secret-not-usable" in text and "NOPE" in text
+        assert await _recorded(secret_app) == (None, None)
+        assert await _activated_at(admin) is None
+        assert (await admin.get("/v1/collections/system")).json()["search"] is None
+
+
+_ENABLE_BODY = {
+    "embedder": {"provider_id": "hf-1", "model": "all-MiniLM-L6-v2"},
+    "vector_store_provider_id": "ssp-test",
+}
+
+
+async def test_enabling_search_on_a_collection_records_only_an_admin(signed_in, secret_app) -> None:
+    sp = secret_app.state.storage_provider
+    for model, rid in ((EmbeddingProvider, "hf-1"), (SemanticSearchProvider, "ssp-test")):
+        row = await sp.get_storage(model).get(rid)
+        await sp.get_storage(model).update(row.model_copy(update={"access": Access(public=True)}))
+    for uid, expected in (("u1", (None, None)), ("a1", ("a1", "a1"))):
+        created = await signed_in[uid].post("/v1/collections", json={"id": f"notes-{uid}", "description": "notes"})
+        assert created.status_code == 201, created.text
+
+        resp = await signed_in[uid].put(f"/v1/collections/notes-{uid}/search", json=_ENABLE_BODY)
+
+        assert resp.status_code == 200, resp.text
+        assert await _recorded(secret_app) == expected
+        await secret_app.state.indexing_jobs.cancel(f"notes-{uid}")

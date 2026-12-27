@@ -17,7 +17,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, ValidationError
 
 from primer.access.person import person_from_request
-from primer.api.deps import get_semantic_search_registry, get_semantic_search_storage
+from primer.api.deps import check_admin_row_references_on_write, get_semantic_search_registry, get_semantic_search_storage
 from primer.api.errors import common_responses
 from primer.api.registries.provider_registry import RESERVED_SSP_IDS
 from primer.model.providers.vector import ssp_save_violation
@@ -52,6 +52,7 @@ def _refuse_out_of_range(entity) -> None:
 async def _pre_update(entity, existing, request: Request) -> None:
     await preserve_masked_secrets_on_update(entity, existing, request)
     _refuse_out_of_range(entity)
+    await check_admin_row_references_on_write(entity, existing, request)
 
 
 async def _reject_reserved_ssp_create(entity, request: Request) -> None:
@@ -70,6 +71,7 @@ async def _reject_reserved_ssp_create(entity, request: Request) -> None:
                 ),
             },
         )
+    await check_admin_row_references_on_write(entity, None, request)
 
 
 async def _reject_reserved_ssp_delete(entity_id: str, request: Request) -> None:

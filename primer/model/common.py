@@ -122,6 +122,14 @@ def _serve_masked_or_reference(secret: SecretStr) -> str:
     return MASK
 
 
+#: The ``secret_referrer`` field of a provider row whose credentials may name secrets.
+SECRET_REFERRER_DESCRIPTION = (
+    "The user id of the person who last wrote a ${secret:NAME} reference into this row. "
+    "Server-set by the write hook when a new or changed reference is written (a request body cannot "
+    "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
+    "every build; None on rows written before this change: they resolve as nobody."
+)
+
 #: A credential that serves a whole-value reference as itself; storage dumps and update helpers read the live value.
 ReferenceAwareSecret = Annotated[
     SecretStr,

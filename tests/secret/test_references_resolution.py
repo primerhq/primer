@@ -27,6 +27,7 @@ from primer.api.routers.providers import toolset_router
 from primer.api.routers.workspaces import template_router
 from primer.common.secret_box import SecretBox
 from primer.model.access import Access
+from primer.common.entity_checks import EntityCheckError
 from primer.model.except_ import ConfigError
 from primer.model.model_profile import ModelProfileConfig
 from primer.model.principal import Principal, PrincipalRef
@@ -53,12 +54,13 @@ from primer.model.workspace import (
     WorkspaceTemplateOverrides,
 )
 from primer.model.yield_ import ToolContext
-from primer.secret.references import referrer_identity, secret_referrer_after_write
+from primer.secret.references import referrer_identity, referrer_to_record, secret_referrer_after_write
 from primer.secret.store import StoreSecretProvider
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.system import build_system_toolset
 from tests._support.api_users import as_user as _as
 from tests._support.fake_secrets import RecordingSecretProvider as _FakeSecretProvider
+from tests._support.secret_rows import KINDS, MODELS, Built, build, credential_of, credential_row
 
 BOX = SecretBox.from_key_material("test-encryption-key-0123456789")
 VALUE = "planted-dummy-value"
@@ -130,6 +132,55 @@ async def _seed_secret(sp, name: str, owner: str | None, *, public: bool = False
                     access=Access(owners=[owner] if owner else [], public=public))
     await sp.get_storage(Secret).create(secret)
     return secret
+
+
+class TestTheRecordedPerson:
+    """``referrer_to_record``: who an admin-written row records when somebody acts on it."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("credential", "recorded", "acting", "expected"),
+        [
+            (MINE_REF, None, ("a1", "admin"), "a1"),       # nobody recorded
+            (MINE_REF, "u1", ("a1", "admin"), None),       # a live reader is kept
+            (MINE_REF, "gone", ("a1", "admin"), "a1"),     # deleted
+            (MINE_REF, "off", ("a1", "admin"), "a1"),      # disabled
+            (MINE_REF, "u2", ("a1", "admin"), "a1"),       # may no longer read it
+            ("literal", None, ("a1", "admin"), None),      # no reference
+            (MINE_REF, None, (None, "system"), None),      # no user behind the caller
+        ],
+    )
+    async def test_the_recorded_person_is_kept_or_replaced(
+        self, fake_storage_provider, credential: str, recorded: str | None, acting: tuple, expected: str | None,
+    ) -> None:
+        sp = fake_storage_provider
+        await _seed_users(sp)
+        await sp.get_storage(User).create(
+            User(id="off", username="off", password_hash=None, created_at=datetime.now(UTC), role="admin", disabled=True)
+        )
+        await _seed_secret(sp, "MINE_KEY", "u1")
+
+        got = await referrer_to_record(
+            _row(credential, recorded), Person(*acting), sp, StoreSecretProvider(sp, BOX),
+        )
+
+        assert got == expected
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("credential", "name"), [(MINE_REF, "MINE_KEY"), ("${secret:NOPE}", "NOPE")])
+    async def test_an_acting_person_who_may_not_use_the_secret_is_refused(
+        self, fake_storage_provider, credential: str, name: str,
+    ) -> None:
+        sp = fake_storage_provider
+        await _seed_users(sp)
+        await _seed_secret(sp, "MINE_KEY", "u1")
+        row = _row(credential)
+
+        with pytest.raises(EntityCheckError) as exc:
+            await referrer_to_record(row, Person("u2", "user"), sp, StoreSecretProvider(sp, BOX))
+
+        assert name in exc.value.tool_message()
+        assert row.secret_referrer is None
 
 
 class TestReferrerIdentity:
@@ -357,6 +408,35 @@ class TestTheBuildSites:
         assert llm._provider.config.api_key.get_secret_value() == "sk-literal"
         assert secret.calls == []
         assert (await sp.get_storage(LLMProvider).get("p1")).secret_referrer is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("kind", KINDS)
+    async def test_a_search_or_speech_row_resolves_as_its_referrer(self, fake_storage_provider, kind: str) -> None:
+        sp = fake_storage_provider
+        await _seed_users(sp)
+        await _seed_secret(sp, "MINE_KEY", "u1")
+        sp.get_storage(MODELS[kind])._data["row-1"] = credential_row(kind, MINE_REF, referrer="u1")
+        captured: list = []
+
+        await build(kind, sp, secret_provider=StoreSecretProvider(sp, BOX), factory=lambda row: (captured.append(row), Built())[1])
+
+        assert [credential_of(row) for row in captured] == [VALUE]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("kind", KINDS)
+    @pytest.mark.parametrize("referrer", ["off", "gone"])
+    async def test_a_disabled_or_deleted_referrer_fails_a_search_or_speech_build(
+        self, fake_storage_provider, kind: str, referrer: str,
+    ) -> None:
+        sp = fake_storage_provider
+        await sp.get_storage(User).create(
+            User(id="off", username="off", password_hash=None, created_at=datetime.now(UTC), role="admin", disabled=True)
+        )
+        await _seed_secret(sp, "MINE_KEY", "u1", public=True)
+        sp.get_storage(MODELS[kind])._data["row-1"] = credential_row(kind, MINE_REF, referrer=referrer)
+
+        with pytest.raises(ConfigError, match="MINE_KEY"):
+            await build(kind, sp, secret_provider=StoreSecretProvider(sp, BOX), factory=lambda row: Built())
 
     @pytest.mark.asyncio
     async def test_a_workspace_provider_builds_as_its_referrer(self, fake_storage_provider) -> None:

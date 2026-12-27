@@ -13,7 +13,7 @@ from typing import ClassVar
 from pydantic import BaseModel, Field, model_validator
 
 from primer.model.access import Grantable
-from primer.model.common import Identifiable
+from primer.model.common import SECRET_REFERRER_DESCRIPTION, Identifiable
 from primer.model.providers._shared import ApiKeySecret, Limits, _HttpApiKeyConfig
 from primer.model.providers.llm import GoogleConfig
 
@@ -136,15 +136,7 @@ class EmbeddingProvider(Grantable, Identifiable):
         ...,
         description="Rate-limit settings enforced when calling this provider.",
     )
-    secret_referrer: str | None = Field(
-        default=None,
-        description=(
-            "The user id of the person who last wrote a ${secret:NAME} reference into this row. "
-            "Server-set by the write hook when a new or changed reference is written (a request body cannot "
-            "choose it); shown on read. The row's references resolve as this person's live account, loaded at "
-            "every build; None on rows written before this change: they resolve as nobody."
-        ),
-    )
+    secret_referrer: str | None = Field(default=None, description=SECRET_REFERRER_DESCRIPTION)
 
     @model_validator(mode="before")
     @classmethod

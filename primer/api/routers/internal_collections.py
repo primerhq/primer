@@ -16,6 +16,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 
+from primer.access.person import person_from_request
 from primer.api.deps import (
     get_internal_collections_bootstrap_status_storage,
     get_internal_collections_config_storage,
@@ -310,10 +311,6 @@ async def bootstrap(
             "/v1/internal_collections/config first."
         )
 
-    if cfg.activated_at is None:
-        cfg = cfg.model_copy(update={"activated_at": _now()})
-        await config_storage.update(cfg)
-
     # "bootstrap" is "enable semantic search on the system collection"; the collection itself is regenerated at startup
     # regardless.
     from primer.knowledge.lifecycle import enable_search
@@ -333,7 +330,13 @@ async def bootstrap(
         request.app.state.semantic_search_registry,
         collection_id=SYSTEM_COLLECTION_ID,
         cfg=search_cfg,
+        # The acting admin is who the providers' secrets are checked against and, where needed, recorded as.
+        person=person_from_request(request),
         indexing_jobs=request.app.state.indexing_jobs,
+    )
+    # Only a start that was accepted freezes the vector space; the guard keeps the first time.
+    await config_storage.patch_if(
+        cfg.id, {"activated_at": _now().isoformat()}, where={"activated_at": [None]},
     )
     state = updated.search.state if updated.search else "disabled"
     return {

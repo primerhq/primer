@@ -8,15 +8,19 @@ from typing import Literal
 from pydantic import BaseModel
 
 from primer.access.person import Person
+from primer.common.entity_checks import EntityCheckError
 from primer.knowledge.indexing import forget_dimensions, index_documents
 from primer.knowledge.indexing_jobs import IndexingJobs
 from primer.knowledge.row_writes import write_collection_fields
+from primer.knowledge.search_use import search_providers, unusable_search_provider
 from primer.model.collection import Collection, CollectionSearchConfig, Document
 from primer.model.except_ import ConflictError, NotFoundError, PrimerError, ProviderError
 from primer.model.provider import (
     CrossEncoderProvider, EmbeddingProvider, SemanticSearchProvider,
 )
 from primer.model.storage import OffsetPage
+from primer.secret.invalidation import drop_builds
+from primer.secret.references import referrer_to_record, secret_not_usable_error
 from primer.storage.q import Q
 
 logger = logging.getLogger(__name__)
@@ -48,8 +52,6 @@ async def validate_search_config(
     """Every provider the config names must be registered, and (with a ``person``) usable by them: a provider they hold
     no use grant on is answered exactly like an unregistered one.
     """
-    from primer.knowledge.search_use import unusable_search_provider
-
     unusable = await unusable_search_provider(storage_provider, person, cfg) if person is not None else None
     emb = await storage_provider.get_storage(EmbeddingProvider).get(
         cfg.embedder.provider_id
@@ -101,6 +103,40 @@ async def _write_search(storage_provider, collection: Collection,
     return await write_collection_fields(storage_provider.get_storage(Collection), collection, {"search": cfg})
 
 
+#: The kind ``drop_builds`` knows each search provider model by.
+_PROVIDER_KINDS = {
+    EmbeddingProvider: "embedding_providers",
+    SemanticSearchProvider: "semantic_search_providers",
+    CrossEncoderProvider: "cross_encoder_providers",
+}
+
+
+async def _record_search_referrers(storage_provider, provider_registry, ssr,
+                                   cfg: CollectionSearchConfig, person: Person) -> None:
+    """Record an admin who switches search on where a named provider's recorded person cannot use its secrets: the
+    backfill runs later, as that person. A secret the admin may not use refuses before anything is written.
+    """
+    secret_provider = getattr(provider_registry, "secret_provider", None)
+    changes = []
+    for model, provider_id in search_providers(cfg):
+        row = await storage_provider.get_storage(model).get(provider_id)
+        try:
+            referrer = await referrer_to_record(row, person, storage_provider, secret_provider)
+        except EntityCheckError as exc:
+            raise secret_not_usable_error(exc) from exc
+        if referrer is not None:
+            changes.append((model, row, referrer))
+    for model, row, referrer in changes:
+        # Only that field, and only while it still says what was read: a save meanwhile records its own person.
+        await storage_provider.get_storage(model).patch_if(
+            row.id, {"secret_referrer": referrer}, where={"secret_referrer": [row.secret_referrer]},
+        )
+    await drop_builds(
+        {_PROVIDER_KINDS[model]: [row.id] for model, row, _ in changes},
+        provider_registry=provider_registry, semantic_search_registry=ssr,
+    )
+
+
 async def enable_search(storage_provider, provider_registry, ssr, *,
                         collection_id: str,
                         cfg: CollectionSearchConfig,
@@ -114,6 +150,8 @@ async def enable_search(storage_provider, provider_registry, ssr, *,
     if collection is None:
         raise NotFoundError(f"Collection {collection_id!r} does not exist")
     await validate_search_config(storage_provider, cfg, person)
+    if person is not None and person.is_admin:
+        await _record_search_referrers(storage_provider, provider_registry, ssr, cfg, person)
     if indexing_jobs is None:
         await _drop_replaced_namespace(ssr, collection, cfg)
         collection = await _write_search(

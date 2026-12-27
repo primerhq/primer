@@ -61,7 +61,7 @@ Enumeration over hardcoding: model and voice lists come off the configured endpo
 
 ## 6. Lifecycle
 
-An adapter is built lazily per provider row and cached in its registry. Editing a row invalidates just that row's adapter; shutdown closes every live client.
+An adapter is built lazily per provider row and cached in its registry. A `${secret:NAME}` `api_key` resolves at that build, and before the `/audio/models` and `/audio/voices` probes, as the row's `secret_referrer` ([secrets](secrets.md)). Editing a row, changing a secret it names, or taking access from its referrer invalidates just that row's adapter; shutdown closes every live client.
 
 A transcription is one request: audio in, text out, or a `SpeechError`. A synthesis is a stream: the adapter opens the response and yields chunks as they arrive. A failed connect is retried within the row's limits; a stream that has already emitted audio is never retried, because replaying it would concatenate two partial syntheses into one incoherent clip.
 

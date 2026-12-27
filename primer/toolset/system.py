@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -100,7 +100,7 @@ from primer.channel.checks import channel_for_binding, check_channel_on_create, 
 from primer.model_profile.checks import check_profile_on_create, check_profile_on_update
 from primer.secret.checks import check_secret_name
 from primer.secret.invalidation import invalidate_secret_builds
-from primer.secret.references import check_secret_references, secret_referrer_after_write
+from primer.secret.references import check_secret_references, referrer_to_record, secret_referrer_after_write
 from primer.knowledge.checks import (
     arm_collection_next_fire,
     check_collection_id,
@@ -237,7 +237,7 @@ def build_system_toolset(
     approval_resolver: "ApprovalResolver | None" = None,
     artifact_storage_registry: "ArtifactStorageRegistry | None" = None,
     channel_registry: "ChannelRegistry | None" = None,
-    web_registries: "Callable[[], tuple[Any | None, Any | None]] | None" = None,
+    secret_registries: "Callable[[], Mapping[str, Any]] | None" = None,
     mcp_oauth: "ToolsetOAuthService | None" = None,
     secret_provider: "SecretProvider | None" = None,
     secret_box: "SecretBox | None" = None,
@@ -247,8 +247,9 @@ def build_system_toolset(
 
     ``approval_resolver`` is the app's own, so ``/invalidate`` reaches the meta-dispatch gate (``None`` builds a private
     one). ``artifact_storage_registry.invalidate`` publishes on the invalidation bus, so every process drops the cached
-    store. ``web_registries`` is a getter (those registries are built after this toolset); ``mcp_oauth`` forgets a
-    toolset's sign-in on a URL or OAuth change and on delete. ``None`` (standalone builders) leaves that part alone.
+    store. ``secret_registries`` answers what a secret change evicts from, by ``app.state`` name (some are built after
+    this toolset; without it only the ones passed here). ``mcp_oauth`` forgets a toolset's sign-in on a URL or OAuth
+    change and on delete. ``None`` (standalone builders) leaves that part alone.
     """
     registry: dict[str, tuple[Tool, ToolHandler]] = {}
 
@@ -445,22 +446,15 @@ def build_system_toolset(
     async def _secret_pre_delete_capturing(existing: Secret) -> None:
         _pending_secret_names[existing.id] = {existing.name}
 
-    def _secret_registries() -> tuple:
-        web = web_registries() if web_registries is not None else (None, None)
-        return (provider_registry, channel_registry, web[0], web[1], artifact_storage_registry, workspace_registry)
-
     async def _secret_drop(names: set[str]) -> None:
-        pr, ch, ws, wf, art, wsp = _secret_registries()
-        await invalidate_secret_builds(
-            names,
-            storage_provider=storage_provider,
-            provider_registry=pr,
-            channel_registry=ch,
-            web_search_registry=ws,
-            web_fetch_registry=wf,
-            artifact_storage_registry=art,
-            workspace_registry=wsp,
-        )
+        registries = secret_registries() if secret_registries is not None else {
+            "provider_registry": provider_registry,
+            "channel_registry": channel_registry,
+            "artifact_storage_registry": artifact_storage_registry,
+            "workspace_registry": workspace_registry,
+            "semantic_search_registry": semantic_search_registry,
+        }
+        await invalidate_secret_builds(names, storage_provider=storage_provider, **registries)
 
     async def _secret_updated(eid: str) -> None:
         names = _pending_secret_names.pop(eid, None)
@@ -549,42 +543,29 @@ def build_system_toolset(
 
     # The other provider-config rows: a credential field may only name a secret the saver can use. Update hooks run
     # after the masks are restored; the referrer stamp records who put a reference in the row.
-    async def _llm_provider_pre_create(entity: LLMProvider, *, person: Any = None) -> None:
-        if person is not None:
-            await check_secret_references(entity, person=person, provider=secret_provider)
-            entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
+    def _reference_checks(*, record_acting: bool = False) -> tuple[Any, Any]:
+        """The create and update pre-checks of a credential-holding provider row. ``record_acting`` also records the
+        saver where the recorded person cannot use its secrets (admin-only kinds).
+        """
 
-    async def _llm_provider_pre_update(entity: LLMProvider, existing: LLMProvider, *, person: Any = None) -> None:
-        if person is not None:
-            await check_secret_references(entity, person=person, provider=secret_provider)
-            entity.secret_referrer = secret_referrer_after_write(entity, existing, person.user_id)
-
-    async def _embedding_provider_pre_create(entity: EmbeddingProvider, *, person: Any = None) -> None:
-        if person is not None:
-            await check_secret_references(entity, person=person, provider=secret_provider)
-            entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
-
-    async def _embedding_provider_pre_update(entity: EmbeddingProvider, existing: EmbeddingProvider, *, person: Any = None) -> None:
-        if person is not None:
+        async def check(entity: Any, existing: Any, person: Any) -> None:
+            if person is None:
+                return
             await check_secret_references(entity, person=person, provider=secret_provider)
             entity.secret_referrer = secret_referrer_after_write(entity, existing, person.user_id)
+            if record_acting:
+                referrer = await referrer_to_record(entity, person, storage_provider, secret_provider)
+                if referrer is not None:
+                    entity.secret_referrer = referrer
 
-    async def _cross_encoder_pre_create(entity: CrossEncoderProvider, *, person: Any = None) -> None:
-        if person is not None:
-            await check_secret_references(entity, person=person, provider=secret_provider)
-            entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
+        async def create(entity: Any, *, person: Any = None) -> None:
+            await check(entity, None, person)
 
-    async def _cross_encoder_pre_update(entity: CrossEncoderProvider, existing: CrossEncoderProvider, *, person: Any = None) -> None:
-        if person is not None:
-            await check_secret_references(entity, person=person, provider=secret_provider)
-            entity.secret_referrer = secret_referrer_after_write(entity, existing, person.user_id)
+        async def update(entity: Any, existing: Any, *, person: Any = None) -> None:
+            await check(entity, existing, person)
 
-    for _hook in (
-        _llm_provider_pre_create, _llm_provider_pre_update,
-        _embedding_provider_pre_create, _embedding_provider_pre_update,
-        _cross_encoder_pre_create, _cross_encoder_pre_update,
-    ):
-        _hook.takes_person = True  # type: ignore[attr-defined]
+        create.takes_person = update.takes_person = True  # type: ignore[attr-defined]
+        return create, update
 
     pre_checks_by_label: dict[str, tuple[Any, Any]] = {
         "collection": (_collection_pre_create, _collection_pre_update),
@@ -595,9 +576,10 @@ def build_system_toolset(
         "tool_approval_policy": (_policy_pre_create, _policy_pre_update),
         "toolset": (_toolset_pre_create, _toolset_pre_update),
         "model_profile": (_profile_pre_create, _profile_pre_update),
-        "llm_provider": (_llm_provider_pre_create, _llm_provider_pre_update),
-        "embedding_provider": (_embedding_provider_pre_create, _embedding_provider_pre_update),
-        "cross_encoder_provider": (_cross_encoder_pre_create, _cross_encoder_pre_update),
+        "llm_provider": _reference_checks(),
+        "embedding_provider": _reference_checks(),
+        "cross_encoder_provider": _reference_checks(),
+        "semantic_search_provider": _reference_checks(record_acting=True),
         "channel": (_channel_pre_create, _channel_pre_update),
         "channel_provider": (_channel_provider_pre_create, _channel_provider_pre_update),
         "artifact_storage_provider": (_artifact_provider_pre_create, _artifact_provider_pre_update),

@@ -20,6 +20,7 @@ from primer.api.registries import ProviderRegistry, SemanticSearchRegistry, Work
 from primer.api.registries.provider_registry import register_generated_api_toolset_ids
 from primer.api.route_tools import build_generated_route_toolsets
 from primer.api.version import APP_VERSION
+from primer.secret.invalidation import registries_of
 from primer.toolset.canvas import build_canvas_toolset
 from primer.toolset.collections import build_collections_toolset
 from primer.toolset.crud import build_crud_toolset
@@ -129,6 +130,7 @@ def create_test_app(
             approval_resolver=_test_approval_resolver,
             artifact_storage_registry=_test_artifact_registry,
             channel_registry=_test_channel_registry,
+            secret_registries=lambda: registries_of(app.state),
             mcp_oauth=mcp_oauth,
             secret_box=test_secret_box,
         )
