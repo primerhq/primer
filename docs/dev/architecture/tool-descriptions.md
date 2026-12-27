@@ -61,8 +61,7 @@ Some types have no general meaning, so a tool that answers one names it:
 | `sign-in-required` | An OAuth sign-in is missing; the answer carries the way to it. |
 | `not-implemented` | This build has the name but not the operation. |
 | `approval-required` | The call waits for a decision; it did not fail. |
-| `hop-limit` | The chain of messages between sessions is too long. |
-| `rate-limited` | The session sent too many messages; the answer says when to retry. |
+| `rate-limited` | The call came too often; nothing happened, retry later. |
 | `tool-call-error` | The tool that `call_tool` ran failed itself. |
 | `route-tool-*` | The generated REST call failed on the way: size, encoding, stream, recursion or no application. |
 

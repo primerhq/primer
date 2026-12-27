@@ -26,7 +26,7 @@ Related pages: [agents](agents.md) (the turn loop, approvals), [compaction](comp
 - **The switch is one protocol for every caller** (`apply_binding_switch`, under the session's lifecycle lock): reserve the marker seq with a guarded `patch_if` of `last_seq`, append the marker at it, then one fenced `patch_if` of the binding, epoch and cursor. A refused guard writes nothing. The in-lock I/O shares `IN_LOCK_IO_TIMEOUT_S` (10s); a timeout leaves the switch queued and a seq gap, which readers tolerate.
 - **Epochs fence stale writes.** A terminal status, park or resume written under a replaced binding is refused.
 - **The first terminal reason wins.** A turn never writes over an ENDED row, never reopens one, announces the row's own reason, and is counted `overridden` if something else ended it. The reconciler and the pool end rows with field-scoped conditional writes, because the lifecycle lock is per process.
-- **One run per session.** A message to a busy session becomes a seq-less `PendingSessionMessage`, realized at the turn boundary. The queue holds 50: a peer message is refused when full, and a person's steer drops the oldest peer message first.
+- **One run per session.** A message to a busy session becomes a seq-less `PendingSessionMessage`, realized at the turn boundary. The queue has no limit.
 - **One turn per wake.** A wake decides the open turn with one conditional write (`turn_status` idle to `arming`, `last_seq + 1`), writes its USER_INPUT at that seq, then promotes to `claimable` with a fenced `patch_if`. `arming` is busy to every wake and is claimed by nothing. A wake that took the turn settles it on every exit, including a pause or Cancel that won. A non-empty queue counts as busy, so messages never overtake each other.
 - **Reopening** an ENDED session is the same shape: one `patch_if` reserves the divider seq, writes the divider, and closes. Only a person's message or Restart reopens a session that ended `cancelled`; a queued machine message is dropped with a record.
 - **Stranded queues and stale arms** are repaired by the leader-elected `SessionMessagingSweeper` (every 30s): it realizes the queue head of each idle, unparked session with no lease, heals an `arming` row older than `stale_arm_grace_seconds` (from the message write timeout) by what the log says, claims a `claimable` row without a lease, re-arms a `resumable` park whose claim arm was lost, and deletes queue rows of vanished sessions. Each heal is conditional, and one session's failure does not stop the pass.
@@ -92,7 +92,7 @@ stateDiagram-v2
 
 **No time limit unless one is named.** A wait ends on a deadline only when its call or its policy names one (`wait_ends_at`). So a kind without a deadline needs a wake that survives a restart: a stored `session.wake` event, or a sweep that reads storage again.
 
-**Message kinds** are `SessionMessageKind`; each line is `seq`, `kind`, `payload`, `created_at`, unique per `(session_id, seq)`. `peer_hops` is the hop count of the current turn (0 for a person, trigger or channel). `base_prompt` is written once at create, never updated, sent as the head of the system prompt of the agent turn, every graph node and the manual compaction (not of invoked subgraphs). `base_runbook` records the wiki runbook whose body became `base_prompt`.
+**Message kinds** are `SessionMessageKind`; each line is `seq`, `kind`, `payload`, `created_at`, unique per `(session_id, seq)`. `base_prompt` is written once at create, never updated, sent as the head of the system prompt of the agent turn, every graph node and the manual compaction (not of invoked subgraphs). `base_runbook` records the wiki runbook whose body became `base_prompt`.
 
 ## 6. Lifecycle
 
@@ -165,7 +165,7 @@ With `tool_calls_as_claims_enabled`, a round that gains from it raises `ToolWait
 | parked (`ask_user`, approval, wait) or paused | queued; the park is untouched and never answered | `queued` |
 | graph-bound | as above; restarts the graph, which never reads the text | as above |
 
-An agent target's text is prefixed `[from session <id> (agent <id>)]`. Events carry the attribution, never the text. Guards, in order, each writing nothing on refusal: text 1 to 32,000 characters; not to itself; the sender's person holds full on the target's workspace (none reads as `not-found`); hop chain below 8 (`PRIMER_MAX_INVOCATION_DEPTH`); 20 messages per sender per 10 minutes; `if_idle`; delivery. The rate ledger is deleted with its sender and swept after 20 minutes. A canvas click follows the same routing; its delivery table and the digest of silent events that rides each instruction are in [canvas](canvas.md). A click never reopens an ended session.
+An agent target's text is prefixed `[from session <id> (agent <id>)]`. Events carry the attribution, never the text. Guards, in order, each writing nothing on refusal: text 1 to 32,000 characters; not to itself; the sender's person holds full on the target's workspace (none reads as `not-found`); `if_idle`; delivery. Nothing limits how many messages sessions send or how long two of them answer each other: the tool description asks an agent not to answer a message that needs no action, and Stop or Pause ends an exchange. A canvas click follows the same routing; its delivery table and the digest of silent events that rides each instruction are in [canvas](canvas.md). A click never reopens an ended session.
 
 ## 7. Persistence
 
@@ -185,7 +185,7 @@ REST create, the create tool and fresh-session triggers use `start_workspace_ses
 
 The turn log is written by `WorkspaceTurnLogWriter` (graph runs: under `.state/graphs/`; storage runs: rows), which resumes its seq from the file on restart.
 
-**Deleting.** `delete_session_rows` (`primer/session/purge.py`) removes the slot, thread mappings, peer ledger, canvas, waits and row (approval audit rows stay). The route decides under the lifecycle lock on a fresh row, so a steer that restarted the session gets 409. A workspace destroy deletes its sessions through it, and `session_retention_days` (unset: never) starts a sweeper deleting old ENDED sessions, 100 per tick.
+**Deleting.** `delete_session_rows` (`primer/session/purge.py`) removes the slot, thread mappings, canvas, waits and row (approval audit rows stay). The route decides under the lifecycle lock on a fresh row, so a steer that restarted the session gets 409. A workspace destroy deletes its sessions through it, and `session_retention_days` (unset: never) starts a sweeper deleting old ENDED sessions, 100 per tick.
 
 ## 8. Public surfaces
 
@@ -239,10 +239,10 @@ Keys are scoped by session (`timer:{session}:{call}`, `trigger:{session}:{id}`, 
 
 A path drives a session when it puts input into it. The person behind the call is checked against the session's workspace (`primer/access/workspaces.py`: read to see, full to act, owner to delete; admins and the system hold every level). The creator is not consulted. A person on REST and MCP is the request's actor; from a session it is that turn's person. A stranger gets the missing-row answer (REST 404, a tool `not-found`), a lower level 403 `access_denied` or `forbidden`. The only rank rule left is a trigger fire's.
 
-| path | access, on the target's workspace | rank | hop count, ledger, prefix | `cancelled` target |
+| path | access, on the target's workspace | rank | sender and prefix | `cancelled` target |
 | --- | --- | --- | --- | --- |
 | `message_session`, `steer_workspace_session` from a session | full for the run's person | none | yes | refused (`conflict`) |
-| `restart_workspace_session` from a session (`input` required) | full | none | yes, `peer_hops` + 1 | refused |
+| `restart_workspace_session` from a session (`input` required) | full | none | yes | refused |
 | the steer and restart tools over MCP | full for the actor | none | no | refused |
 | REST `steer`, `restart` | full, before anything is written | none | no | reopened |
 | trigger `session_append` | the subscription owner holds full at every fire, else `target_out_of_reach` | fire principal at or above the creator, else `steer_outranks_fire` | no | skipped |
