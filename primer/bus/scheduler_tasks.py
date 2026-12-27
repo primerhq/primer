@@ -430,8 +430,7 @@ class WaitSweeper(_BackgroundTask):
         from primer.model.session_wait import SessionWait
         from primer.model.workspace_session import WorkspaceSession
         from primer.model.yield_ import YieldTimeout
-        from primer.session.waits import deliver_wait
-        from primer.worker.yield_resume_registry import ResumeContext, get_resume_hook
+        from primer.session.waits import deliver_wait, run_resume_hook
 
         waits_storage = self._deps.storage_provider.get_storage(SessionWait)
         # The grace bound keeps a fresh fire out of the page (the text compare
@@ -505,27 +504,7 @@ class WaitSweeper(_BackgroundTask):
                 )
             elif wait.payload is not None:
                 payload = wait.payload
-            try:
-                hook = get_resume_hook(wait.tool_name)
-                hook_result = hook(
-                    wait.resume_metadata,
-                    payload,
-                    ResumeContext(
-                        tool_name=wait.tool_name,
-                        tool_call_id=wait.tool_call_id,
-                        session_id=wait.session_id,
-                        resolve_provider=self._deps.resolve_provider,
-                    ),
-                )
-                if asyncio.iscoroutine(hook_result):
-                    hook_result = await hook_result
-                result: Any = hook_result.output
-            except Exception:  # noqa: BLE001 - the retry owns a hook failure too: an error result, not a lost delivery
-                logger.exception(
-                    "wait-sweeper: the resume hook of %r on wait %s raised",
-                    wait.tool_name, wait.id,
-                )
-                result = f"the wait's resume hook failed: {wait.tool_name}"
+            result = await run_resume_hook(wait, payload, self._deps.resolve_provider)
             await deliver_wait(self._deps, wait, result, timed_out=timed_out)
 
 

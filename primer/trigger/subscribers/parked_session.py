@@ -245,8 +245,9 @@ async def _find_waiter(sub: Subscription, deps: DispatchDeps) -> _Waiter | Subsc
 
 
 async def _wait_is_over(sub: Subscription, deps: DispatchDeps) -> bool:
-    """Whether the wait on ``sub`` was stored and has ended (a cancel leaves the row): a leftover, not a park being written.
-    Without this the session could not delete it from its own turn.
+    """Whether the wait on ``sub`` was stored and has ended: a leftover, not a park being written.
+    Cancelling deletes the row, so this serves only rows an older version (or a failed delete) left.
+    Without it the session could not delete one from its own turn.
     """
     from primer.session.waits import list_waits
 
