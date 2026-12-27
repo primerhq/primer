@@ -187,7 +187,9 @@ async def fire_wait(deps: WaitDeps, wait: SessionWait, payload: Any, *, timed_ou
     ``resolve_provider`` from ``WaitDeps``. The result is a second write after the hook: a crash between the two writes
     loses only the result, and the retry re-runs the hook with the stored payload rather than guessing.
     """
-    if wait.repeat and not timed_out:
+    # What the wait was for is gone (a deleted session): no event will follow, so a repeating wait ends like any other.
+    gone = isinstance(payload, dict) and payload.get("gone")
+    if wait.repeat and not timed_out and not gone:
         return await _fire_repeating(deps, wait, payload)
     state = "timed_out" if timed_out else "fired"
     fired_at = datetime.now(timezone.utc)

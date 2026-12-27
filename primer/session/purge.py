@@ -93,6 +93,32 @@ async def delete_session_rows(
         await storage_provider.get_storage(WorkspaceSession).delete(session_id)
     except NotFoundError:
         pass            # already gone: a retried or racing delete is done
+    try:
+        await _end_waits_on(storage_provider, session_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("delete_session: the waits for this session were not ended", extra={"session_id": session_id, "error": str(exc)})
+
+
+async def _end_waits_on(storage_provider: Any, session_id: str) -> None:
+    """Tell every wait that names this session with an ``eq`` match that it is gone: no event will come for it. The wake
+    is a durable ``session.wake``, so the dispatcher fires the wait (or parked session) like any other.
+    """
+    from primer.events.wake import record_session_wake
+    from primer.model.event import EventSubscription
+
+    subscriptions = storage_provider.get_storage(EventSubscription)
+    query = Q(EventSubscription).where("sink.kind", "session_wake").build()
+    found: list[EventSubscription] = []
+    while True:
+        page = await subscriptions.find(query, OffsetPage(offset=len(found), length=_PAGE, want_total=False))
+        found.extend(page.items)
+        if len(page.items) < _PAGE:
+            break
+    for sub in found:
+        if sub.sink.session_id == session_id:
+            continue  # its own waits went with its rows
+        if any(m.path == "session_id" and m.op == "eq" and m.value == session_id for m in sub.filter.fields):
+            await record_session_wake(storage_provider, None, sub.sink.event_key, {"gone": True, "session_id": session_id})
 
 
 async def _delete_job_rows(storage_provider: Any, session_id: str) -> None:
