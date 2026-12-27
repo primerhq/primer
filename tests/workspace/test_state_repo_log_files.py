@@ -236,3 +236,22 @@ def test_commit_file_rejects_unknown_fields() -> None:
 def test_commit_file_rejects_negative_counts() -> None:
     with pytest.raises(Exception):
         CommitFile(path="a", additions=-1, deletions=0)
+
+
+@pytest.mark.asyncio
+async def test_a_commit_of_very_many_files_adds_them_in_batches(repo: LocalStateRepo, monkeypatch) -> None:
+    # One exec takes about 1 MiB of arguments, and a wide graph fan-out writes a file per copy.
+    added: list[int] = []
+    real = repo._run_git
+
+    async def spy(*args: str, **kwargs):
+        if args[0] == "add":
+            added.append(len(args) - 2)
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(repo, "_run_git", spy)
+    await repo.commit_arbitrary(summary="wide", files={f"graphs/g/nodes/t[{i}]/messages.jsonl": "x\n" for i in range(1201)})
+
+    assert added == [500, 500, 201]
+    committed, _ = await real("show", "--name-only", "--format=", "HEAD")
+    assert len(committed.split()) == 1201

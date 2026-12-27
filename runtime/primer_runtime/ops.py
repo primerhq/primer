@@ -1279,9 +1279,9 @@ async def state_commit(
             await _ensure_state_repo(state_dir)
             staged = await asyncio.to_thread(_write_files)
 
-            # Stage new/modified files.
-            if staged:
-                await _run_git(state_dir, "add", "--", *staged)
+            # Stage new/modified files, in batches: one exec takes about 1 MiB of arguments.
+            for start in range(0, len(staged), 500):
+                await _run_git(state_dir, "add", "--", *staged[start:start + 500])
 
             # Delete files.
             if deletes:

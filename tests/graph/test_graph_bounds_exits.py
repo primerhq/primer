@@ -1,8 +1,8 @@
 """Graph bounds and small exits.
 
 * subgraph nodes nest deeper than 8, and a state folder name too long for the filesystem is shortened.
-* a fan-out wider than ``MAX_FANOUT_INSTANCES`` fails ``fanout_source_invalid``, and a wide superstep never has more
-  node tasks alive than ``max_parallel_nodes``.
+* a fan-out has no width limit, a wide superstep never has more node tasks alive than ``max_parallel_nodes``, and a
+  commit for very many node turns says how many instead of naming each.
 * a node the resume settles gets its per-node completed / failed turn-log record.
 * closing ``WorkspaceGraphExecutor.invoke`` closes the base generator at once (the node tasks are cancelled before
   ``aclose`` returns).
@@ -20,10 +20,9 @@ from pathlib import Path
 
 import pytest
 
-from primer.graph import _node_refs
 from primer.graph.base import _GraphEndOutputEvent, _GraphErrorEvent
 from primer.graph.executor import GraphExecutor
-from primer.graph.workspace_executor import WorkspaceGraphExecutor
+from primer.graph.workspace_executor import WorkspaceGraphExecutor, _node_turn_trailer
 from primer.model.chat import Done, TextDelta, ToolResultPart
 from primer.model.graph import (
     FanOutSpec,
@@ -117,7 +116,7 @@ async def test_subgraphs_nest_deeper_than_eight(tmp_path: Path):
     assert len(folders) == levels + 1 and max(len(name) for name in folders) <= 200, folders
 
 
-# ---- fan-out width cap and tasks alive -------------------------------------------------------------------
+# ---- fan-out width and tasks alive -----------------------------------------------------------------------
 
 
 def _broadcast_graph(count: int) -> Graph:
@@ -133,27 +132,9 @@ def _broadcast_graph(count: int) -> Graph:
     )
 
 
-@pytest.mark.asyncio
-async def test_a_broadcast_over_the_default_cap_fails_fanout_source_invalid():
-    assert _node_refs.MAX_FANOUT_INSTANCES == 1000
-    calls = []
-
-    async def dispatcher(node, arguments):
-        calls.append(node.id)
-        return ToolResultPart(id="x", output="ok")
-
-    _, events, thread = await _run(_broadcast_graph(1001), dispatcher=dispatcher)
-
-    assert (thread.ended_reason, thread.ended_detail) == ("failed", "fanout_source_invalid")
-    assert calls == ["t0"], "no copy runs"
-    assert [e.code for e in events if isinstance(e, _GraphErrorEvent)] == ["fanout_source_invalid"]
-
-
-@pytest.mark.asyncio
-async def test_the_cap_is_configurable_and_bounds_a_map_too(monkeypatch):
-    monkeypatch.setattr(_node_refs, "MAX_FANOUT_INSTANCES", 3)
-    graph = Graph(
-        id="g-map-cap", description="plan -> map",
+def _map_graph() -> Graph:
+    return Graph(
+        id="g-map", description="begin -> plan -> map -> t",
         nodes=[
             _BeginNode(id="begin"),
             _ToolCallNode(id="plan", tool_id="x__plan", arguments={}, output_schema=OBJ),
@@ -163,15 +144,25 @@ async def test_the_cap_is_configurable_and_bounds_a_map_too(monkeypatch):
         edges=[_StaticEdge(from_node="begin", to_node="plan"), _StaticEdge(from_node="plan", to_node="fo")],
     )
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("graph", [_broadcast_graph(1001), _map_graph()], ids=["broadcast", "map"])
+async def test_a_fan_out_of_more_than_a_thousand_copies_runs_them_all(graph):
+    calls = []
+
     async def dispatcher(node, arguments):
-        return ToolResultPart(id="x", output=json.dumps({"items": [1, 2, 3, 4]}))
+        calls.append(node.id)
+        return ToolResultPart(id="x", output=json.dumps({"items": list(range(1001))}))
 
     _, _, thread = await _run(graph, dispatcher=dispatcher)
-    assert (thread.ended_reason, thread.ended_detail) == ("failed", "fanout_source_invalid")
 
-    monkeypatch.setattr(_node_refs, "MAX_FANOUT_INSTANCES", 4)
-    _, _, thread = await _run(graph, dispatcher=dispatcher)
-    assert thread.ended_reason == "completed", "a fan-out AT the cap runs"
+    assert thread.ended_reason == "completed"
+    assert calls.count("t") == 1001
+
+
+def test_a_commit_for_very_many_node_turns_says_how_many():
+    assert _node_turn_trailer(["a#1", "b#1"]) == "a#1,b#1"
+    assert _node_turn_trailer([f"worker[{i}]#1" for i in range(10_000)]) == "10000 node turns"
 
 
 @pytest.mark.asyncio
