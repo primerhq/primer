@@ -380,3 +380,19 @@ async def wait_turn_advanced(
                 return last
         await asyncio.sleep(interval_s)
     return last
+
+
+async def wait_turn_end(client: httpx.AsyncClient, session_id: str, *, timeout_s: float = 10.0) -> dict:
+    """The newest ``completed`` line of a session's turn log. The server writes it just after the session row says that
+    the turn is over, so a single read after :func:`wait_completed` can miss it."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_s
+    while True:
+        resp = await client.get(f"/v1/sessions/{session_id}/turn_log", params={"limit": 1000})
+        assert resp.status_code == 200, resp.text
+        items = resp.json()["items"]
+        completed = [row for row in items if row.get("kind") == "completed"]
+        if completed:
+            return completed[-1]
+        assert loop.time() < deadline, f"no completed turn record: {items[-3:]}"
+        await asyncio.sleep(0.2)

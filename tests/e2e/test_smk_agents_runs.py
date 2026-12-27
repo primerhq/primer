@@ -10,6 +10,7 @@ from tests._support.runs import (
     make_scripted_agent,
     start_agent_session,
     wait_completed,
+    wait_turn_end,
 )
 from tests._support.smk import smk
 
@@ -32,11 +33,8 @@ async def test_single_turn_run_on_workspace(authed_client, mock_llm, unique_suff
     final = await wait_completed(authed_client, sid)
     assert final.get("session_state") == "parked", final
     # the turn ran to completion via the scripted LLM
-    tl = await authed_client.get(f"/v1/sessions/{sid}/turn_log")
-    assert tl.status_code == 200, tl.text
-    items = tl.json()["items"]
-    assert items, tl.text
-    assert any(i.get("finish_reason") == "stop" for i in items), items
+    end = await wait_turn_end(authed_client, sid)
+    assert end.get("finish_reason") == "stop", end
 
 
 @smk("SMK-AGT-03")
@@ -98,5 +96,5 @@ async def test_structured_output_response_format(authed_client, mock_llm, unique
     sid = await start_agent_session(authed_client, workspace_id=wid, agent_id=agent["agent_id"])
     final = await wait_completed(authed_client, sid)
     assert final.get("session_state") == "parked", final
-    tl = await authed_client.get(f"/v1/sessions/{sid}/turn_log")
-    assert any(i.get("finish_reason") == "stop" for i in tl.json()["items"])
+    end = await wait_turn_end(authed_client, sid)
+    assert end.get("finish_reason") == "stop", end
