@@ -126,7 +126,8 @@ class WebhookTokenNotFound(Exception):
 class ServiceDeps:
     """What every service function needs. ``claim_engine`` and ``event_bus`` may be None (lease and bus work become no-ops).
 
-    ``scheduler`` and ``workspace_registry`` are used only by :func:`fire_now`: without a registry a fired session never runs.
+    ``scheduler`` and ``workspace_registry`` are used by :func:`fire_now` and the two deletes, which wake waiting sessions:
+    without a registry a fired or woken session never runs.
     """
 
     storage_provider: Any
@@ -429,7 +430,11 @@ async def delete_trigger(
     await _require_trigger(trigger_id, person, AccessLevel.OWNER, deps)
     await _refuse_trigger_out_of_reach(trigger_id, reach, deps)
     # All subscriptions are read BEFORE any is deleted: deleting while paging by offset skips rows and leaves orphans.
-    for sub in await list_subscriptions(trigger_id=trigger_id, deps=deps):
+    subs = await list_subscriptions(trigger_id=trigger_id, deps=deps)
+    from primer.trigger.subscribers.parked_session import end_waits_for_deleted  # lazy: it imports the session layer
+
+    await end_waits_for_deleted(subs, "the trigger was deleted, so it will not fire", deps)
+    for sub in subs:
         try:
             await subs_storage.delete(sub.id)
         except NotFoundError:
@@ -641,8 +646,14 @@ async def delete_subscription(
     *, trigger_id: str, subscription_id: str, person: Person | None = None, reach: Person | None = None, deps: ServiceDeps,
 ) -> None:
     """Delete one subscription; needs full. Outside ``reach`` answers as unknown and deletes nothing."""
-    await _subscription_in_reach(trigger_id, subscription_id, reach, deps, person=person, need=AccessLevel.FULL)
-    await deps.storage_provider.get_storage(Subscription).delete(subscription_id)
+    row = await _subscription_in_reach(trigger_id, subscription_id, reach, deps, person=person, need=AccessLevel.FULL)
+    from primer.trigger.subscribers.parked_session import end_waits_for_deleted
+
+    await end_waits_for_deleted([row], "the subscription was deleted, so this wait will not be woken", deps)
+    try:
+        await deps.storage_provider.get_storage(Subscription).delete(subscription_id)
+    except NotFoundError:
+        pass  # ending a wait consumed the row
 
 
 # Lookups

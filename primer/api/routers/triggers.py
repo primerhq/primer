@@ -136,6 +136,17 @@ def _deps(
     )
 
 
+def _wake_deps(request: Request, sp: Any, claim_engine: Any | None, event_bus: Any | None) -> ServiceDeps:
+    """For the calls that wake sessions (fire_now and the deletes): without a registry a woken session never runs."""
+    return ServiceDeps(
+        storage_provider=sp,
+        claim_engine=claim_engine,
+        event_bus=event_bus,
+        scheduler=getattr(request.app.state, "scheduler", None),
+        workspace_registry=getattr(request.app.state, "workspace_registry", None),
+    )
+
+
 def _owner(request: Request) -> PrincipalRef | None:
     """The saving caller, from the request's actor and never the body: a fired run ranks no higher than its owners.
 
@@ -320,7 +331,7 @@ async def delete_trigger_endpoint(
     claim_engine=Depends(get_claim_engine),
     event_bus=Depends(get_event_bus),
 ) -> Response:
-    deps = _deps(sp, claim_engine, event_bus)
+    deps = _wake_deps(request, sp, claim_engine, event_bus)
     # Owner on the trigger (P3 Decision 3); a refusal deletes nothing.
     try:
         await delete_trigger(trigger_id=trigger_id, person=person_from_request(request), reach=_reach(request), deps=deps)
@@ -368,17 +379,7 @@ async def fire_now_endpoint(
     claim_engine=Depends(get_claim_engine),
     event_bus=Depends(get_event_bus),
 ) -> JSONResponse:
-    # ``fire_now`` dispatches subscriptions, so it needs the scheduler and ``workspace_registry``: without the latter a
-    # fresh session is created and never runs. Best effort.
-    deps = ServiceDeps(
-        storage_provider=sp,
-        claim_engine=claim_engine,
-        event_bus=event_bus,
-        scheduler=getattr(request.app.state, "scheduler", None),
-        workspace_registry=getattr(
-            request.app.state, "workspace_registry", None
-        ),
-    )
+    deps = _wake_deps(request, sp, claim_engine, event_bus)
     # Full on the trigger (P3 Decision 3); a refusal fires nothing. The fire runs as the trigger's and its subscriptions' owners.
     try:
         result = await fire_now(trigger_id=trigger_id, person=person_from_request(request), reach=_reach(request), deps=deps)
@@ -575,7 +576,7 @@ async def delete_subscription_endpoint(
     claim_engine=Depends(get_claim_engine),
     event_bus=Depends(get_event_bus),
 ) -> Response:
-    deps = _deps(sp, claim_engine, event_bus)
+    deps = _wake_deps(request, sp, claim_engine, event_bus)
     try:
         await delete_subscription(
             trigger_id=trigger_id,

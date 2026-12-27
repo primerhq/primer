@@ -658,10 +658,9 @@ def _tool_call_id_for(blob: dict[str, Any]) -> str | None:
     return metadata.get("tool_call_id")
 
 
-def _job_wait_key(blob: dict[str, Any], *, tool_call_id: str, entry_id: str | None) -> str | None:
-    """The key of the tool job's wait that ``entry_id`` (the producer's identity, e.g. a subscription) names, or None.
-
-
+def _entry_wait_key(blob: dict[str, Any], *, tool_call_id: str, entry_id: str | None) -> str | None:
+    """The key of the pending entry (a tool job's wait, or a graph park's sibling gate) that ``entry_id`` (the producer's
+    identity, e.g. a subscription) names, or None.
     """
     from primer.model.yield_ import entry_id_of
     from primer.session.pending_gates import enumerate_pending_gates
@@ -671,7 +670,7 @@ def _job_wait_key(blob: dict[str, Any], *, tool_call_id: str, entry_id: str | No
     return next(
         (
             gate["event_key"] for gate in enumerate_pending_gates(blob)
-            if "task_id" in gate and gate["tool_call_id"] == tool_call_id and entry_id_of(gate["resume_metadata"]) == entry_id
+            if gate["tool_call_id"] == tool_call_id and entry_id_of(gate["resume_metadata"]) == entry_id
         ),
         None,
     )
@@ -700,7 +699,7 @@ async def respond_to_yield(
             f"Session {session_id!r} has no in-flight yield to resume"
         )
     blob: dict[str, Any] = session.parked_state or {}
-    event_key: str | None = _job_wait_key(blob, tool_call_id=tool_call_id, entry_id=entry_id)
+    event_key: str | None = _entry_wait_key(blob, tool_call_id=tool_call_id, entry_id=entry_id)
     if event_key is None:
         expected = _tool_call_id_for(blob)
         if expected != tool_call_id:
