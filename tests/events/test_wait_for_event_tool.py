@@ -18,6 +18,7 @@ from primer.model.workspace_session import (
     WorkspaceSession,
 )
 from primer.model.yield_ import ToolContext, Yielded, YieldTimeout
+from primer.session.waits import WaitDeps
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.events_wait import (
     make_wait_for_event_handler,
@@ -81,6 +82,45 @@ async def test_handler_creates_pinned_one_shot_and_yields(sp):
     assert sub.filter.event_types == ["collection.document_pushed"]
     # Cursor pinned at head: pre-existing history is out of scope.
     assert await store.get_cursor(sub_id) == await store.max_id()
+
+
+async def test_a_repeating_wait_keeps_its_subscription_and_has_a_key_of_its_own(sp):
+    handler = make_wait_for_event_handler(sp)
+    first = await handler({"event_types": ["x.y"], "repeat": True, "description": "watching"}, ctx=_ctx())
+    again = await handler({"event_types": ["x.y"], "repeat": True}, ctx=_ctx())
+    assert isinstance(first, Yielded) and isinstance(again, Yielded)
+    # A provider reuses call ids, and two standing waits on one key would fire on each other's events.
+    assert first.event_key != again.event_key and first.event_key.startswith("evwait:sess-1:call-1:")
+    assert first.resume_metadata["repeat"] is True and first.resume_metadata["description"] == "watching"
+    sub = await sp.get_storage(EventSubscription).get(first.resume_metadata["subscription_id"])
+    assert sub.sink.one_shot is False
+
+
+async def test_a_repeating_subscription_with_no_wait_left_is_collected_with_its_cursor(sp):
+    result = await make_wait_for_event_handler(sp)({"event_types": ["x.y"], "repeat": True}, ctx=_ctx())
+    sub_id = result.resume_metadata["subscription_id"]
+    store = sp.get_event_store()
+    for _ in range(2):
+        await store.append(event_type="x.y")
+    deps = WaitDeps(storage_provider=sp, scheduler=None, claim_engine=None, workspace_registry=None, event_bus=None)
+
+    assert await EventDispatcher(storage_provider=sp, wait_deps=deps).drain_once() == 0
+
+    assert await sp.get_storage(EventSubscription).get(sub_id) is None
+    assert await store.get_cursor(sub_id) is None, "the pass must not write the collected cursor back"
+
+
+async def test_a_graph_node_cannot_repeat(sp):
+    from primer.graph._node_identity import reset_current_graph_node_id, set_current_graph_node_id
+    from primer.model.storage import OffsetPage
+
+    entered = set_current_graph_node_id("worker[0]")
+    try:
+        result = await make_wait_for_event_handler(sp)({"event_types": ["x.y"], "repeat": True}, ctx=_ctx())
+    finally:
+        reset_current_graph_node_id(entered)
+    assert result.is_error and "graph node" in json.loads(result.output)["message"]
+    assert (await sp.get_storage(EventSubscription).list(OffsetPage(length=10))).items == []
 
 
 async def test_handler_rejects_chat_surface_and_bad_regex(sp):

@@ -24,7 +24,7 @@ from primer.bus.listener import YieldEventListener
 from primer.bus.mcp_tasks import McpTaskBridge
 from primer.bus.scheduler_tasks import WaitSweeper
 from primer.bus.watch_notify import wake_watch_files_on_write
-from primer.events.dispatcher import EventDispatcher
+from primer.events.dispatcher import COLLECTED, PARK_PENDING, EventDispatcher
 from primer.model.chat import ToolCallResult
 from primer.model.event import EventFilter, EventSubscription, SessionWakeSink
 from primer.model.principal import PrincipalRef
@@ -42,6 +42,7 @@ from primer.scheduler.in_memory import InMemoryScheduler
 from primer.session.purge import delete_session_rows
 from primer.session.waits import (
     WaitDeps,
+    cancel_wait,
     create_wait,
     drop_session_waits,
     fire_wait,
@@ -346,6 +347,93 @@ async def test_an_event_the_sessions_person_may_not_read_leaves_the_wait_waiting
     assert _instructions(world, sid) == []
     assert await world.sp.get_storage(EventSubscription).get(sub.id) is not None
     assert await store.get_cursor(sub.id) == event.id
+
+
+# --- a repeating wait -----------------------------------------------------------------------------------------------
+
+
+async def _repeating_wait(world: World, *, status: SessionStatus = SessionStatus.WAITING, **session: Any) -> tuple[str, SessionWait, EventSubscription]:
+    sid = await _seed(world, status, initiated_by=PrincipalRef.system(), **session)
+    key = f"evwait:{sid}:c1"
+    sub = EventSubscription(
+        id=f"sub-{sid}", description="t", filter=EventFilter(), sink=SessionWakeSink(event_key=key, session_id=sid, one_shot=False),
+    )
+    await world.sp.get_storage(EventSubscription).create(sub)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1", tool_call_id="call-repeat",
+        yielded=_yielded(event_keys=[key], timeout=None, resume_metadata={"subscription_id": sub.id, "repeat": True}),
+    )
+    return sid, wait, sub
+
+
+async def _arrived(world: World, sid: str) -> list[str]:
+    """Every message the session got: the one that woke it, then the ones queued behind that turn."""
+    return _instructions(world, sid) + [p.parts[0]["text"] for p in await _pending(world, sid)]
+
+
+async def _logged(world: World, event_type: str, **envelope: Any) -> Any:
+    store = world.sp.get_event_store()
+    after_id = await store.max_id()
+    await store.append(event_type=event_type, payload={"x": 1}, **envelope)
+    return await _appended_event(store, after_id, event_type)
+
+
+@pytest.mark.asyncio
+async def test_a_repeating_wait_takes_each_event_once_until_it_is_cancelled(world: World) -> None:
+    """Three events, one of them replayed: three messages. Its own session's events are passed over, canvas.event is not;
+    after a cancel nothing arrives and the subscription is collected."""
+    sid, wait, sub = await _repeating_wait(world)
+    d = EventDispatcher(storage_provider=world.sp, wait_deps=_deps(world))
+
+    async def deliver(event: Any, answer: Any = True) -> None:
+        assert await d._deliver_session_wake(sub, sub.sink, event) is answer
+
+    first, second, third = [await _logged(world, "thing.happened") for _ in range(3)]
+    for event in (first, second, second, third):
+        await deliver(event)
+    messages = await _arrived(world, sid)
+    assert len(messages) == 3 and all(f"[wait {wait.id} fired, still active]" in m for m in messages), messages
+    row = await _wait_row(world, wait.id)
+    assert row.state == "waiting" and row.fired_count == 3 and row.last_fired_at is not None
+
+    await deliver(await _logged(world, "session.replied", session_id=sid))
+    assert len(await _arrived(world, sid)) == 3, "its own session's event is passed over"
+    await deliver(await _logged(world, "canvas.event", session_id=sid))
+    assert len(await _arrived(world, sid)) == 4
+
+    await cancel_wait(world.sp, session_id=sid, wait_id=wait.id)
+    await deliver(await _logged(world, "thing.happened"), COLLECTED)
+    assert len(await _arrived(world, sid)) == 4
+    assert await world.sp.get_storage(EventSubscription).get(sub.id) is None
+
+
+@pytest.mark.asyncio
+async def test_a_repeating_wait_times_out_once_for_the_whole_subscription(world: World) -> None:
+    sid, wait, _ = await _repeating_wait(world)
+    assert await fire_wait(_deps(world), wait, None, timed_out=True) is True
+    assert (await _wait_row(world, wait.id)).state == "timed_out"
+    [message] = _instructions(world, sid)
+    assert f"[wait {wait.id} timed out]" in message
+
+
+@pytest.mark.asyncio
+async def test_an_event_before_the_wait_is_stored_is_held(world: World) -> None:
+    sid, wait, sub = await _repeating_wait(world, turn_status="running")
+    await world.sp.get_storage(SessionWait).delete(wait.id)
+    d = EventDispatcher(storage_provider=world.sp, wait_deps=_deps(world))
+    assert await d._deliver_session_wake(sub, sub.sink, await _logged(world, "thing.happened")) is PARK_PENDING
+    assert await world.sp.get_storage(EventSubscription).get(sub.id) is not None
+    assert await _arrived(world, sid) == []
+
+
+@pytest.mark.asyncio
+async def test_a_refused_delivery_ends_the_whole_repeating_wait(world: World) -> None:
+    """A session ended as cancelled takes no machine message: the next event would be refused the same way."""
+    sid, wait, sub = await _repeating_wait(world, status=SessionStatus.ENDED, ended_reason="cancelled")
+    d = EventDispatcher(storage_provider=world.sp, wait_deps=_deps(world))
+    assert await d._deliver_session_wake(sub, sub.sink, await _logged(world, "thing.happened")) is True
+    assert (await _wait_row(world, wait.id)).state == "cancelled"
+    assert await _arrived(world, sid) == []
 
 
 # --- the sweeper: timers, timeouts, retries ------------------------------------------------------------------------

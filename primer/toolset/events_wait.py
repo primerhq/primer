@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -89,6 +90,20 @@ class _WaitForEventArgs(BaseModel):
             "event comes or it is cancelled."
         ),
     )
+    repeat: bool = Field(
+        default=False,
+        description=(
+            "Stay after an event and send one message for every match, until "
+            "cancel_wait ends it or the timeout runs out. The session's own "
+            "events never wake it, except canvas.event. Not inside a graph node."
+        ),
+    )
+    description: str | None = Field(
+        default=None,
+        max_length=200,
+        pattern=r"^[^\r\n]*$",
+        description="One line saying what this is for, shown to people in the console.",
+    )
 
 
 _NOT_ADMIN = "this run's principal is not an admin, so "
@@ -160,6 +175,14 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
         refusal = _non_admin_refusal(ctx, args)
         if refusal is not None:
             return _err(refusal, error_type="forbidden")
+        from primer.graph._node_identity import current_graph_node_id      # lazy: primer.graph imports the toolsets at package init
+
+        node_id = current_graph_node_id()
+        if args.repeat and node_id is not None:
+            return _err(
+                "repeat is not available inside a graph node: a node waits in place and takes one answer only",
+                error_type="unsupported-surface",
+            )
         # The head is read BEFORE the session: a session that ends in between leaves its event above the cursor.
         # Nothing earlier replays, and an event that commits late with a lower id is not skipped.
         store = storage_provider.get_event_store()
@@ -176,7 +199,7 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
                     session = await require_session(storage_provider, person_for_tool(ctx), target, AccessLevel.READ)
                 except (NotFoundError, AccessDeniedError):
                     return _err(f"Session {target!r} does not exist", error_type="not-found")
-                if session.status is SessionStatus.ENDED:
+                if session.status is SessionStatus.ENDED and not args.repeat:
                     return _ok({"already_ended": True, "session_id": session.id, "ended_reason": session.ended_reason})
                 if args.event_types == ["session.ended"] and not session_is_autonomous(session):
                     return _err(
@@ -229,10 +252,11 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
                     error_type="forbidden",
                 )
 
-        from primer.graph._node_identity import current_graph_node_id      # lazy: primer.graph imports the toolsets at package init
-
         # fan-out siblings may share a raw tool_call_id
-        event_key = scoped_event_key("evwait", ctx, current_graph_node_id())
+        event_key = scoped_event_key("evwait", ctx, node_id)
+        if args.repeat:
+            # A provider reuses call ids across turns, and two standing waits on one key would fire on each other's events.
+            event_key = f"{event_key}:{uuid4().hex}"
         _remember_storage(storage_provider)
         subscription = EventSubscription(
             description=(
@@ -246,6 +270,7 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
             sink=SessionWakeSink(
                 event_key=event_key,
                 session_id=ctx.session_id,
+                one_shot=not args.repeat,
             ),
             managed_by="system",
         )
@@ -262,6 +287,8 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
                 # What the list of subscriptions says: the matches the caller wrote, not the ones the platform pins.
                 "matches": [matcher.model_dump(mode="json") for matcher in args.fields or []],
                 "has_rule": args.expr is not None,
+                "repeat": args.repeat,
+                "description": args.description,
             },
         )
 
