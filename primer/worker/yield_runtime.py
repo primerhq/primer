@@ -598,6 +598,8 @@ async def _resume_tool_approval(
     up so the caller can persist the continuation stack. ``tool_manager.execute(..., bypass_approval=True)`` is called
     only on approval. ``principal`` is the resumed RUN's own, never a value stored with the park.
     """
+    from primer.agent.stoppable_call import run_under_stop        # function-local: see the import below
+
     metadata = (blob.get("yielded") or {}).get("resume_metadata") or {}
     original_raw = metadata.get("original_call") or {}
     original_call = ToolCallPart(
@@ -612,18 +614,28 @@ async def _resume_tool_approval(
         # ``system__call_tool`` parks the INNER (toolset_id, tool_name), which may not be on the agent's tool surface,
         # so it is dispatched through the owning toolset provider by ``dispatch_inner_tool``. A principal stored by an
         # older park is never read.
-        via = metadata.get("via_call_tool")
-        if via is not None:
-            return await resume_call_tool_dispatch(
-                via=via,
-                original_call=original_call,
-                tool_manager=tool_manager,
-                principal=principal,
+        async def approved_call() -> ToolResultPart:
+            via = metadata.get("via_call_tool")
+            if via is not None:
+                return await resume_call_tool_dispatch(
+                    via=via,
+                    original_call=original_call,
+                    tool_manager=tool_manager,
+                    principal=principal,
+                )
+            # ``principal`` only when the run has one: a manager stand-in written before it existed takes no such argument.
+            return await tool_manager.execute(
+                original_call, bypass_approval=True, **({"principal": principal} if principal is not None else {}),
             )
-        # ``principal`` only when the run has one: a manager stand-in written before it existed takes no such argument.
-        return await tool_manager.execute(
-            original_call, bypass_approval=True, **({"principal": principal} if principal is not None else {}),
+
+        result = await run_under_stop(
+            approved_call, name=original_call.name, interruptible=lambda: tool_manager.is_interruptible_call(original_call),
         )
+        if result is None:
+            from primer.agent.loop import _PARK_STOPPED_REFUSAL
+
+            return ToolResultPart(id=original_call.id, output=_PARK_STOPPED_REFUSAL, error=True)
+        return result
 
     return ToolResultPart(
         id=original_call.id,

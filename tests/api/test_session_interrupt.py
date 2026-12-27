@@ -169,9 +169,8 @@ async def test_interrupt_publish_success_counts_no_failure(running_session_clien
     assert metrics.session_interrupt_publish_failures_total._value.get() == 0.0
 
 
-@pytest.mark.parametrize("parked_status", ["parked", "resumable"])
 async def test_interrupt_on_a_parked_session_is_refused_and_records_nothing(
-    running_session_client, fake_storage_provider, parked_status,
+    running_session_client, fake_storage_provider,
 ):
     """No turn is running while a session is parked (it waits for a human decision, an answer or a
     timer), so there is nothing for a Stop to stop. Recording the flag anyway would let it outlive
@@ -183,7 +182,7 @@ async def test_interrupt_on_a_parked_session_is_refused_and_records_nothing(
     client, ctx = running_session_client
     sessions = fake_storage_provider.get_storage(WorkspaceSession)
     row = await sessions.get(ctx.session_id)
-    row.parked_status = parked_status
+    row.parked_status = "parked"
     await sessions.update(row)
 
     resp = await client.post(
@@ -192,13 +191,7 @@ async def test_interrupt_on_a_parked_session_is_refused_and_records_nothing(
 
     assert resp.status_code == 409, resp.text
     detail = resp.json().get("detail", "")
-    assert "Cancel" in detail, detail
-    if parked_status == "parked":
-        assert "no turn is running" in detail, detail
-    else:
-        # A graph or subagent resume runs model calls inline, so "no turn is running" would be false.
-        assert "no turn is running" not in detail, detail
-        assert "resuming" in detail and "Stop is not available during a resume" in detail, detail
+    assert "Cancel" in detail and "no turn is running" in detail, detail
     after = await sessions.get(ctx.session_id)
     assert after.interrupt_requested is False, "a refused Stop must not leave a flag behind"
 

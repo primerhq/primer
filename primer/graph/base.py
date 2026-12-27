@@ -18,8 +18,10 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from primer.common.log import redact_credentials
-from primer.agent.loop import run_agent_turn
+from primer.agent.call_scope import CallScope, bind_call_scope, current_call_scope
+from primer.agent.loop import _PARK_STOPPED_REFUSAL, run_agent_turn
 from primer.agent.parked_round import ParkedRound
+from primer.agent.stoppable_call import run_under_stop
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.graph.router import RouterRegistry
 from primer.graph.template import InputTemplateError
@@ -99,6 +101,7 @@ from primer.graph._node_refs import (  # noqa: E402
     _ToolApprovalRejected,
     _ToolCallOutputResult,
     _ToolDispatchBarrier,
+    _GraphStopped,
     _approved_inner_call,
     _is_value_yield_toolcall,
     _map_toolcall_result,
@@ -316,6 +319,26 @@ class _BaseGraphExecutor(
         # Set by `_run_superstep_loop` at each iteration boundary so
         # `_stream_node` can stamp the active superstep on its events.
         self._current_superstep_id: str | None = None
+
+    #: The Stop of the turn that owns this run (:meth:`bind_interrupt_event`), and whether it ended the run. A child
+    #: run binds none: the cancel of the node or call it runs in ends it.
+    _interrupt_event: "asyncio.Event | None" = None
+    was_interrupted: bool = False
+
+    def bind_interrupt_event(self, event: "asyncio.Event | None") -> None:
+        """Bind the turn's Stop: once set, the run ends where it is, saved cancelled, and sets ``was_interrupted``.
+        Its nodes, and everything they call, read it as ``current_interrupt()``.
+        """
+        self._interrupt_event = event
+
+    def _raise_if_stopped(self) -> None:
+        if self._interrupt_event is not None and self._interrupt_event.is_set():
+            raise _GraphStopped
+
+    async def save_stopped(self) -> None:
+        """A run a Stop cut is saved as one closed mid-flight is (:meth:`_save_cancelled`)."""
+        await self._save_cancelled(self._context, self._node_states)
+        self.was_interrupted = True
 
     def bind_coalesce_state(self, coalesce_state: "_CoalesceState | None") -> None:
         """Bind the per-turn ``_CoalesceState``.
@@ -601,10 +624,20 @@ class _BaseGraphExecutor(
             # replaces the hook) cannot run it.
             try:
                 inner_call = _approved_inner_call(entry, node_def)       # inside the try: a park that cannot be read must not leave the call id published for the rest of the task
-                result = await self._dispatch_toolcall_with_bypass(
-                    node_def, entry.arguments,
-                    **({"inner_call": inner_call} if inner_call is not None else {}),
+                result = await run_under_stop(
+                    lambda: self._dispatch_toolcall_with_bypass(
+                        node_def, entry.arguments,
+                        **({"inner_call": inner_call} if inner_call is not None else {}),
+                    ),
+                    name="graph tool_call node",
                 )
+                if result is None:
+                    if entry.row_call_id is not None:
+                        yield self._toolcall_answer_event(
+                            entry.node_id, context, entry.row_call_id,
+                            ToolResultPart(id=entry.row_call_id, output=_PARK_STOPPED_REFUSAL, error=True),
+                        )
+                    raise _GraphStopped
             except YieldToWorker as yld:
                 # Two-phase park: the approval gate sat on a *yielding* tool. The operator APPROVED, so the bypassed
                 # re-dispatch ran the real tool, which itself yields for its own event. Do NOT swallow this as a node
@@ -1737,6 +1770,10 @@ class _BaseGraphExecutor(
             )) as steps:
                 async for ev in steps:
                     yield ev
+        except _GraphStopped:
+            await self.save_stopped()
+            if self._interrupt_event is None:
+                raise                   # a child run: the call that runs it was stopped
         except (GeneratorExit, asyncio.CancelledError):
             await self._save_cancelled(context, node_states)
             raise
@@ -1810,6 +1847,7 @@ class _BaseGraphExecutor(
             # WorkspaceMessageWriter.append on the same append+tick path every other record uses; no extra tick
             # publisher. node_kind comes from the resolved node def's ``kind`` discriminator. Sorted for deterministic
             # stream order.
+            self._raise_if_stopped()        # no new superstep after a Stop
             for nid in sorted(self._ready_set):
                 node_states[nid] = NodeRuntimeState(
                     status=NodeRuntimeStatus.RUNNING,
@@ -1892,8 +1930,12 @@ class _BaseGraphExecutor(
             node_semaphore = asyncio.Semaphore(self._max_parallel_nodes)
             tasks: list[asyncio.Task] = []
 
+            stop = self._interrupt_event
+
             async def _run_node_bounded(nid: str) -> None:
                 try:
+                    if stop is not None:        # in the node's own task, so what it calls can stop itself
+                        bind_call_scope(CallScope(parent=current_call_scope(), interrupt=stop))
                     # This node execution's identity, for the child runs it starts (its own task's context).
                     enter_node_run(self._node_run_key(nid, context.iteration))
                     await self._stream_node(nid, context, queue)
@@ -1908,6 +1950,7 @@ class _BaseGraphExecutor(
             spawner = asyncio.create_task(_spawn_nodes())
             results: dict[str, _NodeDone] = {}
             done_count = 0
+            stopped: _GraphStopped | None = None
             try:
                 while done_count < len(ready_ordered):
                     item = await queue.get()
@@ -1924,8 +1967,11 @@ class _BaseGraphExecutor(
                             item.future.set_result(None)
                         continue
                     if isinstance(item, _NodeDone):
-                        results[item.node_id] = item
                         done_count += 1
+                        if isinstance(item.error, _GraphStopped):
+                            stopped = item.error        # the other nodes get the same Stop: let each end by itself
+                            continue
+                        results[item.node_id] = item
                         # Emit completed / failed for this node as soon as its _NodeDone lands. Skip emission for the
                         # suspended sentinel (the approval-yield path): the node is parked, not done; its real
                         # completion event lands on the resume-from-checkpoint path.
@@ -2005,6 +2051,8 @@ class _BaseGraphExecutor(
                                 )
                     else:
                         yield item
+                if stopped is not None:
+                    raise stopped       # the cut superstep contributes nothing
             finally:
                 # Belt-and-braces: tasks should all have completed by now,
                 # but if the caller closed the iterator early, cancel. The

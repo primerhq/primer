@@ -532,6 +532,7 @@ async def resume_subagent(
     produced: list[Message] = []
     capped: list[bool] = []
     wall_capped: list[bool] = []
+    interrupted: list[bool] = []
     # The continuation is the SAME run as the one that parked: its records carry the run id it started with (a frame
     # parked before run ids existed gets a fresh one so its records are still told apart from every other run's).
     run_id = getattr(context, "delegate_run_id", None) or uuid.uuid4().hex
@@ -554,6 +555,7 @@ async def resume_subagent(
                 principal=context.principal, messages_out=produced, capped_out=capped,
                 wall_capped_out=wall_capped,
                 turn_no=getattr(context, "turn_no", None), response_format=agent.response_format,
+                interrupt=current_interrupt(), interrupted_out=interrupted,
                 tools=turn_tools,
                 budget=soft_budget,
             ):
@@ -594,6 +596,9 @@ async def resume_subagent(
                 delegate_tool_call_id=invoke_tool_call_id, delegate_run_id=run_id,
                 delegate_parent_run_id=parent_run_id, delegate_depth=depth, delegate_node_id=node_id, flush=not _cancelled,
             )
+
+    if interrupted:
+        raise asyncio.CancelledError("subagent stopped by user")      # as run_subagent: a partial answer is not a result
 
     if wall_capped:
         # Same rule as the live path: the resumed turn stopped at the subagent's

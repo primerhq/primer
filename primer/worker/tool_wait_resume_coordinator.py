@@ -247,6 +247,7 @@ async def resume_graph_tool_wait(
     goes through ``resume_graph_from_checkpoint``, not ``resume_graph_engine``: there is no approval decision to
     classify here.
     """
+    from primer.int.claim import ReleaseOutcome
     from primer.model.tool_call_task import ToolCallTask
     from primer.session.task_gates import park_again
     from primer.worker.graph_resume import resume_graph_from_checkpoint
@@ -333,6 +334,8 @@ async def resume_graph_tool_wait(
         pool, session, all_resumed_tasks, node_id_by_task_id=node_id_by_task_id,
     )
 
+    if getattr(executor, "was_interrupted", False):
+        return ReleaseOutcome(success=True, drop_lease=True)        # the pool lands the Stop
     if repark is not None:
         from primer.session.persistence import TurnInvariantError
 

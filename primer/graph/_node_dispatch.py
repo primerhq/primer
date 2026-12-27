@@ -17,7 +17,9 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from primer.agent.invoke import count_invocation_depth
+from primer.agent.loop import _PARK_STOPPED_REFUSAL
 from primer.agent.parked_round import ParkedRound
+from primer.agent.stoppable_call import run_under_stop
 from primer.graph._node_identity import (
     current_graph_node_id,
     reset_current_graph_node_id,
@@ -30,6 +32,7 @@ from primer.graph._node_refs import (
     _FanoutInstance,
     _fanout_scope,
     _FanoutSourceInvalid,
+    _GraphStopped,
     _GraphEndOutputEvent,
     _GraphErrorEvent,
     _GraphTransitionEvent,
@@ -340,7 +343,12 @@ class _NodeDispatchMixin:
                     await await_tool_dispatch_barrier(queue)
                 call_token = set_current_toolcall(node_id, call_id)
                 try:
-                    result = await self._dispatch_toolcall(node, args)
+                    result = await run_under_stop(lambda: self._dispatch_toolcall(node, args), name=node.tool_id)
+                    if result is None:      # a Stop: the call is answered, the cut superstep contributes nothing
+                        await self._answer_toolcall_row(
+                            queue, node_id, context, call_id, ToolResultPart(id=call_id, output=_PARK_STOPPED_REFUSAL, error=True),
+                        )
+                        raise _GraphStopped
                 except YieldToWorker as yld:
                     # The approval gate yielded: record a pending entry and post a suspended sentinel, leaving the node
                     # unresolved. The executor checkpoints after the superstep settles and re-raises; the worker parks

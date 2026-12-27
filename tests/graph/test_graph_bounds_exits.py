@@ -7,6 +7,7 @@
 * closing ``WorkspaceGraphExecutor.invoke`` closes the base generator at once (the node tasks are cancelled before
   ``aclose`` returns).
 * a run closed or cancelled mid-flight is saved ENDED/cancelled, not left RUNNING.
+* a Stop reaches a node that emits nothing more, inside a child graph too.
 * an agent or subgraph node whose input template fails ends the run with ``ended_detail="template_error"``.
 * a map over an empty list gives its target an empty aggregator.
 """
@@ -20,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from primer.agent.call_scope import current_interrupt
 from primer.graph.base import _GraphEndOutputEvent, _GraphErrorEvent
 from primer.graph.executor import GraphExecutor
 from primer.graph.workspace_executor import WorkspaceGraphExecutor, _node_turn_trailer
@@ -256,6 +258,7 @@ class _BlockingLLM:
 
     def __init__(self) -> None:
         self.cancelled = False
+        self.blocked = asyncio.Event()
 
     async def list_models(self):
         return ["m"]
@@ -265,6 +268,7 @@ class _BlockingLLM:
 
     async def _impl(self):
         yield TextDelta(text="working", index=0)
+        self.blocked.set()
         try:
             await asyncio.Event().wait()
         except asyncio.CancelledError:
@@ -355,6 +359,46 @@ async def test_a_cancelled_run_is_saved_ended_cancelled():
 
     t = await threads.get(thread.id)
     assert (t.status, t.ended_reason) == (SessionStatus.ENDED, "cancelled")
+
+
+def _parent_of_the_agent_graph() -> Graph:
+    return Graph(
+        id="g-parent-block", description="begin -> sub (blocks) -> end",
+        nodes=[_BeginNode(id="begin"), _GraphNodeRef(id="sub", graph_id="g-block"), _EndNode(id="end")],
+        edges=[_StaticEdge(from_node="begin", to_node="sub"), _StaticEdge(from_node="sub", to_node="end")],
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("graph", [_agent_graph(), _gated_graph(), _parent_of_the_agent_graph()], ids=["agent node", "tool_call node", "child graph"])
+async def test_a_stop_ends_a_run_whose_node_emits_nothing_more(graph):
+    """No event comes to stop between, so the Stop has to reach what the node waits on."""
+    llm, stop = _BlockingLLM(), asyncio.Event()
+
+    async def dispatcher(node, arguments):
+        assert current_interrupt() is stop          # what a node calls can stop itself
+        llm.blocked.set()
+        await asyncio.Event().wait()
+
+    async def graph_resolver(gid):
+        return _agent_graph()
+
+    threads, msgs = _InMemoryStorage(GraphThread), _InMemoryStorage(GraphNodeMessage)
+    thread = await GraphExecutor.open_thread(graph=graph, thread_storage=threads)  # type: ignore[arg-type]
+    ex = _executor(graph, threads, msgs, thread.id, dispatcher=dispatcher, graph_resolver=graph_resolver, llm=llm)
+    ex.bind_interrupt_event(stop)
+
+    async def consume():
+        async for _ in ex.invoke([]):
+            pass
+
+    task = asyncio.create_task(consume())
+    await asyncio.wait_for(llm.blocked.wait(), timeout=10)
+    stop.set()
+    await asyncio.wait_for(task, timeout=10)
+
+    t = await threads.get(thread.id)
+    assert (t.status, t.ended_reason, ex.was_interrupted) == (SessionStatus.ENDED, "cancelled", True)
 
 
 # ---- AG-L11d: input-template errors --------------------------------------------------------------

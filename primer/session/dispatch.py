@@ -9,14 +9,16 @@ park also carries ``park=ParkRequest(...)``, which the session adapter's on_rele
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, NamedTuple, Protocol, runtime_checkable
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 
 from pydantic_core import to_jsonable_python
 
+from primer.agent.call_scope import stop_scope
 from primer.int.claim import (
     CLAIM_PRIORITY_RESUME, ClaimKind, Lease, ParkRequest, ReleaseOutcome,
 )
@@ -70,6 +72,7 @@ from primer.session.pending_messages import realize_next_pending
 from primer.session.response_format import EPHEMERAL_KEY, effective_response_format
 from primer.session.seq_reservation import reserve_next_seq
 from primer.session.slot_view import rows_for_session_ids
+from primer.session.tool_wait_batches import is_tool_wait_park
 from primer.storage import raw_generation
 from primer.storage.cas import patch_if_checked
 from primer.session.turns import has_open_turn, window_lines
@@ -1933,6 +1936,24 @@ async def land_stopped_round(deps: "SessionDispatchDeps", session: "WorkspaceSes
     return ReleaseOutcome(success=True, drop_lease=True)
 
 
+async def land_resume_stop(
+    deps: "SessionDispatchDeps", session: "WorkspaceSession", outcome: ReleaseOutcome,
+) -> ReleaseOutcome:
+    """A Stop (or Cancel) that came while ``session``'s park was resumed, the resume having answered what it cut. A
+    resume that parked again keeps that park and drops the Stop, as a turn's park exit does; one that failed stands.
+    """
+    if not outcome.success or outcome.entity_noop:
+        return outcome
+    if outcome.park is None:
+        if session.binding.kind == "graph":     # a cut run never answers the jobs of its other nodes
+            await end_unanswered_jobs(deps.storage_provider, session.id, claim_engine=deps.claim_engine)
+        return await land_stopped_round(deps, session)      # the landing of a Stop of a parked turn, ended rows included
+    if not is_tool_wait_park(session.parked_state):          # a round of jobs keeps its Stop, which ends the round
+        async with session_lifecycle_lock().acquire(session.id):
+            await _clear_interrupt_requested(deps.storage_provider.get_storage(WorkspaceSession), session.id)
+    return outcome
+
+
 async def _cancel_the_stopped_external_call(
     deps: "SessionDispatchDeps", session: "WorkspaceSession", executor: Any,
 ) -> None:
@@ -2953,11 +2974,32 @@ async def _clear_interrupt_requested(session_storage, session_id: str) -> None:
 
 
 async def clear_interrupt_for_resume(session_storage, session_id: str) -> None:
-    """Drop a Stop recorded before a park is resumed: a later human action wins, and a flag (possible only through a
-    race with the park) would kill the continuation before its first token. Under the lifecycle lock.
+    """Drop a Stop left from before the park became resumable: a later human action wins, and a flag (possible only
+    through a race with the park) would kill the continuation before its first token. One pressed since is for this
+    resume and stays. Under the lifecycle lock.
     """
     async with session_lifecycle_lock().acquire(session_id):
+        row = await session_storage.get(session_id)
+        if row is not None and row.resumable_at and row.cancel_requested_at and row.cancel_requested_at >= row.resumable_at:
+            return
         await _clear_interrupt_requested(session_storage, session_id)
+
+
+@contextlib.asynccontextmanager
+async def resume_stop(event_bus: EventBus, session_id: str, session_storage: Any) -> AsyncIterator[asyncio.Event]:
+    """Watch for a Stop (or Cancel) while a park is resumed: what the resume runs reads it as ``current_interrupt()``,
+    as a turn's tool calls do. Yields the event.
+    """
+    stop = asyncio.Event()
+    watcher = asyncio.create_task(
+        _cancel_watcher(event_bus, session_id, stop, session_storage=session_storage), name=f"resume-stop-{session_id}",
+    )
+    try:
+        with stop_scope(stop):
+            yield stop
+    finally:
+        watcher.cancel()
+        await asyncio.gather(watcher, return_exceptions=True)
 
 
 async def pause_session_for_refused_workspace(

@@ -57,6 +57,7 @@ __all__ = [
     "_PendingToolWait",
     "_ToolDispatchBarrier",
     "await_tool_dispatch_barrier",
+    "_GraphStopped",
 ]
 
 
@@ -499,6 +500,12 @@ class _ToolApprovalRejected(Exception):
             "timeout": "tool_approval_timeout",
             "cancelled": "tool_approval_cancelled",
         }.get(self.kind, "tool_approval_rejected")
+
+
+class _GraphStopped(asyncio.CancelledError):
+    """A Stop ends this run. A ``CancelledError``, so no ``except Exception`` turns it into a node failure, and a tool
+    call that ends with it counts as stopped.
+    """
 
 
 class _RoutingFailed(Exception):

@@ -8,7 +8,9 @@ flipped. Scopes chain: a call started inside another call has the outer scope as
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
+from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -73,4 +75,14 @@ def bind_call_scope(scope: CallScope) -> None:
     _CURRENT.set(scope)
 
 
-__all__ = ["CallScope", "bind_call_scope", "current_call_scope", "current_interrupt"]
+@contextlib.contextmanager
+def stop_scope(interrupt: "asyncio.Event") -> Iterator[None]:
+    """Make ``interrupt`` the Stop of everything run inside, for code that runs outside a tool call (a resume)."""
+    token = _CURRENT.set(CallScope(parent=_CURRENT.get(), interrupt=interrupt))
+    try:
+        yield
+    finally:
+        _CURRENT.reset(token)
+
+
+__all__ = ["CallScope", "bind_call_scope", "current_call_scope", "current_interrupt", "stop_scope"]

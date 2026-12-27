@@ -146,6 +146,7 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
     A co-pending tool_wait batch is re-checked on every drain cycle (:func:`resolve_ready_graph_tool_waits`): a human
     reply says nothing about it, and a batch that finished meanwhile must not be stranded until a later reply.
     """
+    from primer.int.claim import ReleaseOutcome
     from primer.model.tool_call_task import ToolCallTask
     from primer.session.pending_gates import park_gates
     from primer.session.task_gates import forward_task_wakes, park_again
@@ -355,6 +356,8 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
                 pool, session, all_resolved_tasks,
                 node_id_by_task_id=node_id_by_task_id,
             )
+        if getattr(executor, "was_interrupted", False):
+            return ReleaseOutcome(success=True, drop_lease=True)        # the pool lands the Stop
         if repark is None:
             break  # graph drained to completion
         ck = repark.graph_checkpoint  # resume the next reply from here
@@ -436,7 +439,9 @@ async def resume_graph_continuation(
     ``gate_id``, from the RAW wake, lets a child graph whose sibling gates share a key resume only that gate's entry.
     """
     from dataclasses import dataclass
-    from primer.model.chat import Message
+    from primer.agent.loop import _PARK_STOPPED_REFUSAL
+    from primer.agent.stoppable_call import run_under_stop
+    from primer.model.chat import Message, ToolResultPart
     from primer.worker.continuation import Repark, resume_pending_agent_yield
 
     @dataclass
@@ -451,12 +456,21 @@ async def resume_graph_continuation(
     services = pool._build_invocation_services(
         session, workspace, executor, None,
     )
-    outcome = await resume_pending_agent_yield(
-        ay,
-        payload,
-        services,
-        **({"gate_id": gate_id} if gate_id is not None else {}),
+    outcome = await run_under_stop(
+        lambda: resume_pending_agent_yield(
+            ay,
+            payload,
+            services,
+            **({"gate_id": gate_id} if gate_id is not None else {}),
+        ),
+        name="resume continuation",
     )
+    if outcome is None:        # a Stop: the node's call is answered with it, and the resumed node turn ends at once
+        return _ContResult(
+            agent_tool_result=Message(role="tool", parts=[ToolResultPart(
+                id=(ay["frames"][0].get("tool_call_id") or ay["tool_call_id"]), output=_PARK_STOPPED_REFUSAL, error=True,
+            )]),
+        )
     if isinstance(outcome, Repark):
         return _ContResult(
             repark_outcome=pool._repark_graph_continuation(
