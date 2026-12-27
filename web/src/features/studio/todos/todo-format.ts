@@ -38,7 +38,9 @@ const STATES: Record<string, TodoState> = {
 };
 
 const ITEM = /^- \[([ ~!xX-])\] (T-\d+) (.*)$/;
-const LOOKS_LIKE_ITEM = /^\s*(?:[-*] \[.?\]|- T-\d+)/;
+// A small box or an item number at the start, with any list sign or none. "[ab](url)" is a link.
+const LOOKS_LIKE_ITEM =
+  /^\s*(?:(?:[-*+]|\d+[.)])\s*)?(?:\[[^\]]{0,3}\](?!\()|T-\d+)/;
 const DUE = /^due (\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))$/;
 
 // The round brackets may hold brackets of their own, as a proof often does.

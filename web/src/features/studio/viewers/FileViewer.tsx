@@ -9,7 +9,7 @@
 // outlives the editor, which is gone whenever another tab is shown.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { EditorState, type Extension } from "@codemirror/state";
+import { EditorState, Transaction, type Extension } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import {
@@ -460,6 +460,8 @@ function TextEditor({
             to: mounted.state.doc.length,
             insert: initial.content,
           },
+          // Undo must not bring back the old text under the new etag: a save would then drop what the disk held.
+          annotations: Transaction.addToHistory.of(false),
         });
       } else if (initial.content === savedRef.current) {
         // The disk holds what was edited from (our own save): save over it.

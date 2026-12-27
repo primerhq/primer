@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { ApiError, apiGet, apiPost, apiPut } from "@/api/client";
 import { FakeEventSource } from "@/test/stream";
@@ -229,6 +230,11 @@ describe("FileViewer on a .todo file", () => {
 
     disk = "- [x] T-1 Read the parser\n";
     await toolResult();
+    expect(doc(view)).toBe(disk);
+    // What came from the disk is not an edit to undo.
+    act(() => {
+      undo(view);
+    });
     expect(doc(view)).toBe(disk);
 
     type(view, "- [ ] T-2 mine\n");

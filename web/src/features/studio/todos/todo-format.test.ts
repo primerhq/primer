@@ -63,6 +63,12 @@ describe("parseTodo: other lines", () => {
     "* [ ] T-1 A star",
     "  - [ ] T-1 Indented",
     "- T-1 No box",
+    "- [ x] T-1 A wide box",
+    "-[ ] T-1 No space",
+    "+ [ ] T-1 A plus",
+    "1. [ ] A number",
+    "[ ] T-1 No list sign",
+    "* T-1 A star, no box",
   ])("keeps %j as a stray", (line) => {
     expect(parseTodo(line).rows).toEqual([
       { kind: "stray", line: 1, text: line },
@@ -78,13 +84,14 @@ describe("parseTodo: other lines", () => {
         "- Marks: `[ ]` open, `[~]` in progress, `[!]` blocked.",
         "- At the end, each after ` | `: `high`.",
         "- To add an item, replace the last line.",
+        "- [abc](notes.md) is a link.",
         "",
         "- [ ] T-1 Do it",
         "<!-- next id: T-2 -->",
       ].join("\r\n"),
     );
     expect(list.title).toBe("Todos");
-    expect(list.rows).toEqual([item({ line: 8 })]);
+    expect(list.rows).toEqual([item({ line: 9 })]);
   });
 
   it("reads an empty file as an empty list", () => {
