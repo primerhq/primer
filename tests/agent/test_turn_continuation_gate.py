@@ -4,9 +4,8 @@ When the model ends the turn with a final message (no tool calls) and the agent'
 makes one more model call in the SAME turn, with one outgoing-only system notice (TURN_CONTINUATION_NOTICE) asking for
 the task's completion condition and the evidence that it is met. The check runs on an unattended (autonomous) turn,
 and on a graph's agent node or a subagent once it has run a tool; never in a chat. A step is a normal round of the
-turn: it cannot extend any cap, the deadline and a Stop still win. ``continuation_exhausted`` marks only a turn that
-went back to work (a tool round) after its last check. Only the message that ends the turn is delivered, so the reply to
-the check replaces the earlier one only when it says it is a new answer. Off by default.
+turn: it cannot extend any cap, the deadline and a Stop still win. Only the message that ends the turn is delivered,
+so the reply to the check replaces the earlier one only when it says it is a new answer. Off by default.
 """
 
 from __future__ import annotations
@@ -286,35 +285,6 @@ async def test_a_gate_step_is_a_normal_round_that_continues_the_turn() -> None:
 
 
 @pytest.mark.asyncio
-async def test_work_after_the_last_check_ends_with_continuation_exhausted() -> None:
-    # The model goes back to work after its last check (a tool round after the
-    # gate's step): the step's budget is gone, the turn still ends with a
-    # final message, and there was tool work after the last check - the record
-    # says the gate ran (the model's own reason stays in ``raw_reason``).
-    llm = _RecordingLLM(
-        _tool_round(1),
-        _answer_round("one"),
-        _tool_round(2),
-        _answer_round("two"),
-    )
-    events, _, continuations, _ = await _drive(llm, steps=1)
-
-    assert llm.calls == 4
-    done = [ev for ev in events if isinstance(ev, Done)]
-    assert [d.stop_reason for d in done] == [
-        "tool_use", "stop", "tool_use", "continuation_exhausted",
-    ]
-    assert done[-1].raw_reason == "stop"
-    # The single check fired on the first final message (call 2), so the
-    # notice rides call 3's outgoing prompt (which went back to work); the
-    # exhausted terminal (call 4) is a model round, not an answer call.
-    assert [
-        TURN_CONTINUATION_NOTICE in _texts(p) for p in llm.prompts
-    ] == [False, False, True, False]
-    assert continuations == [1]
-
-
-@pytest.mark.asyncio
 async def test_stop_beats_the_gate() -> None:
     # A Stop that lands as the model's final message completes: the turn ends
     # on the model's plain stop - no step is spent, no notice is sent.
@@ -353,8 +323,7 @@ async def test_a_cap_end_never_triggers_the_gate() -> None:
 async def test_the_deadline_stops_step_spending() -> None:
     # A round that ends at/past the turn's wall-clock deadline spends no step
     # (the same rule as the reasoning-only retry): the gate fired once, the
-    # second stop is left as the model sent it (the budget was not spent, so
-    # no continuation_exhausted), and the count says one.
+    # second stop is left as the model sent it, and the count says one.
     llm = _RecordingLLM(
         _answer_round("one"),
         _answer_round("two"),
@@ -379,7 +348,7 @@ async def test_a_reasoning_only_retry_of_a_gate_round_resends_the_same_notice() 
     # The gate's answer round comes back reasoning-only and is retried on the
     # SAME round: the re-sent prompt carries the same notice (not a second
     # one), the round then runs its tool call, and the turn that ends on the
-    # model's word afterwards carries the spent budget's record and count.
+    # model's word afterwards keeps the model's stop reason and the count.
     llm = _RecordingLLM(
         _answer_round("maybe"),
         _reasoning_only(),
@@ -392,7 +361,7 @@ async def test_a_reasoning_only_retry_of_a_gate_round_resends_the_same_notice() 
 
     assert llm.calls == 4
     done = [ev for ev in events if isinstance(ev, Done)]
-    assert [d.stop_reason for d in done] == ["stop", "tool_use", "continuation_exhausted"]
+    assert [d.stop_reason for d in done] == ["stop", "tool_use", "stop"]
     assert [
         TURN_CONTINUATION_NOTICE in _texts(p) for p in llm.prompts
     ] == [False, True, True, False]
@@ -507,7 +476,7 @@ _SPLIT = [TextDelta(index=0, text=t) for t in ("**New ", "answer:** the ", "bett
             _answer_round("The format would be:\n```\nNew answer: the better answer\n```"), "the answer", ["the answer"], ["stop"],
             "\n\nThe format would be:\n```\nNew answer: the better answer\n```",
         ),
-        (_tool_round(1), "after tools", ["the answer", "after tools"], ["stop", "tool_use", "continuation_exhausted"], ""),
+        (_tool_round(1), "after tools", ["the answer", "after tools"], ["stop", "tool_use", "stop"], ""),
     ],
     ids=[
         "it stands", "a remark", "an empty new answer", "no text", "a new answer", "a new answer, split",

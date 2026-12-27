@@ -248,10 +248,9 @@ class SessionInfo(BaseModel):
             "session's turn was stopped by the agent's ``max_tool_turns`` "
             "(an interactive session rests WAITING instead), "
             "``turn_wall_clock`` when it was stopped by the agent's "
-            "``max_turn_seconds`` between tool rounds, and "
-            "``continuation_exhausted`` when an autonomous session's "
-            "turn ended on the model's word after the agent's "
-            "``turn_continuation_steps`` budget was spent."
+            "``max_turn_seconds`` between tool rounds. "
+            "``continuation_exhausted`` is only read from stored rows, "
+            "where it means ``completed``; nothing writes it."
         ),
     )
     ended_detail: str | None = Field(
@@ -690,6 +689,7 @@ class WorkspaceSession(Identifiable):
     )
     last_turn_at: datetime | None = Field(default=None)
     ended_at: datetime | None = Field(default=None)
+    # ``continuation_exhausted`` is only read from stored rows (it means ``completed``); nothing writes it.
     ended_reason: Literal[
         "completed", "failed", "cancelled", "workspace_lost", "force_deleted", "tool_turn_cap", "turn_wall_clock",
         "continuation_exhausted"

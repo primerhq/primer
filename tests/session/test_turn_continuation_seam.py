@@ -138,7 +138,6 @@ async def test_an_interactive_turn_with_budget_is_never_gated(tmp_path, fake_eve
         )
 
         assert len(llm.calls) == 1
-        assert after.ended_reason != "continuation_exhausted"
         record = _terminal(tl, after.id)
         assert "continuations" not in json.loads(tl.lines(after.id)[-1])
 

@@ -948,6 +948,7 @@ class AgentSession:
         self,
         status: SessionStatus,
         *,
+        # ``continuation_exhausted`` only arrives copied from a stored row; nothing writes it as a new reason.
         ended_reason: Literal["completed", "failed", "cancelled", "tool_turn_cap", "turn_wall_clock", "continuation_exhausted"] | None = None,
         waiting_state: WaitingState | None = None,
     ) -> None:

@@ -1357,7 +1357,6 @@ async def run_one_session_turn(
         else "failed" if ended_reason == "failed"
         else "tool_turn_cap" if last_done_reason == "tool_turn_cap"
         else "turn_wall_clock" if last_done_reason == "turn_wall_clock"
-        else "continuation_exhausted" if last_done_reason == "continuation_exhausted"
         else "completed",
         _turn_started_at,
     )
@@ -1432,10 +1431,6 @@ async def run_one_session_turn(
     capped_now = last_done_reason in ("tool_turn_cap", "turn_wall_clock") or (
         ended_reason == "failed" and last_done_reason in CUT_STOP_REASONS
     )
-    # A turn the turn-continuation gate let end on the model's word (its steps spent) relayed as a PLAIN reply: the
-    # model produced a real final message - unlike a cap trip it is not stopped-short - but the ENDED/completed arm
-    # above does not cover it (the row carries the gate's own reason), and none of the other arms would either.
-    exhausted_reply_now = last_done_reason == "continuation_exhausted"
     if deps.channel_dispatcher is not None and not overridden and (
         relay_every_turn
         or (
@@ -1444,7 +1439,6 @@ async def run_one_session_turn(
         )
         or clean_stop_now_parked
         or capped_now
-        or exhausted_reply_now
     ):
         try:
             from primer.channel.reply_binding import resolve_reply_binding
@@ -2152,7 +2146,7 @@ def _post_turn_status(
         return (SessionStatus.WAITING, None)
     # A clean stop/end_turn rests the session PARKED (resumable) rather than ENDED, like a yielding-tool park. The
     # module-level flag is a test seam: _post_turn_status reads it at call time, not from _STOP_REASON_TO_STATUS.
-    if last_done_reason in ("tool_turn_cap", "turn_wall_clock", "continuation_exhausted"):
+    if last_done_reason in ("tool_turn_cap", "turn_wall_clock"):
         if autonomous:
             return (SessionStatus.ENDED, last_done_reason)
         return (SessionStatus.WAITING, None)

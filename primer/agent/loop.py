@@ -503,8 +503,6 @@ async def run_agent_turn(
     # Per run of the turn, like ``turn_deadline``: a park/resume re-entry gets a fresh one.
     turn_continuation_steps = max(0, int(getattr(agent, "turn_continuation_steps", 0)))
     continuations_fired = 0
-    # The tool-round count at the last fired check: ``continuation_exhausted`` needs tool work AFTER it.
-    tool_round_at_last_check = 0
     # Active while the next call answers the check: the questioned message's ``Done`` and that call's content wait there.
     check = HeldCheck()
     # A reply cut by the length limit: its text so far and the ``Done`` of its last piece, held until it is whole.
@@ -841,26 +839,6 @@ async def run_agent_turn(
                 and not (interrupt is not None and interrupt.is_set())
                 and not (turn_deadline is not None and time.monotonic() >= turn_deadline)
             )
-            exhausted_done: Done | None = None
-            if (
-                autonomous
-                and turn_continuation_steps > 0
-                and no_content is None
-                and assistant_msg is not None
-                and not isinstance(held_done, Error)
-                and not any(isinstance(p, ToolCallPart) for p in assistant_msg.parts)
-                and continuations_fired >= turn_continuation_steps
-                and not (interrupt is not None and interrupt.is_set())
-                and isinstance(held_done, Done)
-                and tool_round > tool_round_at_last_check
-            ):
-                # The gate spent its whole budget and the model still ends the turn: the record
-                # says the gate ran (the model's own reason stays in ``raw_reason``); a Stop that
-                # landed wins and the ``Done`` stays as the model sent it.
-                exhausted_done = held_done.model_copy(
-                    update={"stop_reason": "continuation_exhausted"},
-                )
-
             # A model refusal (content_filter) with no convertible content: every retry would
             # re-send the same prompt, including the same refused content, and refuse again
             # identically, so it is never retried (unlike an ordinary reasoning-only/empty round).
@@ -1009,7 +987,7 @@ async def run_agent_turn(
             if will_continue_turn:
                 # The check will ask about this message: its ``Done`` waits for the answer.
                 check.hold(held_done)
-            elif held_done is not None and not intercepted and capped_done is None and exhausted_done is None:
+            elif held_done is not None and not intercepted and capped_done is None:
                 yield held_done
 
             if messages_out is not None:
@@ -1039,7 +1017,6 @@ async def run_agent_turn(
             # notice rides the outgoing prompt only). Caps, the deadline and a Stop still bound it (decided above).
             if will_continue_turn:
                 continuations_fired += 1
-                tool_round_at_last_check = tool_round
                 prompt = prompt + [assistant_msg]
                 logger.warning(
                     "agent loop: turn-continuation gate fired (agent_id=%s, step=%d/%d, "
@@ -1052,8 +1029,6 @@ async def run_agent_turn(
             # gate never fired) - the one model-stop exit that does not continue.
             if continuations_out is not None:
                 continuations_out.append(continuations_fired)
-            if exhausted_done is not None:
-                yield exhausted_done
             if cut and wall_capped_out is not None:
                 wall_capped_out.append(True)      # only the deadline ends a turn on a cut reply with no cap set
             if autonomous is None and not cut:
