@@ -13,7 +13,7 @@ from typing import Any
 from primer.model.except_ import ConflictError
 from primer.model.external_tool import ExternalToolCall
 from primer.model.yield_ import with_wake_entry, with_wake_park
-from primer.model.storage import OffsetPage
+from primer.model.storage import OffsetPage, OrderBy
 from primer.session.external_calls import resolve_external_row
 from primer.session.yields import durably_wake_session
 from primer.storage.q import Q
@@ -100,9 +100,16 @@ async def _rows_by_tcid(
         q = q.where("session_id", session_id)
     if chat_id is not None:
         q = q.where("chat_id", chat_id)
-    page = await call_storage.find(q.build(), OffsetPage(offset=0, length=200))
+    query = q.build()
+    found: list[ExternalToolCall] = []
+    # Every page: a wide graph fan-out can leave more calls pending than one page holds, all answered at once.
+    while True:
+        page = await call_storage.find(query, OffsetPage(offset=len(found), length=200), order_by=[OrderBy(field="id", direction="asc")])
+        found.extend(page.items)
+        if len(page.items) < 200:
+            break
     rows: dict[str, ExternalToolCall] = {}
-    for r in page.items:
+    for r in found:
         if r.tool_call_id in rows:
             # same wire-contract limit as _pending_targets above.
             logger.warning(
@@ -111,7 +118,7 @@ async def _rows_by_tcid(
                 r.tool_call_id, rows[r.tool_call_id].id, r.id,
             )
         rows[r.tool_call_id] = r
-    return rows, {r.id for r in page.items}
+    return rows, {r.id for r in found}
 
 
 async def apply_tool_results(

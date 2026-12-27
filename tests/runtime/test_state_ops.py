@@ -322,3 +322,21 @@ async def test_state_history_newest_first(workspace_root: Path) -> None:
     gamma_idx = subjects.index("gamma")
     alpha_idx = subjects.index("alpha")
     assert gamma_idx < alpha_idx, "newest (gamma) should appear before oldest (alpha)"
+
+
+@pytest.mark.asyncio
+async def test_state_commit_adds_very_many_files_in_batches(workspace_root: Path, monkeypatch) -> None:
+    from primer_runtime import ops
+
+    added: list[int] = []
+    real = ops._run_git
+
+    async def spy(state_dir: str, *args: str, **kwargs):
+        if args[0] == "add":
+            added.append(len(args) - 2)
+        return await real(state_dir, *args, **kwargs)
+
+    monkeypatch.setattr(ops, "_run_git", spy)
+    await state_commit({"files": {f"graphs/g/t{i}.jsonl": b64(b"x") for i in range(501)}, "message": "wide"}, str(workspace_root))
+
+    assert added == [500, 1]

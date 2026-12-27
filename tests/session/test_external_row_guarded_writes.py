@@ -654,3 +654,11 @@ async def test_flip_external_row_swallows_a_missing_row_and_a_storage_error(prov
     with caplog.at_level("ERROR", logger="primer.session.external_calls"):
         await flip_external_row(calls, row_id="etool-1", status="cancelled", result={"cancelled": True})
     assert "external tool call row flip failed" in caplog.text
+
+
+async def test_cancel_pending_external_reaches_past_one_storage_page(provider) -> None:
+    calls = provider.get_storage(ExternalToolCall)
+    for i in range(201):
+        await calls.create(_call(f"etool-{i}", f"tc-{i}"))
+
+    assert len(await cancel_pending_external(call_storage=calls, session_id="sess-1")) == 201

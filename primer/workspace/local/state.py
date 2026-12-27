@@ -80,6 +80,10 @@ _SETTING_FILES = ("config.worktree", "commondir", "info/attributes", "objects/in
 _waiting_state_adapter: TypeAdapter[WaitingState] = TypeAdapter(WaitingState)
 
 
+#: Paths per ``git add``.
+_ADD_BATCH = 500
+
+
 class LocalStateRepo:
     """The git-backed state store on the host filesystem. Every commit takes the workspace's commit lock; reads take
     none.
@@ -373,8 +377,9 @@ class LocalStateRepo:
                 await asyncio.to_thread(rooted.write, self._root, target, _as_bytes(content))
                 staged_paths.append(self._repo_relative(target))
 
-            if staged_paths:
-                await self._run_git("add", "--", *staged_paths)
+            # In batches: one exec takes about 1 MiB of arguments, and a wide graph fan-out writes a file per copy.
+            for start in range(0, len(staged_paths), _ADD_BATCH):
+                await self._run_git("add", "--", *staged_paths[start:start + _ADD_BATCH])
 
             if delete_files:
                 rm_paths: list[str] = []

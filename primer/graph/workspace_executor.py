@@ -63,6 +63,16 @@ _TRAILER_GRAPH = "X-Primer-Graph"
 _TRAILER_OP = "X-Primer-Op"
 
 
+#: git takes a commit message as one argument (128 KiB on Linux), and a superstep has one tag per node turn.
+_MAX_TURN_TAGS_CHARS = 8_000
+
+
+def _node_turn_trailer(tags: list[str]) -> str:
+    """The node turns a commit carries: each ``node#iteration``, or only how many when a wide fan-out has too many."""
+    joined = ",".join(tags)
+    return joined if len(joined) <= _MAX_TURN_TAGS_CHARS else f"{len(tags)} node turns"
+
+
 class WorkspaceGraphExecutor(_BaseGraphExecutor):
     """Workspace-backed graph executor with git-versioned state.
 
@@ -734,9 +744,7 @@ provider_registry: Any | None = None,
         # to read back.
         if self._pending_node_writes and not cut:
             files.update(self._pending_node_writes)
-            trailers["X-Primer-Graph-Node-Turns"] = ",".join(
-                self._pending_node_turn_tags
-            )
+            trailers["X-Primer-Graph-Node-Turns"] = _node_turn_trailer(self._pending_node_turn_tags)
             summary += f" +{len(self._pending_node_writes)} node turn(s)"
         await self._state_repo.commit_arbitrary(
             summary=summary,
