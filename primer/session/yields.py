@@ -299,8 +299,8 @@ def _wake_is_for_an_earlier_park(session: WorkspaceSession, *, event_key: str, p
     """Whether a MACHINE wake belongs to an earlier park than the pending one on ``event_key``; a refusal writes nothing
     (``session_wake_stale_refused_total``).
 
-    A TIMEOUT marker or TIMER fire applies only to a park whose ``parked_until`` has passed (a few seconds of skew;
-    none: the key decides). A wake naming the park its producer read (``WAKE_PARK_KEY``) must name the pending one,
+    A TIMEOUT marker or TIMER fire applies only to a key whose own deadline has passed (a few seconds of skew); a key
+    with no time limit refuses it. A wake naming the park its producer read (``WAKE_PARK_KEY``) must name the pending one,
     except on a graph park, which re-parks with a fresh ``parked_at``. A cancel is judged by its stamp, never the
     deadline; a human decision (fenced by its gate id), a watcher event or an MCP result by the key.
     """
@@ -308,14 +308,17 @@ def _wake_is_for_an_earlier_park(session: WorkspaceSession, *, event_key: str, p
     from primer.worker.yield_runtime import is_timeout_payload
 
     is_timer_fire = event_key.startswith("timer:") and not payload
-    if (is_timeout_payload(payload) or is_timer_fire) and session.parked_until is not None:
-        if session.parked_until > datetime.now(timezone.utc) + _TIMEOUT_CLOCK_SKEW:
+    if is_timeout_payload(payload) or is_timer_fire:
+        from primer.session.pending_gates import pending_key_deadlines
+
+        due = pending_key_deadlines(session).get(event_key)
+        if due is None or due > datetime.now(timezone.utc) + _TIMEOUT_CLOCK_SKEW:
             _metrics.session_wake_stale_refused_total.inc()
             logger.warning(
-                "session %s: refused a %s on %r: the pending park's deadline (%s) is still ahead (it was redelivered after the session re-parked under the same "
+                "session %s: refused a %s on %r: the pending wait's deadline (%s) is still ahead (it was redelivered after the session re-parked under the same "
                 "key, it was published for another park that shares the key, or this node's clock runs behind the publisher's: clock skew, which resolves itself "
                 "because the publisher republishes while the park stays due)",
-                session.id, "timer fire" if is_timer_fire else "timeout marker", event_key, session.parked_until.isoformat(),
+                session.id, "timer fire" if is_timer_fire else "timeout marker", event_key, due.isoformat() if due else "none",
             )
             return True
     stamp = (payload or {}).get(WAKE_PARK_KEY)

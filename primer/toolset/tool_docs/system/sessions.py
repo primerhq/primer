@@ -36,9 +36,10 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns=(
             "`{response: <the operator's reply>}` on the answer; `{timed_out: "
-            "true, elapsed_seconds}` when the cap lands; `{cancelled: true, "
-            "reason, elapsed_seconds}` when the park is cancelled (an operator "
-            "skip answers it)."
+            "true, elapsed_seconds}` when a timeout_seconds you gave runs out "
+            "(without one the question waits until somebody answers); "
+            "`{cancelled: true, reason, elapsed_seconds}` when the park is "
+            "cancelled (an operator skip answers it)."
         ),
         errors=(
             ToolErrorDoc(
@@ -87,12 +88,12 @@ DOCS: dict[str, ToolDoc] = {
             "expr or regex matcher answers type=forbidden; a wait on canvas.* must "
             "also name its own workspace or session with an eq matcher on "
             "workspace_id or session_id (and may not match a canvas.event's value, "
-            "data or whole payload). timeout_seconds (default: the global yield "
-            "cap). Workspace sessions only."
+            "data or whole payload). timeout_seconds (default 60 minutes, no "
+            "upper bound). Workspace sessions only."
         ),
         returns=(
             "`{event: <the event envelope>}` when a matching event lands; "
-            "`{timed_out: true, elapsed_seconds, event_types}` when the cap lands; "
+            "`{timed_out: true, elapsed_seconds, event_types}` when the timeout runs out; "
             "`{cancelled: true, cancel_reason}` on a cancel."
         ),
         errors=(

@@ -42,7 +42,7 @@ def _agent_row(sid: str, key: str, parked_until: datetime) -> WorkspaceSession:
     )
 
 
-def _graph_row(entries: list[tuple[str, datetime | None]], *, parked_until: datetime, at: datetime) -> WorkspaceSession:
+def _graph_row(entries: list[tuple[str, datetime | None]], *, parked_until: datetime | None, at: datetime) -> WorkspaceSession:
     """A graph park on ``entries`` (key, deadline); the first is primary. Approval keys are pending tool calls, the rest agent yields."""
     toolcalls: list[dict[str, Any]] = []
     agent_yields: list[dict[str, Any]] = []
@@ -153,6 +153,16 @@ async def test_a_gate_that_is_not_the_primary_key_times_out_at_its_own_deadline(
                                     parked_until=at + timedelta(seconds=60), at=at))
 
     assert await _find_expired_non_timer_keys(storage) == [GATE]
+
+
+async def test_a_gate_with_no_limit_does_not_inherit_a_timed_siblings_deadline() -> None:
+    """``parked_until`` is the sibling's, not the primary gate's."""
+    storage = _storage()
+    at = datetime.now(UTC) - timedelta(seconds=60)
+    await storage.create(_graph_row([(GATE, None), (TIMER, at + timedelta(seconds=30))], parked_until=at + timedelta(seconds=30), at=at))
+
+    assert await _find_expired_non_timer_keys(storage) == []
+    assert await _find_due_timer_keys(storage) == [TIMER]
 
 
 async def test_a_fire_on_a_non_primary_timer_key_is_delivered() -> None:

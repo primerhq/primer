@@ -331,9 +331,8 @@ class TestSleepToolE2E:
         assert body["requested_seconds"] == 30.0
 
     async def test_sleep_negative_seconds_validation_error(self):
-        # Sleep's pydantic schema enforces ge=0.0; the existing
-        # 300s cap was removed (it's now the global cap), so very
-        # large values are accepted at the validation layer.
+        # Sleep's pydantic schema enforces ge=0.0 and no upper bound, so
+        # very large values are accepted at the validation layer.
         from primer.toolset.workspace_ext import build_workspace_ext_toolset
 
         provider = build_workspace_ext_toolset(storage_provider=_YieldSP())
@@ -347,8 +346,7 @@ class TestSleepToolE2E:
 
     async def test_sleep_large_seconds_yields_without_internal_cap(self):
         # mode wake yields at any duration
-        # (the hold cap does not apply to it); the worker pool's global cap
-        #  bounds total wait.
+        # (the hold cap does not apply to it).
         from primer.toolset.workspace_ext import build_workspace_ext_toolset
 
         provider = build_workspace_ext_toolset(storage_provider=_YieldSP())

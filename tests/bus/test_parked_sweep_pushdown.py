@@ -175,14 +175,14 @@ async def test_a_whole_second_deadline_is_due_against_a_fractional_now(world) ->
     assert sorted(due) == ["frac", "whole"]
 
 
-async def test_the_unwakeable_check_reads_only_rows_missing_a_deadline_or_key(world, caplog) -> None:
-    """50 healthy parks and one park with no deadline: the 30 s tripwire
-    reads the one, not the 51, and still reports it."""
+async def test_the_unwakeable_check_reads_only_rows_missing_an_event_key(world, caplog) -> None:
+    """50 healthy parks and one with no time limit: the 30 s tripwire reads and reports
+    only the park nothing can name."""
     storage = world.get_storage(WorkspaceSession)
     now = _now()
     for i in range(50):
         await storage.create(_parked(f"ok-{i}", f"ask_user:ok-{i}:tc", now + timedelta(hours=1)))
-    await storage.create(_parked("stuck", "timer:stuck:tc", None))
+    await storage.create(_parked("unlimited", "ask_user:unlimited:tc", None))
     keyless = _parked("keyless", "x", now + timedelta(hours=1))
     keyless.parked_event_key = None
     await storage.create(keyless)
@@ -191,6 +191,6 @@ async def test_the_unwakeable_check_reads_only_rows_missing_a_deadline_or_key(wo
     sweeper = TimeoutSweeper(bus=SimpleNamespace(), session_storage=spy)
     await sweeper._report_unwakeable_parks()
 
-    assert spy.rows_read == 2, "healthy parks must not be read by the tripwire"
+    assert spy.rows_read == 1, "healthy parks must not be read by the tripwire"
     errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
-    assert any("stuck" in m for m in errors) and any("keyless" in m for m in errors)
+    assert any("keyless" in m for m in errors) and not any("unlimited" in m for m in errors)

@@ -794,7 +794,7 @@ def _make_subscribe_handler(
         return Yielded(
             tool_name="subscribe_to_trigger",
             event_key=_trigger_wake_key(ctx.session_id, args.trigger_id),
-            timeout=None,  # honour the global yield cap
+            timeout=None,  # until the trigger fires
             resume_metadata={
                 "subscription_id": sub_id,
                 "trigger_id": args.trigger_id,
@@ -870,7 +870,7 @@ def _make_subscribe_channel_handler(
         return Yielded(
             tool_name="subscribe_to_channel_event",
             event_key=_trigger_wake_key(ctx.session_id, args.trigger_id),
-            timeout=None,  # honour the global yield cap
+            timeout=None,  # until the trigger fires
             resume_metadata={
                 "subscription_id": sub_id,
                 "trigger_id": args.trigger_id,
@@ -887,8 +887,8 @@ def subscribe_resume(
 ) -> ToolCallResult:
     """Format the woken park of the two subscribe tools, as ``wait_for_event_resume`` does.
 
-    A fire gives ``{ok, fire_context, payload}``, the yield cap ``{timed_out, elapsed_seconds, trigger_id}``, a
-    cancel ``{cancelled, cancel_reason}``. Storage-free: an orphaned one-shot subscription is deleted by the next
+    A fire gives ``{ok, fire_context, payload}``, a park stored with a deadline that passed ``{timed_out,
+    elapsed_seconds, trigger_id}``, a cancel ``{cancelled, cancel_reason}``. Storage-free: an orphaned one-shot subscription is deleted by the next
     fire that reaches it. A wake from the event log is an envelope, masked as ``wait_for_event_resume`` masks one:
     input never leaves its session.
     """

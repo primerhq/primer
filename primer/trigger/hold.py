@@ -21,7 +21,7 @@ from primer.trigger.subscribers import DispatchDeps
 
 logger = logging.getLogger(__name__)
 
-#: Hard upper bound on one hold (the worker's global yield cap), so an orphaned wait cannot live forever.
+#: Hard upper bound on one hold: the webhook's HTTP request ends even when a fired run never finishes.
 HOLD_MAX_SECONDS = 3600.0
 
 _TERMINAL_PREFIX = "session:"

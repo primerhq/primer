@@ -412,7 +412,7 @@ class McpToolsetProvider(ToolsetProvider):
         return Yielded(
             tool_name=MCP_TASK_PARK_NAME,
             event_key=f"mcp_task:{self._toolset_id}:{task_id}",
-            timeout=None,  # honour the global yield cap
+            timeout=None,  # until the task ends
             resume_metadata={
                 "task_id": task_id,
                 "toolset_id": self._toolset_id,

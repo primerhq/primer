@@ -37,9 +37,9 @@ _ROUND_KEY_PREFIX = "tool_wait:"
 _REPLY_FIELDS = ("resume_event_payload", "resume_event_payloads", "resume_event_key", PENDING_TASK_GATES, _REVISION)
 
 
-def job_gate_blob(parked: "ParkedState", *, parked_at: datetime, deadline: datetime) -> dict[str, Any]:
-    """``parked`` as a job row stores it: the classic park blob, plus when it was parked and when it is due."""
-    return {**parked.to_jsonable(), "parked_at": parked_at.isoformat(), "deadline": deadline.isoformat()}
+def job_gate_blob(parked: "ParkedState", *, parked_at: datetime, deadline: datetime | None) -> dict[str, Any]:
+    """``parked`` as a job row stores it: the classic park blob, plus when it was parked and when it is due (None: never)."""
+    return {**parked.to_jsonable(), "parked_at": parked_at.isoformat(), "deadline": deadline.isoformat() if deadline else None}
 
 
 def _holds_reply(task: ToolCallTask, key: str) -> bool:

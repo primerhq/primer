@@ -14,13 +14,13 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.session_wait import SessionWait
-from primer.model.yield_ import DEFAULT_WAIT_SECONDS, Yielded
+from primer.model.yield_ import Yielded, wait_ends_at
 
 logger = logging.getLogger(__name__)
 
@@ -70,8 +70,8 @@ async def create_wait(
 ) -> SessionWait:
     """Store the yielded wait: its keys, its resume metadata (stamped with
     ``parked_at_iso`` the way every park writes it, so the resume hook
-    computes elapsed time the park resume way), its deadline (the yield's
-    timeout, else the cap) and the description."""
+    computes elapsed time the park resume way), its deadline (None when the
+    yield names no timeout) and the description."""
     from primer.worker.yield_runtime import stamp_parked_at  # lazy: primer.worker imports primer.session
 
     start = now or datetime.now(timezone.utc)
@@ -88,9 +88,7 @@ async def create_wait(
         resume_metadata=dict(stamped.resume_metadata or {}),
         on=_wait_on_description(yielded.tool_name, stamped.resume_metadata or {},
                                list(yielded.event_keys or [yielded.event_key])),
-        deadline=start + timedelta(
-            seconds=DEFAULT_WAIT_SECONDS if yielded.timeout is None else yielded.timeout,
-        ),
+        deadline=wait_ends_at(yielded.timeout, start),
         created_at=start,
         state="waiting",
     )
@@ -104,7 +102,7 @@ def wait_call_result(wait: SessionWait) -> dict:
         "waiting": True,
         "wait_id": wait.id,
         "on": wait.on,
-        "deadline": wait.deadline.isoformat(),
+        "deadline": wait.deadline.isoformat() if wait.deadline else None,
         "note": "This call returned without waiting. When it fires you will get a message with its result; carry on or end your turn.",
     }
 
@@ -336,8 +334,8 @@ async def find_waits(
     resume metadata names ``subscription_id``: what the trigger subscriber,
     the watcher and the MCP bridge reach a wait by. The state filter is
     pushed into the query; the prefix and the metadata are judged here
-    (a JSON-array prefix has no portable predicate). The waiting set is
-    small - a wait is short-lived (its deadline caps it) and fires once."""
+    (a JSON-array prefix has no portable predicate). The waiting set stays
+    small: a wait fires once and ends with its session."""
     predicate = _eq("state", "waiting")
     out: list[SessionWait] = []
     offset = 0

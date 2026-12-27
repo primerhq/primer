@@ -30,8 +30,8 @@ from primer.toolset._system_common import _err_from_validation
 
 
 # ===========================================================================
-# ask_user: a yielding tool that parks the session until a human answers through the API. ``timeout_seconds`` falls back
-# to the global yield cap; ``response_schema`` is shown in the UI and validated by the server when the answer is posted.
+# ask_user: a yielding tool that parks the session until a human answers through the API. ``timeout_seconds`` is optional
+# (without it there is no limit); ``response_schema`` is shown in the UI and validated by the server when the answer is posted.
 # ===========================================================================
 
 
@@ -119,11 +119,11 @@ class _AskUserArgs(BaseModel):
         default=None,
         gt=0.0,
         description=(
-            "Optional per-call timeout. When omitted, falls back to "
-            "the global yield cap (default 60 minutes). If the "
-            "operator doesn't respond in time the resume hook returns "
-            "``{timed_out: true, elapsed_seconds: ...}`` so the agent "
-            "can decide whether to retry or proceed."
+            "Optional time limit. When omitted the question waits until "
+            "somebody answers, however long that takes. With one, the "
+            "resume hook returns ``{timed_out: true, elapsed_seconds: "
+            "...}`` when nobody did, so the agent can decide whether to "
+            "retry or proceed."
         ),
     )
     files: list[str] | None = Field(

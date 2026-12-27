@@ -29,20 +29,26 @@ if TYPE_CHECKING:
 # The deadline of one graph wait (GR-4)
 # ===========================================================================
 
-#: The cap a wait that names no timeout of its own gets: the park's fallback (``primer.session.dispatch``) and each pending graph entry's.
+#: The limit a wait for something that may never happen gets when the call names none: ``wait_for_event``, ``watch_files``
+#: and a python tool's watch or timer. Every other wait with no timeout of its own has no limit.
 DEFAULT_WAIT_SECONDS = 3600.0
 
 
-def wait_deadline(timeout: float | None, now: datetime | None = None) -> str:
-    """The absolute deadline (ISO-8601, UTC) of a graph wait starting at ``now``: its own ``timeout``, else the cap.
+def wait_ends_at(timeout: float | None, now: datetime) -> datetime | None:
+    """When a wait that started at ``now`` with a limit of ``timeout`` seconds ends; None when it has no limit."""
+    return None if timeout is None else now + timedelta(seconds=timeout)
 
-    Stamped on a pending graph entry when its node parks, so a re-park on its siblings does not restart its clock."""
-    start = now or datetime.now(timezone.utc)
-    return (start + timedelta(seconds=DEFAULT_WAIT_SECONDS if timeout is None else timeout)).isoformat()
+
+def wait_deadline(timeout: float | None, now: datetime | None = None) -> str | None:
+    """:func:`wait_ends_at` as a pending graph entry stores it (ISO-8601, UTC), starting now unless told otherwise.
+
+    Stamped when the node parks, so a re-park on its siblings does not restart its clock."""
+    end = wait_ends_at(timeout, now or datetime.now(timezone.utc))
+    return None if end is None else end.isoformat()
 
 
 def parse_wait_deadline(value: Any) -> datetime | None:
-    """A pending graph entry's stored ``deadline``; None when it has none (written before GR-4) or it cannot be read (a damaged checkpoint)."""
+    """A pending graph entry's stored ``deadline``; None when it has no limit or cannot be read (a damaged checkpoint)."""
     if not isinstance(value, str):
         return None
     try:
@@ -196,7 +202,7 @@ class Yielded:
         the
         call id, because two siblings can share a raw ``tool_call_id``.
     timeout
-        Seconds until the turn resumes with a :class:`YieldTimeout` payload. ``None`` is the global yield-timeout cap.
+        Seconds until the turn resumes with a :class:`YieldTimeout` payload. ``None`` is no time limit.
     resume_metadata
         Opaque JSON-serialisable blob handed back to :meth:`resume`, usually the original arguments.
     """
@@ -254,7 +260,7 @@ def asks_a_person(yielded: Yielded) -> bool:
 
 @dataclass(frozen=True)
 class YieldTimeout:
-    """Resume payload synthesised when a park hits its deadline.
+    """Resume payload synthesised when a park with a time limit hits it.
 
     The resume path constructs this when the session's
     ``parked_until`` elapsed before the real event fired. The tool's

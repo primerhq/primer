@@ -96,9 +96,8 @@ class TestYielded:
         assert original.resume_metadata["paths"] == ["a.txt", "b.txt"]
 
     def test_json_roundtrip_preserves_none_timeout(self):
-        # None timeout is the "use global cap" signal; it must
-        # survive the round-trip explicitly (not get coerced to a
-        # default float).
+        # None timeout is "no time limit"; it must survive the
+        # round-trip explicitly (not get coerced to a float).
         original = Yielded(tool_name="x", event_key="x:1", timeout=None)
         assert Yielded.from_jsonable(original.to_jsonable()).timeout is None
 

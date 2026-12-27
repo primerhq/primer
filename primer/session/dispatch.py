@@ -53,7 +53,7 @@ from primer.model.turn_log import (
     TurnLogStarted,
     TurnLogYielded,
 )
-from primer.model.yield_ import CANCEL_REASON_PREEMPTED, YIELD_KIND_PREFIXES, ToolWaitPark, YieldToWorker
+from primer.model.yield_ import CANCEL_REASON_PREEMPTED, YIELD_KIND_PREFIXES, ToolWaitPark, YieldToWorker, wait_ends_at
 from primer.authz import PROFILE_UNUSABLE_CODE, RUN_REFUSED_CODE, RUN_REFUSED_MESSAGE, ProfileUnusable, RunRefused
 from primer.session.autonomy import session_is_autonomous
 from primer.session.end_jobs import end_unanswered_jobs
@@ -800,10 +800,7 @@ async def run_one_session_turn(
 
         yielded = park.yielded
         parked_at = _now()
-        # Per-yield timeout takes precedence; fall back to the global yield
-        # cap (60 min default).
-        timeout = yielded.timeout if yielded.timeout is not None else 3600.0
-        parked_until = parked_at + timedelta(seconds=timeout)
+        parked_until = wait_ends_at(yielded.timeout, parked_at)
 
         # The TOOL_CALL record this park will answer has the SCOPED id, not ``park.tool_call_id`` (the provider's, which
         # history reconstruction needs). The call yielded, so its id is still in ``scoped_call_ids``: stash it so the
@@ -925,8 +922,8 @@ async def run_one_session_turn(
         )
 
         logger.info(
-            "session %s parking on tool %r (event_key=%r, timeout=%.1fs)",
-            session_id, yielded.tool_name, yielded.event_key, timeout,
+            "session %s parking on tool %r (event_key=%r, timeout=%s)",
+            session_id, yielded.tool_name, yielded.event_key, yielded.timeout,
         )
 
         # Fold any co-pending tool_wait batches' own wake keys into event_keys so the multi-event accumulation mechanism

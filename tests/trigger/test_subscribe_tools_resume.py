@@ -3,7 +3,7 @@
 ``workspace_ext__subscribe_to_trigger`` and ``workspace_ext__subscribe_to_channel_event``
 park under their own tool names. They resume as ``system__wait_for_event``
 does: on a fire, with what the fire delivered (``{ok, fire_context, payload}``);
-on the yield cap, ``{timed_out: true, elapsed_seconds, trigger_id}``; on a
+when a stored deadline passes, ``{timed_out: true, elapsed_seconds, trigger_id}``; on a
 cancel, ``{cancelled: true, cancel_reason}``.
 
 Every step is the production one. Only the agent executor is a recording
@@ -133,7 +133,7 @@ async def _park(world: World, tool: str, *, expired: bool = False) -> None:
     state = ParkedState(
         yielded=yielded, llm_messages=[asked.model_dump(mode="json")], turn_no=0, started_at=parked_at, tool_call_id=CALL,
     )
-    # An expired park stands for one that waited out its cap (the global yield cap: these tools take no timeout).
+    # An expired park stands for one stored with a deadline that has passed; these tools take no timeout.
     until = parked_at - timedelta(seconds=1) if expired else parked_at + timedelta(seconds=3600)
     await world.engine.release(lease, outcome=ReleaseOutcome(success=True, drop_lease=True, park=ParkRequest(
         parked_state=state.to_jsonable(), parked_event_key=yielded.event_key, parked_until=until, parked_at=parked_at,

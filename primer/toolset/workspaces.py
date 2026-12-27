@@ -66,7 +66,7 @@ from primer.model.workspace_session import (
     WorkspaceSession,
     session_state_predicate,
 )
-from primer.model.yield_ import ToolContext, Yielded, scoped_event_key
+from primer.model.yield_ import DEFAULT_WAIT_SECONDS, ToolContext, Yielded, scoped_event_key
 from primer.session.peer_messages import (
     PEER_MESSAGE_MAX_CHARS,
     REFUSE_RESTART_NEEDS_INPUT,
@@ -1001,8 +1001,8 @@ class _WatchFilesArgs(BaseModel):
         default=None,
         gt=0.0,
         description=(
-            "Optional per-call timeout. When omitted, falls back to "
-            "the global yield cap. If no change fires before the "
+            "Optional per-call timeout. When omitted, 60 minutes. "
+            "If no change fires before the "
             "deadline, the resume hook returns "
             "``{timed_out: true, changes: [], elapsed_seconds: ...}``."
         ),
@@ -1108,7 +1108,7 @@ async def _watch_files_handler(
     return Yielded(
         tool_name="",  # provider stamps
         event_key=scoped_event_key("watch", ctx, current_graph_node_id()),
-        timeout=args.timeout_seconds,
+        timeout=args.timeout_seconds or DEFAULT_WAIT_SECONDS,
         resume_metadata={
             "paths": list(args.paths),
             "batch_window_ms": args.batch_window_ms,

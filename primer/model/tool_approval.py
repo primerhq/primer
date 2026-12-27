@@ -165,8 +165,8 @@ class ToolApprovalPolicy(Identifiable):
         default=None,
         gt=0.0,
         description=(
-            "Optional per-policy timeout. None falls back to the "
-            "global yield cap."
+            "Optional per-policy time limit. None waits until "
+            "somebody decides."
         ),
     )
     approvers: ApproverSpec | None = Field(

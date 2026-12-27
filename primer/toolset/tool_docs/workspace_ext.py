@@ -68,7 +68,7 @@ DOCS: dict[str, ToolDoc] = {
             "pause (use sleep). Files and directories are both accepted; "
             "directories are watched recursively at one level. Paths must be "
             "workspace-relative: no absolute paths, no .. segments (at most 200 "
-            "paths). timeout_seconds (default: the global yield cap) ends the "
+            "paths). timeout_seconds (default 60 minutes) ends the "
             "wait when nothing changed; batch_window_ms (default 250) coalesces "
             "change bursts."
         ),
@@ -145,13 +145,12 @@ DOCS: dict[str, ToolDoc] = {
             "answers type=trigger_not_found_or_disabled, as an unknown trigger "
             "does. Waiting also needs full on the session it waits for (an "
             "admin is never refused): otherwise it answers type=forbidden. The "
-            "wait honours the global yield cap: when no fire comes the result "
-            "says timed_out; an operator cancel says cancelled."
+            "wait has no time limit: it lasts until the trigger fires or an "
+            "operator cancels it."
         ),
         returns=(
             "on the fire, `{ok, fire_context, payload}` (with no payload template "
-            "the payload is the fire context); on the cap, `{timed_out: true, "
-            "elapsed_seconds, trigger_id}`; on a cancel, `{cancelled: true, "
+            "the payload is the fire context); on a cancel, `{cancelled: true, "
             "cancel_reason}`."
         ),
         errors=(
@@ -189,12 +188,11 @@ DOCS: dict[str, ToolDoc] = {
             "is its channel) answers type=trigger_not_found_or_disabled; parking "
             "without full on the own session answers type=forbidden. text_pattern "
             "is checked with the same bounded-regex rules as the trigger save "
-            "path."
+            "path. The wait has no time limit."
         ),
         returns=(
             "on the event, `{ok, fire_context, payload}` (the fire context carries "
-            "the channel's event); on the cap, `{timed_out: true, elapsed_seconds, "
-            "trigger_id}`; on a cancel, `{cancelled: true, cancel_reason}`."
+            "the channel's event); on a cancel, `{cancelled: true, cancel_reason}`."
         ),
         errors=(
             ToolErrorDoc(

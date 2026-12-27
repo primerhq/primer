@@ -1,11 +1,8 @@
 """Each pending entry of a graph park carries its own deadline, and the park waits until the earliest.
 
-A node's wait (an approval with its policy timeout, ``ask_user(timeout_seconds=...)``, ``sleep(30)``) used to be
-dropped: the outer ``_approval`` yield carried no timeout, so every graph park and re-park waited 3600 s, and every
-re-park restarted the remaining waits' hour.
-
-Characterization: a wait that names no timeout parks for the 3600 s cap; a checkpoint written before entries carried a
-deadline re-parks for exactly 3600 s.
+A node's wait (an approval with its policy timeout, ``ask_user(timeout_seconds=...)``, ``sleep(30)``) keeps its own
+time, and a re-park does not restart it. A wait that names no timeout has no deadline, and a park made only of such
+waits has no ``parked_until``.
 """
 
 from __future__ import annotations
@@ -79,8 +76,12 @@ class _Run:
         return None
 
 
+def _park_row(yld: YieldToWorker) -> Any:
+    return repark_graph_outcome(None, SimpleNamespace(id=SID, turn_no=0), yld).park
+
+
 def _parked_for(yld: YieldToWorker) -> timedelta:
-    park = repark_graph_outcome(None, SimpleNamespace(id=SID, turn_no=0), yld).park
+    park = _park_row(yld)
     return park.parked_until - park.parked_at
 
 
@@ -89,27 +90,26 @@ def _deadlines(checkpoint: dict) -> dict[str, datetime]:
     return {e["node_id"]: datetime.fromisoformat(e["deadline"]) for e in entries}
 
 
-# ---- characterization ------------------------------------------------------------------------------------------------------------------------
+# ---- no time limit ---------------------------------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_a_wait_that_names_no_timeout_parks_for_the_cap() -> None:
-    yld = await _Run({"a": ("_approval", None)}).park()
-
-    assert timedelta(seconds=3599) < _parked_for(yld) <= timedelta(seconds=3600)
-
-
-@pytest.mark.asyncio
-async def test_a_checkpoint_without_entry_deadlines_reparks_for_exactly_the_cap() -> None:
+async def test_a_park_of_waits_without_a_timeout_has_no_deadline_and_a_repark_keeps_it_so() -> None:
     run = _Run({"a": ("_approval", None), "b": ("_approval", None)})
-    checkpoint = (await run.park()).graph_checkpoint
-    for entry in checkpoint["pending_toolcalls"]:
-        entry.pop("deadline", None)  # as a park written before entries carried one
+    first = await run.park()
 
-    repark = await run.resume(checkpoint, "a")
+    repark = await run.resume(first.graph_checkpoint, "a")
 
     assert repark is not None and [e["node_id"] for e in repark.graph_checkpoint["pending_toolcalls"]] == ["b"]
-    assert _parked_for(repark) == timedelta(seconds=3600)
+    assert _park_row(first).parked_until is None and _park_row(repark).parked_until is None
+    assert [e.get("deadline") for e in repark.graph_checkpoint["pending_toolcalls"]] == [None]
+
+
+@pytest.mark.asyncio
+async def test_a_wait_without_a_timeout_does_not_shorten_or_lengthen_a_timed_one() -> None:
+    yld = await _Run({"a": ("_approval", None), "b": ("sleep", 30.0)}).park()
+
+    assert timedelta(seconds=29) < _parked_for(yld) <= timedelta(seconds=30)
 
 
 # ---- GR-4 ------------------------------------------------------------------------------------------------------------------------------------

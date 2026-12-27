@@ -109,9 +109,9 @@ def session_holds_skip_gate(
 ) -> bool:
     """Whether ``session`` still blocks a ``parallelism="skip"`` subscription.
 
-    Never if ENDED or cancel-requested. Always if parked (a park does not bump ``turn_no``; ``parked_until`` bounds it) or
-    ``turn_no >= 1`` (a long turn must not get a second session beside it). At ``turn_no == 0`` only within
-    :data:`SKIP_GATE_START_GRACE`.
+    Never if ENDED or cancel-requested. Always if parked (a park does not bump ``turn_no``), so a run that waits for a
+    person holds back the next one until somebody decides; or ``turn_no >= 1`` (a long turn must not get a second session
+    beside it). At ``turn_no == 0`` only within :data:`SKIP_GATE_START_GRACE`.
     """
     if session.status == SessionStatus.ENDED:
         return False

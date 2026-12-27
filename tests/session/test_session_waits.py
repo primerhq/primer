@@ -174,13 +174,13 @@ async def test_create_wait_stores_the_keys_deadline_and_description(world: World
     # The stored metadata carries the park stamp (parked_at_iso), so the resume hook computes elapsed time.
     stored_row = await world.sp.get_storage(type(wait)).get(wait.id)
     assert stored_row.resume_metadata["parked_at_iso"] == now.isoformat()
-    # A wait without its own timeout takes the cap.
+    # A wait without its own timeout has no time limit.
     plain = await create_wait(
         world.sp, session_id=sid, workspace_id="ws-1",
         yielded=_yielded(timeout=None, event_keys=["probe:c"]),
         tool_call_id="call-2", now=now,
     )
-    assert (plain.deadline - now).total_seconds() == pytest.approx(3600.0, abs=1.0)
+    assert plain.deadline is None and wait_call_result(plain)["deadline"] is None
     # The row is stored and listable.
     listed = await list_waits(world.sp, session_id=sid)
     assert {w.id for w in listed} == {wait.id, plain.id}
