@@ -10,7 +10,7 @@ on the next claim.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -214,7 +214,7 @@ async def test_a_repark_with_no_reply_during_the_resume_writes_the_park_it_alway
     assert row.parked_status == "parked"
     assert (row.parked_event_key, row.parked_event_keys) == (_key("b"), [_key("b")])
     assert row.parked_at is not None and row.parked_at >= before
-    assert row.parked_until is not None and timedelta(0) < row.parked_until - row.parked_at <= timedelta(seconds=3600)
+    assert row.parked_until is None, "an approval without a time limit has no end"
     state = row.parked_state or {}
     assert [e["node_id"] for e in state["graph_checkpoint"]["pending_toolcalls"]] == ["b"]
     assert state["yielded"]["event_key"] == _key("b")

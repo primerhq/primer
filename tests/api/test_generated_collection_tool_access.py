@@ -128,7 +128,7 @@ async def test_generated_shipped_write_gates_park_before_dispatch_and_bind_exact
     meta = parked.value.yielded.resume_metadata
     assert meta["policy_id"] == default_policy_id("collections_api", name)
     assert meta["approval_type"] == "required"
-    pending = _build_pending_response({}, SimpleNamespace(parked_at=datetime.now(UTC)), {"resume_metadata": meta}).model_dump(mode="json")
+    pending = _build_pending_response({}, SimpleNamespace(parked_at=datetime.now(UTC), parked_event_key=None, parked_event_keys=None, parked_until=None), {"resume_metadata": meta}).model_dump(mode="json")
     assert pending["arguments"] == args
     assert pending["tool_name"] == ("collections_api__" + name if door == "direct" else name)
     assert pending["gate_id"]
