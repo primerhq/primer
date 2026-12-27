@@ -545,8 +545,8 @@ const FAILURE_WORDS: Record<string, FailureWords> = {
     next: "Send a message to try again. If it keeps happening, check the provider's status.",
   },
   max_tokens: {
-    what: "the reply was cut off at the agent's own output limit",
-    next: "Raise the agent's output limit, or send a message to go on.",
+    what: "the reply was cut off at the output length limit",
+    next: "Send a message to go on.",
   },
   content_filter: {
     what: "the model provider's content filter stopped the reply",

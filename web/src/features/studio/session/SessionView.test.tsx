@@ -420,7 +420,7 @@ describe("SessionView's end card", () => {
       "failed",
       "max_tokens",
       "Session ended: the turn failed",
-      "cut off at the agent's own output limit",
+      "cut off at the output length limit",
     ],
     [
       "failed",

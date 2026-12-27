@@ -11,6 +11,7 @@ import pytest
 
 from primer.agent.cut_reply import CUT_CALL_REFUSAL, CUT_REPLY_NOTICE
 from primer.agent.loop import run_agent_turn
+from primer.agent.soft_compaction import SoftCompactionGuard
 from primer.channel.session_relay import derive_session_final_text
 from primer.graph.base import _GraphEndOutputEvent
 from primer.model.agent import Agent, AgentModel
@@ -22,14 +23,17 @@ from primer.model.chat import (
     StreamEvent,
     TextDelta,
     TextPart,
+    Tool,
     ToolCallDelta,
     ToolCallEnd,
+    ToolCallPart,
     ToolCallStart,
     ToolResultPart,
     TurnStreamFailure,
     Usage,
     _LlmCall,
 )
+from primer.model.except_ import BadRequestError
 from primer.session.persistence import _CoalesceState, translate_stream_event
 from tests._resume_hook_fakes import drain
 from tests._support.resolved_models import small_window_model as _model
@@ -42,6 +46,11 @@ def _cut(text: str, reason: str = "max_tokens") -> list[StreamEvent]:
         Usage(input_tokens=10, output_tokens=5, cumulative=False),
         Done(stop_reason=reason, raw_reason=reason),
     ]
+
+
+#: Long enough that saying it twice is a repeat.
+_AGAIN = "abc def " * 70
+_TOO_LONG = "prompt is too long: 210000 tokens > 200000 maximum"
 
 
 def _end(text: str) -> list[StreamEvent]:
@@ -58,7 +67,7 @@ def _call(*extra: StreamEvent, reason: str) -> list[StreamEvent]:
 
 
 class _ScriptedLLM:
-    """One fixed event list per call; records what each call was sent. ``stop_after`` sets ``stop`` once that call's
+    """One fixed event list per call, or an error to raise; records what each call was sent. ``stop`` is set once a call's
     events are out, ``slow`` delays the first call past a one-second turn deadline.
     """
 
@@ -77,6 +86,8 @@ class _ScriptedLLM:
         async def _gen() -> AsyncIterator[StreamEvent]:
             if self.slow and first:
                 await asyncio.sleep(1.1)
+            if isinstance(events, Exception):
+                raise events
             for event in events:
                 yield event
             if self.stop is not None:
@@ -93,7 +104,7 @@ class _Manager:
         return False
 
     async def list_tools(self, *, principal=None):
-        return [{"name": "loop_tool", "description": "d", "parameters": {}}]
+        return [Tool(id="loop_tool", description="d", toolset_id="t", args_schema={"type": "object"})]
 
     async def execute(self, call, *, principal=None):
         self.ran.append(call.id)
@@ -124,22 +135,31 @@ class _Turn:
         return ["".join(p.text for p in m.parts if isinstance(p, TextPart)) for m in self.messages if m.role == role]
 
 
+async def _no_edits(edit, *_):
+    return edit
+
+
 async def _drive(
     llm: _ScriptedLLM, turn: _Turn | None = None, *, cap: int | None = None, steps: int = 0, max_turn_seconds: int | None = None,
-    autonomous: bool | None = False, response_format: dict | None = None,
+    autonomous: bool | None = False, response_format: dict | None = None, soft: bool = False,
 ) -> _Turn:
     turn = turn or _Turn()
     agent = Agent(
         id="ag", description="x", model=AgentModel(profile_id="p--m"), max_output_tokens=cap,
         turn_continuation_steps=steps, max_turn_seconds=max_turn_seconds,
+        soft_compaction={"trigger_ratio": 0.5} if soft else None,
     )
+    guard = SoftCompactionGuard(
+        agent=agent, usable_tokens=100_000, system_count=0, history=[], edits=[], persist=_no_edits, hard_pct=None,
+        next_anchor=0,
+    ) if soft else None
 
     async def _run() -> None:
         async for event in run_agent_turn(
             agent=agent, llm=llm, llm_model=_model(), tool_manager=turn.manager,
             prompt=[Message(role="user", parts=[TextPart(text="go")])], messages_out=turn.messages,
             autonomous=autonomous, response_format=response_format, interrupt=llm.stop,
-            interrupted_out=turn.interrupted, wall_capped_out=turn.wall_capped,
+            interrupted_out=turn.interrupted, wall_capped_out=turn.wall_capped, budget=guard,
         ):
             turn.events.append(event)
 
@@ -161,6 +181,8 @@ async def _drive(
         pytest.param([_cut("half")], {"cap": 5}, ["half"], "half", ["max_tokens"], [False], id="the-agents-own-cap"),
         pytest.param([_cut('{"a": '), _end("1}")], {"response_format": {"type": "object"}}, ['{"a": 1}'], '{"a": 1}',
                      ["stop"], [True, False], id="with-a-response-format"),
+        pytest.param([_cut('{"a": {"b": 1}'), _cut("}"), _end(" ok")], {}, ['{"a": {"b": 1}} ok'], '{"a": {"b": 1}} ok',
+                     ["stop"], [True, True, False], id="a-short-piece-already-in-the-text-is-no-repeat"),
         # The check asks about the whole reply, once; its "it stands" is logged as reasoning, not streamed as text.
         pytest.param([_cut("The answer "), _end("is 4."), _end("It stands.")], {"steps": 1, "autonomous": True},
                      ["The answer is 4."], "The answer is 4.", ["stop"], [True, False, True], id="with-the-finish-check"),
@@ -186,6 +208,35 @@ async def test_the_asking_line_is_only_in_the_call_that_asks_for_the_rest() -> N
 
 
 @pytest.mark.asyncio
+async def test_with_soft_compaction_every_later_call_sees_the_whole_reply() -> None:
+    call = _call(ToolCallEnd(id="tc", arguments={}, index=1), reason="tool_use")
+    llm = _ScriptedLLM(_cut("one "), _cut("two "), call, _end("Done."))
+    turn = await _drive(llm, soft=True)
+    assert [[p.text for p in llm.sent[n]["messages"][-2].parts] for n in (1, 2)] == [["one "], ["one two "]]
+    question, reply, result = llm.sent[3]["messages"]
+    assert (question.role, reply.role, result.role) == ("user", "assistant", "tool")
+    assert reply.parts[0].text.endswith("one two look.")
+    assert [p.id for p in reply.parts if isinstance(p, ToolCallPart)] == ["tc"]
+    assert turn.texts() == ["one two look.", "Done."]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "refusal",
+    [BadRequestError(_TOO_LONG), [Error(code="bad_request", message=_TOO_LONG, fatal=True)]],
+    ids=["raised", "yielded"],
+)
+async def test_a_reply_the_window_has_no_room_for_ends_with_what_it_had(refusal) -> None:
+    llm = _ScriptedLLM(_cut("half"), refusal)
+    turn = await _drive(llm, steps=1, autonomous=True)
+    assert (turn.texts(), turn.streamed, turn.stops, turn.no_done) == (["half"], "half", ["max_tokens"], [True, False])
+    assert (turn.wall_capped, len(llm.sent)) == ([], 2)
+    with pytest.raises(TurnStreamFailure) as failed:
+        await _drive(_ScriptedLLM(_cut("half"), refusal), autonomous=None)
+    assert failed.value.ended_detail_code == "max_tokens"
+
+
+@pytest.mark.asyncio
 async def test_a_stop_ends_a_cut_reply_without_keeping_half_of_it() -> None:
     llm = _ScriptedLLM(_cut("Hello "), stop=asyncio.Event())
     turn = await _drive(llm)
@@ -203,7 +254,7 @@ async def test_the_wall_clock_ends_a_cut_reply_with_what_it_had() -> None:
     ("rounds", "code"),
     [
         pytest.param([_cut("Hello "), [Error(code="boom", message="gone", fatal=True)]], "boom", id="cut-then-an-error"),
-        pytest.param([_cut("abc def "), _cut("abc def ")], "repeated_reply", id="only-repeating"),
+        pytest.param([_cut(_AGAIN), _cut(_AGAIN)], "repeated_reply", id="only-repeating"),
     ],
 )
 async def test_a_cut_reply_that_cannot_be_finished_fails_the_turn(rounds, code) -> None:
@@ -216,10 +267,11 @@ async def test_a_cut_reply_that_cannot_be_finished_fails_the_turn(rounds, code) 
 
 @pytest.mark.asyncio
 async def test_a_check_reply_that_only_repeats_keeps_the_answer_it_asked_about() -> None:
-    turn = _Turn()
+    turn, twice = _Turn(), _AGAIN * 2
     with pytest.raises(TurnStreamFailure):
-        await _drive(_ScriptedLLM(_end("The answer."), _cut("abc "), _cut("abc ")), turn, steps=1, autonomous=True)
-    assert (turn.texts(), turn.streamed, turn.stops) == (["The answer.", "abc abc "], "The answer.abc abc ", ["stop", "max_tokens"])
+        await _drive(_ScriptedLLM(_end("The answer."), _cut(_AGAIN), _cut(_AGAIN)), turn, steps=1, autonomous=True)
+    assert (turn.texts(), turn.streamed, turn.stops) == (["The answer.", twice], "The answer." + twice, ["stop", "max_tokens"])
+    assert turn.no_done == [False, True, False], "the last call is counted by its ``Done``, not twice"
 
 
 @pytest.mark.asyncio
@@ -237,8 +289,9 @@ async def test_a_node_or_a_subagent_does_not_hand_half_a_reply_on(reason, settin
         [ToolCallEnd(id="tc", arguments={}, index=1)],
         [],
         [ToolCallDelta(id="tc", arguments_delta='{"path": "a', index=1)],
+        [ToolCallDelta(id="tc", arguments_delta='{"path": "a', index=1), ToolCallEnd(id="tc", arguments={}, index=1)],
     ],
-    ids=["before-any-argument", "never-finished-by-the-adapter", "never-finished-mid-argument"],
+    ids=["before-any-argument", "never-finished-by-the-adapter", "never-finished-mid-argument", "finished-mid-argument"],
 )
 async def test_a_tool_call_the_limit_cut_is_answered_and_never_run(written) -> None:
     turn = await _drive(_ScriptedLLM(_call(*written, reason="max_tokens"), _end("ok")))

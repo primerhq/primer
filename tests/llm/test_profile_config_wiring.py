@@ -897,9 +897,11 @@ class TestAnthropicThinkingFitsTheRequest:
         return client.messages.create.call_args.kwargs
 
     async def test_stream_fits_a_budget_model(self, monkeypatch) -> None:
-        """Claude 4.5: the agent's default cap (4096) and compaction's
+        """Claude 4.5: an agent's cap of 4096 and compaction's
         temperature 0 with a LOW (4096-token) budget."""
-        kwargs = await self._stream(monkeypatch, "claude-sonnet-4-5", ReasoningLevel.LOW, temperature=0.0)
+        kwargs = await self._stream(
+            monkeypatch, "claude-sonnet-4-5", ReasoningLevel.LOW, temperature=0.0, max_output_tokens=4096,
+        )
         assert kwargs["thinking"] == _enabled(2048)
         assert kwargs["max_tokens"] == 4096
         assert "temperature" not in kwargs

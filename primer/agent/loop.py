@@ -51,7 +51,7 @@ from primer.agent.job_plan import plan_jobs
 from primer.agent.stoppable_call import run_stoppable
 from primer.agent.tool_listing import unavailable_toolsets_notice, with_closing_user_notice, with_system_notice
 from primer.agent.tool_manager import ToolExecutionManager
-from primer.common.context_overflow import is_context_overflow_error
+from primer.common.context_overflow import is_context_overflow, is_context_overflow_error
 from primer.common.log import redact_credentials
 from primer.llm._reasoning import profile_extended, profile_stream
 from primer.llm._tokenizer.char_fallback import count_tokens_char_fallback
@@ -557,25 +557,20 @@ async def run_agent_turn(
                         messages_out.extend(delivered)
             if artifact_storage is not None:
                 prompt = await hydrate_prompt_parts(artifact_storage, prompt)
-            turn_prompt = [*prompt, so_far(cut_text)] if cut_text else prompt
             if budget is not None:
                 # ``prompt`` stays the unreduced accumulation: a guard that prunes must re-derive on every call, never
                 # rely on this variable holding its previous output.
-                send_prompt = await budget.before_call(turn_prompt, tools=tools)
+                send_prompt = await budget.before_call(prompt, tools=tools)
                 # Unreduced messages keep their identity through a guard, so "sent unchanged" is decidable.
-                unchanged = len(send_prompt) == len(turn_prompt) and all(a is b for a, b in zip(send_prompt, turn_prompt))
+                unchanged = len(send_prompt) == len(prompt) and all(a is b for a, b in zip(send_prompt, prompt))
                 guard_state = "kept" if unchanged else "reduced"
             else:
-                send_prompt = turn_prompt
+                send_prompt = prompt
                 guard_state = "none"
         except Exception:
             for ev in check.release():
                 yield ev
             raise
-        # A cut reply closes the outgoing prompt, so every notice goes in front of it.
-        partial: list[Message] = []
-        if cut_text:
-            send_prompt, partial = send_prompt[:-1], send_prompt[-1:]
         # An MCP toolset that could not list is named to the model in the OUTGOING copy only, after the guard judged the
         # real prompt: ``prompt`` and ``messages_out`` never carry it, as it describes this turn's catalogue.
         # ``getattr``: a duck-typed manager without the method sends the prompt unchanged.
@@ -596,8 +591,9 @@ async def run_agent_turn(
             )
         elif continuations_fired:
             send_prompt = with_closing_user_notice(send_prompt, AFTER_CHECK_NOTE)
-        if partial:
-            send_prompt = [*send_prompt, *partial, Message(role="user", parts=[TextPart(text=CUT_REPLY_NOTICE)])]
+        if cut_text:
+            # Behind every notice, and never shown to the guard: it numbers messages, and half a reply is none yet.
+            send_prompt = [*send_prompt, so_far(cut_text), Message(role="user", parts=[TextPart(text=CUT_REPLY_NOTICE)])]
         # A reasoning-only or empty round is re-invoked on the SAME round (same prompt and tools) up to
         # ``reasoning_only_retries`` times. A retried attempt must leave no trace in the log, so the round's events are
         # buffered and delivered once its outcome is known. Hard errors and intercepted overflows never retry.
@@ -696,16 +692,19 @@ async def run_agent_turn(
                 if interrupted_out is not None:
                     interrupted_out.append(True)
                 return
-            except Exception:
-                err_elapsed = _observe_llm_call(
-                    llm_model, call_t0, call_usage, "error",
-                )
-                await _emit_llm_called(
-                    tool_manager, llm_model, call_usage, err_elapsed, "error",
-                )
-                for ev in check.release() + pending:
-                    yield ev
-                raise
+            except Exception as exc:
+                if cut_text and not buffered and is_context_overflow(exc):
+                    held_done = Error(code="context_length_exceeded", message=str(exc), fatal=True)
+                else:
+                    err_elapsed = _observe_llm_call(
+                        llm_model, call_t0, call_usage, "error",
+                    )
+                    await _emit_llm_called(
+                        tool_manager, llm_model, call_usage, err_elapsed, "error",
+                    )
+                    for ev in check.release() + pending:
+                        yield ev
+                    raise
             call_status = "error" if isinstance(held_done, Error) else "ok"
             # The stream is done: the soft-compaction stripper's held tail (a
             # trailing anchor the model may have been completing) is flushed
@@ -747,10 +746,19 @@ async def run_agent_turn(
             except ValueError as exc:
                 assistant_msg, no_content = None, exc
             piece = message_text(assistant_msg) if assistant_msg is not None else ""
+            # The prompt with the reply so far in it does not fit the window: no call can write the rest, so the reply
+            # ends cut. Nothing to recover: a replay would write a second reply behind the first.
+            out_of_room = (
+                bool(cut_text) and assistant_msg is None
+                and isinstance(held_done, Error) and is_context_overflow_error(held_done)
+            )
+            if out_of_room:
+                held_done = cut_done
             if cut_text:
                 # A call that adds nothing ends the reply with what it had, unless it was refused or cut again.
                 if assistant_msg is None and (
-                    isinstance(held_done, Error)
+                    out_of_room
+                    or isinstance(held_done, Error)
                     or (isinstance(held_done, Done) and held_done.stop_reason not in ("content_filter", "max_tokens"))
                 ):
                     assistant_msg, no_content = so_far(""), None
@@ -765,7 +773,7 @@ async def run_agent_turn(
                 and bool(message_text(assistant_msg))
                 and not any(isinstance(p, ToolCallPart) for p in assistant_msg.parts)
             )
-            goes_on = cut and not (turn_deadline is not None and time.monotonic() >= turn_deadline)
+            goes_on = cut and not out_of_room and not (turn_deadline is not None and time.monotonic() >= turn_deadline)
             # An error-only overflow stream, for a caller that recovers: the Error is held back, not yielded.
             intercepted = (
                 intercept_context_overflow
@@ -795,17 +803,17 @@ async def run_agent_turn(
                     status=call_status,
                 )
             )
+            if goes_on and cut_text and repeats(cut_text, piece):
+                for ev in [*check.release(), *pending, llm_call_event, held_done]:
+                    yield ev
+                if messages_out is not None:
+                    messages_out.append(assistant_msg)
+                raise repeated_reply(assistant_msg, tool_round)
             if goes_on:
                 for ev in pending:
                     if not isinstance(ev, Usage):       # the reply's one ``Done`` carries the last call's usage
                         yield ev
                 yield ExtendedEvent(extended=llm_call_event.extended.model_copy(update={"no_done": True}))
-                if cut_text and repeats(cut_text, piece):
-                    for ev in [*check.release(), held_done]:
-                        yield ev
-                    if messages_out is not None:
-                        messages_out.append(assistant_msg)
-                    raise repeated_reply(assistant_msg, tool_round)
                 cut_text, cut_done = message_text(assistant_msg), held_done
                 break
             # Decided BEFORE the round's ``Done`` is delivered, so the durable record of the round that trips the cap
@@ -833,6 +841,7 @@ async def run_agent_turn(
             will_continue_turn = (
                 (autonomous or (autonomous is None and tool_round > 0))
                 and turn_continuation_steps > 0
+                and not out_of_room
                 and no_content is None
                 and assistant_msg is not None
                 and not isinstance(held_done, Error)
@@ -1031,9 +1040,10 @@ async def run_agent_turn(
             # gate never fired) - the one model-stop exit that does not continue.
             if continuations_out is not None:
                 continuations_out.append(continuations_fired)
-            if cut and wall_capped_out is not None:
-                wall_capped_out.append(True)      # only the deadline ends a turn on a cut reply with no cap set
-            if autonomous is None and not cut:
+            if cut and not out_of_room:
+                if wall_capped_out is not None:
+                    wall_capped_out.append(True)      # with room left, only the deadline ends a turn on a cut reply
+            elif autonomous is None:
                 refuse_a_cut_result(held_done, assistant_msg, tool_round)
             return
 
@@ -1074,11 +1084,12 @@ async def run_agent_turn(
         # naming the parse failure. The Stop and cap branches above already answered the whole round, so only a round
         # about to dispatch reaches this filter.
         round_calls = list(tool_calls)  # the round's call order, for the merged tool message below
-        # A call the limit cut before its first argument reads as a call with none: the round's last one.
+        # The call the limit cut is the round's last one. An adapter may still finish it, with arguments ``{}``: cut
+        # before its first argument it reads as a call with none, cut later as a malformed one.
         last = tool_calls[-1]
-        if isinstance(held_done, Done) and held_done.stop_reason == "max_tokens" and not last.arguments:
+        if isinstance(held_done, Done) and held_done.stop_reason == "max_tokens":
             written = "".join(e.arguments_delta for e in buffered if isinstance(e, ToolCallDelta) and e.id == last.id)
-            if not written.strip():
+            if _arguments_invalid(last, buffered) or not (last.arguments or written.strip()):
                 cut_calls.add(last.id)
         invalid_by_id = {
             call.id: ToolResultPart(
