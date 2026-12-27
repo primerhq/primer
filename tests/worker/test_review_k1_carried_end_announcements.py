@@ -165,7 +165,7 @@ async def test_preempt_cancel_convergence_publishes_the_full_cancelled_terminal(
             f"no CANCELLED record in the transcript: {records!r}"
         )
         # 2. The session.ended event was recorded for subscribers.
-        assert ("session.ended", {"ended_reason": "cancelled"}) in events.emitted
+        assert ("session.ended", {"ended_reason": "cancelled", "parent_session_id": None}) in events.emitted
         # 3. The terminal publish a webhook hold waits on.
         assert any(key == f"session:{sid}:terminal" for key, _ in bus.published), (
             f"no terminal publish: {bus.published!r}"
@@ -239,7 +239,7 @@ async def test_a_refused_workspace_fallback_still_announces_the_end(monkeypatch)
         # the fallback's own end write never needs the workspace.
         assert registry.attempts == [f"ws-{sid}"], registry.attempts
         # The announcement the pre-fix fallback skipped:
-        assert ("session.ended", {"ended_reason": "cancelled"}) in events.emitted
+        assert ("session.ended", {"ended_reason": "cancelled", "parent_session_id": None}) in events.emitted
         assert any(key == f"session:{sid}:terminal" for key, _ in bus.published), (
             f"no terminal publish: {bus.published!r}"
         )
@@ -316,7 +316,7 @@ async def test_a_failed_resume_end_announces_the_terminal(monkeypatch):
             f"no ERROR record of the failed resume: {records!r}"
         )
         # The announcement the pre-fix exit skipped:
-        assert ("session.ended", {"ended_reason": "failed"}) in events.emitted
+        assert ("session.ended", {"ended_reason": "failed", "parent_session_id": None}) in events.emitted
         assert any(key == f"session:{sid}:terminal" for key, _ in bus.published), (
             f"no terminal publish: {bus.published!r}"
         )

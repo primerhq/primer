@@ -322,7 +322,7 @@ async def test_cancel_parked_session_reaches_ended_via_the_pool_claim(
         rec.get("kind") == "cancelled" for rec in records
     ), f"no CANCELLED record in the transcript: {records!r}"
     # 2. The session.ended event was recorded for subscribers.
-    assert ("session.ended", {"ended_reason": "cancelled"}) in events.emitted
+    assert ("session.ended", {"ended_reason": "cancelled", "parent_session_id": None}) in events.emitted
     # 3. The terminal publish a webhook hold waits on.
     assert any(
         key == f"session:{sid}:terminal" for key, _ in bus.published

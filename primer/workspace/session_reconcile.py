@@ -210,7 +210,7 @@ async def reconcile_sessions_to_workspace_lost(
                         "session.ended",
                         workspace_id=workspace_id,
                         session_id=sess.id,
-                        payload={"ended_reason": "workspace_lost"},
+                        payload={"ended_reason": "workspace_lost", "parent_session_id": sess.parent_session_id},
                     )
                 except Exception:  # noqa: BLE001 -- advisory; the row is the truth
                     logger.warning(

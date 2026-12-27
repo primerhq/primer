@@ -275,7 +275,7 @@ async def test_reconcile_ends_publish_a_session_ended_for_each_session_it_ends(
     """Event consumers must see a workspace-lost end the way they see every other terminal: the row AND a durable
     session.ended event carrying the row's own reason."""
     storage = fake_storage_provider.get_storage(WorkspaceSession)
-    await storage.create(_row("s-a", "w-gone", SessionStatus.RUNNING))
+    await storage.create(_row("s-a", "w-gone", SessionStatus.RUNNING).model_copy(update={"parent_session_id": "s-lead"}))
     await storage.create(_row("s-b", "w-gone", SessionStatus.WAITING))
     store = _RecordingEventStore()
     fake_storage_provider.get_event_store = lambda: store
@@ -288,7 +288,8 @@ async def test_reconcile_ends_publish_a_session_ended_for_each_session_it_ends(
     ended = [e for e in store.events if e["event_type"] == "session.ended"]
     assert {e["session_id"] for e in ended} == {"s-a", "s-b"}
     for e in ended:
-        assert e["payload"] == {"ended_reason": "workspace_lost"}
+        parent = "s-lead" if e["session_id"] == "s-a" else None
+        assert e["payload"] == {"ended_reason": "workspace_lost", "parent_session_id": parent}
         assert e["workspace_id"] == "w-gone"
 
 

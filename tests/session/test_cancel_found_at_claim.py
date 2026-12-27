@@ -80,7 +80,7 @@ async def test_cancel_found_at_claim_records_announces_and_drains(monkeypatch):
     assert after.last_seq == 5
     assert ("session:s1:tick", {"seq": 5}) in bus.published
     assert ("session:s1:terminal", {"status": "ended", "ended_reason": "cancelled"}) in bus.published
-    assert ("session.ended", {"ended_reason": "cancelled"}) in emitted
+    assert ("session.ended", {"ended_reason": "cancelled", "parent_session_id": None}) in emitted
     assert drained == ["s1"]
     queued = (await sp.get_storage(PendingSessionMessage).find(None, OffsetPage(offset=0, length=10))).items
     assert len(queued) == 1, "the drain checkpoint, not this exit, decides what happens to the queued follow-up"
