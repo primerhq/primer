@@ -168,8 +168,8 @@ async def test_no_correlation_fires_channel_triggers_channel_scoped_and_provider
     for call in spy.calls:
         assert call["extra_context"] == expected_ctx
         assert call["scheduled_for"] is None
-        # The router's deps, plus its own answer to whether a session started here posts into this chat.
-        assert replace(call["deps"], binds_conversation=None) == router._fire_deps
+        # The router's deps, plus its own answer to whose answers are posted.
+        assert replace(call["deps"], posts_answers=None) == router._fire_deps
     assert bus.published == []
 
 

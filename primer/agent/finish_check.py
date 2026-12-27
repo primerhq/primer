@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import string
 from typing import Any
 
 from primer.model.chat import Done, Message, ReasoningDelta, StreamEvent, TextDelta, TextPart
@@ -22,16 +23,30 @@ TURN_CONTINUATION_NOTICE = (
     "you tried and why it is stuck."
 )
 
+#: The same under a ``response_format``: the reply has room for the answer only, so the answer is what it asks for.
+FORMAT_CONTINUATION_NOTICE = (
+    "Your last message would end the turn. Check it first: what completion condition does the task you were "
+    "given require, what evidence in this conversation establishes that the condition is satisfied, and what "
+    "work remains unfinished? If the evidence does not establish the condition, continue working with tool "
+    "calls instead of ending the turn. Otherwise write the complete answer again in the required format and "
+    "nothing else, corrected where it must change: only the message that ends the turn is delivered."
+)
+
 #: Closes the outgoing prompt of every later round of a checked turn.
 AFTER_CHECK_NOTE = (
     "The message that ends this turn replaces the one you wrote before, and only it is delivered: make it "
     "the complete answer, not only what changed."
 )
 
-# The agreed words at the start of a line, never inside one, with the markdown a model puts round them.
+# The agreed words at the start of a line, never inside one or in a quote, with the markdown a model puts round them.
 _NEW_ANSWER = re.compile(
-    r"^[^\S\n]*(?:[#>]+\s*)?([*_`]{0,3})new answer\s*(?:\1\s*:|:(?:\1)?)\s*", re.IGNORECASE | re.MULTILINE,
+    r"^[^\S\n]*(?:#+\s*)?([*_`]{0,3})new answer\s*(?:\1\s*:|:(?:\1)?)\s*", re.IGNORECASE | re.MULTILINE,
 )
+# What a model writes after the words when it has no new answer.
+_NO_NEW_ANSWER = frozenset({
+    "", "none", "n/a", "not needed", "not necessary", "not required", "not applicable", "unchanged", "no change",
+    "no changes", "no change needed", "no changes needed",
+})
 
 
 class HeldCheck:
@@ -68,8 +83,11 @@ async def judge_reply(
     text = message_text(message)
     if response_format is not None:
         return (message, events) if await _fits(text, response_format) else None
-    words = _NEW_ANSWER.search(text)
-    if words is None or not text[words.end():].strip():
+    # An odd number of fences before the words puts them inside a code block.
+    words = next((m for m in _NEW_ANSWER.finditer(text) if text.count("```", 0, m.start()) % 2 == 0), None)
+    if words is None:
+        return None
+    if text[words.end():].strip(string.whitespace + string.punctuation).lower() in _NO_NEW_ANSWER:
         return None
     remark = text[: words.start()].strip()
     lead = [ReasoningDelta(index=0, text=remark + "\n\n")] if remark else []

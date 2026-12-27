@@ -127,18 +127,17 @@ async def test_agent_fresh_creates_session(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("posts", "interactive", "marked"),
-    [(True, True, True), (True, False, False), (False, True, False), (None, True, False)],
-    ids=["a chat's answer", "a silent ingest", "nothing posted to the chat", "not from a chat"],
+    ("posts", "marked"), [(True, True), (False, False), (None, False)],
+    ids=["a chat's answer", "nothing posted to the chat", "not from a chat"],
 )
 async def test_a_chats_session_is_marked_with_its_row(
     fake_storage_provider, fake_claim_engine, fake_scheduler,
-    fake_workspace_registry, seeded_workspace, seeded_agent, posts, interactive, marked,
+    fake_workspace_registry, seeded_workspace, seeded_agent, posts, marked,
 ):
     """The first turn can be claimed before the channel router patches the row, and the mark says a person reads it."""
     deps = DispatchDeps(
-        fire_metadata=TriggerFireMetadata("tr-1", TriggerKind.CHANNEL, interactive),
-        binds_conversation=None if posts is None else (lambda _sub: posts),
+        fire_metadata=TriggerFireMetadata("tr-1", TriggerKind.CHANNEL, True),
+        posts_answers=None if posts is None else (lambda _sub: posts),
         storage_provider=fake_storage_provider,
         claim_engine=fake_claim_engine,
         scheduler=fake_scheduler,

@@ -17,7 +17,7 @@ from primer.model.channel_event import (
     NormalizedEventType,
 )
 from primer.model.envelope import RELAY_EVERY_TURN_KEY
-from primer.model.trigger import ChannelTriggerConfig, Trigger
+from primer.model.trigger import ChannelTriggerConfig, ExplicitReplyTarget, Trigger
 from primer.model.workspace_session import (
     AgentSessionBinding,
     SessionStatus,
@@ -134,23 +134,29 @@ async def test_a_dm_maps_on_its_dm_anchor_with_no_thread_reply_anchor():
 
 
 @pytest.mark.parametrize(
-    ("surface", "thread", "reply_target", "posts"),
+    ("surface", "thread", "reply_target", "interactive", "posted"),
     [
-        ("thread", "thr-new", None, True),
-        ("dm", None, None, True),
-        ("channel", None, None, False),
-        ("channel", None, "source_room", True),
+        ("thread", "thr-new", None, True, [True, False]),
+        ("dm", None, None, True, [True, False]),
+        ("channel", None, None, True, [False, False]),
+        ("channel", None, "source_room", True, [True, True]),
+        ("thread", "thr-new", "none", True, [False, False]),
+        ("thread", "thr-new", ExplicitReplyTarget(channel_id="ch-2", quiet=True), True, [False, False]),
+        ("thread", "thr-new", None, False, [False, False]),
     ],
-    ids=["a thread", "a dm", "a room message", "a room message with a reply target"],
+    ids=[
+        "a thread", "a dm", "a room message", "a room message with a reply target", "no reply", "a quiet target",
+        "a silent ingest",
+    ],
 )
-async def test_the_fire_is_told_which_sessions_post_into_the_chat(surface, thread, reply_target, posts):
-    """A session is marked as a chat's with its row, so its first turn cannot be claimed without the mark."""
+async def test_the_fire_is_told_whose_answers_are_posted(surface, thread, reply_target, interactive, posted):
+    """Two sessions start on one message. The mark goes on the row at its creation, so the first turn cannot run without."""
     sp = _FakeStorageProvider()
-    await _seed(sp, interactive=True)
+    await _seed(sp, interactive=interactive)
     asked = []
 
     async def _fake_fire(*, trigger_id, scheduled_for, deps, extra_context=None):
-        asked.append(deps.binds_conversation(SimpleNamespace(reply_target=reply_target)))
+        asked.extend(deps.posts_answers(SimpleNamespace(id=sub_id, reply_target=reply_target)) for sub_id in ("s1", "s2"))
         return FireResult(fire_id="fire-1", results=[])
 
     router = ChannelEventRouter(
@@ -161,4 +167,4 @@ async def test_the_fire_is_told_which_sessions_post_into_the_chat(surface, threa
         event=_event().model_copy(update={"surface": surface, "thread_anchor": thread}), channel=_channel(),
     )
 
-    assert asked == [posts]
+    assert asked == posted

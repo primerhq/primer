@@ -198,6 +198,11 @@ def outbound_binding(
     }
 
 
+def _posts_answers(binding: dict | None) -> bool:
+    """Whether a session with this binding has the answer of each turn posted: somebody in the chat reads it."""
+    return binding is not None and not binding["quiet"]
+
+
 class ChannelEventRouter:
     """Route a normalized ``ChannelEvent`` correlation-first, else fire rules."""
 
@@ -447,16 +452,30 @@ class ChannelEventRouter:
         """Fire the matched triggers and map the conversation to the first session they start or feed."""
         fire_ids: list[str] = []
         mapped_session_id: str | None = None
-        fire_deps = self._fire_deps
-        if channel_id is not None:
-            # Whether a session started here posts into the chat (the mapping below). A second or later session of one
-            # message with no reply target counts too, though it posts nothing.
-            fire_deps = replace(
-                fire_deps, binds_conversation=lambda sub: anchor is not None or sub.reply_target is not None,
+        asked = False
+
+        def binding_of(sub, *, maps_conversation: bool) -> dict | None:
+            return outbound_binding(
+                getattr(sub, "reply_target", None),
+                channel_id=channel_id,
+                thread_anchor=event.thread_anchor,
+                interactive=interactive,
+                maps_conversation=maps_conversation,
+                subscription_id=getattr(sub, "id", None),
             )
+
+        def posts_answers(sub) -> bool:
+            """Whether the answers of the session ``sub`` is about to start are posted; the first one asked about has the conversation."""
+            nonlocal asked
+            first = not asked and mapped_session_id is None and anchor is not None
+            asked = True
+            return _posts_answers(binding_of(sub, maps_conversation=first))
+
+        fire_deps = self._fire_deps if channel_id is None else replace(self._fire_deps, posts_answers=posts_answers)
         keys = await owner_keys(self._sp, [sub for subs in subscriptions.values() for sub in subs])
         with channel_event_text_budget(owner_keys=keys, subscriptions=subscriptions):
             for trigger in triggers:
+                interactive = bool(getattr(trigger.config, "interactive", True))
                 try:
                     result = await self._fire_trigger(
                         trigger_id=trigger.id,
@@ -475,19 +494,10 @@ class ChannelEventRouter:
                 if channel_id is None:
                     continue
                 by_id = {sub.id: sub for sub in subscriptions.get(trigger.id, [])}
-                interactive = bool(getattr(trigger.config, "interactive", True))
                 for created, sub_id in _artefacts(result):
                     # A conversation maps to exactly ONE session: only the first one a fire starts or feeds binds the thread.
                     maps_conversation = mapped_session_id is None and anchor is not None
-                    sub = by_id.get(sub_id) if sub_id is not None else None
-                    binding = outbound_binding(
-                        getattr(sub, "reply_target", None),
-                        channel_id=channel_id,
-                        thread_anchor=event.thread_anchor,
-                        interactive=interactive,
-                        maps_conversation=maps_conversation,
-                        subscription_id=sub_id,
-                    )
+                    binding = binding_of(by_id.get(sub_id), maps_conversation=maps_conversation)
                     if not maps_conversation and binding is None:
                         continue
                     await self._map_thread(
@@ -495,7 +505,6 @@ class ChannelEventRouter:
                         anchor=anchor if maps_conversation else None,
                         binding=binding,
                         session_id=created,
-                        interactive=interactive,
                     )
                     if maps_conversation:
                         mapped_session_id = created
@@ -514,7 +523,6 @@ class ChannelEventRouter:
         anchor: str | None,
         binding: dict | None,
         session_id: str,
-        interactive: bool,
     ) -> None:
         """Bind the conversation (``anchor`` -> session) and the session's replies (``binding``).
 
@@ -539,7 +547,7 @@ class ChannelEventRouter:
         # Two metadata leaves, never the whole row read above: the session is live (a fresh one is being claimed, a fed one may be
         # in a turn), and a whole-document write from that read would undo what its worker wrote since.
         leaves = {("metadata", SESSION_REPLY_BINDING_KEY): binding}
-        if interactive:
+        if _posts_answers(binding):
             leaves[("metadata", RELAY_EVERY_TURN_KEY)] = True
         await sessions.patch_if(session_id, None, set_paths=leaves, where={"workspace_id": [row.workspace_id]})
 
