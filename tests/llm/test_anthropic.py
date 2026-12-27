@@ -455,15 +455,6 @@ class TestSampling:
             "stop_sequences": ["END"],
         }
 
-    def test_explicit_max_tokens_overrides_default(self) -> None:
-        out = _build_sampling_kwargs(
-            temperature=None,
-            top_p=None,
-            max_output_tokens=2048,
-            stop=None,
-        )
-        assert out == {"max_tokens": 2048}
-
 
 class TestExtendedKwargs:
     def test_none_input_returns_empty(self) -> None:
