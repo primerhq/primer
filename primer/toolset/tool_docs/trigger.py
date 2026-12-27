@@ -179,7 +179,10 @@ DOCS: dict[str, ToolDoc] = {
             "use ``delete_subscription``. Only the trigger's owners (or an "
             "admin) may delete it; anyone else with access gets "
             "``type=forbidden`` and nothing is deleted; a trigger you cannot "
-            "read answers ``type=trigger_not_found``."
+            "read answers ``type=trigger_not_found``. A session waiting on "
+            "it is woken with ``cancelled: true`` first. ``type=conflict`` "
+            "means a session is just starting to wait on it: call again in a "
+            "moment."
         ),
         returns="``{ok: true}``.",
         examples=(
@@ -364,13 +367,18 @@ DOCS: dict[str, ToolDoc] = {
             "Use when removing a single subscription while keeping the "
             "trigger and its other subscriptions; to remove the whole "
             "trigger use ``delete``. A subscription out of the caller's "
-            "reach answers as one that does not exist and deletes nothing."
+            "reach answers as one that does not exist and deletes nothing. A "
+            "session waiting on it is woken with ``cancelled: true`` first."
         ),
         returns="``{ok: true}``.",
         errors=(
             ToolErrorDoc(
                 type="not-found",
                 meaning="the trigger is unknown, or the subscription does not belong to it or is out of reach",
+            ),
+            ToolErrorDoc(
+                type="conflict",
+                meaning="a session is just starting to wait on it and cannot be woken yet; call again in a moment",
             ),
         ),
         examples=(

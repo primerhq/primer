@@ -272,11 +272,16 @@ def _make_deps(
     storage_provider: "StorageProvider",
     claim_engine: Any,
     event_bus: Any,
+    scheduler: Any = None,
+    workspace_registry: Any = None,
 ) -> ServiceDeps:
+    """``scheduler`` and ``workspace_registry`` are what a call that wakes a session needs (fire_now and the deletes)."""
     return ServiceDeps(
         storage_provider=storage_provider,
         claim_engine=claim_engine,
         event_bus=event_bus,
+        scheduler=scheduler,
+        workspace_registry=workspace_registry,
     )
 
 
@@ -461,13 +466,15 @@ def _make_delete_handler(
     storage_provider: "StorageProvider",
     claim_engine: Any,
     event_bus: Any,
+    scheduler: Any = None,
+    workspace_registry: Any = None,
 ) -> ToolHandler:
     async def _handler(arguments: dict[str, Any], *, ctx: ToolContext | None = None) -> ToolCallResult:
         try:
             args = _IdArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_validation(exc)
-        deps = _make_deps(storage_provider, claim_engine, event_bus)
+        deps = _make_deps(storage_provider, claim_engine, event_bus, scheduler, workspace_registry)
         # Owner on the trigger, asked in the service; a refusal deletes nothing.
         try:
             await delete_trigger(trigger_id=args.id, person=person_for_tool(ctx), reach=caller_scope(ctx), deps=deps)
@@ -475,6 +482,8 @@ def _make_delete_handler(
             return _err(str(exc), error_type="trigger_not_found")
         except AccessDeniedError as exc:
             return _err(str(exc), error_type="forbidden")
+        except ConflictError as exc:
+            return _err(str(exc), error_type="conflict")
         return _ok({"ok": True})
 
     return _handler
@@ -492,15 +501,9 @@ def _make_fire_now_handler(
             args = _IdArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_validation(exc)
-        # The one call here that DISPATCHES: it needs what the REST fire_now passes (claim engine, bus, scheduler,
-        # workspace registry), or fresh-session and session_append subscriptions answer dispatch_failed.
-        deps = ServiceDeps(
-            storage_provider=storage_provider,
-            claim_engine=claim_engine,
-            event_bus=event_bus,
-            scheduler=scheduler,
-            workspace_registry=workspace_registry,
-        )
+        # It dispatches: without what the REST fire_now passes, fresh-session and session_append subscriptions answer
+        # dispatch_failed.
+        deps = _make_deps(storage_provider, claim_engine, event_bus, scheduler, workspace_registry)
         # Full on the trigger, then reach (an out-of-reach trigger is unknown); a refusal fires nothing.
         try:
             result = await fire_now(trigger_id=args.id, person=person_for_tool(ctx), reach=caller_scope(ctx), deps=deps)
@@ -680,13 +683,15 @@ def _make_delete_sub_handler(
     storage_provider: "StorageProvider",
     claim_engine: Any,
     event_bus: Any,
+    scheduler: Any = None,
+    workspace_registry: Any = None,
 ) -> ToolHandler:
     async def _handler(arguments: dict[str, Any], *, ctx: ToolContext | None = None) -> ToolCallResult:
         try:
             args = _SubIdArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_validation(exc)
-        deps = _make_deps(storage_provider, claim_engine, event_bus)
+        deps = _make_deps(storage_provider, claim_engine, event_bus, scheduler, workspace_registry)
         try:
             await delete_subscription(
                 trigger_id=args.trigger_id,
@@ -702,6 +707,8 @@ def _make_delete_sub_handler(
             return _err(str(exc), error_type="forbidden")
         except SubscriptionNotFound as exc:
             return _err(str(exc), error_type="subscription_not_found")
+        except ConflictError as exc:
+            return _err(str(exc), error_type="conflict")
         return _ok({"ok": True})
 
     return _handler
@@ -933,8 +940,8 @@ def build_trigger_toolset_provider(
     toolset_id: str = TRIGGER_TOOLSET_ID,
     secret_provider: "SecretProvider | None" = None,
 ) -> InternalToolsetProvider:
-    """Construct the ``trigger`` toolset. ``scheduler`` and ``workspace_registry`` serve ``fire_now`` only; without them
-    the fresh-session and ``session_append`` subscriptions answer ``dispatch_failed``.
+    """Construct the ``trigger`` toolset. ``scheduler`` and ``workspace_registry`` serve ``fire_now`` and the deletes,
+    which wake sessions; without them the fresh-session and ``session_append`` subscriptions answer ``dispatch_failed``.
     """
     registry: dict[str, tuple[Tool, ToolHandler]] = {
         "list": (
@@ -955,7 +962,7 @@ def build_trigger_toolset_provider(
         ),
         "delete": (
             TOOL_DELETE,
-            _make_delete_handler(storage_provider, claim_engine, event_bus),
+            _make_delete_handler(storage_provider, claim_engine, event_bus, scheduler, workspace_registry),
         ),
         "fire_now": (
             TOOL_FIRE_NOW,
@@ -979,7 +986,7 @@ def build_trigger_toolset_provider(
         ),
         "delete_subscription": (
             TOOL_DELETE_SUB,
-            _make_delete_sub_handler(storage_provider, claim_engine, event_bus),
+            _make_delete_sub_handler(storage_provider, claim_engine, event_bus, scheduler, workspace_registry),
         ),
         # subscribe_to_trigger is served by ``workspace_ext``; its descriptor and handler factory live here.
     }

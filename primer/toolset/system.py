@@ -241,6 +241,7 @@ def build_system_toolset(
     mcp_oauth: "ToolsetOAuthService | None" = None,
     secret_provider: "SecretProvider | None" = None,
     secret_box: "SecretBox | None" = None,
+    binding_deps: "Callable[[], ServiceDeps] | None" = None,
 ) -> InternalToolsetProvider:
     """Construct the immutable ``_system`` toolset; mutations drop the registries' cached
     adapters as the REST routers do.
@@ -249,7 +250,8 @@ def build_system_toolset(
     one). ``artifact_storage_registry.invalidate`` publishes on the invalidation bus, so every process drops the cached
     store. ``secret_registries`` answers what a secret change evicts from, by ``app.state`` name (some are built after
     this toolset; without it only the ones passed here). ``mcp_oauth`` forgets a toolset's sign-in on a URL or OAuth
-    change and on delete. ``None`` (standalone builders) leaves that part alone.
+    change and on delete. ``None`` (standalone builders) leaves that part alone. ``binding_deps`` gives a binding delete
+    the runtime it needs to wake waiting sessions (some are built after this toolset).
     """
     registry: dict[str, tuple[Tool, ToolHandler]] = {}
 
@@ -911,7 +913,7 @@ def build_system_toolset(
         enabled: bool = True
 
     def _binding_deps() -> ServiceDeps:
-        return ServiceDeps(storage_provider=storage_provider)
+        return binding_deps() if binding_deps is not None else ServiceDeps(storage_provider=storage_provider)
 
     async def _create_channel_binding_handler(
         arguments: dict[str, Any], *, ctx: ToolContext | None = None,
@@ -1049,6 +1051,8 @@ def build_system_toolset(
             return _err(str(exc), error_type="forbidden")
         except SubscriptionNotFound as exc:
             return _err(str(exc), error_type="subscription_not_found")
+        except ConflictError as exc:
+            return _err(str(exc), error_type="conflict")
         return _ok({"ok": True})
 
     registry["delete_channel_binding"] = (

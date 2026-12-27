@@ -15,13 +15,16 @@ from datetime import UTC, datetime
 import pytest
 
 import primer.trigger.subscribers.parked_session as ps
+from primer.model.except_ import ConflictError
 from primer.model.principal import PrincipalRef
+from primer.model.session_wait import SessionWait
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
-from primer.model.trigger import ParkedSessionSubConfig, Subscription
+from primer.model.trigger import DelayedTriggerConfig, ParkedSessionSubConfig, Subscription, Trigger
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.model.yield_ import WAKE_ENTRY_KEY
 from primer.session.task_gates import gate_entries
 from primer.session.yields import flip_sessions_parked_on
+from primer.trigger.service import ServiceDeps, delete_subscription, delete_trigger
 from primer.trigger.subscribers import DispatchDeps
 from tests.conftest import _FakeStorageProvider
 
@@ -290,3 +293,103 @@ async def test_the_subscription_fires_once_its_entry_is_the_primary():
     assert result.ok and not result.skipped
     assert [k for k, _ in bus.published if k.startswith(("trigger:", "tool_approval:"))] == [SIBLING_KEY]
     assert await sp.get_storage(Subscription).get("sb-A") is None
+
+
+# ---- a deleted trigger or subscription ends the waits on it (a deleted source never fires, so nothing else would) -----------------------------------
+
+_GONE = {"cancelled": True, "cancel_reason": "gone"}
+
+
+def _deleted_deps(sp, bus: _Bus) -> DispatchDeps:
+    return DispatchDeps(storage_provider=sp, claim_engine=None, event_bus=bus)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("session", "sub_id", "key"),
+    [
+        (lambda: _session(_trigger_park("sb-d")), "sb-d", "trigger:tr-1"),
+        (lambda: _job_round(_job_entries("sb-d", child_graph=False)), "sb-d", JOB_KEY),
+        (lambda: _graph_session(primary=PRIMARY_KEY), "sb-A", SIBLING_KEY),
+    ],
+    ids=["a park", "a tool job's gate", "a graph node behind another gate"],
+)
+async def test_a_deleted_source_wakes_the_park_waiting_on_it(session, sub_id, key):
+    sp = _FakeStorageProvider()
+    sessions = sp.get_storage(WorkspaceSession)
+    await sessions.create(session())
+    sub = _sub(sub_id)
+    await sp.get_storage(Subscription).create(sub)
+    bus = _FlippingBus(sessions)
+
+    await ps.end_waits_for_deleted([sub], "gone", _deleted_deps(sp, bus))
+
+    [(published, payload)] = bus.published
+    assert (published, {k: v for k, v in payload.items() if not k.startswith("__")}) == (key, _GONE)
+    assert (await sessions.get(SESSION)).parked_status == "resumable"
+    assert await sp.get_storage(Subscription).get(sub_id) is None
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_source_fires_the_stored_wait():
+    sp = _FakeStorageProvider()
+    idle = _session(_trigger_park("sb-d")).model_copy(update={"parked_status": None, "parked_state": None, "status": SessionStatus.WAITING})
+    await sp.get_storage(WorkspaceSession).create(idle)
+    await sp.get_storage(SessionWait).create(SessionWait(
+        id="wait-d", session_id=SESSION, workspace_id="ws-g", tool_name="subscribe_to_trigger", tool_call_id=RAW, event_keys=[JOB_KEY],
+        resume_metadata={"subscription_id": "sb-d"}, on="a trigger", created_at=datetime.now(UTC),
+    ))
+    sub = _sub("sb-d")
+    await sp.get_storage(Subscription).create(sub)
+
+    await ps.end_waits_for_deleted([sub], "gone", _deleted_deps(sp, _Bus()))
+
+    wait = await sp.get_storage(SessionWait).get("wait-d")
+    assert (wait.state, wait.payload) == ("fired", _GONE)
+    assert await sp.get_storage(Subscription).get("sb-d") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("row", "refused"),
+    [
+        ({"turn_status": "running", "parked_status": None}, True),
+        ({"status": SessionStatus.ENDED, "parked_status": None}, False),
+    ],
+    ids=["the park is still being written", "the session ended"],
+)
+async def test_a_delete_never_strands_a_session_it_cannot_wake(row, refused):
+    sp, bus = _FakeStorageProvider(), _Bus()
+    await sp.get_storage(WorkspaceSession).create(_session(_trigger_park("sb-d")).model_copy(update=row))
+    sub = _sub("sb-d")
+    await sp.get_storage(Subscription).create(sub)
+
+    if refused:
+        with pytest.raises(ConflictError):
+            await ps.end_waits_for_deleted([sub], "gone", _deleted_deps(sp, bus))
+    else:
+        await ps.end_waits_for_deleted([sub], "gone", _deleted_deps(sp, bus))
+
+    assert bus.published == []
+    assert (await sp.get_storage(Subscription).get("sb-d") is not None) is refused
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deleted", ["trigger", "subscription"])
+async def test_a_delete_through_the_service_tells_the_waiting_session(deleted):
+    sp, bus = _FakeStorageProvider(), _Bus()
+    await sp.get_storage(WorkspaceSession).create(_session(_trigger_park("sb-d")))
+    now = datetime.now(UTC)
+    await sp.get_storage(Trigger).create(Trigger(id="tr-1", slug="tr-1", name="t", config=DelayedTriggerConfig(fire_at=now), created_at=now))
+    await sp.get_storage(Subscription).create(_sub("sb-d"))
+    deps = ServiceDeps(storage_provider=sp, event_bus=bus)
+
+    if deleted == "trigger":
+        await delete_trigger(trigger_id="tr-1", deps=deps)
+    else:
+        await delete_subscription(trigger_id="tr-1", subscription_id="sb-d", deps=deps)
+
+    [(_key, payload)] = bus.published
+    assert payload["cancel_reason"].startswith(f"the {deleted} was deleted")
+    assert await sp.get_storage(Subscription).get("sb-d") is None
+    assert (await sp.get_storage(Trigger).get("tr-1") is None) is (deleted == "trigger")

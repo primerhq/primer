@@ -311,6 +311,8 @@ def _make_lifespan(config: AppConfig):
             trace_llm_io=config.observability.trace_llm_io,
             secret_provider=secret_provider,
         )
+        from primer.trigger.service import ServiceDeps
+
         system_toolset = build_system_toolset(
             storage_provider=storage_provider,
             provider_registry=provider_registry,
@@ -332,6 +334,14 @@ def _make_lifespan(config: AppConfig):
             # The system secret tools seal a written value with this box (the app's,
             # so the store backend opens it again on a later resolution).
             secret_box=secret_box,
+            # A binding delete wakes the sessions waiting on it; claim engine and bus are built later.
+            binding_deps=lambda: ServiceDeps(
+                storage_provider=storage_provider,
+                claim_engine=app.state.claim_engine,
+                event_bus=app.state.event_bus,
+                scheduler=app.state.scheduler,
+                workspace_registry=workspace_registry,
+            ),
         )
         provider_registry._system_toolset_provider = system_toolset  # noqa: SLF001
         # The _workspaces toolset is built later, once scheduler, claim_engine and event_bus exist.
