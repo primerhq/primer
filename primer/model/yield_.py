@@ -35,8 +35,15 @@ DEFAULT_WAIT_SECONDS = 3600.0
 
 
 def wait_ends_at(timeout: float | None, now: datetime) -> datetime | None:
-    """When a wait that started at ``now`` with a limit of ``timeout`` seconds ends; None when it has no limit."""
-    return None if timeout is None else now + timedelta(seconds=timeout)
+    """When a wait that started at ``now`` with a limit of ``timeout`` seconds ends; None when it has no limit (or one so
+    far off that no date can hold it).
+    """
+    if timeout is None:
+        return None
+    try:
+        return now + timedelta(seconds=timeout)
+    except OverflowError:
+        return None
 
 
 def wait_deadline(timeout: float | None, now: datetime | None = None) -> str | None:

@@ -17,7 +17,17 @@ from primer.model.yield_ import (
     YieldTimeout,
     YieldToWorker,
     Yielded,
+    wait_ends_at,
 )
+
+
+@pytest.mark.parametrize(
+    ("timeout", "ends"),
+    [(None, None), (60.0, datetime(2026, 1, 1, 0, 1, tzinfo=timezone.utc)), (1e20, None)],
+    ids=["no limit", "a limit", "one no date can hold"],
+)
+def test_wait_ends_at(timeout, ends):
+    assert wait_ends_at(timeout, datetime(2026, 1, 1, tzinfo=timezone.utc)) == ends
 
 
 # ===========================================================================
