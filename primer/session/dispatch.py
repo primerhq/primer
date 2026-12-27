@@ -480,11 +480,11 @@ async def run_one_session_turn(
         ),
         name=f"sess-cancel-{session_id}",
     )
-    # An executor that takes the Stop event (the agent executors) races it against every wait
+    # An executor that takes the Stop event (agent and graph) races it against every wait
     # for the model and decides where the turn stops, so a Stop reaches a model that has not
     # produced its first token and a tool batch's results are never cut short. Dispatch then
     # reads ``was_interrupted`` once the stream ends instead of breaking out on its own.
-    # Executors without it (graph sessions, test fakes) keep the cooperative break below.
+    # Executors without it (test fakes) keep the cooperative break below.
     _bind_interrupt = getattr(executor, "bind_interrupt_event", None)
     executor_owns_interrupt = _bind_interrupt is not None
     if _bind_interrupt is not None:

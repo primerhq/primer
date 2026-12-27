@@ -755,7 +755,7 @@ async def test_the_steers_are_dropped_before_the_events_are_marked_seen(provider
 
 
 async def test_drop_queued_steers_reads_every_page_and_skips_a_row_already_gone(world, monkeypatch):
-    monkeypatch.setattr("primer.canvas.wait._PAGE", 10)
+    monkeypatch.setattr("primer.session.pending_messages._PAGE", 10)
     for i in range(205):
         await _queue(world, "s1", f"e{i}")
     store = world.sp.get_storage(PendingSessionMessage)

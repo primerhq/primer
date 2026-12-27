@@ -21,15 +21,19 @@ import primer.worker.pool as pool_module
 from primer.agent.invoke import resume_subagent
 from primer.agent.loop import _PARK_STOPPED_REFUSAL
 from primer.bus.in_memory import InMemoryEventBus
+from primer.graph.executor import GraphExecutor
 from primer.int.claim import ReleaseOutcome
 from primer.model.chat import Message, ToolCallPart, ToolResultPart
-from primer.model.workspace_session import SessionStatus, WorkspaceSession
-from primer.model.yield_ import Yielded
+from primer.model.graph import Graph, GraphNodeMessage, GraphThread, _AgentNodeRef, _BeginNode, _EndNode, _StaticEdge, _ToolCallNode
+from primer.model.workspace_session import GraphSessionBinding, SessionStatus, WorkspaceSession
+from primer.model.yield_ import Yielded, YieldToWorker
 from primer.worker.frames import AgentFrame
 from primer.worker.yield_runtime import ParkedState
 from tests._support.fake_workspaces import FakeWorkspaceIO
 from tests.agent.test_subagent_resume import _agent, _context, _parked_llm_messages, _ProviderRegistry, _provider_row, _StorageProvider
 from tests.conftest import _FakeStorageProvider
+from tests.graph.test_graph_bounds_exits import _BlockingLLM, _executor
+from tests.graph.test_toolcall_dispatch import _InMemoryStorage
 from tests.session.test_dispatch_interrupt import _request_stop
 from tests.worker.test_engine_session_resume import (
     _async_return,
@@ -153,5 +157,55 @@ async def test_a_stop_pressed_while_a_subagent_is_resumed_ends_it(monkeypatch):
     ]
     row = await sessions.get(sid)
     assert (row.status, row.interrupt_requested) == (SessionStatus.WAITING, False)
+    records = [json.loads(line) for line in io.read_lines(sid)]
+    assert [r["payload"]["reason"] for r in records if r["kind"] == "cancelled"] == ["operator_interrupt"]
+
+
+@pytest.mark.asyncio
+async def test_a_stop_pressed_while_a_graph_is_resumed_ends_its_run(monkeypatch):
+    """The approved tool is cut, the agent node behind it never starts, and the session waits for input."""
+    sid, key = "sess-graph-live-stop", "tool_approval:sess-graph-live-stop:tc-1"
+    storage_provider = _FakeStorageProvider()
+    sessions = storage_provider.get_storage(WorkspaceSession)
+    engine = _build_engine(sessions)
+    bus = InMemoryEventBus()
+    pool = _build_pool(storage_provider, engine, event_bus=bus)
+    graph = Graph(
+        id="g-gated-agent", description="begin -> t (gated) -> a -> end",
+        nodes=[_BeginNode(id="begin"), _ToolCallNode(id="t", tool_id="x__t", arguments={}), _AgentNodeRef(id="a", agent_id="x"), _EndNode(id="end")],
+        edges=[_StaticEdge(from_node=a, to_node=b) for a, b in (("begin", "t"), ("t", "a"), ("a", "end"))],
+    )
+    threads, msgs, llm = _InMemoryStorage(GraphThread), _InMemoryStorage(GraphNodeMessage), _BlockingLLM()
+    thread = await GraphExecutor.open_thread(graph=graph, thread_storage=threads)  # type: ignore[arg-type]
+
+    async def gate(node, arguments):
+        raise YieldToWorker(Yielded(tool_name="_approval", event_key=key), tool_call_id="tc-1")
+
+    async def presses_stop_then_never_returns(node, arguments, bypass_approval=False):
+        await _request_stop(storage_provider, bus, sid)
+        await asyncio.Event().wait()
+
+    with pytest.raises(YieldToWorker) as gated:
+        [_ async for _ in _executor(graph, threads, msgs, thread.id, dispatcher=gate, llm=llm).invoke([])]
+    parked = ParkedState(
+        yielded=gated.value.yielded, llm_messages=[], turn_no=0, started_at=datetime.now(timezone.utc), tool_call_id="tc-1",
+        resume_event_payload={"decision": "approved"}, graph_checkpoint=gated.value.graph_checkpoint,
+    )
+    row = _make_resumable_session(
+        sid, tool_name="_approval", tool_call_id="tc-1", resume_event_payload=None,
+        parked_state_blob={**parked.to_jsonable(), "resume_event_key": key},
+    )
+    await sessions.create(row.model_copy(update={"binding": GraphSessionBinding(graph_id=graph.id)}))
+    executor, io = _executor(graph, threads, msgs, thread.id, dispatcher=presses_stop_then_never_returns, llm=llm), FakeWorkspaceIO()
+    io.register_session = lambda *_: None
+    monkeypatch.setattr(pool_module, "_WorkspaceIOShim", lambda **_: io)
+    monkeypatch.setattr(pool, "_load_workspace_for_persist", lambda _w: _async_return(io))
+    monkeypatch.setattr(pool, "_build_graph_executor", lambda _s, _w: _async_return(executor))
+
+    await asyncio.wait_for(pool._run_engine_session(await _claim_session(engine, sid)), timeout=10)
+
+    run, row = await threads.get(thread.id), await sessions.get(sid)
+    assert (run.status, run.ended_reason, llm.blocked.is_set()) == (SessionStatus.ENDED, "cancelled", False)
+    assert (row.status, row.parked_status, row.interrupt_requested) == (SessionStatus.WAITING, None, False)
     records = [json.loads(line) for line in io.read_lines(sid)]
     assert [r["payload"]["reason"] for r in records if r["kind"] == "cancelled"] == ["operator_interrupt"]
