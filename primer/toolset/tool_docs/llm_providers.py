@@ -230,7 +230,7 @@ DOCS: dict[str, ToolDoc] = {
         returns=(
             "{provider_type, flavor, reasoning_levels, wire, settings, "
             "body_passthrough, custom_reasoning}: the settings catalogue of "
-            "the provider's wire (its type plus flavor), each setting with "
+            "the provider's wire (its type, plus its flavor if it has one), each setting with "
             "its key, type, wire path and allowed values."
         ),
         examples=(
