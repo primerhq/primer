@@ -22,7 +22,7 @@ import mcp.types as mcp_types
 import pytest
 
 from primer.bus.in_memory import InMemoryEventBus
-from primer.bus.mcp_tasks import McpTaskBridge
+from primer.bus.mcp_tasks import McpTaskBridge, _find_parked_mcp_task_keys
 from primer.model.workspace_session import (
     AgentSessionBinding,
     WorkspaceSession,
@@ -507,3 +507,33 @@ class TestMcpTaskBridge:
             await bridge.stop()
             await scheduler.aclose()
             await bus.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mapping", "says"),
+    [({}, "no longer exists"), ({"srv-1": object()}, "no longer an MCP toolset")],
+    ids=["deleted", "not-mcp"],
+)
+async def test_a_task_that_can_no_longer_be_followed_ends_the_wait(mapping, says):
+    """The wait has no time limit, so nothing else would end it."""
+    scheduler = InMemoryScheduler(storage_provider=_FakeStorageProvider())
+    await scheduler.initialize()
+    try:
+        sess = _make_mcp_task_parked_session(session_id="sess-1", tool_call_id="tc-1", toolset_id="srv-1", task_id="t-abc")
+        await scheduler._storage.get_storage(WorkspaceSession).create(sess)
+        bridge = McpTaskBridge(bus=InMemoryEventBus(), scheduler=scheduler, provider_registry=_MockProviderRegistry(mapping))
+        woken: list[dict] = []
+
+        async def record(event_key: str, payload: dict) -> None:
+            woken.append(payload)
+
+        bridge._publish_wake = record  # type: ignore[method-assign]
+        [park] = await _find_parked_mcp_task_keys(scheduler)
+
+        await bridge._handle_one_park(park)
+
+        [payload] = woken
+        assert payload["result"]["isError"] is True and says in payload["result"]["content"][0]["text"]
+    finally:
+        await scheduler.aclose()

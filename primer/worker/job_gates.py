@@ -8,7 +8,7 @@ gate. A job that was handed a reply is answered by the code that resumes a sessi
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from primer.int.claim import Lease, ParkRequest, ReleaseOutcome
@@ -19,16 +19,13 @@ from primer.model.workspace_session import (
     SessionMessageRecord,
     WorkspaceSession,
 )
-from primer.model.yield_ import YieldToWorker, gate_scoped
+from primer.model.yield_ import YieldToWorker, gate_scoped, wait_ends_at
 from primer.session.yields import leaf_key_for
 
 if TYPE_CHECKING:
     from primer.worker.pool import WorkerPool
 
 logger = logging.getLogger(__name__)
-
-_DEFAULT_TIMEOUT_SECONDS = 3600.0  # as the park of a whole turn (primer.session.dispatch)
-
 
 def job_scope(task: ToolCallTask, token: str) -> str:
     """The scope the wait keys of this claim's call carry: the job, and the random part of its claim token (the start of a
@@ -120,7 +117,7 @@ async def resume_job(
     new_gate = {
         **park.parked_state,
         "parked_at": park.parked_at.isoformat(),
-        "deadline": park.parked_until.isoformat(),
+        "deadline": park.parked_until.isoformat() if park.parked_until else None,
         "answered_keys": [*(gate.get("answered_keys") or []), event_key],
     }
     if park.parked_event_key not in gate_event_keys(gate):
@@ -131,7 +128,7 @@ async def resume_job(
 
 async def _release_on_gate(pool: "WorkerPool", engine_lease: Lease, token: str, gate: dict[str, Any]) -> None:
     """Hand the lease back and keep ``gate`` on the row: the job is claimed again once a reply makes it queued."""
-    parked_until = datetime.fromisoformat(gate["deadline"])
+    parked_until = datetime.fromisoformat(gate["deadline"]) if gate["deadline"] else None
     await pool._release_lease(
         engine_lease,
         ReleaseOutcome(
@@ -164,8 +161,7 @@ async def park_job_on_gate(
     from primer.worker.yield_runtime import ParkedState, dispatch_park_prompts, stamp_parked_at
 
     now = datetime.now(timezone.utc)
-    timeout = yld.yielded.timeout if yld.yielded.timeout is not None else _DEFAULT_TIMEOUT_SECONDS
-    deadline = now + timedelta(seconds=timeout)
+    deadline = wait_ends_at(yld.yielded.timeout, now)
     yielded = stamp_parked_at(yld.yielded, now)
     graph_checkpoint = getattr(yld, "graph_checkpoint", None)
     parked = ParkedState(

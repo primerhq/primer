@@ -70,7 +70,7 @@ class TestAskUserHandler:
         assert isinstance(y, Yielded)
         assert y.tool_name == "ask_user"
         assert y.event_key == "ask_user:sess-1:tc-abc"
-        assert y.timeout is None  # no explicit timeout → global cap
+        assert y.timeout is None  # no explicit timeout: no time limit
         assert y.resume_metadata["prompt"] == "What is your name?"
         assert y.resume_metadata["response_schema"] is None
         assert y.resume_metadata["tool_call_id"] == "tc-abc"

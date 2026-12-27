@@ -12,7 +12,7 @@ import logging
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from primer.model.yield_ import wake_gate_id_of
+from primer.model.yield_ import wait_ends_at, wake_gate_id_of
 from primer.worker.yield_resume_registry import ResumeContext, get_resume_hook
 from primer.worker.yield_runtime import (
     classify_approval_payload,
@@ -509,7 +509,6 @@ def repark_graph_continuation(pool: "WorkerPool", session, parked, checkpoint, a
     """Re-park a GRAPH SESSION whose node's nested subagent re-yielded: the SAME ``graph_checkpoint`` with this entry's
     ``frames`` and ``leaf`` replaced, parked on the new leaf's event key.
     """
-    from datetime import timedelta
     from primer.int.claim import ParkRequest, ReleaseOutcome
     from primer.worker.continuation import checkpoint_with_reparked_agent_yield
 
@@ -520,7 +519,6 @@ def repark_graph_continuation(pool: "WorkerPool", session, parked, checkpoint, a
     )
     event_keys = _gate_park_keys(session.id, new_ck, leaf.event_keys or [leaf.event_key])
 
-    timeout = leaf.timeout if leaf.timeout is not None else 3600.0
     parked_state = ParkedState(
         yielded=leaf,
         llm_messages=[],
@@ -542,7 +540,7 @@ def repark_graph_continuation(pool: "WorkerPool", session, parked, checkpoint, a
             parked_state=parked_state.to_jsonable(),
             parked_event_key=leaf.event_key,
             parked_event_keys=event_keys,
-            parked_until=now + timedelta(seconds=timeout),
+            parked_until=wait_ends_at(leaf.timeout, now),
             parked_at=now,
             drained_reply_keys=_drained_reply_keys(session),
         ),
@@ -699,11 +697,9 @@ def _repark_graph_yield_outcome(session, repark, *, node_tool_call_seq=None):
     """Re-park a graph session on the remaining human-interaction keys; ``node_tool_call_seq`` (the drain's mint-seq
     snapshot) goes into the new park, so a further resume seeds past what this drain minted.
     """
-    from datetime import timedelta
     from primer.int.claim import ParkRequest, ReleaseOutcome
 
     now = datetime.now(timezone.utc)
-    timeout = repark.yielded.timeout if repark.yielded.timeout is not None else 3600.0
     yielded = repark.yielded
     event_keys = _gate_park_keys(session.id, repark.graph_checkpoint, yielded.event_keys or [yielded.event_key])
     parked_state = ParkedState(
@@ -724,7 +720,7 @@ def _repark_graph_yield_outcome(session, repark, *, node_tool_call_seq=None):
             parked_state=parked_state.to_jsonable(),
             parked_event_key=yielded.event_key,
             parked_event_keys=event_keys,
-            parked_until=now + timedelta(seconds=timeout),
+            parked_until=wait_ends_at(repark.yielded.timeout, now),
             parked_at=now,
             drained_reply_keys=_drained_reply_keys(session),
         ),

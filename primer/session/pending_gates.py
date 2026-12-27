@@ -105,12 +105,13 @@ def pending_key_deadlines(session: Any) -> dict[str, datetime]:
 
     A graph park's entry and a job's gate carry their own ``deadline``; any other park's primary key is due at
     ``parked_until``. A round of tool jobs' own key is never due (its ``parked_until`` is the earliest gate deadline),
-    and a key the row does not wait on, or with no deadline, is left out.
+    and a key the row does not wait on, or with no time limit, is left out.
     """
     out: dict[str, datetime] = {}
     waited = {*(session.parked_event_keys or []), session.parked_event_key}
     blob = getattr(session, "parked_state", None) or {}
     checkpoint = blob.get("graph_checkpoint") or {}
+    listed: set[str | None] = set()
     for entry in [
         *(checkpoint.get("pending_toolcalls") or []),
         *(checkpoint.get("pending_agent_yields") or []),
@@ -119,11 +120,14 @@ def pending_key_deadlines(session: Any) -> dict[str, datetime]:
         if not isinstance(entry, dict):
             continue
         key = entry.get("parked_event_key") or entry.get("event_key")
+        listed.add(key)
         deadline = parse_wait_deadline(entry.get("deadline"))
         if key in waited and deadline is not None:
             out[key] = min(deadline, out.get(key, deadline))
-    if session.parked_event_key and session.parked_until is not None and not park_has_jobs(blob):
-        out.setdefault(session.parked_event_key, session.parked_until)
+    primary = session.parked_event_key
+    # An entry with no deadline beside one that has one waits for ever: ``parked_until`` is then the sibling's.
+    if primary and session.parked_until is not None and not park_has_jobs(blob) and not (out and primary in listed):
+        out.setdefault(primary, session.parked_until)
     return out
 
 

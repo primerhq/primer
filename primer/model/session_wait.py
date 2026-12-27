@@ -38,8 +38,8 @@ class SessionWait(BaseModel):
     resume_metadata: dict[str, Any] = Field(default_factory=dict)
     #: The one-line description of what it waits for (the wait result's ``on``).
     on: str
-    #: When the wait expires: its ``timeout``, else the cap.
-    deadline: datetime
+    #: When the wait expires; None when it has no time limit.
+    deadline: datetime | None = None
     created_at: datetime
     state: WaitState = "waiting"
     #: When it fired (``fired``/``timed_out``); None while waiting/cancelled.

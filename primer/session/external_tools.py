@@ -154,8 +154,8 @@ async def apply_tool_results(
     refused: list[str] = []
     for r in results:
         event_key, entry_row_id = targets[r.tool_call_id]
-        # The call row the pending ENTRY names: several pending rows can share a raw id (a stale one whose park hit the
-        # yield cap with no timeout), and naming another than the entry's would have the entry fence refuse this result
+        # The call row the pending ENTRY names: several pending rows can share a raw id (a stale one left by a park that
+        # ended without its result), and naming another than the entry's would have the entry fence refuse this result
         # and complete the wrong row.
         row_id = entry_row_id or rows[r.tool_call_id].id
         # The wake names the park this producer read: delivered by key alone and at least once, a copy redelivered after

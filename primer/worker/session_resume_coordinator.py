@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from primer.common.log import redact_credentials
-from primer.model.yield_ import YieldToWorker, wake_gate_id_of
+from primer.model.yield_ import YieldToWorker, wait_ends_at, wake_gate_id_of
 
 # Imported for its side effect: registers the ``_external`` resume hook.
 # The provider module is otherwise imported lazily (only when a caller
@@ -668,12 +668,10 @@ def repark_continuation(pool: "WorkerPool", session, parked, outcome):
     and ``tool_call_id`` the new leaf's exact pending call. The session turn's own pending call stays on the outer
     frame.
     """
-    from datetime import timedelta
     from primer.int.claim import ParkRequest, ReleaseOutcome
 
     leaf = outcome.leaf
     now = datetime.now(timezone.utc)
-    timeout = leaf.timeout if leaf.timeout is not None else 3600.0
     # A session parked on an ``invoke_graph`` child keeps the child's whole state on the blob, as the first park
     # (``dispatch.py``) writes it: the child's checkpoint (every gate it still waits on, each with its own approvers)
     # and the id of its new primary gate. The innermost frame is the child's, advanced past the gate just answered
@@ -714,7 +712,7 @@ def repark_continuation(pool: "WorkerPool", session, parked, outcome):
             parked_state=new_parked.to_jsonable(),
             parked_event_key=leaf.event_key,
             parked_event_keys=getattr(leaf, "event_keys", None),
-            parked_until=now + timedelta(seconds=timeout),
+            parked_until=wait_ends_at(leaf.timeout, now),
             parked_at=now,
         ),
     )
@@ -724,12 +722,10 @@ def repark_resumed_yield_outcome(pool: "WorkerPool", session, parked, yld):
     """Re-park an AGENT session whose approved tool yielded for its own event (the second park of the call), keeping
     the turn's messages and frames so the result pairs with the outer session call.
     """
-    from datetime import timedelta
     from primer.int.claim import ParkRequest, ReleaseOutcome
 
     yielded = yld.yielded
     now = datetime.now(timezone.utc)
-    timeout = yielded.timeout if yielded.timeout is not None else 3600.0
 
     # Stamp parked_at_iso so the eventual resume hook can compute elapsed
     # without a separate read (mirrors dispatch.py's first-park path).
@@ -764,7 +760,7 @@ def repark_resumed_yield_outcome(pool: "WorkerPool", session, parked, yld):
             parked_state=new_parked.to_jsonable(),
             parked_event_key=yielded_stamped.event_key,
             parked_event_keys=getattr(yielded_stamped, "event_keys", None),
-            parked_until=now + timedelta(seconds=timeout),
+            parked_until=wait_ends_at(yielded.timeout, now),
             parked_at=now,
         ),
     )
@@ -789,14 +785,11 @@ def repark_parked_round(pool: "WorkerPool", session, parked, paused):
     and binding epoch and client-toolset flag are the parked turn's. No channel prompt is sent: only a first park fans
     out.
     """
-    from datetime import timedelta
-
     from primer.agent.parked_round import ParkedRound
     from primer.int.claim import ParkRequest, ReleaseOutcome
 
     yielded = paused.yielded
     now = datetime.now(timezone.utc)
-    timeout = yielded.timeout if yielded.timeout is not None else 3600.0
     yielded_stamped = stamp_parked_at(yielded, now)
     frames = list(getattr(paused, "frames", None) or [])
     # The session-level call that waits now: a nested yield's ``tool_call_id`` is the INNER call's raw id, and the outermost frame is keyed by the session's own call.
@@ -826,7 +819,7 @@ def repark_parked_round(pool: "WorkerPool", session, parked, paused):
             parked_state=new_parked.to_jsonable(),
             parked_event_key=yielded_stamped.event_key,
             parked_event_keys=getattr(yielded_stamped, "event_keys", None),
-            parked_until=now + timedelta(seconds=timeout),
+            parked_until=wait_ends_at(yielded.timeout, now),
             parked_at=now,
         ),
     )

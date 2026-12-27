@@ -10,7 +10,6 @@ initialised by ``_BaseGraphExecutor.__init__``.
 
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 
@@ -28,7 +27,7 @@ from primer.model.graph import (
     NodeOutput,
     NodeRuntimeState,
 )
-from primer.model.yield_ import GATE_ID_KEY, ToolWaitPark, Yielded, YieldToWorker, gate_id_of, parse_wait_deadline, wait_deadline
+from primer.model.yield_ import GATE_ID_KEY, ToolWaitPark, Yielded, YieldToWorker, gate_id_of, parse_wait_deadline
 
 
 # The keys of a gate's own metadata that its projection carries besides the call itself and the card's allowlist: why it gated, who may decide it and how an inner ``call_tool`` call is dispatched.
@@ -171,19 +170,16 @@ class _CheckpointMixin:
         yld.graph_checkpoint = self.snapshot_state()  # type: ignore[attr-defined]
         return yld
 
-    def _seconds_to_earliest_deadline(self) -> float:
-        """How long the park on the pending human-interaction set lasts: until the earliest entry's own deadline (GR-4).
+    def _seconds_to_earliest_deadline(self) -> float | None:
+        """How long until the earliest deadline of the pending human-interaction set, or None when no entry has one.
 
-        Each entry carries the deadline its node's wait stamped as it parked, so a re-park on the remaining entries keeps their clocks. An
-        entry without one (restored from a checkpoint written before entries carried it, or unreadable) is given the cap from now, stored on
-        the entry so the snapshot carries it: such a park lasts the 3600 s it always did.
+        Each entry carries the deadline its node's wait stamped as it parked, so a re-park on the remaining entries keeps their clocks.
         """
-        now = datetime.now(timezone.utc)
-        cap = wait_deadline(None, now)
-        self._pending_toolcalls = [p if parse_wait_deadline(p.deadline) else replace(p, deadline=cap) for p in self._pending_toolcalls]
-        self._pending_agent_yields = [p if parse_wait_deadline(p.deadline) else replace(p, deadline=cap) for p in self._pending_agent_yields]
-        earliest = min(parse_wait_deadline(p.deadline) for p in [*self._pending_toolcalls, *self._pending_agent_yields])
-        return max(0.0, (earliest - now).total_seconds())
+        entries = [*self._pending_toolcalls, *self._pending_agent_yields]
+        due = [end for p in entries if (end := parse_wait_deadline(p.deadline)) is not None]
+        if not due:
+            return None
+        return max(0.0, (min(due) - datetime.now(timezone.utc)).total_seconds())
 
     def _build_pending_tool_wait_park(self) -> "ToolWaitPark":
         """Build the ``ToolWaitPark`` of all pending nodes, used ONLY when nothing but tool waits is pending: with a
@@ -484,7 +480,7 @@ class _CheckpointMixin:
                 scoped_tool_call_id=raw.get("scoped_tool_call_id"),
                 # None for a checkpoint written before nodes wrote a call row -- no row to answer.
                 row_call_id=raw.get("row_call_id"),
-                # GR-4: None for a checkpoint written before entries carried one (the next park stamps the cap).
+                # GR-4: None is no time limit.
                 deadline=raw.get("deadline"),
             )
             for raw in (payload.get("pending_toolcalls") or [])

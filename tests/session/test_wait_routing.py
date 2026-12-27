@@ -360,11 +360,17 @@ async def test_a_wait_past_its_deadline_times_out(world: World) -> None:
         yielded=_yielded(event_keys=["route:to:c1"], timeout=1.0),
         tool_call_id="call-to", now=now,
     )
+    unlimited = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["route:to:c2"], timeout=None),
+        tool_call_id="call-none", now=now - timedelta(days=2),
+    )
     sweeper = WaitSweeper(wait_deps=_deps(world))
     await sweeper._tick()
     row = await _wait_row(world, wait.id)
     assert row.state == "timed_out" and row.delivered is True
     assert "timed out" in _instructions(world, sid)[0]
+    assert (await _wait_row(world, unlimited.id)).state == "waiting", "a wait with no time limit is never timed out"
 
 
 class _DeadRegistry:

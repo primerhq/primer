@@ -21,6 +21,7 @@ from primer.bus.scheduler_tasks import _BackgroundTask, _iter_waits
 from primer.common.log import redact_credentials
 from primer.int.coordinator import ROLE_MCP_BRIDGE
 from primer.int.event_bus import EventBus
+from primer.model.except_ import NotFoundError
 from primer.model.principal import PrincipalRef
 from primer.toolset.mcp import McpToolsetProvider
 
@@ -107,17 +108,17 @@ class McpTaskBridge(_BackgroundTask):
         task_id: str | None = park.get("task_id")
         event_key: str | None = park.get("event_key")
         if not (toolset_id and task_id and event_key):
-            # Malformed metadata — skip and let the timeout sweeper
-            # clean up eventually.
-            return
+            return  # damaged metadata: nothing to poll
+        # A wait for a task has no time limit, so one that can no longer be followed is ended here.
         try:
             provider = await self._registry.get_toolset(toolset_id)
-        except Exception:
-            # Toolset row gone (renamed / deleted). The session will
-            # time out via the sweeper.
+        except NotFoundError:
+            await self._publish_wake(event_key, _task_error(f"the MCP toolset {toolset_id} no longer exists, so task {task_id} is not followed"))
             return
+        except Exception:
+            return  # a passing failure: the next tick tries again
         if not isinstance(provider, McpToolsetProvider):
-            # Toolset id collision — someone else's toolset, not ours.
+            await self._publish_wake(event_key, _task_error(f"toolset {toolset_id} is no longer an MCP toolset, so task {task_id} is not followed"))
             return
         # Upstream calls act for the parked run's person, so a browser-OAuth toolset sends that person's token and
         # nobody else's; a park that names nobody gets no browser token. The wake below is the bridge's own write and
@@ -130,7 +131,7 @@ class McpTaskBridge(_BackgroundTask):
                 f"{task_id} is no longer followed"
             )
             logger.info("mcp-task-bridge: %s ends as failed: %s", event_key, reason)
-            await self._publish_wake(event_key, {"result": {"isError": True, "content": [{"type": "text", "text": reason}]}})
+            await self._publish_wake(event_key, _task_error(reason))
             return
         with acting_as(person):
             status_result = await provider.poll_task_status(task_id)
@@ -153,15 +154,7 @@ class McpTaskBridge(_BackgroundTask):
         if status == "failed":
             # The upstream's own words, persisted in the session.wake event (served by GET /v1/events) and read by the
             # model, so credentials are masked where the payload is built.
-            await self._publish_wake(
-                event_key,
-                {"result": {"isError": True, "content": [
-                    {"type": "text",
-                     "text": redact_credentials(
-                         status_result.status_message or f"task {task_id} failed",
-                     )},
-                ]}},
-            )
+            await self._publish_wake(event_key, _task_error(redact_credentials(status_result.status_message or f"task {task_id} failed")))
             return
 
         # status == "completed" — fetch the actual payload
@@ -177,6 +170,11 @@ class McpTaskBridge(_BackgroundTask):
             # in it is masked. A task that completed with data is data and is published as it was.
             result_for_bus = _masked_strings(result_for_bus)
         await self._publish_wake(event_key, {"result": result_for_bus})
+
+
+def _task_error(text: str) -> dict:
+    """The wake payload of a task that ended as an error."""
+    return {"result": {"isError": True, "content": [{"type": "text", "text": text}]}}
 
 
 def _masked_strings(value: Any) -> Any:

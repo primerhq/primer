@@ -3,7 +3,7 @@
 The wakes machines publish carry no gate, and are delivered by event key alone and at least once, so one redelivered
 after the session re-parked under the same provider id must not flip the NEW park:
 
-* a TIMEOUT marker (``__yield_timeout__``) is refused for a row whose ``parked_until`` is still ahead;
+* a TIMEOUT marker (``__yield_timeout__``) is refused for a row whose ``parked_until`` is still ahead or unset;
 * a wake published by a producer that read the park names the park it read, ``__yield_parked_at__``; the flip refuses
   one whose park is not the one pending (a single park only: for a graph the stamp is not judged).
 
@@ -93,10 +93,12 @@ async def test_a_timeout_marker_tolerates_a_little_clock_skew() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_timeout_marker_for_a_park_with_no_deadline_is_judged_as_before() -> None:
+async def test_a_timeout_marker_for_a_park_with_no_deadline_is_refused() -> None:
+    """A wait with no time limit cannot time out: a marker for it belongs to an earlier park."""
     did, row = await _flip(_parked(until=None), make_timeout_payload())
 
-    assert did is True and row.parked_status == "resumable"
+    assert did is False and row.parked_status == "parked"
+    assert _refused() == 1
 
 
 @pytest.mark.asyncio

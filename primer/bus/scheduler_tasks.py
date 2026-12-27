@@ -322,28 +322,18 @@ class TimeoutSweeper(_BackgroundTask):
     async def _report_unwakeable_parks(self) -> None:
         """Log an ERROR, once per session, for a park nothing here can ever time out.
 
-        The sweeps select on ``parked_until`` and ``parked_event_key``, so a parked row missing either would sit for
-        ever with no trace. Only such rows are read. A round of tool jobs (``parked_state.kind == "tool_wait"``) has no
-        deadline on purpose, since its jobs wake it, and is skipped.
+        A wait is woken by its event key, with or without a deadline, so a parked row with none would sit for ever with no
+        trace. Only such rows are read.
         """
         current: set[str] = set()
         async for sess in _page_parked(self._storage, _unwakeable_parked_predicate()):
-            if sess.parked_event_key is not None and (sess.parked_state or {}).get("kind") == "tool_wait":
-                continue
             current.add(sess.id)
             if sess.id in self._reported_unwakeable:
                 continue
-            missing = [
-                name for name, value in (
-                    ("parked_until", sess.parked_until),
-                    ("parked_event_key", sess.parked_event_key),
-                ) if value is None
-            ]
             logger.error(
-                "yield-timeout-sweeper: session %s is parked but has no %s, so no "
-                "timeout or timer sweep can ever wake it; it will stay parked until "
-                "something publishes its event or an operator intervenes",
-                sess.id, " and no ".join(missing),
+                "yield-timeout-sweeper: session %s is parked but has no parked_event_key, so nothing can wake it; it will "
+                "stay parked until an operator intervenes",
+                sess.id,
             )
         self._reported_unwakeable = current
 
@@ -1299,16 +1289,11 @@ def _parked_predicate() -> Predicate:
 
 
 def _unwakeable_parked_predicate() -> Predicate:
-    """``parked_status == 'parked' AND (parked_until IS NULL OR parked_event_key IS NULL)``."""
-    def _is_null(name: str) -> Predicate:
-        return Predicate(left=FieldRef(name=name), op=Op.IS_NULL, right=Value(value=None))
-
+    """``parked_status == 'parked' AND parked_event_key IS NULL``."""
     return Predicate(
         left=_parked_predicate(),
         op=Op.AND,
-        right=Predicate(
-            left=_is_null("parked_until"), op=Op.OR, right=_is_null("parked_event_key"),
-        ),
+        right=Predicate(left=FieldRef(name="parked_event_key"), op=Op.IS_NULL, right=Value(value=None)),
     )
 
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 from primer.api.route_tools import CrudToolDeclaration, route_tool
 
 import logging
-from datetime import timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Body, Depends, Path, Query, Request
@@ -45,6 +44,7 @@ from primer.api.gate_fence import ALREADY_DECIDED, GateNotPendingError, count_ga
 from primer.session.pending_gates import (
     enumerate_pending_gates,
     gate_parked_at,
+    pending_key_deadlines,
     resolve_pending_gate,
     undecided_pending_gates,
 )
@@ -265,17 +265,8 @@ def _build_pending_response(
     """
     metadata: dict = gate.get("resume_metadata") or {}
     original: dict = metadata.get("original_call") or {}
-    # Graph pending-toolcall entries never carry a timeout (the checkpoint's
-    # _PendingToolCall has no such field); this stays None for every graph
-    # park, same as before this fix.
-    yielded: dict = blob.get("yielded") or {}
-    timeout = yielded.get("timeout")
-    # A job's gate carries its own deadline; a park's is its timeout from when it parked.
-    timeout_at_iso: str | None = gate.get("deadline")
-    if timeout_at_iso is None and timeout is not None and sess.parked_at is not None:
-        timeout_at_iso = (
-            sess.parked_at + timedelta(seconds=float(timeout))
-        ).isoformat()
+    # This gate's own deadline, not the park's earliest: a sibling's timeout must not count down on a gate with none.
+    due = pending_key_deadlines(sess).get(gate.get("event_key"))
     return ToolApprovalPendingResponse(
         tool_call_id=original.get("id") or gate.get("tool_call_id") or "",
         tool_name=original.get("name", ""),
@@ -286,7 +277,7 @@ def _build_pending_response(
         approvers=metadata.get("approvers"),
         gate_id=gate_id_of(metadata),
         parked_at=gate_parked_at(sess, gate) or "",
-        timeout_at=timeout_at_iso,
+        timeout_at=due.isoformat() if due else None,
     )
 
 

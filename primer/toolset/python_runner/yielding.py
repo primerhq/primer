@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from primer.model.yield_ import ToolContext, Yielded, scoped_event_key, timer_event_key, wait_key
+from primer.model.yield_ import DEFAULT_WAIT_SECONDS, ToolContext, Yielded, scoped_event_key, timer_event_key, wait_key
 
 ASK_USER = "ask_user"
 TIMER = "timer"
@@ -60,10 +60,10 @@ def to_yielded(
         timeout = None
     elif kind == TIMER:
         event_key = timer_event_key(ctx, node_scope)
-        timeout = _coerce_seconds(params.get("seconds"))
+        timeout = _coerce_seconds(params.get("seconds")) or DEFAULT_WAIT_SECONDS
     else:
         event_key = scoped_event_key("watch", ctx, node_scope)
-        timeout = _coerce_seconds(params.get("seconds"))
+        timeout = _coerce_seconds(params.get("seconds")) or DEFAULT_WAIT_SECONDS
 
     resume_metadata: dict[str, Any] = {
         # Pinned so the resume can tell whether the source changed while the

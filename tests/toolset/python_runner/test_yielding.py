@@ -6,7 +6,7 @@ import dataclasses
 
 import pytest
 
-from primer.model.yield_ import ToolContext
+from primer.model.yield_ import DEFAULT_WAIT_SECONDS, ToolContext
 from primer.toolset.python_runner.yielding import YieldKindError, to_yielded
 
 CTX = ToolContext(tool_call_id="tc-1", session_id="s-1", workspace_id=None)
@@ -111,17 +111,17 @@ def test_the_tool_name_is_stamped() -> None:
     assert y.tool_name == "ask"
 
 
-def test_a_nonsense_timer_duration_falls_back_to_the_global_cap() -> None:
-    # None means "use the configured yield-timeout cap" rather than parking
-    # forever on a negative or unparseable value.
+@pytest.mark.parametrize("kind", ["timer", "watch"])
+def test_a_nonsense_wait_duration_falls_back_to_the_default(kind) -> None:
+    # A negative or unparseable value must not park for ever.
     for bad in ("soon", -5, 0, None):
         y = to_yielded(
-            {"kind": "timer", "params": {"seconds": bad}, "meta": {}},
+            {"kind": kind, "params": {"seconds": bad, "paths": ["a.txt"]}, "meta": {}},
             tool_name="nap",
             ctx=CTX,
             source_version=1,
         )
-        assert y.timeout is None, bad
+        assert y.timeout == DEFAULT_WAIT_SECONDS, bad
 
 
 def test_resume_metadata_is_json_serialisable() -> None:
