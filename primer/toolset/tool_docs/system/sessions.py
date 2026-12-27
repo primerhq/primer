@@ -95,7 +95,9 @@ DOCS: dict[str, ToolDoc] = {
         returns=(
             "`{event: <the event envelope>}` when a matching event lands; "
             "`{timed_out: true, elapsed_seconds, event_types}` when the timeout runs out; "
-            "`{cancelled: true, cancel_reason}` on a cancel."
+            "`{cancelled: true, cancel_reason}` on a cancel; "
+            "`{already_ended: true, session_id, ended_reason}` at once when session.ended "
+            "is asked for a session that has ended."
         ),
         errors=(
             ToolErrorDoc(
@@ -104,6 +106,10 @@ DOCS: dict[str, ToolDoc] = {
                     "event_types is missing or empty, timeout_seconds is not above "
                     "0, or an expr does not parse"
                 ),
+            ),
+            ToolErrorDoc(
+                type="not-found",
+                meaning="session.ended is asked for a session that does not exist or this run may not read",
             ),
             ToolErrorDoc(
                 type="unsupported-surface",
