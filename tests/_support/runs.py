@@ -128,6 +128,7 @@ async def start_agent_session(
     instructions: str = "go",
     auto_start: bool = True,
     base_prompt: str | None = None,
+    autonomous: bool | None = None,
 ) -> str:
     r = await client.post(
         f"/v1/workspaces/{workspace_id}/sessions",
@@ -136,6 +137,7 @@ async def start_agent_session(
             "initial_instructions": instructions,
             "auto_start": auto_start,
             **({"base_prompt": base_prompt} if base_prompt is not None else {}),
+            **({"autonomous": autonomous} if autonomous is not None else {}),
         },
     )
     assert r.status_code in (200, 201), r.text

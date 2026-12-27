@@ -1,8 +1,7 @@
-"""Primer checks completion after tool work: it answers, replies to the finish check and ends with the model's reason.
+"""Primer checks completion on an unattended session: it answers, replies to the finish check and ends completed.
 
-A plain question with no tool round makes one call and no check. Mock rules see the persisted conversation only, so the
-check's notice is read from the captured requests. The seeded Primer is shared server state: its model is re-pointed at
-the mock and restored.
+A chat that used a tool is answered once. Mock rules see the persisted conversation only, so the check's notice is read
+from the captured requests. The seeded Primer is shared server state: its model is re-pointed at the mock and restored.
 """
 
 from __future__ import annotations
@@ -44,6 +43,14 @@ def _has_notice(req: dict) -> bool:
     return TURN_CONTINUATION_NOTICE in json.dumps(req)
 
 
+def _list_files_then(wid: str, text: str) -> list[Rule]:
+    args = {"workspace_id": wid, "path": "."}
+    return [
+        Rule(when_tool_result=False, emit_tool="workspaces__list_workspace_files", emit_args=args),
+        Rule(when_tool_result=True, emit_text=text),
+    ]
+
+
 async def _set_primer_model(client, profile_id: str) -> None:
     """Point the seeded Primer at a profile (full-row replace; the other
     stored fields round-trip unchanged)."""
@@ -65,12 +72,12 @@ async def test_primer_answers_the_completion_check_after_tool_work(
     registry, mock_url = mock_llm
     suffix = unique_suffix
     answer = f"ph-answer-{suffix}"
-    plain = f"ph-plain-{suffix}"
+    chat_answer = f"ph-chat-{suffix}"
     tools_model = f"ph-tools-{suffix}"
-    plain_model = f"ph-plain-model-{suffix}"
+    chat_model = f"ph-chat-model-{suffix}"
     provider_id = f"p-ph-{suffix}"
     tools_profile = profile_id_for(provider_id, tools_model)
-    plain_profile = profile_id_for(provider_id, plain_model)
+    chat_profile = profile_id_for(provider_id, chat_model)
 
     # 32000 keeps the seeded primer's soft compaction (0.8) out of these
     # small transcripts (the trigger is a ratio of the context window).
@@ -81,7 +88,7 @@ async def test_primer_answers_the_completion_check_after_tool_work(
             "provider": "openchat",
             "models": [
                 {"name": tools_model, "context_length": 32000},
-                {"name": plain_model, "context_length": 32000},
+                {"name": chat_model, "context_length": 32000},
             ],
             "config": {"url": mock_url, "flavor": "lmstudio"},
             "limits": {"max_concurrency": 4},
@@ -104,14 +111,7 @@ async def test_primer_answers_the_completion_check_after_tool_work(
         wid = await make_local_workspace(
             authed_client, suffix=f"ph-{suffix}", root=tmp_path
         )
-        registry.register(tools_model, [
-            Rule(
-                when_tool_result=False,
-                emit_tool="workspaces__list_workspace_files",
-                emit_args={"workspace_id": wid, "path": "."},
-            ),
-            Rule(when_tool_result=True, emit_text=answer),
-        ])
+        registry.register(tools_model, _list_files_then(wid, answer))
         try:
             await _set_primer_model(authed_client, tools_profile)
             sid = await start_agent_session(
@@ -119,9 +119,11 @@ async def test_primer_answers_the_completion_check_after_tool_work(
                 workspace_id=wid,
                 agent_id="primer",
                 instructions="list the workspace files and report what you found",
+                autonomous=True,
             )
             final = await wait_completed(authed_client, sid, timeout_s=180.0)
-            assert final.get("session_state") == "parked", final
+            # An unattended session ends where a chat would rest.
+            assert (final.get("status"), final.get("ended_reason")) == ("ended", "completed"), final
 
             items = (
                 await authed_client.get(
@@ -177,18 +179,18 @@ async def test_primer_answers_the_completion_check_after_tool_work(
                 f"/v1/workspace_providers/wp-ph-{suffix}"
             )
 
-        # No tool round: one call, one reply and no continuations key.
+        # A chat is answered once, tool round or not: one call per round, no notice and no continuations key.
         wid = await make_local_workspace(
             authed_client, suffix=f"ph2-{suffix}", root=tmp_path
         )
-        registry.register(plain_model, [Rule(emit_text=plain)])
+        registry.register(chat_model, _list_files_then(wid, chat_answer))
         try:
-            await _set_primer_model(authed_client, plain_profile)
+            await _set_primer_model(authed_client, chat_profile)
             sid = await start_agent_session(
                 authed_client,
                 workspace_id=wid,
                 agent_id="primer",
-                instructions="say what you are",
+                instructions="list the workspace files",
             )
             final = await wait_completed(authed_client, sid, timeout_s=180.0)
             assert final.get("session_state") == "parked", final
@@ -198,14 +200,10 @@ async def test_primer_answers_the_completion_check_after_tool_work(
                     f"/v1/sessions/{sid}/messages", params={"limit": 500}
                 )
             ).json()["items"]
-            assert _assistant_texts(items) == [plain], items
+            assert _assistant_texts(items) == [chat_answer], items
 
-            reqs = _requests_for(registry, plain_model)
-            assert len(reqs) == 1, (
-                f"a chat with no tool round makes exactly one model call: "
-                f"{len(reqs)}"
-            )
-            assert not _has_notice(reqs[0]), "the plain question got a check"
+            reqs = _requests_for(registry, chat_model)
+            assert [_has_notice(r) for r in reqs] == [False, False], reqs
 
             tlog = (
                 await authed_client.get(

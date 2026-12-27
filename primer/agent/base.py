@@ -1120,9 +1120,9 @@ class _BaseAgentExecutor(ABC):
         return parts
 
     def _turn_is_autonomous(self) -> bool:
-        """Whether this executor's turns are self-driving: the turn-continuation gate applies to autonomous turns only,
-        because with a user present the model ending the turn is correct. Base defaults to False - a turn with no known
-        session (a nested subagent's) is never gated. Subclasses with a session override it.
+        """Whether this executor's turns are self-driving: a chat gets no turn-continuation check, because with a user
+        present the model ending the turn is correct. Base answers False; subclasses with a session override it. A
+        subagent and a graph node call the loop themselves and pass nothing.
         """
         return False
 

@@ -129,8 +129,8 @@ async def test_the_gate_count_reaches_the_turn_record(tmp_path, fake_event_bus, 
 
 async def test_an_interactive_turn_with_budget_is_never_gated(tmp_path, fake_event_bus):
     """The same budget on a session whose row is interactive: the gate never
-    runs (no tool round ran, so there is nothing to check), the turn ends on
-    the model's first word, and the record again carries no continuations key."""
+    runs, the turn ends on the model's first word, and the record again carries
+    no continuations key."""
     async with asyncio.timeout(BOUND_S):
         llm, after, tl = await _run(
             tmp_path, fake_event_bus, steps=2, autonomous=False, scripts=[STOP],
