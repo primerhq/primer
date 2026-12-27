@@ -111,6 +111,14 @@ async def test_a_toolset_tool_that_raises_is_a_fixed_error_result_logged_with_it
     assert logged and logged[0].exc_info[1] is exc, "the operator gets the traceback"
 
 
+async def test_a_call_that_runs_out_of_stack_says_the_calls_are_nested_too_deeply() -> None:
+    provider = _Provider(raises=RecursionError("maximum recursion depth exceeded"))
+
+    result = await _manager(provider).execute(ToolCallPart(id="c1", name="t__boom", arguments={}))
+
+    assert (result.error, result.output) == (True, "tool t__boom failed: the calls are nested too deeply to run another level")
+
+
 async def test_a_workspace_tool_that_raises_is_a_fixed_error_result(caplog) -> None:
     caplog.set_level(logging.ERROR, logger="primer.agent.tool_manager")
 

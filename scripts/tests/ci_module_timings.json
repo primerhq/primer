@@ -1968,7 +1968,6 @@
     "tests/worker/test_job_hints.py": {"seconds": 0.02, "tests": 5},
     "tests/worker/test_nested_subagent_under_child_graph_reproduction.py": {"seconds": 0.077, "tests": 7},
     "tests/worker/test_nested_yield_matrix.py": {"seconds": 1.568, "tests": 16},
-    "tests/worker/test_park_size_bound.py": {"seconds": 0.007, "tests": 1},
     "tests/worker/test_park_stash.py": {"seconds": 5.371, "tests": 21},
     "tests/worker/test_parked_state_frames.py": {"seconds": 0.018, "tests": 3},
     "tests/worker/test_pending_dispatch_merge.py": {"seconds": 0.013, "tests": 4},

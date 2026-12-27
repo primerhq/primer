@@ -13,7 +13,7 @@ import asyncio
 
 import pytest
 
-from primer.agent.invoke import invocation_depth_guard, run_subagent
+from primer.agent.invoke import count_invocation_depth, run_subagent
 from primer.model.chat import Done, Error, StreamStart, TextDelta
 from primer.session.delegation import DelegationRecorder, reset_delegation_sink, set_delegation_sink
 from tests.agent.test_delegated_runs_carry_a_run_id import _Bus, _ProviderRegistry, _StorageProvider, _Writer, _agent, _provider_row
@@ -44,7 +44,7 @@ def _world(scripts: list[list]):
 
 
 async def _run(storage, registry, writer: _Writer, prompt: str = "go") -> str:
-    with invocation_depth_guard():
+    with count_invocation_depth():
         return await run_subagent(
             agent_id="agent-sub", prompt=prompt, storage_provider=storage, provider_registry=registry,
             principal="user-1", session_id="sess-1", workspace_id="ws-1", invoke_tool_call_id="call_0", turn_no=1,

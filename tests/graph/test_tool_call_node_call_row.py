@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from primer.agent.invoke import invocation_depth_guard, run_subagent
+from primer.agent.invoke import count_invocation_depth, run_subagent
 from primer.graph.router import RouterRegistry
 from primer.graph.workspace_executor import WorkspaceGraphExecutor
 from primer.model.chat import ToolResultPart
@@ -35,7 +35,7 @@ class _DelegatingManager:
 
     async def execute(self, call: Any, *, principal: str | None = None, bypass_approval: bool = False) -> ToolResultPart:
         self.handed.append(call.id)
-        with invocation_depth_guard():
+        with count_invocation_depth():
             text = await run_subagent(
                 agent_id="agent-sub", prompt="go", storage_provider=self.storage, provider_registry=self.registry,
                 principal="user-1", session_id="s", workspace_id="ws-1", invoke_tool_call_id=call.id, turn_no=1,
@@ -302,7 +302,7 @@ async def test_a_run_delegated_from_an_agent_node_inside_a_tool_calls_dispatch_i
                 tokens.append(("call", set_current_toolcall(toolcall, "c1")))
             if then_node:
                 tokens.append(("node", set_current_graph_node_id(then_node)))
-            with invocation_depth_guard():
+            with count_invocation_depth():
                 await run_subagent(
                     agent_id="agent-sub", prompt="go", storage_provider=storage, provider_registry=registry,
                     principal="user-1", session_id="sess-1", workspace_id="ws-1", invoke_tool_call_id="c1", turn_no=1,
@@ -344,7 +344,7 @@ async def test_an_agent_node_of_a_graph_the_tool_runs_in_process_stamps_its_run_
 
         async def call(self, *, tool_name: str, arguments: Any, principal: Any = None, ctx: Any = None) -> ToolCallResult:
             seen.append(("the delegating tool", current_toolcall_node_id(), current_graph_node_id()))
-            with invocation_depth_guard():
+            with count_invocation_depth():
                 text = await run_subagent(
                     agent_id="agent-sub", prompt="go", storage_provider=self.storage, provider_registry=self.registry,
                     principal=principal, session_id="s", workspace_id="ws-1", invoke_tool_call_id=ctx.tool_call_id, turn_no=1,

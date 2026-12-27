@@ -558,7 +558,8 @@ DOCS: dict[str, ToolDoc] = {
             "subtask and return a result; not for handing the whole "
             "conversation off (use switch_to_agent). The caller must be able "
             "to read the named agent: an unreadable id answers like a "
-            "missing one."
+            "missing one. Nothing limits how deep subagents nest, so an agent "
+            "that can call itself needs a condition that ends the chain."
         ),
         returns=(
             "{output: <text>}: the subagent's final text. When the subagent "
@@ -570,8 +571,7 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="bad-request",
                 meaning=(
-                    "the invocation depth is exceeded (a subagent chain that "
-                    "is too deep), or the subagent's run cannot be built"
+                    "the subagent's run cannot be built"
                 ),
             ),
             ToolErrorDoc(

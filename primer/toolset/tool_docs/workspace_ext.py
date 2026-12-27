@@ -101,9 +101,10 @@ DOCS: dict[str, ToolDoc] = {
             "Use when you need to delegate a self-contained multi-step workflow to "
             "a graph from within a session; for a single agent use invoke_agent. "
             "A child that parks (an ask_user, an approval gate) parks the calling "
-            "session; the resume walks back into the child. The invocation depth "
-            "is bounded: a graph that delegates beyond the limit answers an "
-            "error. Workspace sessions only."
+            "session; the resume walks back into the child. Nothing limits how deep "
+            "invocations nest, so a graph that reaches itself needs a condition "
+            "that ends it: otherwise only a Stop or a Cancel does. Workspace "
+            "sessions only."
         ),
         returns=(
             "`{output: <the graph's output text>}`. A child that ends failed is an "
@@ -115,9 +116,8 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="bad-request",
                 meaning=(
-                    "the graph does not exist or its input is malformed, the "
-                    "invocation depth is exceeded, or the call is outside a "
-                    "workspace session"
+                    "the graph does not exist or its input is malformed, or the "
+                    "call is outside a workspace session"
                 ),
             ),
         ),

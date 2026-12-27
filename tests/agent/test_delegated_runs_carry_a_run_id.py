@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from primer.agent.invoke import invocation_depth_guard, resume_subagent, run_subagent
+from primer.agent.invoke import count_invocation_depth, resume_subagent, run_subagent
 from primer.model.chat import (
     Done,
     StreamStart,
@@ -88,7 +88,7 @@ class _DelegatingToolset:
         return "user"
 
     async def call(self, *, tool_name, arguments, principal=None, ctx=None) -> ToolCallResult:  # noqa: ANN001
-        with invocation_depth_guard():
+        with count_invocation_depth():
             text = await run_subagent(
                 agent_id="agent-sub", prompt="inner", storage_provider=self.storage, provider_registry=self.registry,
                 principal=principal, session_id="sess-1", workspace_id="ws-1", invoke_tool_call_id="call_0", turn_no=1,
@@ -119,7 +119,7 @@ async def test_nested_runs_that_reuse_one_raw_call_id_are_told_apart_by_run_id_p
     writer = _Writer()
     token = set_delegation_sink(DelegationRecorder(writer=writer, event_bus=_Bus(), session_id="sess-1"))
     try:
-        with invocation_depth_guard():  # what the invoke_agent handler wraps a run in
+        with count_invocation_depth():  # what the invoke_agent handler wraps a run in
             await run_subagent(
                 agent_id="agent-sub", prompt="outer", storage_provider=storage, provider_registry=registry,
                 principal="user-1", session_id="sess-1", workspace_id="ws-1", invoke_tool_call_id="call_0", turn_no=1,
@@ -149,7 +149,7 @@ async def test_the_timeline_nests_a_grandchild_under_the_childs_call_and_the_chi
     writer = _Writer()
     token = set_delegation_sink(DelegationRecorder(writer=writer, event_bus=_Bus(), session_id="sess-1"))
     try:
-        with invocation_depth_guard():
+        with count_invocation_depth():
             await run_subagent(
                 agent_id="agent-sub", prompt="outer", storage_provider=storage, provider_registry=registry,
                 principal="user-1", session_id="sess-1", workspace_id="ws-1", invoke_tool_call_id="call_0", turn_no=1,
@@ -252,7 +252,7 @@ async def test_a_parked_run_writes_the_run_id_into_the_frame_context():
     token = set_delegation_sink(DelegationRecorder(writer=writer, event_bus=_Bus(), session_id="sess-1"))
     try:
         with pytest.raises(YieldToWorker) as parked:
-            with invocation_depth_guard():
+            with count_invocation_depth():
                 await run_subagent(
                     agent_id="agent-sub", prompt="x", storage_provider=storage, provider_registry=registry, principal="user-1",
                     approval_resolver=_Resolver(), session_id="sess-1", workspace_id="ws-1", invoke_tool_call_id="call_0",

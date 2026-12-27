@@ -91,21 +91,24 @@ async def test_invoke_agent_returns_subagent_text(monkeypatch, system_provider):
 
 
 @pytest.mark.asyncio
-async def test_invoke_agent_depth_exceeded_is_error(monkeypatch, system_provider):
-    from primer.agent.invoke import InvocationDepthExceeded
+async def test_invoke_agent_nests_deeper_than_eight(monkeypatch, system_provider):
+    from primer.agent.invoke import _DEPTH
 
-    async def _boom(**kwargs):
-        raise InvocationDepthExceeded("too deep")
+    async def _invoke() -> str:
+        res = await system_provider.call(
+            tool_name="invoke_agent",
+            arguments={"agent_id": "a", "prompt": "p"},
+            principal=None,
+            ctx=None,
+        )
+        assert res.is_error is False, res.output
+        return json.loads(res.output)["output"]
 
-    monkeypatch.setattr("primer.toolset.system.run_subagent", _boom)
-    res = await system_provider.call(
-        tool_name="invoke_agent",
-        arguments={"agent_id": "a", "prompt": "p"},
-        principal=None,
-        ctx=None,
-    )
-    assert res.is_error is True
-    assert "depth" in res.output.lower()
+    async def _calls_itself(**kwargs):
+        return await _invoke() if _DEPTH.get() < 12 else f"depth {_DEPTH.get()}"
+
+    monkeypatch.setattr("primer.toolset.system.run_subagent", _calls_itself)
+    assert await _invoke() == "depth 12"
 
 
 @pytest.mark.asyncio

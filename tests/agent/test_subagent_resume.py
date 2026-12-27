@@ -298,7 +298,7 @@ async def test_build_subagent_toolmanager_includes_tools():
 @pytest.mark.parametrize("depth", [1, 2])
 async def test_resumed_subagent_keeps_the_first_requests_system_prompt_and_task(depth):
     from primer.agent.invoke import (
-        invocation_depth_guard,
+        count_invocation_depth,
         resume_subagent,
         run_subagent,
     )
@@ -327,7 +327,7 @@ async def test_resumed_subagent_keeps_the_first_requests_system_prompt_and_task(
     with pytest.raises(YieldToWorker) as raised:
         with contextlib.ExitStack() as stack:
             for _ in range(depth):
-                stack.enter_context(invocation_depth_guard())
+                stack.enter_context(count_invocation_depth())
             await run_subagent(
                 agent_id="agent-sub",
                 prompt=task,

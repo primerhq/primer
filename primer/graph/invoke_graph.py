@@ -4,6 +4,7 @@ subgraph machinery (a child WorkspaceGraphExecutor)."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from collections.abc import Awaitable, Callable
@@ -12,6 +13,18 @@ from typing import Any
 
 from primer.common.log import redact_credentials
 from primer.model.chat import Message, TextPart
+
+
+#: A run's state folder is one file name (at most 255 bytes), and a nested run's name grows with every level.
+_MAX_STATE_NAME_BYTES = 200
+
+
+def child_state_name(parent_gsid: str, suffix: str) -> str:
+    """The state folder of a child run, ``<parent>__<suffix>``; past what a file name holds, ``<root>__<digest>``."""
+    name = f"{parent_gsid}__{suffix}"
+    if len(name.encode()) <= _MAX_STATE_NAME_BYTES:
+        return name
+    return f"{parent_gsid.split('__', 1)[0]}__{hashlib.sha256(name.encode()).hexdigest()[:32]}"
 
 
 class ChildGraphFailed(Exception):
@@ -115,7 +128,8 @@ async def run_invoke_graph(
     tool_call_id: str,
 ) -> str:
     """Run ``graph_id`` to completion inside the session and return its output text. The child's state is under
-    ``<graph_session_id>__invoke_<run key>``: the call's run identity, or the provider's call id outside a graph node.
+    :func:`child_state_name` of ``invoke_<run key>``: the call's run identity, or the provider's call id outside a graph
+    node.
 
     A gate in the child raises a ``YieldToWorker`` with its OWN leaf. A :class:`~primer.worker.frames.GraphFrame` (the
     child's identity and checkpoint) goes on the yield's ``frames`` and the leaf is raised on unchanged, so the AGENT
@@ -162,7 +176,7 @@ async def run_invoke_graph(
         if bound_run_id is not None
         else tool_call_id  # outside a graph node the caller's run is not known: keep the call-id-keyed subtree; the fresh run id below still forces a fresh run
     )
-    sub_gsid = f"{services.graph_session_id}__invoke_{call_key}"
+    sub_gsid = child_state_name(services.graph_session_id, f"invoke_{call_key}")
     child = await services.build_child_executor(graph=graph, gsid=sub_gsid)
     # The child's run identity: the node execution that makes the call plus the call's position in it, so a provider
     # that repeats ``call_0`` never hands one call's child to another, and a reclaimed node's same call resumes its

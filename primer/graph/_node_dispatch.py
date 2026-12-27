@@ -16,7 +16,7 @@ import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from primer.agent.invoke import InvocationDepthExceeded, invocation_depth_guard
+from primer.agent.invoke import count_invocation_depth
 from primer.agent.parked_round import ParkedRound
 from primer.graph._node_identity import (
     current_graph_node_id,
@@ -425,14 +425,11 @@ class _NodeDispatchMixin:
                 # it and fan-out siblings do not collide on ``node.id``.
                 token = set_current_graph_node_id(node_id)
                 try:
-                    # The child run counts as a nested invocation (as invoke_graph's does), so a graph that reaches
-                    # itself fails at the depth guard instead of recursing until a path is too long.
-                    with invocation_depth_guard():
+                    # The child run counts as a nested invocation, as invoke_graph's does.
+                    with count_invocation_depth():
                         output = await self._stream_subgraph_node(
                             node, context, queue, extra_scope=extra_scope
                         )
-                except InvocationDepthExceeded as exc:
-                    raise _SubgraphFailed(f"subgraph {node.graph_id!r} (node {node.id!r}) failed: {exc}") from exc
                 finally:
                     reset_current_graph_node_id(token)
             elif isinstance(node, _AgentNodeRef):

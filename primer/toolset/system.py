@@ -21,8 +21,7 @@ from primer.agent.approval_checks import check_policy
 from primer.authz import ProfileUnusable
 from primer.agent.tool_schemas import find_tool_schema
 from primer.agent.invoke import (
-    InvocationDepthExceeded,
-    invocation_depth_guard,
+    count_invocation_depth,
     run_subagent,
 )
 from primer.access.person import person_for_tool
@@ -1205,7 +1204,7 @@ def build_system_toolset(
         if sub_agent is None or level_of(person_for_tool(ctx), sub_agent.access) is None:
             return _err(f"agent {args.agent_id!r} does not exist", error_type="not-found")
         try:
-            with invocation_depth_guard():
+            with count_invocation_depth():
                 workspace_instructions = await _workspace_instructions_of(ctx)
                 text = await run_subagent(
                     agent_id=args.agent_id,
@@ -1226,10 +1225,6 @@ def build_system_toolset(
                     turn_no=getattr(ctx, "turn_no", None),
                     workspace_instructions=workspace_instructions,
                 )
-        except InvocationDepthExceeded as exc:
-            return _err(
-                f"invocation depth exceeded: {exc}", error_type="bad-request"
-            )
         except ValueError as exc:
             return _err(str(exc), error_type="bad-request")
         except ProfileUnusable as exc:

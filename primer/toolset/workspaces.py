@@ -1130,10 +1130,7 @@ async def _invoke_graph_handler(
     *,
     ctx: ToolContext,
 ) -> ToolCallResult | Yielded:
-    from primer.agent.invoke import (
-        InvocationDepthExceeded,
-        invocation_depth_guard,
-    )
+    from primer.agent.invoke import count_invocation_depth
     from primer.graph.invoke_graph import ChildGraphFailed, run_invoke_graph
 
     try:
@@ -1152,17 +1149,13 @@ async def _invoke_graph_handler(
             error_type="bad-request",
         )
     try:
-        with invocation_depth_guard():
+        with count_invocation_depth():
             text = await run_invoke_graph(
                 graph_id=args.graph_id,
                 graph_input=args.input,
                 services=services,
                 tool_call_id=ctx.tool_call_id,
             )
-    except InvocationDepthExceeded as exc:
-        return _err(
-            f"invocation depth exceeded: {exc}", error_type="bad-request"
-        )
     except ChildGraphFailed as failed:
         # The child ended failed: an error result the model can act on, the same body a resumed child delivers.
         return ToolCallResult(output=failed.result_json(), is_error=True)
