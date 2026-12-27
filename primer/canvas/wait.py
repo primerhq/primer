@@ -19,9 +19,9 @@ from primer.canvas.catalog import EVENT_KINDS
 from primer.canvas.lang import ROOT_ID
 from primer.model.event import EventFilter, FieldMatcher
 from primer.model.except_ import NotFoundError
-from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.workspace_session import CANVAS_EVENT_PAYLOAD_KEY, PendingSessionMessage
 from primer.model.yield_ import ToolContext, wait_key
+from primer.session.pending_messages import queued_messages
 
 logger = logging.getLogger(__name__)
 
@@ -33,9 +33,6 @@ CANVAS_WAIT_PREFIX = "canvaswait:"
 #: Where a queued canvas click carries its event in ``PendingSessionMessage.attribution`` (``{"canvas_event": {"id": "e3", ...}}``);
 #: the delivery code (``primer.canvas.delivery``) writes it with the same key.
 _ATTRIBUTION_KEY = CANVAS_EVENT_PAYLOAD_KEY
-
-#: Queued steers are read a page at a time: the queue has no limit.
-_PAGE = 200
 
 
 def canvas_wait_event_key(ctx: ToolContext, node_id: str | None) -> str:
@@ -156,24 +153,11 @@ def _event_id_of(attribution: Mapping[str, Any] | None) -> str | None:
     return event_id if isinstance(event_id, str) else None
 
 
-async def _queued_steers(storage_provider: Any, session_id: str) -> list[PendingSessionMessage]:
-    """All of the session's queued steers, oldest first."""
-    storage = storage_provider.get_storage(PendingSessionMessage)
-    predicate = Predicate(left=FieldRef(name="session_id"), op=Op.EQ, right=Value(value=session_id))
-    order = [OrderBy(field="enqueued_at", direction="asc"), OrderBy(field="id", direction="asc")]
-    rows: list[PendingSessionMessage] = []
-    while True:
-        page = await storage.find(predicate, OffsetPage(offset=len(rows), length=_PAGE), order_by=order)
-        rows += page.items
-        if len(page.items) < _PAGE:
-            return rows
-
-
 async def queued_steer_carries(storage_provider: Any, session_id: str, event_id: str) -> bool:
     """Whether a queued steer of the session carries the canvas event ``event_id``: a click delivered as ``queued`` and
     not realized yet, which a retried POST must not queue a second time.
     """
-    return any(_event_id_of(row.attribution) == event_id for row in await _queued_steers(storage_provider, session_id))
+    return any(_event_id_of(row.attribution) == event_id for row in await queued_messages(storage_provider, session_id))
 
 
 async def drop_queued_steers(storage_provider: Any, session_id: str, event_ids: Iterable[str]) -> int:
@@ -187,7 +171,7 @@ async def drop_queued_steers(storage_provider: Any, session_id: str, event_ids: 
     if not wanted:
         return 0
     storage = storage_provider.get_storage(PendingSessionMessage)
-    doomed = [row.id for row in await _queued_steers(storage_provider, session_id) if _event_id_of(row.attribution) in wanted]
+    doomed = [row.id for row in await queued_messages(storage_provider, session_id) if _event_id_of(row.attribution) in wanted]
     dropped = 0
     for row_id in doomed:
         try:

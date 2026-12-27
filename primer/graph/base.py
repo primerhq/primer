@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from primer.common.log import redact_credentials
-from primer.agent.call_scope import CallScope, bind_call_scope, current_call_scope
+from primer.agent.call_scope import CallScope, bind_call_scope, current_call_scope, current_interrupt
 from primer.agent.loop import _PARK_STOPPED_REFUSAL, run_agent_turn
 from primer.agent.parked_round import ParkedRound
 from primer.agent.stoppable_call import run_under_stop
@@ -321,7 +321,7 @@ class _BaseGraphExecutor(
         self._current_superstep_id: str | None = None
 
     #: The Stop of the turn that owns this run (:meth:`bind_interrupt_event`), and whether it ended the run. A child
-    #: run binds none: the cancel of the node or call it runs in ends it.
+    #: run and a resumed one bind none: they read the Stop of the call they run in, and raise to it.
     _interrupt_event: "asyncio.Event | None" = None
     was_interrupted: bool = False
 
@@ -332,7 +332,8 @@ class _BaseGraphExecutor(
         self._interrupt_event = event
 
     def _raise_if_stopped(self) -> None:
-        if self._interrupt_event is not None and self._interrupt_event.is_set():
+        stop = self._interrupt_event or current_interrupt()
+        if stop is not None and stop.is_set():
             raise _GraphStopped
 
     async def save_stopped(self) -> None:
@@ -1773,7 +1774,7 @@ class _BaseGraphExecutor(
         except _GraphStopped:
             await self.save_stopped()
             if self._interrupt_event is None:
-                raise                   # a child run: the call that runs it was stopped
+                raise                   # to the call or the resume that runs it
         except (GeneratorExit, asyncio.CancelledError):
             await self._save_cancelled(context, node_states)
             raise

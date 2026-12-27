@@ -7,7 +7,7 @@
 * closing ``WorkspaceGraphExecutor.invoke`` closes the base generator at once (the node tasks are cancelled before
   ``aclose`` returns).
 * a run closed or cancelled mid-flight is saved ENDED/cancelled, not left RUNNING.
-* a Stop reaches a node that emits nothing more, inside a child graph too.
+* a Stop reaches a node that emits nothing more, inside a child graph too, and ends a graph that only calls itself.
 * an agent or subgraph node whose input template fails ends the run with ``ended_detail="template_error"``.
 * a map over an empty list gives its target an empty aggregator.
 """
@@ -399,6 +399,36 @@ async def test_a_stop_ends_a_run_whose_node_emits_nothing_more(graph):
 
     t = await threads.get(thread.id)
     assert (t.status, t.ended_reason, ex.was_interrupted) == (SessionStatus.ENDED, "cancelled", True)
+
+
+@pytest.mark.asyncio
+async def test_a_stop_ends_a_graph_that_only_calls_itself():
+    """No node of it waits for anything, so each nested run has to look at the Stop itself."""
+    graph = Graph(
+        id="g-self", description="begin -> itself -> end",
+        nodes=[_BeginNode(id="begin"), _GraphNodeRef(id="again", graph_id="g-self"), _EndNode(id="end")],
+        edges=[_StaticEdge(from_node="begin", to_node="again"), _StaticEdge(from_node="again", to_node="end")],
+    )
+    stop, levels = asyncio.Event(), 0
+
+    async def graph_resolver(gid):
+        nonlocal levels
+        levels += 1
+        if levels == 5:
+            stop.set()
+        if levels > 5:
+            raise RuntimeError("a run started after the Stop")
+        return graph
+
+    threads, msgs = _InMemoryStorage(GraphThread), _InMemoryStorage(GraphNodeMessage)
+    thread = await GraphExecutor.open_thread(graph=graph, thread_storage=threads)  # type: ignore[arg-type]
+    ex = _executor(graph, threads, msgs, thread.id, graph_resolver=graph_resolver)
+    ex.bind_interrupt_event(stop)
+    async with asyncio.timeout(10):
+        [_ async for _ in ex.invoke([])]
+
+    t = await threads.get(thread.id)
+    assert (levels, t.status, t.ended_reason, ex.was_interrupted) == (5, SessionStatus.ENDED, "cancelled", True)
 
 
 # ---- AG-L11d: input-template errors --------------------------------------------------------------

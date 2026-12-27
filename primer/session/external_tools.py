@@ -13,7 +13,7 @@ from typing import Any
 from primer.model.except_ import ConflictError
 from primer.model.external_tool import ExternalToolCall
 from primer.model.yield_ import with_wake_entry, with_wake_park
-from primer.model.storage import OffsetPage, OrderBy
+from primer.model.storage import CursorPage, OrderBy
 from primer.session.external_calls import resolve_external_row
 from primer.session.yields import durably_wake_session
 from primer.storage.q import Q
@@ -102,11 +102,13 @@ async def _rows_by_tcid(
         q = q.where("chat_id", chat_id)
     query = q.build()
     found: list[ExternalToolCall] = []
+    cursor: str | None = None
     # Every page: a wide graph fan-out can leave more calls pending than one page holds, all answered at once.
     while True:
-        page = await call_storage.find(query, OffsetPage(offset=len(found), length=200), order_by=[OrderBy(field="id", direction="asc")])
+        page = await call_storage.find(query, CursorPage(cursor=cursor, length=200), order_by=[OrderBy(field="id", direction="asc")])
         found.extend(page.items)
-        if len(page.items) < 200:
+        cursor = page.next_cursor
+        if cursor is None:
             break
     rows: dict[str, ExternalToolCall] = {}
     for r in found:

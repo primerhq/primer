@@ -57,7 +57,6 @@ async def resume_graph_from_checkpoint(
     # Local import to keep this module's import surface tiny: the
     # worker pool imports it lazily inside _handle_resume.
     from primer.graph._node_refs import _is_value_yield_toolcall
-    from primer.agent.call_scope import current_interrupt
     from primer.graph._node_refs import _GraphStopped
     from primer.graph.base import _ToolApprovalRejected, _PendingToolCall
     from primer.model.yield_ import ToolWaitPark, YieldToWorker
@@ -138,9 +137,6 @@ async def resume_graph_from_checkpoint(
     registry = getattr(pool, "_provider_registry", None)
 
     repark: "YieldToWorker | ToolWaitPark | None" = None
-    stop, bind = current_interrupt(), getattr(executor, "bind_interrupt_event", None)
-    if stop is not None and bind is not None:
-        bind(stop)
     try:
         async for ev in executor.resume_from_checkpoint(
             checkpoint,

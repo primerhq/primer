@@ -28,7 +28,7 @@ from primer.model.responder_source import (
     responder_source_key,
     validate_canonical_responder_identity,
 )
-from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
+from primer.model.storage import CursorPage, FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.workspace_session import (
     BY_ATTRIBUTION_KEY,
     CANVAS_EVENT_PAYLOAD_KEY,
@@ -132,13 +132,17 @@ def text_of_pending(row: PendingSessionMessage) -> str:
 
 
 async def queued_messages(storage_provider: Any, session_id: str) -> list[PendingSessionMessage]:
-    """Every queued message of ``session_id``, oldest first. The queue has no limit, so every page is read."""
+    """Every queued message of ``session_id``, oldest first. The queue has no limit, so every page is read, by cursor:
+    a row that leaves the queue meanwhile makes no later one be skipped.
+    """
     storage = storage_provider.get_storage(PendingSessionMessage)
     rows: list[PendingSessionMessage] = []
+    cursor: str | None = None
     while True:
-        page = await storage.find(_queued_for(session_id), OffsetPage(offset=len(rows), length=_PAGE), order_by=_OLDEST_FIRST)
+        page = await storage.find(_queued_for(session_id), CursorPage(cursor=cursor, length=_PAGE), order_by=_OLDEST_FIRST)
         rows += page.items
-        if len(page.items) < _PAGE:
+        cursor = page.next_cursor
+        if cursor is None:
             return rows
 
 
