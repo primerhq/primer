@@ -10762,10 +10762,8 @@ export interface components {
          * OpenChatConfig
          * @description Connection settings for the ``openchat`` LLM provider.
          *
-         *     Targets the legacy OpenAI Chat Completions wire format
-         *     (``/v1/chat/completions``) -- the surface every OpenAI-compatible
-         *     third party (LM Studio, Ollama-OpenAI shim, vLLM, OpenRouter, …)
-         *     supports.
+         *     Targets the OpenAI Chat Completions format (``/v1/chat/completions``). Unknown
+         *     fields are ignored, so a stored row or a request that still carries ``flavor`` loads.
          */
         OpenChatConfig: {
             /**
@@ -10779,27 +10777,7 @@ export interface components {
              * @description Optional API key forwarded as the Authorization bearer. Leave unset for unauthenticated endpoints (LM Studio, self-hosted vLLM, etc.); the upstream provider will return 401 at call time if it actually requires authentication.
              */
             api_key?: string | null;
-            /**
-             * @description Identifies which OpenAI-compatible Chat Completions server is on the other end so the adapter can apply flavor-specific behavior. Defaults to OTHER, which applies no server-specific optimisations and does not require an api_key (self-hosted OpenAI-compatible servers are commonly unauthenticated).
-             * @default other
-             */
-            flavor: components["schemas"]["OpenChatFlavor"];
         };
-        /**
-         * OpenChatFlavor
-         * @description Which OpenAI-compatible Chat Completions server is on the wire.
-         *
-         *     The legacy ``/v1/chat/completions`` surface is the dominant one for
-         *     non-OpenAI servers (LM Studio, Ollama's OpenAI shim, vLLM,
-         *     OpenRouter, Together, Fireworks). Distinguishing the flavor lets the
-         *     adapter apply server-specific defaults -- chiefly whether an
-         *     ``api_key`` is required at construction time.
-         *
-         *     Use :attr:`OTHER` for any OpenAI-compatible Chat Completions
-         *     endpoint not explicitly modelled.
-         * @enum {string}
-         */
-        OpenChatFlavor: "openai" | "lmstudio" | "ollama" | "vllm" | "strata" | "other";
         /**
          * OpenResponsesConfig
          * @description Connection settings for the ``openresponses`` LLM provider.

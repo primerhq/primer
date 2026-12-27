@@ -48,15 +48,6 @@ const RUNTIME_PROGRAM: Partial<Record<WizardType, string>> = {
   antigravity: "agy",
 };
 
-const FLAVORS = [
-  "openai",
-  "lmstudio",
-  "ollama",
-  "vllm",
-  "strata",
-  "other",
-] as const;
-
 // Used when the provider reports no window. Shown, so the person can change it.
 const FALLBACK_CONTEXT_WINDOW = 262144;
 
@@ -72,13 +63,12 @@ function showsKey(type: WizardType): boolean {
 
 function buildConfig(
   type: WizardType,
-  fields: { url: string; apiKey: string; flavor: string; cliPath: string },
+  fields: { url: string; apiKey: string; cliPath: string },
 ): Record<string, unknown> {
   const config: Record<string, unknown> = {};
   if (needsUrl(type)) config.url = fields.url.trim();
   if (showsKey(type) && fields.apiKey.trim())
     config.api_key = fields.apiKey.trim();
-  if (type === "openchat") config.flavor = fields.flavor;
   // Only a runtime has the field, and a change of type empties it.
   if (fields.cliPath.trim()) config.binary_path = fields.cliPath.trim();
   return config;
@@ -135,7 +125,6 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
   const [type, setType] = useState<WizardType>("openchat");
   const [url, setUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const [flavor, setFlavor] = useState<string>("openai");
   const [cliPath, setCliPath] = useState("");
   const [discovered, setDiscovered] = useState<DiscoveredModelsResp["models"]>(
     [],
@@ -235,7 +224,7 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
   // The form as a provider config, or null after saying what is missing.
   const draftConfig = (): Record<string, unknown> | null => {
     setError(null);
-    const config = buildConfig(type, { url, apiKey, flavor, cliPath });
+    const config = buildConfig(type, { url, apiKey, cliPath });
     if (needsUrl(type) && !config.url) {
       setError({ title: null, detail: "Enter the provider's URL first." });
     } else if (needsKey(type) && !config.api_key) {
@@ -438,20 +427,6 @@ function SetupWizardContent({ onComplete, onSkip }: SetupWizardProps) {
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder="sk-..."
-              />
-            </FormField>
-          ) : null}
-          {type === "openchat" ? (
-            <FormField
-              label="API flavor"
-              required
-              help="The program that serves the models, also when a gateway sits in front of it. Choose vllm for a vLLM server. It decides how reasoning is switched on and off."
-            >
-              <Select
-                value={flavor}
-                onValueChange={setFlavor}
-                options={FLAVORS.map((f) => ({ value: f, label: f }))}
-                aria-label="API flavor"
               />
             </FormField>
           ) : null}

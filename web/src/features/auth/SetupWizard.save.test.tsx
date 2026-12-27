@@ -49,7 +49,6 @@ it("keeps the stored key and limits when the provider exists and no key is typed
     config: {
       url: "http://old.example/v1",
       api_key: "**********",
-      flavor: "openai",
     },
     limits: { max_concurrency: 1 },
   };
@@ -245,9 +244,6 @@ describe("an agent runtime", () => {
       await pickRuntime(label, [{ name: "model-a" }]);
       expect(screen.queryByLabelText(/^URL/)).not.toBeInTheDocument();
       expect(screen.queryByLabelText(/^API key/)).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole("combobox", { name: "API flavor" }),
-      ).not.toBeInTheDocument();
       expect(screen.getByPlaceholderText(program)).toBeInTheDocument();
       expect(
         screen.getByText(/everyone with an account on this primer/),
