@@ -69,10 +69,11 @@ async def test_respond_publishes_payload_onto_event_key(
         deps=deps,
     )
 
-    assert bus.published == [
-        ("subscribe_to_trigger:tc-1",
-         {"ok": True, "payload": {"hello": "world"}}),
-    ]
+    answer = {"ok": True, "payload": {"hello": "world"}}
+    assert bus.published == [("subscribe_to_trigger:tc-1", answer)]
+    # Stored too: the event dispatcher replays it when the publish is lost.
+    [wake] = [e for e in await fake_storage_provider.get_event_store().read_after(0) if e.event_type == "session.wake"]
+    assert wake.payload == {"event_key": "subscribe_to_trigger:tc-1", "wake_payload": answer}
 
 
 @pytest.mark.asyncio

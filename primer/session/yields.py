@@ -635,9 +635,8 @@ async def wake_with_answer(
 
 @dataclass
 class RespondToYieldDeps:
-    """Collaborators of :func:`respond_to_yield`: one storage lookup and one bus publish; the rest is the worker pool's.
-
-
+    """Collaborators of :func:`respond_to_yield`: the session lookup, the stored wake and one bus publish; the rest is
+    the worker pool's.
     """
 
     storage_provider: Any
@@ -723,7 +722,12 @@ async def respond_to_yield(
         payload = {"response": result}
     # The wake names the park this producer read: it is delivered by key alone, and one redelivered after the session
     # re-parked under the same key must not decide the new park.
-    await deps.event_bus.publish(event_key, with_wake_entry(with_wake_park(payload, session.parked_at), entry_id))
+    from primer.events.wake import record_session_wake
+
+    wake = with_wake_entry(with_wake_park(payload, session.parked_at), entry_id)
+    # Stored before the publish: the park may have no deadline, so a lost publish must be replayed from the log.
+    await record_session_wake(deps.storage_provider, None, event_key, wake)
+    await deps.event_bus.publish(event_key, wake)
 
 
 __all__ = [
