@@ -29,11 +29,6 @@ if TYPE_CHECKING:
 # The deadline of one graph wait (GR-4)
 # ===========================================================================
 
-#: The limit a wait for something that may never happen gets when the call names none: ``wait_for_event``, ``watch_files``
-#: and a python tool's watch or timer. Every other wait with no timeout of its own has no limit.
-DEFAULT_WAIT_SECONDS = 3600.0
-
-
 def wait_ends_at(timeout: float | None, now: datetime) -> datetime | None:
     """When a wait that started at ``now`` with a limit of ``timeout`` seconds ends; None when it has no limit (or one so
     far off that no date can hold it).

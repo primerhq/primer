@@ -88,8 +88,9 @@ DOCS: dict[str, ToolDoc] = {
             "expr or regex matcher answers type=forbidden; a wait on canvas.* must "
             "also name its own workspace or session with an eq matcher on "
             "workspace_id or session_id (and may not match a canvas.event's value, "
-            "data or whole payload). timeout_seconds (default 60 minutes, no "
-            "upper bound). Workspace sessions only."
+            "data or whole payload). There is no time limit unless you set "
+            "timeout_seconds: the subscription lasts until the event comes or "
+            "system__cancel_wait ends it. Workspace sessions only."
         ),
         returns=(
             "`{event: <the event envelope>}` when a matching event lands; "
@@ -120,7 +121,6 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={
                     "event_types": ["session.ended"],
-                    "timeout_seconds": 1800,
                 },
                 returns="{event: {event_type: \"session.ended\", ...}}",
                 note="yielding; worker released",

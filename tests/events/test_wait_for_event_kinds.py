@@ -25,7 +25,7 @@ from primer.events.catalog import ACTION_EVENT_TYPES
 from primer.model.event import EventSubscription
 from primer.model.principal import PrincipalRef
 from primer.model.storage import OffsetPage
-from primer.model.yield_ import DEFAULT_WAIT_SECONDS, ToolContext, Yielded
+from primer.model.yield_ import ToolContext, Yielded
 from primer.toolset.events_wait import make_wait_for_event_handler
 
 # Re-export: the real (sqlite) storage the neighbouring wait_for_event tests use.
@@ -264,10 +264,10 @@ async def test_even_an_admin_may_not_store_an_expr_that_references_the_opa_packa
     assert await _subscriptions(sp) == [], "an unsafe wait stores no subscription"
 
 
-async def test_a_wait_for_an_event_without_a_timeout_takes_the_default(sp):  # noqa: F811
+async def test_a_wait_for_an_event_without_a_timeout_has_no_limit(sp):  # noqa: F811
     result = await make_wait_for_event_handler(sp)({"event_types": ["canvas.event"]}, ctx=_ctx(USER))
 
-    assert result.timeout == DEFAULT_WAIT_SECONDS
+    assert result.timeout is None
 
 
 @pytest.mark.parametrize("who", [ADMIN, PrincipalRef.system()], ids=["admin", "system"])
