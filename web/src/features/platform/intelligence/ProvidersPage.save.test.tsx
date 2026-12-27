@@ -205,6 +205,7 @@ const PGVECTOR: Full<Schemas["SemanticSearchProvider"]> = {
     reindex_cron: "0 3 * * *",
     use_halfvec: true,
   },
+  secret_referrer: "user-1",
 };
 
 const LANCE: Full<Schemas["SemanticSearchProvider"]> = {
@@ -219,6 +220,7 @@ const LANCE: Full<Schemas["SemanticSearchProvider"]> = {
     hnsw_ef_search: 80,
     index_min_rows: 900,
   },
+  secret_referrer: "user-1",
 };
 
 const LOCAL_WS: Full<Schemas["WorkspaceProvider"]> = {
@@ -322,6 +324,7 @@ const TTS: Full<Schemas["TextToSpeechProvider"]> = {
   default_voice: "alloy",
   config: { url: "https://v.example/v1", api_key: MASK },
   limits: LIMITS,
+  secret_referrer: "user-1",
 };
 
 const STT: Full<Schemas["SpeechToTextProvider"]> = {
@@ -330,6 +333,7 @@ const STT: Full<Schemas["SpeechToTextProvider"]> = {
   default_model: "whisper-1",
   config: { url: "https://v.example/v1", api_key: MASK },
   limits: LIMITS,
+  secret_referrer: "user-1",
 };
 
 interface Case {
