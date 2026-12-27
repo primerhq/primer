@@ -10091,12 +10091,6 @@ export interface components {
             /** Last Worker Id */
             last_worker_id?: string | null;
             /**
-             * Peer Hops
-             * @description Hop count of the peer message (message_session) that started the current turn; 0 when a person, a trigger or a channel started it. Written by wake_session whenever a wake lands an instruction. Additive/optional, no migration: a row without it reads 0.
-             * @default 0
-             */
-            peer_hops: number;
-            /**
              * Pause Requested
              * @default false
              */
@@ -12072,12 +12066,6 @@ export interface components {
             /** Last Worker Id */
             last_worker_id?: string | null;
             /**
-             * Peer Hops
-             * @description Hop count of the peer message (message_session) that started the current turn; 0 when a person, a trigger or a channel started it. Written by wake_session whenever a wake lands an instruction. Additive/optional, no migration: a row without it reads 0.
-             * @default 0
-             */
-            peer_hops: number;
-            /**
              * Pause Requested
              * @default false
              */
@@ -12840,12 +12828,6 @@ export interface components {
             } | null;
             /** Last Worker Id */
             last_worker_id?: string | null;
-            /**
-             * Peer Hops
-             * @description Hop count of the peer message (message_session) that started the current turn; 0 when a person, a trigger or a channel started it. Written by wake_session whenever a wake lands an instruction. Additive/optional, no migration: a row without it reads 0.
-             * @default 0
-             */
-            peer_hops: number;
             /**
              * Pause Requested
              * @default false
@@ -14355,12 +14337,6 @@ export interface components {
             } | null;
             /** Last Worker Id */
             last_worker_id?: string | null;
-            /**
-             * Peer Hops
-             * @description Hop count of the peer message (message_session) that started the current turn; 0 when a person, a trigger or a channel started it. Written by wake_session whenever a wake lands an instruction. Additive/optional, no migration: a row without it reads 0.
-             * @default 0
-             */
-            peer_hops: number;
             /**
              * Pause Requested
              * @default false
