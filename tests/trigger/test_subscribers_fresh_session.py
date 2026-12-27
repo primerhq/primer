@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 
+from primer.model.envelope import RELAY_EVERY_TURN_KEY
 from primer.model.principal import PrincipalRef
 from primer.model.trigger import (
     TriggerKind,
@@ -122,6 +123,37 @@ async def test_agent_fresh_creates_session(
     )
     # The slot's initial instructions match the rendered payload.
     assert live_ws.started_slots[0]["instructions"] == "run a check"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("posts", "interactive", "marked"),
+    [(True, True, True), (True, False, False), (False, True, False), (None, True, False)],
+    ids=["a chat's answer", "a silent ingest", "nothing posted to the chat", "not from a chat"],
+)
+async def test_a_chats_session_is_marked_with_its_row(
+    fake_storage_provider, fake_claim_engine, fake_scheduler,
+    fake_workspace_registry, seeded_workspace, seeded_agent, posts, interactive, marked,
+):
+    """The first turn can be claimed before the channel router patches the row, and the mark says a person reads it."""
+    deps = DispatchDeps(
+        fire_metadata=TriggerFireMetadata("tr-1", TriggerKind.CHANNEL, interactive),
+        binds_conversation=None if posts is None else (lambda _sub: posts),
+        storage_provider=fake_storage_provider,
+        claim_engine=fake_claim_engine,
+        scheduler=fake_scheduler,
+        workspace_registry=fake_workspace_registry,
+    )
+    res = await AgentFreshSessionDispatcher().dispatch(
+        _agent_sub(seeded_workspace.id, seeded_agent.id),
+        rendered_payload="hello",
+        fire_context={"trigger_id": "tr-1", "fired_at": "2026-06-01T09:00:00+00:00"},
+        fire_id="fire-tr-1-101",
+        deps=deps,
+    )
+
+    sess = await fake_storage_provider.get_storage(WorkspaceSession).get(res.artefact_id)
+    assert sess.metadata.get(RELAY_EVERY_TURN_KEY, False) is marked
 
 
 @pytest.mark.asyncio

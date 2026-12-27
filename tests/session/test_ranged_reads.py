@@ -119,7 +119,9 @@ def _usage_logs() -> dict[str, list[str]]:
     with_rewind = [*base, rec(seq, "rewind_marker", {"to_seq": 7}), *log(2, start_seq=seq + 1)[0]]
     failed = [rec(1, "user_input", {"text": "q"}), rec(2, "error", {"message": "boom"}), rec(3, "error", {"message": "boom"}),
               rec(4, "done", {"graph_end": True, "stop_reason": "error"})]
-    return {"plain": base, "compaction": with_compaction, "rewind": with_rewind, "failed": failed, "empty": [], "garbage": [*base, "{x", "7"]}
+    no_done = [*base, rec(seq, "llm_call", {"input_tokens": 3, "output_tokens": 1, "no_done": True})]
+    return {"plain": base, "compaction": with_compaction, "rewind": with_rewind, "failed": failed, "empty": [],
+            "garbage": [*base, "{x", "7"], "a call with no done": no_done}
 
 
 @pytest.mark.parametrize("name", list(_usage_logs()))

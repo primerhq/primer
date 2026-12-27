@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 
+from primer.model.envelope import RELAY_EVERY_TURN_KEY
 from primer.model.storage import Op, OffsetPage
 from primer.model.trigger import Subscription
 from primer.model.workspace_session import (
@@ -96,6 +97,13 @@ class AgentFreshSessionDispatcher:
                     "trigger subscription %s: report target %s is gone or ended; the fired "
                     "session starts without report-back", sub.id, sub.config.report_to_session_id,
                 )
+        # A chat's conversation is marked with the row, not only by the router after the fire: the first turn can be
+        # claimed in between, and the mark is what says a person reads the answer.
+        in_chat = (
+            deps.binds_conversation is not None
+            and deps.binds_conversation(sub)
+            and deps.require_fire_metadata(sub.trigger_id).interactive
+        )
         try:
             session = await start_workspace_session(
                 workspace_id=sub.config.workspace_id,
@@ -115,6 +123,7 @@ class AgentFreshSessionDispatcher:
                     "subscription_id": sub.id,
                     "fire_id": fire_id,
                     "fired_at": fire_context.get("fired_at"),
+                    **({RELAY_EVERY_TURN_KEY: True} if in_chat else {}),
                 },
                 parent_session_id=report_parent,
                 report_back=report_back,

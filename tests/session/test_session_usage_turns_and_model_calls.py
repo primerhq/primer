@@ -143,9 +143,22 @@ def test_after_a_compaction_turns_counts_the_turns_in_view():
     assert (u.turns, u.model_calls) == (1, 2), "the two folded turns are not in view"
 
 
+def test_a_call_with_no_done_is_counted_from_its_llm_call_and_never_sets_last():
+    u = session_usage([
+        _rec(1, "user_input", text="go"),
+        _rec(2, "llm_call", input_tokens=10, output_tokens=1),      # its done counts it
+        _rec(3, "llm_call", input_tokens=12, output_tokens=2, cached_input_tokens=4, no_done=True),
+        _rec(4, "done", stop_reason="stop", usage=_usage(10, 1)),
+    ])
+
+    assert (u.turns, u.model_calls) == (1, 2)
+    assert (u.total_input_tokens, u.total_output_tokens, u.total_cached_input_tokens) == (22, 3, 4)
+    assert (u.last_input_tokens, u.last_output_tokens) == (10, 1)
+
+
 def test_a_done_without_a_usage_envelope_is_still_a_model_call_and_adds_no_tokens():
-    """``model_calls`` is every visible done, so it is one population with ``total_*`` only in the sense that a call that
-    reported nothing still happened: it counts, and it adds nothing to the sums or to ``last_*``."""
+    """A call that reported nothing still happened: it counts in ``model_calls``, and it adds nothing to the sums or to
+    ``last_*``."""
     u = session_usage([
         _rec(1, "user_input", text="go"),
         _rec(2, "done", stop_reason="tool_use", usage=_usage(10, 1)),

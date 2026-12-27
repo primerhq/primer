@@ -97,7 +97,7 @@ Every declared family has a writer: a test fails for one with none, unless it is
 
 ### Per-call records and the timeline
 
-Per-call detail is a **record**, not a metric: the agent loop emits one `llm_call` event per model call and `translate_stream_event` stores it as an `llm_call` record (identity, tokens, duration, status; the estimate, window, cached tokens and `guard` when known). Transcript views hide it; the paged messages read returns it. `scripts/analyse_estimate_ratio.py` reads those records to judge the estimate.
+Per-call detail is a **record**, not a metric: the agent loop emits one `llm_call` event per model call and `translate_stream_event` stores it as an `llm_call` record (identity, tokens, duration, status; the estimate, window, cached tokens and `guard` when known; `no_done` for a call that gets no `done`). Transcript views hide it; the paged messages read returns it. `scripts/analyse_estimate_ratio.py` reads those records to judge the estimate.
 
 `GET /v1/sessions/{session_id}/turns/{turn_no}/timeline` returns one turn's tree (`primer/session/timeline.py`), derived from the session's `messages.jsonl` and `turns.jsonl`; it needs no trace backend and works on old sessions.
 

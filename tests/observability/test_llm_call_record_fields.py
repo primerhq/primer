@@ -138,6 +138,7 @@ class TestTheRecord:
         assert "guard" not in self._record(guard="none").payload
         assert "cached_input_tokens" not in self._record(context_length=4321).payload
         assert self._record(guard="kept").payload["guard"] == "kept"
+        assert self._record(no_done=True).payload["no_done"] is True
 
 
 class TestOpenAiCompatCachedTokens:

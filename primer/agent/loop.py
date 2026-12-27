@@ -3,7 +3,8 @@ the graph executor (per node).
 
 Each ``llm.stream`` call gets the prompt, ``response_format``, the manager's tool catalogue and the profile's config;
 toolsets the manager left out of the turn are named in a notice on the system message of the SENT prompt only, never
-persisted. Every event is yielded live. Tool calls are dispatched through the manager, answered as
+persisted. Content is yielded live, except the reply to the finish check, which waits until its meaning is known
+(``primer.agent.finish_check``). Tool calls are dispatched through the manager, answered as
 ``_ExecutorToolResult`` events and appended for the next call; the loop ends on a non-tool stop or a stream with nothing
 convertible. Messages go into the caller's ``messages_out``.
 
@@ -26,6 +27,13 @@ from typing import TYPE_CHECKING, Any, Protocol
 import primer.observability.metrics as _metrics
 
 from primer.agent.context_edits import _ANCHOR_LEADING, _ANCHOR_TRAILING, strip_anchor
+from primer.agent.finish_check import (
+    AFTER_CHECK_NOTE,
+    TURN_CONTINUATION_NOTICE,
+    HeldCheck,
+    judge_reply,
+    message_text,
+)
 from primer.agent.interrupt import Interrupted, interruptible
 from primer.agent.job_plan import plan_jobs
 from primer.agent.stoppable_call import run_stoppable
@@ -41,6 +49,7 @@ from primer.model.chat import (
     Error,
     ExtendedEvent,
     Message,
+    ReasoningDelta,
     StreamEvent,
     TextDelta,
     TextPart,
@@ -91,17 +100,6 @@ TOOL_TURN_TAIL_NOTE = (
     "This is the last round on which your tool calls will be executed: tool calls requested after this round "
     "will not be executed, and the turn will end. Commit to your final answer with the evidence you have "
     "gathered so far, or make one last tool call now so you can answer on the next round."
-)
-# The turn-continuation notice, sent on the model call that FOLLOWS a final message (no tool calls) of an autonomous
-# turn with a ``turn_continuation_steps`` step left: it asks for the task's completion condition and in-conversation
-# evidence that it is met. Neutral by design (it names no tests, builds or files), so the model re-runs its own commands
-# instead of hunting for external grading material.
-TURN_CONTINUATION_NOTICE = (
-    "Your last message would end the turn. Before it can stand, answer: what completion condition does "
-    "the task you were given require? What evidence in this conversation establishes that the condition "
-    "is satisfied? What work remains unfinished? If the evidence does not establish the condition, "
-    "continue working with tool calls instead of ending the turn. If you have exhausted the meaningful "
-    "courses of action, say so and state what you tried and why it is stuck."
 )
 
 
@@ -453,7 +451,8 @@ async def run_agent_turn(
     * ``autonomous``: who gets the turn-continuation gate (``Agent.turn_continuation_steps``): a final message with
       steps left makes one more model call in the SAME turn, with :data:`TURN_CONTINUATION_NOTICE` on the outgoing
       prompt. True is an unattended session, always gated; False a chat, never; None a turn with no session of its own
-      (a graph's agent node, a subagent), gated once it has run a tool round.
+      (a graph's agent node, a subagent), gated once it has run a tool round. That call's reply replaces the message only
+      when it calls tools or says it is a new answer (:mod:`primer.agent.finish_check`); else it is logged as reasoning.
     * ``continuations_out``: the steps spent, appended once on the model-stop exit (0 if none); the cap, deadline, error
       and overflow exits append nothing.
 
@@ -490,9 +489,8 @@ async def run_agent_turn(
     continuations_fired = 0
     # The tool-round count at the last fired check: ``continuation_exhausted`` needs tool work AFTER it.
     tool_round_at_last_check = 0
-    # Set when the gate just spent a step: the next model call's outgoing prompt carries
-    # TURN_CONTINUATION_NOTICE (outgoing copy only, like the two notices below).
-    continuation_round_pending = False
+    # Active while the next call answers the check: the questioned message's ``Done`` and that call's content wait there.
+    check = HeldCheck()
     # The turn's wall-clock cap (Agent.max_turn_seconds), measured once at the turn's
     # start: None (the default) means no cap, so the boundary check below is a
     # no-op for every agent that does not set it.
@@ -505,12 +503,16 @@ async def run_agent_turn(
         if interrupt is not None and interrupt.is_set():
             # A Stop that landed during the previous round's tool batch (or before the
             # turn began): end here, before spending a model call on it.
+            for ev in check.release():
+                yield ev
             if interrupted_out is not None:
                 interrupted_out.append(True)
             return
         if turn_deadline is not None and time.monotonic() >= turn_deadline:
             # The wall-clock cap is checked between rounds: end here, without a new terminal, before spending a model
             # call; the flag carries the attribution. A round in flight may overshoot it by one.
+            for ev in check.release():
+                yield ev
             if wall_capped_out is not None:
                 wall_capped_out.append(True)
             logger.warning(
@@ -519,29 +521,37 @@ async def run_agent_turn(
                 getattr(agent, "id", None), agent.max_turn_seconds, tool_round,
             )
             return
-        if take_steers is not None:
-            # A message queued mid-turn reaches the model at the next round boundary, after the Stop and wall-clock
-            # checks (a Stop wins, it stays queued) and before hydration and the guard. The loop only APPENDS, so a
-            # delivered message keeps its identity and an anchor an edit planned against it still resolves.
-            delivered = await take_steers()
-            if delivered:
-                prompt = prompt + delivered
-                if messages_out is not None:
-                    messages_out.extend(delivered)
-        if artifact_storage is not None:
-            prompt = await hydrate_prompt_parts(artifact_storage, prompt)
-        if budget is not None:
-            # ``prompt`` stays the unreduced accumulation: a guard that prunes must re-derive on every call, never rely
-            # on this variable holding its previous output.
-            send_prompt = await budget.before_call(prompt, tools=tools)
-            # Unreduced messages keep their identity through a guard, so "sent unchanged" is decidable.
-            guard_state = (
-                "kept" if len(send_prompt) == len(prompt) and all(a is b for a, b in zip(send_prompt, prompt))
-                else "reduced"
-            )
-        else:
-            send_prompt = prompt
-            guard_state = "none"
+        try:
+            if take_steers is not None:
+                # A message queued mid-turn reaches the model at the next round boundary, after the Stop and wall-clock
+                # checks (a Stop wins, it stays queued) and before hydration and the guard. The loop only APPENDS, so a
+                # delivered message keeps its identity and an anchor an edit planned against it still resolves.
+                delivered = await take_steers()
+                if delivered:
+                    # The reply now answers the new message, so it is an ordinary round and the questioned one is done.
+                    for ev in check.release():
+                        yield ev
+                    prompt = prompt + delivered
+                    if messages_out is not None:
+                        messages_out.extend(delivered)
+            if artifact_storage is not None:
+                prompt = await hydrate_prompt_parts(artifact_storage, prompt)
+            if budget is not None:
+                # ``prompt`` stays the unreduced accumulation: a guard that prunes must re-derive on every call, never
+                # rely on this variable holding its previous output.
+                send_prompt = await budget.before_call(prompt, tools=tools)
+                # Unreduced messages keep their identity through a guard, so "sent unchanged" is decidable.
+                guard_state = (
+                    "kept" if len(send_prompt) == len(prompt) and all(a is b for a, b in zip(send_prompt, prompt))
+                    else "reduced"
+                )
+            else:
+                send_prompt = prompt
+                guard_state = "none"
+        except Exception:
+            for ev in check.release():
+                yield ev
+            raise
         # An MCP toolset that could not list is named to the model in the OUTGOING copy only, after the guard judged the
         # real prompt: ``prompt`` and ``messages_out`` never carry it, as it describes this turn's catalogue.
         # ``getattr``: a duck-typed manager without the method sends the prompt unchanged.
@@ -553,13 +563,13 @@ async def run_agent_turn(
         # carry it, and it costs no extra call.
         if agent.max_tool_turns is not None and tool_round + 1 == agent.max_tool_turns - 1:
             send_prompt = with_system_notice(send_prompt, TOOL_TURN_TAIL_NOTE)
-        # A continuation step was spent, so ask for the completion condition as a trailing USER message: otherwise the
-        # prompt ends on the model's own assistant message, which agent-runtime providers refuse and a chat API reads as
-        # a prefill. Outgoing copy only, kept on a reasoning-only retry; it joins the soft-compaction note if there is
-        # one, never two user messages.
-        if continuation_round_pending:
+        # The check asks as a trailing USER message: otherwise the prompt ends on the model's own assistant message,
+        # which agent-runtime providers refuse and a chat API reads as a prefill. Every later round says that the
+        # message ending the turn replaces the earlier one. Outgoing copy only, one with a soft-compaction note.
+        if check.active:
             send_prompt = with_closing_user_notice(send_prompt, TURN_CONTINUATION_NOTICE)
-            continuation_round_pending = False
+        elif continuations_fired:
+            send_prompt = with_closing_user_notice(send_prompt, AFTER_CHECK_NOTE)
         # A reasoning-only or empty round is re-invoked on the SAME round (same prompt and tools) up to
         # ``reasoning_only_retries`` times. A retried attempt must leave no trace in the log, so the round's events are
         # buffered and delivered once its outcome is known. Hard errors and intercepted overflows never retry.
@@ -617,13 +627,16 @@ async def run_agent_turn(
                         held_done = event
                         continue
                     if isinstance(event, (TextDelta, ToolCallStart, ToolCallDelta, ToolCallEnd)):
-                        # Content streams live, so consumers reacting to the model's words do not wait for the round.
-                        # Echoed anchors are stripped on the way out here; the kept prompt and ``messages_out`` are
-                        # stripped where the message is built.
+                        # Content streams live, so consumers reacting to the model's words do not wait for the round,
+                        # except in the check round. Echoed anchors are stripped on the way out here; the kept prompt and
+                        # ``messages_out`` are stripped where the message is built.
                         if stripper is not None and isinstance(event, TextDelta):
                             emitted = stripper.feed(event.index, event.text)
-                            if emitted:
-                                yield event.model_copy(update={"text": emitted})
+                            if not emitted:
+                                continue
+                            event = event.model_copy(update={"text": emitted})
+                        if check.active:
+                            check.reply.append(event)
                         else:
                             yield event
                     else:
@@ -636,6 +649,8 @@ async def run_agent_turn(
                 # A Stop landed while waiting for the model. Counted like any call, but no ``llm_call`` record: an
                 # interrupted stream has no Done to precede. Deliver the deferred non-content events, so a Stop still
                 # shows what the model produced (the terminal Done/Error stay held).
+                for ev in check.release():
+                    yield ev
                 if stripper is not None:
                     for index, tail in stripper.finalize():
                         yield TextDelta(index=index, text=tail)
@@ -659,7 +674,7 @@ async def run_agent_turn(
                 await _emit_llm_called(
                     tool_manager, llm_model, call_usage, err_elapsed, "error",
                 )
-                for ev in pending:
+                for ev in check.release() + pending:
                     yield ev
                 raise
             call_status = "error" if isinstance(held_done, Error) else "ok"
@@ -668,7 +683,10 @@ async def run_agent_turn(
             # now, the trailing anchor stripped.
             if stripper is not None:
                 for index, tail in stripper.finalize():
-                    yield TextDelta(index=index, text=tail)
+                    if check.active:
+                        check.reply.append(TextDelta(index=index, text=tail))
+                    else:
+                        yield TextDelta(index=index, text=tail)
             try:
                 assistant_msg = output_to_message(buffered)
                 if _soft:
@@ -790,6 +808,41 @@ async def run_agent_turn(
                 # call after the turn's time is up (same rule as the Stop above).
                 and not (turn_deadline is not None and time.monotonic() >= turn_deadline)
             )
+            # The check round's outcome. A reply that ran tools, failed or met a Stop is an ordinary round; any other one
+            # takes the questioned message's place only if it says so, and otherwise leaves it as the turn's last.
+            stands = False
+            if check.active and not retried:
+                ordinary = (
+                    isinstance(held_done, Error)
+                    or (is_refusal and no_content is not None)
+                    or (interrupt is not None and interrupt.is_set())
+                    or (assistant_msg is not None and any(isinstance(p, ToolCallPart) for p in assistant_msg.parts))
+                )
+                if not ordinary:
+                    taken = None
+                    if assistant_msg is not None:
+                        taken = await judge_reply(assistant_msg, check.reply, response_format)
+                    if taken is None:
+                        stands = True
+                    else:
+                        assistant_msg, check.reply = taken
+                if not stands:
+                    for ev in check.release():
+                        yield ev
+            if stands:
+                # The reply is logged as reasoning, not as a message. The held ``Done`` keeps the usage of the call it
+                # ends, so this call's ``llm_call`` is marked ``no_done`` and the totals count it from there.
+                for ev in pending:
+                    if not isinstance(ev, Usage):
+                        yield ev
+                if assistant_msg is not None:
+                    yield ReasoningDelta(index=0, text="\n\n" + message_text(assistant_msg))
+                yield ExtendedEvent(extended=llm_call_event.extended.model_copy(update={"no_done": True}))
+                if continuations_out is not None:
+                    continuations_out.append(continuations_fired)
+                if check.done is not None:
+                    yield check.done
+                return
             if not retried:
                 # The round's deferred events (in stream order), then its llm_call -
                 # the same relative order as the live yield had. A retried round's are
@@ -879,7 +932,10 @@ async def run_agent_turn(
                     rounds_completed=tool_round,
                 ) from no_content
 
-            if held_done is not None and not intercepted and capped_done is None and exhausted_done is None:
+            if will_continue_turn:
+                # The check will ask about this message: its ``Done`` waits for the answer.
+                check.hold(held_done)
+            elif held_done is not None and not intercepted and capped_done is None and exhausted_done is None:
                 yield held_done
 
             if messages_out is not None:
@@ -906,7 +962,6 @@ async def run_agent_turn(
             # notice rides the outgoing prompt only). Caps, the deadline and a Stop still bound it (decided above).
             if will_continue_turn:
                 continuations_fired += 1
-                continuation_round_pending = True
                 tool_round_at_last_check = tool_round
                 prompt = prompt + [assistant_msg]
                 logger.warning(

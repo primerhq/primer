@@ -1,7 +1,8 @@
-"""Primer checks completion on an unattended session: it answers, replies to the finish check and ends completed.
+"""Primer checks completion on an unattended session: it answers, replies to the finish check and ends completed, with
+the answer, not the reply, as its last message.
 
-A chat that used a tool is answered once. Mock rules see the persisted conversation only, so the check's notice is read
-from the captured requests. The seeded Primer is shared server state: its model is re-pointed at the mock and restored.
+A chat that used a tool is answered once. The check's notice is on the outgoing prompt only, so the mock matches the
+check call by it. The seeded Primer is shared server state: its model is re-pointed at the mock and restored.
 """
 
 from __future__ import annotations
@@ -18,6 +19,9 @@ from tests._support.runs import (
     start_agent_session,
     wait_completed,
 )
+
+
+_REPLY = "Yes, everything that was asked is done."
 
 
 def _assistant_texts(items: list[dict]) -> list[str]:
@@ -46,6 +50,7 @@ def _has_notice(req: dict) -> bool:
 def _list_files_then(wid: str, text: str) -> list[Rule]:
     args = {"workspace_id": wid, "path": "."}
     return [
+        Rule(when_last_user_contains=TURN_CONTINUATION_NOTICE[:40], emit_text=_REPLY),
         Rule(when_tool_result=False, emit_tool="workspaces__list_workspace_files", emit_args=args),
         Rule(when_tool_result=True, emit_text=text),
     ]
@@ -143,13 +148,12 @@ async def test_primer_answers_the_completion_check_after_tool_work(
             # A success page, not a validation or access refusal.
             assert isinstance(out.get("items"), list) and "total" in out, out
 
-            # The reply to the check repeats the text, as the mock cannot tell the two calls apart.
-            texts = _assistant_texts(items)
-            assert len(texts) == 2, (
-                f"the tool-using turn gave {len(texts)} assistant texts, "
-                f"expected the answer and the reply to the finish check: {texts}"
+            # The reply to the check confirms the answer, so it is logged as reasoning and the answer stays the last.
+            assert _assistant_texts(items) == [answer], items
+            reasoning = "".join(
+                str(r.get("payload", {}).get("text", "")) for r in items if r.get("kind") == "reasoning"
             )
-            assert texts[0] == answer, texts
+            assert _REPLY in reasoning, items
 
             # The model's own stop reason, not the exhaustion mark, and one spent step.
             tlog = (
