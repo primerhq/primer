@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from primer.access.person import Person
 from primer.access.workspaces import require_session
+from primer.events.recorder import recorder_for
 from primer.events.redaction import redact_payload
 from primer.model.access import AccessLevel
 from primer.model.except_ import AccessDeniedError, ConflictError, NotFoundError
@@ -124,7 +125,15 @@ async def create_wait(
         description=(stamped.resume_metadata or {}).get("description"),
     )
     await _waits(storage_provider).create(wait)
+    await _announce(storage_provider, wait, "waiting")
     return wait
+
+
+async def _announce(storage_provider: Any, wait: SessionWait, state: str, bus: Any = None) -> None:
+    """``wait.changed``, what a list of subscriptions refreshes on. Not a ``session.*`` kind on purpose."""
+    await recorder_for(storage_provider, bus).emit(
+        "wait.changed", workspace_id=wait.workspace_id, session_id=wait.session_id, payload={"wait_id": wait.id, "state": state},
+    )
 
 
 def wait_call_result(wait: SessionWait) -> dict:
@@ -208,6 +217,7 @@ async def fire_wait(deps: WaitDeps, wait: SessionWait, payload: Any, *, timed_ou
     )
     if won is None:
         return False  # another firing won; this one is a no-op
+    await _announce(deps.storage_provider, wait, state, deps.event_bus)
 
     hook_payload: Any = YieldTimeout(
         elapsed_seconds=max(0.0, (fired_at - wait.created_at).total_seconds()),
@@ -238,6 +248,7 @@ async def _fire_repeating(deps: WaitDeps, standing: SessionWait, event: dict) ->
         await waits.create(row)
     except ConflictError:
         return False
+    await _announce(deps.storage_provider, standing, "fired", deps.event_bus)
     await waits.patch_if(
         standing.id,
         set_paths={("fired_count",): standing.fired_count + 1, ("last_fired_at",): now.isoformat()},
@@ -378,6 +389,7 @@ async def cancel_wait(
     )
     if cancelled is None:
         raise ConflictError(f"Wait {wait_id!r} ended while it was being cancelled")
+    await _announce(storage_provider, cancelled, "cancelled")
     now = datetime.now(timezone.utc)
     waited = max(0.0, (now - cancelled.created_at).total_seconds())
     # The hook's result is dropped: a cancelled wait delivers nothing.

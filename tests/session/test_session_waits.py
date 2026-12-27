@@ -165,6 +165,31 @@ def _instructions(world: World, sid: str) -> list[str]:
     return list(slot.appended) if slot else []
 
 
+# --- the list's refresh signal ----------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_wait_says_when_it_is_made_fires_and_ends(world: World) -> None:
+    sid = await _seed(world)
+    store = world.sp.get_event_store()
+    await store.ensure_schema()
+    after_id = await store.max_id()
+    fired, dropped = [
+        await create_wait(
+            world.sp, session_id=sid, workspace_id="ws-1", yielded=_yielded(event_keys=[f"probe:say:{n}"]), tool_call_id=f"call-{n}",
+        )
+        for n in (1, 2)
+    ]
+    await fire_wait(_deps(world), fired, {"x": 1}, timed_out=False)
+    await cancel_wait(world.sp, session_id=sid, wait_id=dropped.id)
+
+    events = await store.read_after(after_id, limit=200, session_id=sid)
+    said = [(e.payload["wait_id"], e.payload["state"], e.workspace_id) for e in events if e.event_type == "wait.changed"]
+    assert said == [
+        (fired.id, "waiting", "ws-1"), (dropped.id, "waiting", "ws-1"), (fired.id, "fired", "ws-1"), (dropped.id, "cancelled", "ws-1"),
+    ]
+
+
 # --- create ----------------------------------------------------------------
 
 

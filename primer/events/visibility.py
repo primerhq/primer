@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 #: Event-type prefixes a non-admin may see: the session and workspace lifecycle, and the session canvas.
 USER_SAFE_PREFIXES: tuple[str, ...] = ("session.", "workspace.", "canvas.")
 #: Exact event types a non-admin may see.
-USER_SAFE_TYPES: frozenset[str] = frozenset({"tool.called", "turn.started", "trigger.fired", "llm.called"})
+USER_SAFE_TYPES: frozenset[str] = frozenset({"tool.called", "turn.started", "trigger.fired", "llm.called", "wait.changed"})
 #: Never user-safe though a safe prefix reaches it: ``session.wake`` carries no workspace and holds the wake payload.
 UNSAFE_TYPES: frozenset[str] = frozenset({"session.wake"})
 #: Event-type prefixes a non-admin may wait on only with a workspace or session matcher: the canvas events carry user-entered content.

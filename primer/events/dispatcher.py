@@ -66,6 +66,11 @@ def _wake_envelope(event: Event, parked_at: datetime | None, subscription_id: st
     return with_wake_entry(with_wake_park(without_input(redact_event(event)).model_dump(mode="json"), parked_at), subscription_id)
 
 
+def _own_wait_change(sink: Any, event: Event) -> bool:
+    """A session's own ``wait.changed``: a wait on ``*`` would otherwise be woken by being made."""
+    return isinstance(sink, SessionWakeSink) and event.event_type == "wait.changed" and event.session_id == sink.session_id
+
+
 #: The report's final answer is cut at this length (design 3.2).
 _REPORT_FINAL_ANSWER_MAX = 2000
 #: How much of the transcript tail is read to find the last assistant message (a bigger read is the whole file).
@@ -440,7 +445,7 @@ class EventDispatcher(_BackgroundTask):
                     # An id below this event may still commit (Postgres takes the id at INSERT): hold the cursor here, never move it past the hole.
                     self._pending_cursors[sub.id] = cursor
                     return delivered
-                if await matches_async(event, sub.filter):
+                if await matches_async(event, sub.filter) and not _own_wait_change(sub.sink, event):
                     ok = await self._deliver(sub, event)
                     if ok is COLLECTED:
                         return delivered
@@ -693,7 +698,8 @@ class EventDispatcher(_BackgroundTask):
         from primer.session.waits import fire_waits_for_key, waits_for_key
 
         # Never woken by its own session (the canvas aside): a match on session.replied would start a turn after every turn.
-        if event.session_id == sink.session_id and event.event_type != "canvas.event":
+        # Nor by any wait.changed: two sessions repeating on it would wake each other for ever.
+        if event.event_type == "wait.changed" or (event.session_id == sink.session_id and event.event_type != "canvas.event"):
             return True
         waiter = await self._sp.get_storage(WorkspaceSession).get(sink.session_id)
         if waiter is None or not await waits_for_key(self._sp, sink.event_key):

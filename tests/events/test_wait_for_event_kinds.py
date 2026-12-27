@@ -34,12 +34,12 @@ from tests.events.test_wait_for_event_tool import sp  # noqa: F401
 ADMIN = PrincipalRef(type="user", id="u-admin", display="admin", role="admin", source="local")
 USER = PrincipalRef(type="user", id="u-1", display="user", role="user", source="local")
 
-# Every way of naming what the feed shows a non-admin: an exact lifecycle type, a prefix glob, the four exact kinds. The canvas events are
+# Every way of naming what the feed shows a non-admin: an exact lifecycle type, a prefix glob, the five exact kinds. The canvas events are
 # visible like the session events.
 LIFECYCLE = [
     "session.ended", "session.*", "session.?arked", "workspace.file_changed", "workspace.*",
     "canvas.updated", "canvas.event", "canvas.*", "canvas.e?ent",
-    "tool.called", "turn.started", "trigger.fired", "llm.called",
+    "tool.called", "turn.started", "trigger.fired", "llm.called", "wait.changed",
 ]
 # Kinds the feed hides from a non-admin, and globs that could reach one even when part of what they match is shown.
 HIDDEN = [
@@ -168,7 +168,7 @@ async def test_one_hidden_kind_refuses_the_whole_wait_and_the_message_names_it(s
         "type": "forbidden",
         "message": (
             "this run's principal is not an admin, so it may wait only on the event kinds the event feed shows a non-admin "
-            "(session.*, workspace.*, canvas.*, llm.called, tool.called, trigger.fired, turn.started); refused: 'agent.*'"
+            "(session.*, workspace.*, canvas.*, llm.called, tool.called, trigger.fired, turn.started, wait.changed); refused: 'agent.*'"
         ),
     }
     assert await _subscriptions(sp) == []
