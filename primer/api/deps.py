@@ -37,6 +37,7 @@ from primer.model.workspace import (
 )
 from primer.secret.references import (
     check_secret_references,
+    referrer_to_record,
     secret_not_usable_error,
     secret_referrer_after_write,
 )
@@ -554,7 +555,24 @@ def stamp_secret_referrer_on_write(entity: "BaseModel", existing: "BaseModel | N
     entity.secret_referrer = secret_referrer_after_write(entity, existing, person_from_request(request).user_id)
 
 
+async def check_admin_row_references_on_write(
+    entity: "BaseModel", existing: "BaseModel | None", request: Request,
+) -> None:
+    """The door of the admin-only credential rows: check, stamp, and record the writer where the recorded person cannot
+    use the secrets the row names.
+    """
+    await check_secret_references_on_write(entity, request)
+    stamp_secret_referrer_on_write(entity, existing, request)
+    referrer = await referrer_to_record(
+        entity, person_from_request(request), request.app.state.storage_provider,
+        getattr(request.app.state, "secret_provider", None),
+    )
+    if referrer is not None:
+        entity.secret_referrer = referrer
+
+
 __all__ = [
+    "check_admin_row_references_on_write",
     "check_secret_references_on_write",
     "stamp_secret_referrer_on_write",
     "get_approval_resolver",

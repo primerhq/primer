@@ -10,6 +10,7 @@ the reference, exactly like a mask keeps a stored literal.
 
 from __future__ import annotations
 
+import pytest
 from pydantic import SecretStr
 
 from primer.model.channel import SlackChannelProviderConfig
@@ -22,6 +23,8 @@ from primer.model.provider import (
     CrossEncoderProviderType,
     HuggingFaceCrossEncoderConfig,
     Limits,
+    PgVectorConfig,
+    PgVectorScaleConfig,
     S3ArtifactConfig,
 )
 from primer.model.providers.toolset import (
@@ -156,6 +159,8 @@ def test_other_plain_credential_fields_serve_the_reference_as_itself() -> None:
             "token",
         ),
         (WebhookTriggerConfig(hmac_secret=SecretStr(REF)), "hmac_secret"),
+        (PgVectorConfig(hostname="h", database="d", username="u", password=SecretStr(REF)), "password"),
+        (PgVectorScaleConfig(hostname="h", database="d", username="u", password=SecretStr(REF)), "password"),
         (
             OidcProvider(
                 name="issuer",
@@ -292,6 +297,16 @@ def test_update_sending_new_literal_over_stored_reference_stores_the_literal() -
     incoming = AnthropicConfig(api_key=SecretStr(LITERAL))
     preserve_masked_secrets(incoming, existing)
     assert incoming.api_key.get_secret_value() == LITERAL
+
+
+@pytest.mark.parametrize("stored", [REF, LITERAL])
+def test_a_search_provider_password_sent_back_as_served_is_kept(stored: str) -> None:
+    existing = PgVectorConfig(hostname="h", database="d", username="u", password=SecretStr(stored))
+    served = _dump(existing)["password"]
+    assert served == (REF if stored == REF else MASK)
+    incoming = PgVectorConfig(hostname="h", database="d", username="u", password=SecretStr(served))
+    preserve_masked_secrets(incoming, existing)
+    assert incoming.password.get_secret_value() == stored
 
 
 def test_toolset_env_reference_round_trip() -> None:

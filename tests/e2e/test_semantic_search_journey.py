@@ -7,10 +7,17 @@ absent is refused.
 
 from __future__ import annotations
 
+import contextlib
+import secrets
+
+import asyncpg
 import httpx
 import pytest
 
+from tests._support.mock_embeddings import EmbeddingScript, embedding_server
+from tests._support.runbook_instance import until
 from tests.e2e.conftest import pgvector_ssp_body as _ssp_body
+from tests.e2e.conftest import pgvector_ssp_config
 
 
 def _emb_body(eid: str) -> dict:
@@ -124,3 +131,82 @@ async def test_semantic_search_collection_with_unknown_ssp_is_rejected(
     finally:
         await client.delete(f"/v1/collections/coll-unk-{unique_suffix}")
         await client.delete(f"/v1/embedding_providers/{emb_id}")
+
+
+@contextlib.asynccontextmanager
+async def _database_role(role: str, schema: str):
+    """A login role for one store. Its password is random, so redacting it cannot blank other text of the shared server."""
+    password = secrets.token_hex(16)
+    cfg = pgvector_ssp_config()
+    conn = await asyncpg.connect(
+        host=cfg["hostname"], port=cfg["port"], database=cfg["database"], user=cfg["username"], password=cfg["password"],
+    )
+    try:
+        # The role may create its own schema, but not an extension.
+        await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        await conn.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{password}'")
+        try:
+            await conn.execute(f'GRANT CREATE ON DATABASE "{cfg["database"]}" TO {role}')
+            yield password
+        finally:
+            await conn.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+            await conn.execute(f"DROP OWNED BY {role}")
+            await conn.execute(f"DROP ROLE {role}")
+    finally:
+        await conn.close()
+
+
+@pytest.mark.asyncio
+async def test_a_store_password_from_a_private_secret_indexes_and_searches(
+    client: httpx.AsyncClient, unique_suffix: str,
+):
+    """The vector store names its password as a secret: the saved test passes, and a collection indexes and searches."""
+    ssp_id, emb_id, coll_id = (f"{kind}-sec-{unique_suffix}" for kind in ("ssp", "emb", "coll"))
+    role, schema = f"ssp_reader_{unique_suffix}", f"ssp_secret_{unique_suffix}"
+    name = f"SSP_PASSWORD_{unique_suffix.upper()}"
+    script = EmbeddingScript()
+    secret_id = None
+    async with _database_role(role, schema) as password:
+        with embedding_server(script) as embedding_url:
+            try:
+                r = await client.post("/v1/secrets", json={"name": name, "description": "ssp journey", "value": password})
+                assert r.status_code == 201, r.text
+                secret_id = r.json()["id"]
+                reference = "${secret:" + name + "}"
+                r = await client.post("/v1/ssp", json=_ssp_body(ssp_id, username=role, password=reference, db_schema=schema))
+                assert r.status_code == 201, r.text
+                r = await client.get(f"/v1/ssp/{ssp_id}/_test")
+                assert r.status_code == 200 and r.json() == {"ok": True}, r.text
+
+                r = await client.post("/v1/embedding_providers", json={
+                    "id": emb_id, "provider": "openai", "models": [{"name": script.model}],
+                    "config": {"url": embedding_url, "flavor": "other"}, "limits": {"max_concurrency": 1},
+                })
+                assert r.status_code == 201, r.text
+                r = await client.post("/v1/collections", json={"id": coll_id, "description": "ssp secret journey"})
+                assert r.status_code == 201, r.text
+                r = await client.put(
+                    f"/v1/collections/{coll_id}/documents?path=cedar.md",
+                    json={"content": "Cedar escalation uses the blue pager.", "title": "Cedar"},
+                )
+                assert r.status_code in (200, 201), r.text
+                r = await client.put(f"/v1/collections/{coll_id}/search", json={
+                    "embedder": {"provider_id": emb_id, "model": script.model}, "vector_store_provider_id": ssp_id,
+                })
+                assert r.status_code == 200, r.text
+
+                async def settled():
+                    status = (await client.get(f"/v1/collections/{coll_id}/search")).json()
+                    return None if status["state"] == "indexing" else status
+
+                status = await until(settled, "the backfill never settled", 90)
+                assert status["state"] == "ready" and status["documents_indexed"] == 1, status
+                r = await client.post(f"/v1/collections/{coll_id}/search", json={"query": "Cedar"})
+                assert r.status_code == 200, r.text
+                assert any(hit["path"].startswith("cedar") for hit in r.json()["hits"]), r.text
+            finally:
+                await client.delete(f"/v1/collections/{coll_id}")
+                await client.delete(f"/v1/ssp/{ssp_id}")
+                await client.delete(f"/v1/embedding_providers/{emb_id}")
+                if secret_id is not None:
+                    await client.delete(f"/v1/secrets/{secret_id}")

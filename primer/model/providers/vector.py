@@ -9,7 +9,7 @@ from typing import ClassVar, Literal
 from pydantic import BaseModel, Field, PositiveInt, model_validator
 
 from primer.model.access import Grantable
-from primer.model.common import Identifiable
+from primer.model.common import SECRET_REFERRER_DESCRIPTION, Identifiable, ReferenceAwareSecret
 from primer.model.providers.storage import _PostgresBaseConfig
 
 
@@ -29,6 +29,8 @@ _DistanceMetric = Literal["cosine", "l2", "ip"]
 class _PgVectorBaseConfig(_PostgresBaseConfig):
     """Common HNSW + distance options shared by pgvector-family providers."""
 
+    # Not the app's own database setting: a row's password may be a ``${secret:NAME}`` reference, shown as written.
+    password: ReferenceAwareSecret = Field(..., description="Password for the role.")
     distance_metric: _DistanceMetric = Field(
         default="cosine",
         description=(
@@ -303,6 +305,7 @@ class SemanticSearchProvider(Grantable, Identifiable):
         ...,
         description="Backend-specific connection settings; must match ``provider``.",
     )
+    secret_referrer: str | None = Field(default=None, description=SECRET_REFERRER_DESCRIPTION)
 
     @model_validator(mode="before")
     @classmethod

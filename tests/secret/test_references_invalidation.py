@@ -23,6 +23,8 @@ from primer.api.errors import register_error_handlers
 from primer.api.registries.artifact_storage_registry import ArtifactStorageRegistry
 from primer.api.registries.channel_registry import ChannelRegistry
 from primer.api.registries.provider_registry import ProviderRegistry
+from primer.api.registries.semantic_search_registry import SemanticSearchRegistry
+from primer.api.registries.speech_registry import SpeechRegistry
 from primer.api.registries.web_fetch_registry import WebFetchRegistry
 from primer.api.registries.web_search_registry import WebSearchRegistry
 from primer.api.registries.workspace_registry import WorkspaceRegistry
@@ -65,6 +67,7 @@ from primer.secret.store import StoreSecretProvider
 from primer.toolset.system import build_system_toolset
 from tests.conftest import _FakeStorageProvider
 from tests._support.api_users import as_user as _as
+from tests._support.secret_rows import KINDS, MODELS, Built, credential_of, credential_row
 
 BOX = SecretBox.from_key_material("test-encryption-key-0123456789")
 V1 = "planted-dummy-value-one"
@@ -166,6 +169,8 @@ async def _seed(sp) -> None:
             secret_referrer="u1",
         )
     )
+    for kind in KINDS:
+        await sp.get_storage(MODELS[kind]).create(credential_row(kind, MINE_REF, referrer="a2", row_id=f"row-{kind}"))
 
 
 async def _secret_id(sp) -> str:
@@ -250,6 +255,24 @@ def _artifact_registry(sp, captured: list) -> ArtifactStorageRegistry:
     )
 
 
+def _admin_row_registries(sp, built: list) -> dict:
+    """The search and speech registries, by the app.state names an eviction reads."""
+    factory = lambda row: (built.append(row), Built())[1]  # noqa: E731
+    wiring = {"secret_provider": StoreSecretProvider(sp, BOX), "storage_provider": sp}
+    return {
+        "semantic_search_registry": SemanticSearchRegistry(storage=sp.get_storage(MODELS["search"]), factory=factory, **wiring),
+        "stt_registry": SpeechRegistry(storage=sp.get_storage(MODELS["stt"]), factory=factory, label="stt", **wiring),
+        "tts_registry": SpeechRegistry(storage=sp.get_storage(MODELS["tts"]), factory=factory, label="tts", **wiring),
+    }
+
+
+async def _build_of(registries: dict, kind: str) -> None:
+    if kind == "search":
+        await registries["semantic_search_registry"].get_provider("row-search")
+    else:
+        await registries[f"{kind}_registry"].get(f"row-{kind}")
+
+
 @pytest.fixture
 async def client() -> httpx.AsyncClient:
     sp = _FakeStorageProvider()
@@ -271,6 +294,8 @@ async def client() -> httpx.AsyncClient:
         secret_provider=StoreSecretProvider(sp, BOX),
     )
     artifact_storage_registry = _artifact_registry(sp, art_captured)
+    built: list = []
+    admin_rows = _admin_row_registries(sp, built)
 
     app = FastAPI()
     register_error_handlers(app)
@@ -281,6 +306,8 @@ async def client() -> httpx.AsyncClient:
     app.state.web_fetch_registry = web_fetch_registry
     app.state.channel_registry = channel_registry
     app.state.artifact_storage_registry = artifact_storage_registry
+    for name, registry in admin_rows.items():
+        setattr(app.state, name, registry)
     app.state.secret_box = BOX
     app.state.secret_provider = StoreSecretProvider(sp, BOX)
 
@@ -313,6 +340,8 @@ async def client() -> httpx.AsyncClient:
         c.channel_registry = channel_registry
         c.artifact_storage_registry = artifact_storage_registry
         c.art_captured = art_captured
+        c.built = built
+        c.admin_rows = admin_rows
         yield c
 
 
@@ -576,6 +605,49 @@ class TestAReferrerChangeDropsTheCachedBuilds:
 
 
 # ===========================================================================
+# The search and speech kinds, recorded against an admin
+# ===========================================================================
+
+
+class TestTheSearchAndSpeechKindsDropToo:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("kind", KINDS)
+    @pytest.mark.parametrize("change", ["rotate", "delete"])
+    async def test_a_secret_change_refreshes_the_build(self, client, kind: str, change: str) -> None:
+        await _build_of(client.admin_rows, kind)
+        assert credential_of(client.built[-1]) == V1
+        sid = await _secret_id(client.sp)
+
+        if change == "rotate":
+            resp = await client.put(f"/v1/secrets/{sid}", headers=_as("u1"), json=_secret_body(sid))
+            assert resp.status_code == 200, resp.text
+            await _build_of(client.admin_rows, kind)
+            assert credential_of(client.built[-1]) == V2
+        else:
+            resp = await client.delete(f"/v1/secrets/{sid}", headers=_as("u1"))
+            assert resp.status_code == 204, resp.text
+            with pytest.raises(ConfigError, match="MINE_KEY"):
+                await _build_of(client.admin_rows, kind)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("kind", KINDS)
+    @pytest.mark.parametrize("change", ["disable", "demote", "delete"])
+    async def test_a_referrer_change_drops_the_build(self, client, kind: str, change: str) -> None:
+        await _build_of(client.admin_rows, kind)
+
+        if change == "delete":
+            resp = await client.delete("/v1/admin/users/a2", headers=_as("a1"))
+            assert resp.status_code == 204, resp.text
+        else:
+            body = {"disabled": True} if change == "disable" else {"role": "user"}
+            resp = await client.patch("/v1/admin/users/a2", headers=_as("a1"), json=body)
+            assert resp.status_code == 200, resp.text
+
+        with pytest.raises(ConfigError, match="MINE_KEY"):
+            await _build_of(client.admin_rows, kind)
+
+
+# ===========================================================================
 # The system tools that write secrets run the same invalidation
 # ===========================================================================
 
@@ -633,3 +705,27 @@ class TestTheSystemToolsInvalidateToo:
 
         with pytest.raises(ConfigError, match="MINE_KEY"):
             await provider_registry.get_toolset("ts1")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("kind", KINDS)
+    async def test_the_update_secret_tool_refreshes_a_search_or_speech_build(self, kind: str) -> None:
+        sp = _FakeStorageProvider()
+        await _seed(sp)
+        built: list = []
+        registries = _admin_row_registries(sp, built)
+        toolset = build_system_toolset(
+            storage_provider=sp, provider_registry=_toolset_registry(sp, []),
+            secret_provider=StoreSecretProvider(sp, BOX), secret_box=BOX, secret_registries=lambda: registries,
+        )
+        sid = await _secret_id(sp)
+        await _build_of(registries, kind)
+
+        result = await toolset.call(
+            tool_name="update_secret",
+            arguments={"id": sid, "entity": _secret_body(sid)},
+            principal=None, ctx=_ctx_as("u1", "user"),
+        )
+        assert not result.is_error, result.output
+
+        await _build_of(registries, kind)
+        assert credential_of(built[-1]) == V2

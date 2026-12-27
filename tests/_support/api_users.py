@@ -40,9 +40,9 @@ async def second_user(
     return c, uid
 
 
-async def user_client(app, uid: str) -> httpx.AsyncClient:
+async def user_client(app, uid: str, role: str = "user") -> httpx.AsyncClient:
     user = await app.state.storage_provider.get_storage(User).create(
-        User(id=uid, username=uid, password_hash=None, created_at=datetime.now(timezone.utc), role="user")
+        User(id=uid, username=uid, password_hash=None, created_at=datetime.now(timezone.utc), role=role)
     )
     c = httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
     c.cookies.set(app.state.config.auth.cookie_name, sign_session(

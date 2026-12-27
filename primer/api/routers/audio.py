@@ -25,6 +25,8 @@ from primer.model.provider import TextToSpeechProvider
 from primer.speech.resolution import resolve_tts_voice
 from fastapi import Query
 from primer.speech.discovery import list_models, list_voices
+from primer.secret.placeholders import resolve_row
+from primer.secret.references import referrer_identity
 
 
 logger = logging.getLogger(__name__)
@@ -259,10 +261,14 @@ def _api_key_of(config) -> str | None:
     return secret.get_secret_value() if secret is not None else None
 
 
-async def _probe(coro_factory, row) -> list[str]:
+async def _probe(request: Request, coro_factory, row, label: str) -> list[str]:
     """One advisory enumeration probe, ``[]`` on any failure; logged with the row's credentials masked."""
     url = str(row.config.url)
+    site = f"{label} provider {row.id!r}"
     try:
+        # As the adapter is built: the row's references resolve as its recorded person. Rebound, so the log masks them.
+        identity = await referrer_identity(row, request.app.state.storage_provider, site=site)
+        row = await resolve_row(row, getattr(request.app.state, "secret_provider", None), identity=identity, site=site)
         return await coro_factory(url=url, api_key=_api_key_of(row.config))
     except Exception as exc:  # noqa: BLE001 -- advisory path
         logger.warning("audio enumeration probe failed: %s", scrubbed_event_text(f"{url}: {exc}", row))
@@ -284,11 +290,11 @@ async def list_audio_models(request: Request) -> dict[str, list[str]]:
     if active.stt_provider_id:
         row = await sp.get_storage(SpeechToTextProvider).get(active.stt_provider_id)
         if row is not None:
-            out["stt"] = await _probe(list_models, row)
+            out["stt"] = await _probe(request, list_models, row, "stt")
     if active.tts_provider_id:
         row = await sp.get_storage(TextToSpeechProvider).get(active.tts_provider_id)
         if row is not None:
-            out["tts"] = await _probe(list_models, row)
+            out["tts"] = await _probe(request, list_models, row, "tts")
     return out
 
 
@@ -315,7 +321,7 @@ async def list_audio_voices(
     if row is None:
         return {"voices": []}
     return {
-        "voices": await _probe(list_voices, row)
+        "voices": await _probe(request, list_voices, row, "tts")
     }
 
 

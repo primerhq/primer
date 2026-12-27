@@ -36,19 +36,9 @@ async def _invalidate_referrer_builds(user_id: str, request: Request) -> None:
     """A role change, disable or delete moves what builds resolving AS this user may use: drop those that recorded
     them.
     """
-    from primer.secret.invalidation import invalidate_referrer_builds
+    from primer.secret.invalidation import invalidate_referrer_builds, registries_of
 
-    state = request.app.state
-    await invalidate_referrer_builds(
-        user_id,
-        storage_provider=get_storage_provider(request),
-        provider_registry=getattr(state, "provider_registry", None),
-        channel_registry=getattr(state, "channel_registry", None),
-        web_search_registry=getattr(state, "web_search_registry", None),
-        web_fetch_registry=getattr(state, "web_fetch_registry", None),
-        artifact_storage_registry=getattr(state, "artifact_storage_registry", None),
-        workspace_registry=getattr(state, "workspace_registry", None),
-    )
+    await invalidate_referrer_builds(user_id, storage_provider=get_storage_provider(request), **registries_of(request.app.state))
 
 # Mirrors RegisterBody in routers/auth.py.
 _USERNAME_RE = re.compile(r"^[a-z0-9_.-]{1,64}$")

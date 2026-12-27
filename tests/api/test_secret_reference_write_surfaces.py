@@ -20,6 +20,8 @@ from primer.api.errors import register_error_handlers
 from primer.api.routers.artifact_storage import artifact_storage_router
 from primer.api.routers.channels import make_channel_provider_router, make_channel_router
 from primer.api.routers.oidc_providers import oidc_providers_router
+from primer.api.routers.semantic_search import semantic_search_router
+from primer.api.routers.speech import stt_providers_router, tts_providers_router
 from primer.api.routers.providers import (
     cross_encoder_provider_router,
     embedding_provider_router,
@@ -106,6 +108,7 @@ async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
             make_channel_provider_router(), make_channel_router(), web_search_providers_router,
             web_fetch_providers_router, artifact_storage_router, oidc_providers_router,
             provider_router, template_router, workspace_router,
+            semantic_search_router, stt_providers_router, tts_providers_router,
         ):
             app.include_router(router, prefix="/v1")
         # The triggers router carries its own /v1/triggers prefix.
@@ -241,6 +244,45 @@ async def test_a_workspace_provider_naming_an_unknown_secret_is_refused(client) 
 
 
 # ---- the owned rows: another user's private secret is refused -----------------------
+
+
+def _search_body(ref: str) -> dict:
+    return {"id": "x1", "provider": "pgvector",
+            "config": {"hostname": "localhost", "database": "d", "username": "u", "password": ref}}
+
+
+def _speech_body(ref: str, **extra) -> dict:
+    return {"id": "x1", "provider": "openai", "default_model": "m", "limits": {"max_concurrency": 1},
+            "config": {"url": "http://localhost:9/v1", "api_key": ref}, **extra}
+
+
+#: path -> (the credential's dotted path, the body naming ``ref`` in it)
+_ADMIN_WRITTEN = {
+    "ssp": ("config.password", _search_body),
+    "stt_providers": ("config.api_key", _speech_body),
+    "tts_providers": ("config.api_key", lambda ref: _speech_body(ref, default_voice="v")),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", sorted(_ADMIN_WRITTEN))
+async def test_a_search_or_speech_provider_write_is_checked_and_stamped(client, path: str) -> None:
+    field, body = _ADMIN_WRITTEN[path]
+    admin = _as("a1", "admin")
+    refused = await client.post(f"/v1/{path}", headers=admin, json=body("${secret:NO_SUCH_NAME}"))
+    _refused(refused, field=field, name="NO_SUCH_NAME")
+    await _not_stored(client, path, "x1")
+
+    created = await client.post(f"/v1/{path}", headers=admin, json=body("literal-value"))
+    assert created.status_code == 201, created.text
+    assert created.json()["secret_referrer"] is None
+
+    refused = await client.put(f"/v1/{path}/x1", headers=admin, json=body("${secret:NO_SUCH_NAME}"))
+    _refused(refused, field=field, name="NO_SUCH_NAME")
+
+    written = await client.put(f"/v1/{path}/x1", headers=admin, json=body("${secret:MINE_KEY}"))
+    assert written.status_code == 200, written.text
+    assert written.json()["secret_referrer"] == "a1"
 
 
 @pytest.mark.asyncio

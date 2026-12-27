@@ -30,6 +30,7 @@ __all__ = [
     "check_secret_references",
     "reference_fields",
     "referrer_identity",
+    "referrer_to_record",
     "secret_not_usable_error",
     "secret_referrer_after_write",
 ]
@@ -128,6 +129,27 @@ async def referrer_identity(
             f"the references ({_join(names)}) fail closed"
         )
     return Person(user_id=referrer, role=user.role)
+
+
+async def referrer_to_record(
+    row: BaseModel, person: "Person", storage_provider: "StorageProvider", provider: "SecretProvider | None",
+) -> str | None:
+    """The id to record on ``row`` so its secrets resolve for the acting ``person``; ``None`` leaves it as it is.
+
+    A live recorded person who may use every one is kept; otherwise ``person`` is checked (``EntityCheckError``) and
+    recorded. Admin-only kinds only: it lends the actor's access to a row that a plain user would own.
+    """
+    if provider is None or person.user_id is None or not reference_fields(row):
+        return None
+    try:
+        recorded = await referrer_identity(row, storage_provider, site="the recorded referrer")
+        if recorded is not None:
+            await check_secret_references(row, person=recorded, provider=provider)
+            return None
+    except (ConfigError, EntityCheckError):
+        pass  # deleted, disabled or no longer allowed: the acting person replaces them
+    await check_secret_references(row, person=person, provider=provider)
+    return person.user_id
 
 
 def _pairs(fields: dict[str, list[str]]) -> frozenset[tuple[str, str]]:

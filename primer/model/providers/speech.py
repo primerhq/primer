@@ -11,7 +11,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, Field, model_validator
 
-from primer.model.common import Identifiable
+from primer.model.common import SECRET_REFERRER_DESCRIPTION, Identifiable
 from primer.model.providers._shared import Limits, _HttpApiKeyConfig
 
 
@@ -93,6 +93,7 @@ class SpeechToTextProvider(Identifiable):
         ...,
         description="Rate-limit settings enforced when calling this provider.",
     )
+    secret_referrer: str | None = Field(default=None, description=SECRET_REFERRER_DESCRIPTION)
 
     @model_validator(mode="before")
     @classmethod
@@ -135,6 +136,7 @@ class TextToSpeechProvider(Identifiable):
         ...,
         description="Rate-limit settings enforced when calling this provider.",
     )
+    secret_referrer: str | None = Field(default=None, description=SECRET_REFERRER_DESCRIPTION)
 
     @model_validator(mode="before")
     @classmethod

@@ -233,7 +233,8 @@ Notes on the stages (`primer/search/searcher.py`):
 - `k <= 0` and an empty query raise `BadRequestError`.
 
 Provider lifecycle: `SemanticSearchRegistry.get_provider(id)` lazy-resolves the
-row, calls the factory, runs `initialize()`, and caches the `VectorStoreProvider`;
+row (a `${secret:NAME}` password as its `secret_referrer`, [secrets](secrets.md)),
+calls the factory, runs `initialize()`, and caches the `VectorStoreProvider`;
 `invalidate(id)` and `aclose()` close instances. The `/v1/ssp` router's
 `on_update` / `on_delete` hooks call `invalidate`.
 
@@ -241,7 +242,8 @@ Internal-collections lifecycle: there is none beyond the toggle. The
 `InternalCollectionsSubsystem` (bootstrap state machine, CDC worker, per-entity
 `/search` routes) and `primer/catalog` were removed (D18); `InternalCollectionsConfig`
 is the system collection's search toggle, and `POST /v1/internal_collections/bootstrap`
-runs `enable_search` on it inline.
+runs `enable_search` on it as the acting admin, writing `activated_at` only once
+that start is accepted.
 
 ## 7. Persistence
 

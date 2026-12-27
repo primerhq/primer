@@ -18,6 +18,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ValidationError
 
 from primer.access.person import person_from_request
+from primer.api.deps import check_admin_row_references_on_write
 from primer.api.errors import common_responses
 from primer.api.routers._crud import (
     make_crud_router,
@@ -322,6 +323,16 @@ async def list_tts_types() -> dict[str, dict[str, Any]]:
 # ---------- CRUD routers -----------------------------------------
 
 
+async def _pre_create(entity, request: Request) -> None:
+    await check_admin_row_references_on_write(entity, None, request)
+
+
+async def _pre_update(entity, existing, request: Request) -> None:
+    # Masks first, so a PUT that carries one back is checked and stamped on the stored value it keeps.
+    await preserve_masked_secrets_on_update(entity, existing, request)
+    await check_admin_row_references_on_write(entity, existing, request)
+
+
 stt_providers_router = make_crud_router(
     model_cls=SpeechToTextProvider,
     storage_dep=_stt_storage,
@@ -332,7 +343,8 @@ stt_providers_router = make_crud_router(
     ),
     tag="speech",
     on_pre_delete_id=_cascade_blocker("stt_provider_id"),
-    on_pre_update=preserve_masked_secrets_on_update,
+    on_pre_create=_pre_create,
+    on_pre_update=_pre_update,
     on_update=_invalidator("stt_registry"),
     on_delete=_invalidator("stt_registry"),
 )
@@ -347,7 +359,8 @@ tts_providers_router = make_crud_router(
     ),
     tag="speech",
     on_pre_delete_id=_cascade_blocker("tts_provider_id"),
-    on_pre_update=preserve_masked_secrets_on_update,
+    on_pre_create=_pre_create,
+    on_pre_update=_pre_update,
     on_update=_invalidator("tts_registry"),
     on_delete=_invalidator("tts_registry"),
 )

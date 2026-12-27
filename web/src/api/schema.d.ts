@@ -11875,6 +11875,11 @@ export interface components {
              * @description Backend-specific connection settings; must match ``provider``.
              */
             config: components["schemas"]["PgVectorConfig"] | components["schemas"]["PgVectorScaleConfig"] | components["schemas"]["LanceConfig"];
+            /**
+             * Secret Referrer
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             */
+            secret_referrer?: string | null;
         };
         /**
          * SemanticSearchProviderType
@@ -12609,6 +12614,11 @@ export interface components {
             config: components["schemas"]["SpeechToTextConfig"];
             /** @description Rate-limit settings enforced when calling this provider. */
             limits: components["schemas"]["Limits"];
+            /**
+             * Secret Referrer
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             */
+            secret_referrer?: string | null;
         };
         /**
          * SpeechToTextProviderType
@@ -13136,6 +13146,11 @@ export interface components {
             config: components["schemas"]["TextToSpeechConfig"];
             /** @description Rate-limit settings enforced when calling this provider. */
             limits: components["schemas"]["Limits"];
+            /**
+             * Secret Referrer
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             */
+            secret_referrer?: string | null;
         };
         /**
          * TextToSpeechProviderType

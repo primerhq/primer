@@ -43,6 +43,7 @@ from primer.api.route_tools import validate_curated_route_declarations
 from primer.api.version import APP_VERSION
 from primer.model.provider import SemanticSearchProvider
 from primer.model.scheduler import RuntimeMode, SchedulerProviderType
+from primer.secret.invalidation import registries_of
 from primer.toolset.misc import build_misc_toolset
 from primer.toolset.system import build_system_toolset
 from primer.toolset.trigger import build_trigger_toolset_provider
@@ -189,6 +190,8 @@ def _make_lifespan(config: AppConfig):
 
         semantic_search_registry = SemanticSearchRegistry(
             storage=storage_provider.get_storage(SemanticSearchProvider),
+            secret_provider=secret_provider,
+            storage_provider=storage_provider,
         )
         app.state.semantic_search_registry = semantic_search_registry
 
@@ -316,10 +319,7 @@ def _make_lifespan(config: AppConfig):
             channel_registry=channel_registry,
             # A secret write through a tool drops the web kinds' cached builds. Those registries are built later, so the
             # getter reads app.state at hook time.
-            web_registries=lambda: (
-                getattr(app.state, "web_search_registry", None),
-                getattr(app.state, "web_fetch_registry", None),
-            ),
+            secret_registries=lambda: registries_of(app.state),
             workspace_registry=workspace_registry,
             # The shared app-level resolver: the policy invalidate endpoint clears THIS instance.
             approval_resolver=approval_resolver,
@@ -421,11 +421,15 @@ def _make_lifespan(config: AppConfig):
             storage=storage_provider.get_storage(_STT),
             factory=default_stt_factory,
             label="stt",
+            secret_provider=secret_provider,
+            storage_provider=storage_provider,
         )
         tts_registry = SpeechRegistry(
             storage=storage_provider.get_storage(_TTS),
             factory=default_tts_factory,
             label="tts",
+            secret_provider=secret_provider,
+            storage_provider=storage_provider,
         )
         app.state.stt_registry = stt_registry
         app.state.tts_registry = tts_registry

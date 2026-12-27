@@ -16,7 +16,8 @@ from primer.model.providers.vector import SemanticSearchProvider
 from primer.model.user import User
 
 
-def _providers(cfg: CollectionSearchConfig) -> list[tuple[type, str]]:
+def search_providers(cfg: CollectionSearchConfig) -> list[tuple[type, str]]:
+    """The providers ``cfg`` names, as (model class, id)."""
     refs: list[tuple[type, str]] = [
         (EmbeddingProvider, cfg.embedder.provider_id),
         (SemanticSearchProvider, cfg.vector_store_provider_id),
@@ -30,7 +31,7 @@ async def unusable_search_provider(storage_provider: Any, person: Person, cfg: C
     """The first provider of ``cfg`` (model class and id) that exists but that ``person`` may not use, else ``None``. A
     missing provider is not this check's: the existing not-registered answers cover it.
     """
-    for model, provider_id in _providers(cfg):
+    for model, provider_id in search_providers(cfg):
         row = await storage_provider.get_storage(model).get(provider_id)
         if row is not None and level_of(person, row.access) is None:
             return model, provider_id
@@ -51,4 +52,4 @@ async def owners_may_use(storage_provider: Any, collection: Collection) -> bool:
     return False
 
 
-__all__ = ["owners_may_use", "unusable_search_provider"]
+__all__ = ["owners_may_use", "search_providers", "unusable_search_provider"]
