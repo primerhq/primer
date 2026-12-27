@@ -1,6 +1,6 @@
-"""Shared model-family -> query/document prompt mapping. Asymmetric-retrieval embedding models (BGE, E5,
-nomic-embed-text) expect different instruction prefixes on the query side vs the document side; without the prefix
-similarity scores collapse. Both adapters that serve these models consult this module so the same discipline applies.
+"""Shared model-family -> query/document prompt mapping. Many retrieval embedding models expect an instruction on the
+query side, and some on the document side too; without it similarity scores collapse. Both adapters that serve these
+models consult this module so the same discipline applies.
 """
 
 from __future__ import annotations
@@ -8,9 +8,24 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 
-# Mapping of model-family substring -> (query_prompt, document_prompt). Both can be None when the family recommends no
-# prefix. Match is a case-insensitive substring on the model id.
+# The web search instruction that several model cards share.
+_WEB_SEARCH_PROMPT = (
+    "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: "
+)
+
+# Mapping of model-family substring -> (query_prompt, document_prompt); None means no prefix. The match is a
+# case-insensitive substring on the model id and the first one wins, so a model that departs from its family stands
+# before the family.
 _MODEL_FAMILY_PROMPTS: list[tuple[str, str | None, str | None]] = [
+    # BGE-M3 takes no instruction, unlike the rest of BGE.
+    ("bge-m3", None, None),
+    # E5-instruct, Qwen3 and Harrier: the query only. Qwen3's own setting has no space after "Query:".
+    ("e5-large-instruct", _WEB_SEARCH_PROMPT, None),
+    ("e5-mistral", _WEB_SEARCH_PROMPT, None),
+    ("qwen3-embedding", _WEB_SEARCH_PROMPT.rstrip(), None),
+    ("harrier-oss", _WEB_SEARCH_PROMPT, None),
+    # EmbeddingGemma: both sides (google/embeddinggemma-* model cards).
+    ("embeddinggemma", "task: search result | query: ", "title: none | text: "),
     # BGE: asymmetric; only the query is prefixed (BAAI/bge-* model cards).
     ("bge", "Represent this sentence for searching relevant passages: ", None),
     # E5: symmetric prefixes; both sides need a prefix (intfloat/e5-* model cards).
@@ -45,7 +60,7 @@ def select_prompt(
             v = raw_map.get("query_prompt")
             return v or None  # type: ignore[return-value]
         return resolve_prompts_for_model(model_name)[0]
-    # Default to document semantics for everything else. Only E5 / nomic prefix documents.
+    # Default to document semantics for everything else.
     if "document_prompt" in raw_map:
         v = raw_map.get("document_prompt")
         return v or None  # type: ignore[return-value]

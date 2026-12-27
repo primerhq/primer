@@ -190,10 +190,13 @@ Auto-bootstrap creates five reserved rows (the `BootstrapRunner` path), defined 
 - `lance` (`SemanticSearchProvider`): LanceDB at `~/.primer/vector` with
   `hnsw_m=16`, `hnsw_ef_construction=64`, `hnsw_ef_search=100`,
   `index_min_rows=1000`.
-- `huggingface-ce` (`CrossEncoderProvider`): `cross-encoder/ms-marco-MiniLM-L-6-v2`,
+- `huggingface-ce` (`CrossEncoderProvider`): `cross-encoder/ettin-reranker-17m-v1`,
   `max_concurrency=2`, `token=None` (the cross-encoder config's `token` is optional,
   so `None` is supplied directly; this token-shape asymmetry with the embedder is
   load-bearing).
+
+A row that exists is never rewritten, so a change to a seeded default reaches new
+installs only.
 
 The web-search bootstrap (`_bootstrap_web_search` in `primer/api/app.py`) creates
 two more rows: the reserved `DuckDuckGo` `WebSearchProvider` and the

@@ -263,9 +263,8 @@ class OpenAIEmbedder(Embedder):
                 f"{self._provider.id!r}; configured models: {sorted(allowed)}"
             )
 
-        # Apply the model-family prompt prefix when the caller declared a retrieval task type. The shared mapping covers
-        # nomic-embed-text (search_query:/search_document:), E5 (query:/passage:) and BGE (query only); unknown families
-        # pass through unchanged.
+        # Apply the model family's prompt prefix for the task type. The families are the table in
+        # primer.embedder._prompts; an unknown one passes through unchanged.
         from primer.embedder._prompts import select_prompt
         task_type = config.task_type if config is not None else None
         raw = (config.raw or {}) if config is not None else {}
