@@ -189,6 +189,10 @@ stored event is what replays a lost publish or a failed flip.
 
 A provider reuses `tool_call_id` across rounds, so the park's pending entry must carry this subscription's id.
 
+A kept subscription is woken by a later fire. A one-time trigger has none, so `WaitSweeper` looks every 15 s for rows its
+only fire passed over (`wake_after_only_fire`) and delivers that fire. A wait the fire is refused for ends with
+`{cancelled: true, cancel_reason}`.
+
 **Deleting.** A deleted source never fires and a wait has no time limit, so `delete_trigger` and `delete_subscription`
 first end every wait on the rows (`end_waits_for_deleted`, the same lookup as a fire): a stored wait, a park, a tool
 job's gate, a graph node behind another gate. The result is `{cancelled: true, cancel_reason}`, stored before the row
