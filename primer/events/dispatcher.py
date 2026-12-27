@@ -37,6 +37,9 @@ logger = logging.getLogger(__name__)
 #: Held only while the session's turn runs or a park is stashed; GC is for a session that ended or moved on.
 PARK_PENDING = object()
 
+#: A repeating subscription was collected instead of fed: stop reading for it, or the pass would write its cursor back.
+COLLECTED = object()
+
 #: How long a gap in the event ids must have been seen before it can be treated as permanent (a rolled-back insert), on top of the transactions that
 #: were running when it was first seen having finished.
 HOLE_GRACE_SECONDS = 1.0
@@ -56,6 +59,11 @@ def _too_big_for_notify(event_key: str, envelope: dict) -> bool:
     from primer.bus.postgres import MAX_NOTIFY_PAYLOAD_BYTES
 
     return len(json.dumps({"event_key": event_key, "payload": envelope}).encode("utf-8")) > MAX_NOTIFY_PAYLOAD_BYTES - 200
+
+
+def _wake_envelope(event: Event, parked_at: datetime | None, subscription_id: str) -> dict:
+    """The event as a wake's payload: secrets masked and what a user entered removed, stamped with the park and entry."""
+    return with_wake_entry(with_wake_park(without_input(redact_event(event)).model_dump(mode="json"), parked_at), subscription_id)
 
 
 #: The report's final answer is cut at this length (design 3.2).
@@ -434,6 +442,8 @@ class EventDispatcher(_BackgroundTask):
                     return delivered
                 if await matches_async(event, sub.filter):
                     ok = await self._deliver(sub, event)
+                    if ok is COLLECTED:
+                        return delivered
                     if ok is PARK_PENDING:
                         # Park not durable yet: hold the cursor and retry WITHOUT counting a failure (see PARK_PENDING).
                         self._pending_cursors[sub.id] = cursor
@@ -603,6 +613,8 @@ class EventDispatcher(_BackgroundTask):
     ) -> bool:
         from primer.model.workspace_session import WorkspaceSession
 
+        if self._wait_deps is not None and not sink.one_shot:
+            return await self._deliver_repeating(sub, sink, event)
         if self._wait_deps is not None:
             # A wait fires BEFORE the park state is judged: a detached yield has a wait and no park, and the park checks would
             # collect the one-shot undelivered.
@@ -612,14 +624,8 @@ class EventDispatcher(_BackgroundTask):
                 waiter = await self._sp.get_storage(WorkspaceSession).get(sink.session_id)
                 if waiter is not None and await self._read_blocked(waiter, event):
                     return await self._pass_over(sub, sink, event)
-            envelope = with_wake_entry(
-                with_wake_park(
-                    without_input(redact_event(event)).model_dump(mode="json"), None,
-                ),
-                sub.id,
-            )
             fired = await fire_waits_for_key(
-                self._wait_deps, event_key=sink.event_key, payload=envelope,
+                self._wait_deps, event_key=sink.event_key, payload=_wake_envelope(event, None, sub.id),
             )
             if fired:
                 if sink.one_shot:
@@ -665,7 +671,7 @@ class EventDispatcher(_BackgroundTask):
         # The envelope becomes the agent's tool result: stored secrets are masked as GET /v1/events does, what a user entered
         # (canvas value and data) is removed from EVERY wake (any user can read the waiting row; canvas_wait restores it from
         # its own canvas), and it names the park read, so the flip refuses a late copy for a session parked again.
-        envelope = with_wake_entry(with_wake_park(without_input(redact_event(event)).model_dump(mode="json"), parked_at), sub.id)
+        envelope = _wake_envelope(event, parked_at, sub.id)
         # The guarded storage flip comes before the cursor advances or a one-shot completes: a NOTIFY only proves a volatile
         # message was accepted. If storage or claim arming fails, this durable event is retried.
         from primer.session.yields import durably_mark_session_resumable
@@ -679,6 +685,25 @@ class EventDispatcher(_BackgroundTask):
             await self._bus.publish(sink.event_key, envelope)
         if sink.one_shot:
             await self._complete_one_shot(sub)
+        return True
+
+    async def _deliver_repeating(self, sub: EventSubscription, sink: SessionWakeSink, event: Event) -> bool:
+        """An event for a wait made with ``repeat``: it fires the standing wait and the subscription stays."""
+        from primer.model.workspace_session import WorkspaceSession
+        from primer.session.waits import fire_waits_for_key, waits_for_key
+
+        # Never woken by its own session (the canvas aside): a match on session.replied would start a turn after every turn.
+        if event.session_id == sink.session_id and event.event_type != "canvas.event":
+            return True
+        waiter = await self._sp.get_storage(WorkspaceSession).get(sink.session_id)
+        if waiter is None or not await waits_for_key(self._sp, sink.event_key):
+            if waiter is not None and waiter.turn_status == "running":
+                return PARK_PENDING  # the turn that subscribed has not stored its wait yet
+            await self._complete_one_shot(sub)  # cancelled, timed out or gone: collect the leftover
+            return COLLECTED
+        if await self._read_blocked(waiter, event):
+            return await self._pass_over(sub, sink, event)
+        await fire_waits_for_key(self._wait_deps, event_key=sink.event_key, payload=_wake_envelope(event, None, sub.id))
         return True
 
     async def _pass_over(self, sub: EventSubscription, sink: SessionWakeSink, event: Event) -> bool:

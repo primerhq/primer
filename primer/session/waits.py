@@ -1,7 +1,7 @@
 """The stored wait's core functions (non-blocking waits). A wait is stored by ``create_wait`` when a tool's yield
 detaches instead of parking the turn; ``fire_wait`` fires it exactly once - one conditional write ``waiting ->
 fired|timed_out``, runs the tool's resume hook the way the park resume does, and delivers the result to the session as a
-machine message through ``deliver_steer``. ``cancel_wait``/``drop_session_waits`` end waits without a message and run
+machine message through ``deliver_steer``. A repeating wait stays ``waiting`` and each event makes a fired row of its own. ``cancel_wait``/``drop_session_waits`` end waits without a message and run
 the same hook, so nothing is left matched, polled or watched; ``list_waits`` reads a session's waits. Delivery follows
 the wake path's own refusals: a session ended as ``cancelled`` (or an end that is not restartable) refuses a machine
 message, so such a wait ends ``cancelled`` with the reason and is never retried; any other delivery failure leaves
@@ -14,6 +14,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -119,6 +120,8 @@ async def create_wait(
         deadline=wait_ends_at(yielded.timeout, start),
         created_at=start,
         state="waiting",
+        repeat=bool((stamped.resume_metadata or {}).get("repeat")),
+        description=(stamped.resume_metadata or {}).get("description"),
     )
     await _waits(storage_provider).create(wait)
     return wait
@@ -126,21 +129,28 @@ async def create_wait(
 
 def wait_call_result(wait: SessionWait) -> dict:
     """The immediate result the detached call answers with."""
+    stays = (
+        "It stays: every match sends you a message, until you cancel it (system__cancel_wait) or it ends. "
+        if wait.repeat else ""
+    )
     return {
         "waiting": True,
         "wait_id": wait.id,
         "on": wait.on,
         "deadline": wait.deadline.isoformat() if wait.deadline else None,
-        "note": "This call returned without waiting. When it fires you will get a message with its result; carry on or end your turn.",
+        "note": f"This call returned without waiting. {stays}When it fires you will get a message with its result; carry on or end your turn.",
     }
 
 
 def wait_message_text(wait: SessionWait, result: Any, *, timed_out: bool) -> str:
     """The message a fired wait delivers: ``[wait <id> fired] <tool> (call
-    <call>): <result>``, or the timed-out wording."""
-    tag = "timed out" if timed_out else "fired"
+    <call>): <result>``, or the timed-out wording. One event of a repeating wait names the standing wait, which is
+    what cancels it."""
+    wait_id, tag = wait.id, "timed out" if timed_out else "fired"
+    if wait.repeat_of is not None:
+        wait_id, tag = wait.repeat_of, "fired, still active"
     body = result if isinstance(result, str) else json.dumps(result, default=str)
-    return f"[wait {wait.id} {tag}] {wait.tool_name} (call {wait.tool_call_id}): {body}"
+    return f"[wait {wait_id} {tag}] {wait.tool_name} (call {wait.tool_call_id}): {body}"
 
 
 async def run_resume_hook(
@@ -177,6 +187,8 @@ async def fire_wait(deps: WaitDeps, wait: SessionWait, payload: Any, *, timed_ou
     ``resolve_provider`` from ``WaitDeps``. The result is a second write after the hook: a crash between the two writes
     loses only the result, and the retry re-runs the hook with the stored payload rather than guessing.
     """
+    if wait.repeat and not timed_out:
+        return await _fire_repeating(deps, wait, payload)
     state = "timed_out" if timed_out else "fired"
     fired_at = datetime.now(timezone.utc)
     # A timeout's raw payload is None: the timeout is the row's state and
@@ -207,6 +219,31 @@ async def fire_wait(deps: WaitDeps, wait: SessionWait, payload: Any, *, timed_ou
         wait.id, set_paths={("result",): result}, where={"state": [state]},
     )
     await deliver_wait(deps, wait, result, timed_out=timed_out)
+    return True
+
+
+async def _fire_repeating(deps: WaitDeps, standing: SessionWait, event: dict) -> bool:
+    """One event of a repeating wait: a fired row of its own, then the hook and delivery any fire gets. Its id is fixed
+    by the event, so the create is the one gate and a replayed event adds nothing; the standing row stays waiting.
+    """
+    now = datetime.now(timezone.utc)
+    row = standing.model_copy(update={
+        "id": f"{standing.id}-{event['id']}", "repeat": False, "repeat_of": standing.id, "state": "fired",
+        "fired_at": now, "payload": event, "fired_count": 0,
+    })
+    waits = _waits(deps.storage_provider)
+    try:
+        await waits.create(row)
+    except ConflictError:
+        return False
+    await waits.patch_if(
+        standing.id,
+        set_paths={("fired_count",): standing.fired_count + 1, ("last_fired_at",): now.isoformat()},
+        where={"fired_count": [standing.fired_count]},
+    )
+    result = await run_resume_hook(row, event, deps.resolve_provider)
+    await waits.patch_if(row.id, set_paths={("result",): result}, where={"state": ["fired"]})
+    await deliver_wait(deps, row, result, timed_out=False)
     return True
 
 
@@ -265,6 +302,13 @@ async def deliver_wait(deps: WaitDeps, wait: SessionWait, result: Any, *, timed_
             set_paths={("state",): "cancelled", ("end_note",): outcome.detail},
             where={"state": ["fired", "timed_out"]},
         )
+        if wait.repeat_of is not None:
+            # The next event would be refused the same way: the standing wait ends too.
+            with suppress(ConflictError, NotFoundError):
+                await cancel_wait(
+                    deps.storage_provider, session_id=wait.session_id, wait_id=wait.repeat_of, reason=outcome.detail,
+                    resolve_provider=deps.resolve_provider,
+                )
         logger.info(
             "waits: wait %s of session %s ended cancelled, the wake refused it: %s",
             wait.id, wait.session_id, outcome.detail,
@@ -386,11 +430,12 @@ async def find_waits(
 ) -> list[SessionWait]:
     """The waiting waits whose keys start with ``key_prefix``, or whose
     resume metadata names ``subscription_id``: what the trigger subscriber,
-    the watcher and the MCP bridge reach a wait by. The state filter is
-    pushed into the query; the prefix and the metadata are judged here
-    (a JSON-array prefix has no portable predicate). The waiting set stays
-    small: a wait fires once and ends with its session."""
+    the watcher and the MCP bridge reach a wait by. The state and the
+    subscription id are in the query; the prefix is judged here (a
+    JSON-array prefix has no portable predicate)."""
     predicate = _eq("state", "waiting")
+    if subscription_id is not None:
+        predicate = Predicate(left=predicate, op=Op.AND, right=_eq("resume_metadata.subscription_id", subscription_id))
     out: list[SessionWait] = []
     offset = 0
     while True:
@@ -401,10 +446,6 @@ async def find_waits(
         for wait in page.items:
             if key_prefix is not None and not any(
                 key.startswith(key_prefix) for key in wait.event_keys
-            ):
-                continue
-            if subscription_id is not None and (
-                (wait.resume_metadata or {}).get("subscription_id") != subscription_id
             ):
                 continue
             out.append(wait)
@@ -435,9 +476,11 @@ class SubscriptionView(BaseModel):
 
 def _wait_view(wait: SessionWait, *, may_cancel: bool) -> SubscriptionView:
     return SubscriptionView(
-        id=wait.id, tool_name=wait.tool_name, on=wait.on, created_at=wait.created_at, ends_at=wait.deadline,
-        last_fired_at=wait.fired_at, fired_count=1 if wait.state == "fired" else 0, state=wait.state,
-        end_note=wait.end_note, can_cancel=may_cancel and wait.state == "waiting",
+        id=wait.id, tool_name=wait.tool_name, on=wait.on, description=wait.description, repeat=wait.repeat,
+        created_at=wait.created_at, ends_at=wait.deadline,
+        last_fired_at=wait.last_fired_at if wait.repeat else wait.fired_at,
+        fired_count=wait.fired_count if wait.repeat else int(wait.state == "fired"),
+        state=wait.state, end_note=wait.end_note, can_cancel=may_cancel and wait.state == "waiting",
     )
 
 
@@ -485,7 +528,9 @@ async def session_subscriptions(
         may_cancel = True
     except AccessDeniedError:
         may_cancel = False
-    out = [_wait_view(w, may_cancel=may_cancel) for w in await list_waits(storage_provider, session_id=session_id, state=state)]
+    waits = await list_waits(storage_provider, session_id=session_id, state=state)
+    # The rows single events made are delivery records; their standing wait is what is listed.
+    out = [_wait_view(w, may_cancel=may_cancel) for w in waits if w.repeat_of is None]
     if state == "waiting":
         out += await _trigger_views(storage_provider, session_id=session_id, person=person, may_cancel=may_cancel)
     return out

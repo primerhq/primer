@@ -13,7 +13,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field
 
 #: ``waiting`` until ``fired`` (an event), ``timed_out`` or ``cancelled`` (session ended, or a person dropped it); a
-#: wait fires once.
+#: wait fires once, unless it repeats.
 WaitState = Literal["waiting", "fired", "timed_out", "cancelled"]
 
 
@@ -54,6 +54,15 @@ class SessionWait(BaseModel):
     #: The raw payload the wait fired with (None for timer or timeout): a retry re-runs the hook with it after a crash
     #: between flip and result write.
     payload: Any | None = None
+    #: It stays after it fires: each event makes a ``fired`` row of its own, and this one stays ``waiting``.
+    repeat: bool = False
+    #: The agent's own line, shown to people.
+    description: str | None = None
+    #: Of a repeating wait: how often it fired, and when last.
+    fired_count: int = 0
+    last_fired_at: datetime | None = None
+    #: Of the row one event made: the standing wait it came from.
+    repeat_of: str | None = None
 
     def utcnow(self) -> datetime:
         return datetime.now(timezone.utc)

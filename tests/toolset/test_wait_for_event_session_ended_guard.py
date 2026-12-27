@@ -141,6 +141,17 @@ async def test_a_session_that_ends_while_the_wait_is_made_still_wakes_it(sp, mon
     assert await store.get_cursor(result.resume_metadata["subscription_id"]) < ended[0], "the end is still ahead of the wait"
 
 
+async def test_a_repeating_wait_on_an_ended_session_stays_for_its_next_end(sp):  # noqa: F811
+    await _seed_session(sp, binding=GraphSessionBinding(graph_id="g-a"), status=SessionStatus.ENDED)
+    result = await make_wait_for_event_handler(sp)(
+        {"event_types": ["session.ended"], "fields": [SESSION_ID_MATCHER], "repeat": True},
+        ctx=_ctx(),
+    )
+
+    assert isinstance(result, Yielded), result
+    assert len(await _subscriptions(sp)) == 1
+
+
 @pytest.mark.parametrize("event_type", ["session.ended", "session.replied"])
 @pytest.mark.parametrize("exists", [False, True], ids=["missing", "unreadable"])
 async def test_a_session_the_run_cannot_see_reads_as_missing(sp, exists, event_type):  # noqa: F811
