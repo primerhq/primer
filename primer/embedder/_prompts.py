@@ -15,7 +15,8 @@ _WEB_SEARCH_PROMPT = (
 
 # Mapping of model-family substring -> (query_prompt, document_prompt); None means no prefix. The match is a
 # case-insensitive substring on the model id and the first one wins, so a model that departs from its family stands
-# before the family.
+# before the family. An index does not notice a changed document prompt: its vectors stay until search is turned off
+# and on again.
 _MODEL_FAMILY_PROMPTS: list[tuple[str, str | None, str | None]] = [
     # BGE-M3 takes no instruction, unlike the rest of BGE.
     ("bge-m3", None, None),
