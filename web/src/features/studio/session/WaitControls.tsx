@@ -18,7 +18,7 @@ interface WaitRow {
   tool_name: string;
   tool_call_id: string;
   on: string;
-  deadline: string;
+  deadline: string | null;
   state: string;
 }
 
@@ -193,9 +193,11 @@ export function WaitControls({ sid, session, canDecide }: WaitControlsProps) {
           data-testid={`wait-row:${w.id}`}
         >
           <span className="text-[13px] text-text-secondary">{w.on}</span>
-          <span className="text-[12px] text-text-muted" title={w.deadline}>
-            {w.deadline.slice(11, 19)}
-          </span>
+          {w.deadline != null ? (
+            <span className="text-[12px] text-text-muted" title={w.deadline}>
+              {w.deadline.slice(11, 19)}
+            </span>
+          ) : null}
           <span className="flex-1" />
           <button
             type="button"
