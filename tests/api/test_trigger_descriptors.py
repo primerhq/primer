@@ -103,5 +103,6 @@ async def test_a_subscribe_tool_with_no_session_answers_unsupported_surface(app,
 @pytest.mark.parametrize('descriptor', [TOOL_SUBSCRIBE], ids=['subscribe_to_trigger'])
 def test_the_subscribe_descriptors_name_the_no_session_answer_and_what_a_wake_returns(descriptor):
     assert "unsupported-surface" in descriptor.description
-    for answer in ("timed_out", "cancelled", "fire_context"):
+    for answer in ("cancelled", "fire_context"):
         assert answer in descriptor.description, f"{descriptor.id} does not say it answers {answer!r}"
+    assert "timed_out" not in descriptor.description, "a subscription has no time limit"
