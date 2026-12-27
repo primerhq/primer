@@ -247,7 +247,7 @@ class OpenChatLLM(ClosesSdkClient, DetailedCountLLM):
         self, config: ModelProfileConfig, *, model: str | None = None,
     ) -> dict[str, Any]:
         """The flavor picks the wire: ``reasoning_effort`` for OpenAI and Ollama, the
-        chat template's ``enable_thinking`` switch for the other self-hosted servers."""
+        chat template's switch (and a family's own level) for the other self-hosted servers."""
         return openchat_extended(config, flavor=self._config.flavor.value, model=model)
 
     async def stream(  # type: ignore[override]

@@ -186,7 +186,16 @@ def _chat_template_kwargs() -> Setting:
         "object",
         "Extra keyword arguments passed to the chat template.",
         wire_path="body.chat_template_kwargs",
-        fields=(_s("enable_thinking", "boolean", "Whether the template should emit thinking."),),
+        fields=(
+            _s("enable_thinking", "boolean", "Whether the template should emit thinking."),
+            _s(
+                "reasoning_effort",
+                "enum",
+                "Effort level, for a template that takes one; any value the model takes passes.",
+                values=("low", "medium", "high", "xhigh"),
+                open_=True,
+            ),
+        ),
         open_=True,
         set_by_reasoning=True,
     )

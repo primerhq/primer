@@ -152,14 +152,17 @@ that model until the adapter is rebuilt (restart or provider edit). A refusal th
 first event, is never retried.
 
 Reasoning is mapped per adapter and model (`llm/_reasoning.py`); where a model has no true off, the closest setting is
-sent, and a model not in a table gets nothing (except OpenAI-style deployment names, which get `reasoning_effort`):
+sent, and a model not in a table gets nothing (except OpenAI-style deployment names, which get `reasoning_effort`, and
+self-hosted template switches). Open-weight families whose template names its own levels (`_TEMPLATE_FAMILIES`: Qwen4
+takes low, high and xhigh; Qwen3.8 low, medium and xhigh; K2 Horizon low, medium and high, and cannot be turned off)
+get the nearest level they take, a tie going to the higher:
 
 | Wire | Level maps to |
 |---|---|
 | `anthropic` | `thinking` budget (4.5 and earlier), adaptive thinking plus `output_config.effort` (later); off depends on the model |
 | `gemini` | a `thinking_budget` (2.5) or a `thinking_level` clamped to the model's levels (3 and later) |
-| `openresponses`, `openchat` (openai) | `reasoning_effort` / `reasoning.effort` within the family's range; non-reasoning models get nothing |
-| `openchat` (vllm, lmstudio, other) | `chat_template_kwargs.enable_thinking` |
+| `openresponses`, `openchat` (openai) | `reasoning_effort` / `reasoning.effort` within the family's range (a template family: its own level, `none` for off); non-reasoning models get nothing |
+| `openchat` (vllm, lmstudio, other) | `chat_template_kwargs.enable_thinking`; a template family also gets `chat_template_kwargs.reasoning_effort` |
 | `openchat` (ollama), `ollama`, `openrouter` | `reasoning_effort`, `think`, `reasoning.effort` |
 | `claude_code`, `codex`, `antigravity` | the CLI's effort flag, clamped to what it takes |
 
