@@ -1064,22 +1064,25 @@ class SessionMessagingSweeper(_BackgroundTask):
         return has_open_turn(lines, cursor=row.next_unprocessed_seq)
 
     async def _sessions_with_queued_messages(self) -> list[str]:
-        """The ids of the sessions that have a queued message, oldest queue head first. Paged: a tick that silently read
-        one page would leave the tail stranded while looking like it had swept."""
+        """The ids of the sessions that have a queued message, oldest queue head first. Each page starts past the last
+        session seen: a queue has no limit, and one row of it says it is there.
+        """
         from primer.model.workspace_session import PendingSessionMessage
 
         storage = self._sp.get_storage(PendingSessionMessage)
-        order = [OrderBy(field="enqueued_at", direction="asc"), OrderBy(field="id", direction="asc")]
-        seen: dict[str, None] = {}
-        offset = 0
+        order = [OrderBy(field=name, direction="asc") for name in ("session_id", "enqueued_at", "id")]
+        heads: dict[str, tuple[datetime, str]] = {}
+        after = ""
         while True:
-            page = await storage.find(None, OffsetPage(offset=offset, length=_MAX_PAGE), order_by=order)
-            items = list(page.items)
-            for row in items:
-                seen.setdefault(row.session_id, None)
-            if len(items) < _MAX_PAGE:
-                return list(seen)
-            offset += _MAX_PAGE
+            page = await storage.find(
+                Predicate(left=FieldRef(name="session_id"), op=Op.GT, right=Value(value=after)),
+                OffsetPage(length=_MAX_PAGE, want_total=False), order_by=order,
+            )
+            for row in page.items:
+                heads.setdefault(row.session_id, (row.enqueued_at, row.id))
+            if len(page.items) < _MAX_PAGE:
+                return sorted(heads, key=heads.__getitem__)
+            after = page.items[-1].session_id
 
     async def _realize_if_at_rest(self, session_id: str) -> bool:
         from primer.model.workspace_session import WorkspaceSession
