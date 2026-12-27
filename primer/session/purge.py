@@ -1,9 +1,9 @@
 """Deleting a session for good: the one cleanup the DELETE route, a workspace destroy and the retention sweep share.
 
-A session's row is not the only thing it leaves: the slot ``.state/sessions/<sid>/`` in its workspace, the thread
-mappings that point at it, the ledger rows of the peer messages it sent, and its canvas. Each cleanup but the row delete
-is best effort (a failing one is logged and the row is still removed: a leftover holds no session and serves nothing).
-``ToolApprovalRecord`` rows are left alone (they are the audit trail).
+A session's row is not the only thing it leaves: in its workspace the slot ``.state/sessions/<sid>/`` and its to-do
+list, then the thread mappings that point at it, the ledger rows of the peer messages it sent, and its canvas. Each
+cleanup but the row delete is best effort (a failing one is logged and the row is still removed: a leftover holds no
+session and serves nothing). ``ToolApprovalRecord`` rows are left alone (they are the audit trail).
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from primer.model.tool_call_task import ToolCallTask
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
 from primer.session.end_jobs import end_unanswered_jobs
 from primer.storage.q import Q
+from primer.workspace.todos import session_todo_path
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,14 @@ async def delete_session_rows(
                 "delete_session: session-slot cleanup failed (row still removed)",
                 extra={"session_id": session_id, "workspace_id": workspace_id, "exception": type(exc).__name__, "error": str(exc)},
             )
+        # The session's own to-do list goes with it, also when the slot cleanup failed.
+        try:
+            live_workspace = await workspace_registry.get_workspace(workspace_id)
+            await live_workspace.delete_file(session_todo_path(session_id))
+        except NotFoundError:
+            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("delete_session: to-do list cleanup failed (row still removed)", extra={"session_id": session_id, "error": str(exc)})
     # The thread mappings that pointed here: a leaked mapping would steer a session that no longer exists.
     try:
         from primer.channel.correlation import CorrelationStore

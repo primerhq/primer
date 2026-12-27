@@ -94,13 +94,16 @@ Large tool outputs are automatically saved to `.tmp/{session_id}/tool_<id>.txt`
 and the tool result will give you the path. Use read with offset/limit
 or grep to inspect them; do NOT try to dump them with cat.
 
-If you have a todo list, store it at
-`.state/sessions/{session_id}/todos.json`. Keep it updated as you
-work; history is preserved automatically. That file is for your own
-steps. The list the user shares with every session here is `todos.md`
-at the workspace root: when the user asks to add, show or finish a
-todo, use that file. The wiki page `runbooks/maintain-todos` has the
-steps.
+Todo lists are `.todo` files with one line per item: `- [ ] T-1 text`.
+Marks: `[ ]` open, `[~]` in progress, `[!]` blocked, `[x]` done,
+`[-]` dropped. Change one line at a time, never rewrite the file.
+Your own list, when the work is long enough to need one, is
+`todos/{session_id}.todo`. Only you change it.
+The list everyone here shares is `workspace.todo` at the root. When the
+user asks to add, show or finish a todo, use that one. The session named
+`main` looks after it; other sessions change only the item they work on.
+The user sees both lists above the message box. The wiki page
+`runbooks/maintain-todos` has the rules.
 
 The user can append further instructions to your session at any time.
 These appear as new user-role messages between your turns -- treat

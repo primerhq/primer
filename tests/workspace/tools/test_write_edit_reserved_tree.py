@@ -185,8 +185,8 @@ async def test_write_allows_state_shared(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_write_allows_session_todos(tmp_path: Path) -> None:
-    """.state/sessions/<sid>/todos.json is the session's todo list."""
+async def test_write_allows_session_state_files(tmp_path: Path) -> None:
+    """A session may write files of its own under .state/sessions/<sid>/."""
     root = tmp_path / "ws"
     result = await Write(root).execute(
         WriteArgs(path=".state/sessions/sess-abc123/todos.json", content="[]"),

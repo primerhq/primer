@@ -1,9 +1,9 @@
 {
   "base_commit": "fb18c24b92bec57131bc5e49959344a4d7d97960",
-  "expected_operation_count": 400,
-  "expected_path_count": 272,
+  "expected_operation_count": 401,
+  "expected_path_count": 273,
   "reviewed_gap_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
-  "reviewed_skip_sha256": "924682c954ad6e3739ee75d37a1554b9a1cdfbbf78731a192150657a014f11ec",
+  "reviewed_skip_sha256": "f821ff73cc6c0ddd45042ee4a6224d38c513620a1909ce903e3531344981197b",
   "reviewed_surface_revision": "agent-memory-removed-v1",
   "rows": [
     {
@@ -5589,6 +5589,25 @@
       "tool_ids": [
         "webhooks__get_webhook_delivery"
       ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "GET",
+      "mount_auth": "user",
+      "operation_id": "get_workspace_todos_v1_workspaces__workspace_id__todos_get",
+      "path": "/v1/workspaces/{workspace_id}/todos",
+      "rbac_class": "user",
+      "reason": "console-only workspace operation (browser file panel, history, or presence heartbeat)",
+      "resource": "workspace-files",
+      "route_source": "primer.api.routers.workspaces:get_workspace_todos",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
+      "tags": [
+        "workspace-files"
+      ],
+      "tool_ids": []
     },
     {
       "aggregation_id": null,

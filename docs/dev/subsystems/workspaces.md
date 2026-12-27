@@ -77,7 +77,7 @@ The session reconcile (`reconcile_sessions_to_workspace_lost`) reads every open 
 
 - `/v1/workspace_providers` (admin) and `/v1/workspace_templates` (CRUD; `local` is reserved, 409). `GET /v1/workspace_providers/_choices` gives every user the providers they may use as id, kind, label, default image (and, for a remote one, its machine kinds and whether it is online), never `config`; the tool is `workspaces__list_workspace_provider_choices`.
 - `/v1/workspaces`: list (`q` over name and purpose, `retention`), get, create, `PATCH` (`name`, `purpose`, `retention`; only the fields sent), delete. `retention` is a label, not cleanup.
-- Per workspace: sessions, files (tree, list, info, read, download, write, delete), `log` and `commit/{sha}`, `diagnostic`, `terminal_access` (**admin only**: a non-admin reaches the terminal only when an admin turned it on), events and reply binding.
+- Per workspace: sessions, files (tree, list, info, read, download, write, delete), `todos`, `log` and `commit/{sha}`, `diagnostic`, `terminal_access` (**admin only**: a non-admin reaches the terminal only when an admin turned it on), events and reply binding.
 - The `workspaces` toolset mirrors these and asks the call's person for the same levels: read to read, full to write and drive sessions, owner to delete; an unreadable workspace answers as missing. The rule table is in [sessions](sessions.md), section 9; levels in [access control](../architecture/access-control.md); trigger targets in [triggers](triggers.md).
 - A creator needs read on the template and use of its provider (`materialise`).
 
@@ -101,6 +101,10 @@ The session reconcile (`reconcile_sessions_to_workspace_lost`) reads every open 
 - **Non-admins cannot read them through the API or the `workspaces` toolset** (403 or `forbidden`; listings drop them; commit diffs are hidden). Unknown callers are not admins (`_caller_is_admin`). A tool call with no `ToolContext` is ranked by `mcp.server.current_actor`, which only the MCP gate sets; a spawned task inherits it, so pass a context.
 - The session's own tools are not guarded: the sandbox is the boundary.
 - The runtime's `.runtime.ready` marker is hidden at the root. Tree listings cap at 5,000 entries with `truncated`.
+
+### To-do lists
+
+`workspace.todo` at the root is the list every session shares; `todos/<session id>.todo` is one session's own list (`primer/workspace/todos.py`). The agent writes them with its file tools. `GET /v1/workspaces/{id}/todos?session_id=` reads both for the console (read access; a list over 256 KiB comes without its text; for a non-admin, one that leads into a reserved tree reads as absent). Deleting a session deletes its list, best effort.
 
 ### Workspace tools
 

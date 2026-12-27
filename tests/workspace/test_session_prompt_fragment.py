@@ -26,7 +26,8 @@ def test_the_fragment_explains_the_errors_every_tool_can_answer():
 
 def test_the_fragment_keeps_the_sessions_own_list_apart_from_the_shared_one():
     text = " ".join(workspace_system_prompt_fragment("ses-1").split())
-    assert "store it at `.state/sessions/ses-1/todos.json`" in text
-    assert ("That file is for your own steps. The list the user shares with every session here is `todos.md` at the workspace root: "
-            "when the user asks to add, show or finish a todo, use that file.") in text
-    assert "The wiki page `runbooks/maintain-todos` has the steps." in text
+    assert "Marks: `[ ]` open, `[~]` in progress, `[!]` blocked, `[x]` done, `[-]` dropped." in text
+    assert "Your own list, when the work is long enough to need one, is `todos/ses-1.todo`. Only you change it." in text
+    assert ("The list everyone here shares is `workspace.todo` at the root. When the user asks to add, show or finish a todo, use "
+            "that one. The session named `main` looks after it; other sessions change only the item they work on.") in text
+    assert "The wiki page `runbooks/maintain-todos` has the rules." in text
