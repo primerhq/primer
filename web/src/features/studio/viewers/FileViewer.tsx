@@ -450,7 +450,12 @@ function TextEditor({
     if (host == null) return undefined;
     const mounted = viewRef.current;
     if (loadedKeyRef.current === mountKey && mounted != null) {
-      if (!dirtyRef.current) {
+      if (initial.content === savedRef.current) {
+        // The disk holds what was edited from (our own save): save over it.
+        // Nothing is replaced, so undo keeps its steps.
+        etagRef.current = initial.etag;
+        track(mounted.state.doc.toString());
+      } else if (!dirtyRef.current) {
         // Baseline first: the change is reported as it is dispatched.
         savedRef.current = initial.content;
         etagRef.current = initial.etag;
@@ -460,13 +465,10 @@ function TextEditor({
             to: mounted.state.doc.length,
             insert: initial.content,
           },
-          // Undo must not bring back the old text under the new etag: a save would then drop what the disk held.
+          // Undo must not bring back the old text under the new etag: a save
+          // would then drop what the disk held.
           annotations: Transaction.addToHistory.of(false),
         });
-      } else if (initial.content === savedRef.current) {
-        // The disk holds what was edited from (our own save): save over it.
-        etagRef.current = initial.etag;
-        track(mounted.state.doc.toString());
       }
       return undefined;
     }
@@ -532,6 +534,8 @@ function TextEditor({
           setConflict(false);
         }
         if (view == null) return;
+        // A new etag comes with text read from the disk: no edit to undo.
+        const typed = buffer.etag === etagRef.current;
         savedRef.current = buffer.saved;
         etagRef.current = buffer.etag;
         const doc = view.state.doc.toString();
@@ -539,6 +543,7 @@ function TextEditor({
         else {
           view.dispatch({
             changes: { from: 0, to: doc.length, insert: buffer.text },
+            annotations: Transaction.addToHistory.of(typed),
           });
         }
       }),
