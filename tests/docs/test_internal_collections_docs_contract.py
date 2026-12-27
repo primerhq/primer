@@ -163,11 +163,11 @@ def test_the_bootstrap_and_search_calls_are_the_exact_zero_and_behavior_calls() 
 
 
 def test_step_1_presents_the_option_set_with_no_silent_default() -> None:
-    """OQ-2, in the runbook: step 1 presents the three-tier option set and the pick is confirmed, never silent."""
+    """Step 1 presents the three-tier option set, and the pick is confirmed, never silent."""
     body = _page().body
     assert "### 1. Choose the embedding model (no silent default)" in body
     assert "three tiers spanning memory cost (small, mid, large)" in body
-    assert "the pick is never silent (OQ-2)" in body
+    assert "the pick is never silent" in body
 
 
 # ---- the index rows and the retired entry --------------------------------------------------------------------------
