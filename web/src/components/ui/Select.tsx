@@ -11,6 +11,8 @@ export interface SelectOption {
   disabled?: boolean;
   /** A visible second line, such as why the choice is disabled. */
   hint?: string;
+  /** Options with the same group are listed together under this heading. */
+  group?: string;
 }
 
 export interface SelectProps {
@@ -73,6 +75,21 @@ export function Select({
       </TooltipPrimitive.Root>
     );
   });
+  const list = [...new Set(options.map((o) => o.group))].map((group) => {
+    const items = optionItems.filter((_, i) => options[i]?.group === group);
+    if (!group) return items;
+    return (
+      <SelectPrimitive.Group
+        key={group}
+        className="not-first:mt-1 not-first:border-t not-first:border-border-subtle not-first:pt-1"
+      >
+        <SelectPrimitive.Label className="px-3 pb-1 pt-2 text-[12px] font-semibold uppercase tracking-wide text-text-muted">
+          {group}
+        </SelectPrimitive.Label>
+        {items}
+      </SelectPrimitive.Group>
+    );
+  });
 
   return (
     <SelectPrimitive.Root
@@ -98,7 +115,7 @@ export function Select({
         <SelectPrimitive.Content
           position="popper"
           sideOffset={6}
-          className="primer-popover z-[var(--z-dropdown)] max-h-[300px] min-w-[var(--radix-select-trigger-width)] overflow-y-auto rounded-md border border-border-subtle bg-bg-elev p-1 shadow-[var(--shadow-elev)]"
+          className="primer-popover z-[var(--z-dropdown)] max-h-[min(340px,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-y-auto rounded-md border border-border-subtle bg-bg-elev p-1 shadow-[var(--shadow-elev)]"
         >
           <SelectPrimitive.Viewport>
             {hasDescriptions ? (
@@ -106,10 +123,10 @@ export function Select({
                 delayDuration={150}
                 skipDelayDuration={0}
               >
-                {optionItems}
+                {list}
               </TooltipPrimitive.Provider>
             ) : (
-              optionItems
+              list
             )}
           </SelectPrimitive.Viewport>
         </SelectPrimitive.Content>

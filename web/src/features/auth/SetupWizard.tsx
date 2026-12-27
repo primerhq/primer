@@ -23,17 +23,19 @@ import {
 } from "@/lib/reasoning";
 import { AuthCard } from "./AuthScreens";
 
+const API = "API providers";
+const AGENT = "Agent providers";
 // Provider types the wizard offers. Only openresponses stays in the full
 // provider form.
 const WIZARD_TYPES = [
-  { value: "openchat", label: "OpenAI-compatible (OpenChat)" },
-  { value: "ollama", label: "Ollama" },
-  { value: "anthropic", label: "Anthropic" },
-  { value: "gemini", label: "Google Gemini" },
-  { value: "openrouter", label: "OpenRouter" },
-  { value: "claude_code", label: "Claude Code (its own login)" },
-  { value: "codex", label: "Codex (its own login)" },
-  { value: "antigravity", label: "Antigravity (its own login)" },
+  { value: "openchat", label: "OpenAI-compatible (OpenChat)", group: API },
+  { value: "ollama", label: "Ollama", group: API },
+  { value: "anthropic", label: "Anthropic", group: API },
+  { value: "gemini", label: "Google Gemini", group: API },
+  { value: "openrouter", label: "OpenRouter", group: API },
+  { value: "claude_code", label: "Claude Code", group: AGENT },
+  { value: "codex", label: "Codex", group: AGENT },
+  { value: "antigravity", label: "Antigravity", group: AGENT },
 ] as const;
 
 type WizardType = (typeof WIZARD_TYPES)[number]["value"];
