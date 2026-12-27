@@ -128,8 +128,8 @@ A message to a busy agent session is queued. At the top of every round the loop 
 Both publish `session:{sid}:cancel`; Stop sets `interrupt_requested` and Cancel sets `cancel_requested`, and the exit decides from the row under the lifecycle lock (Cancel wins). A new publisher must set its flag before publishing.
 
 - **Stop** ends the turn softly (`WAITING`, `operator_interrupt`). It lands before the first token, during the tool listing and between chunks. Calls not started are answered `not run: stopped by user`. A running call goes through `run_stoppable`: interruptible calls are cancelled (3s), others (a file write and the multi-write system tools, `interruptible=False`) get 5s, and a call that cannot be stopped is abandoned and its records dropped (`CallScope`), including its subagent's. `call_tool` is judged by the wrapped tool.
-- A park that waits on no person (timer, trigger, external tool, tool jobs) is turned into a Stop and its pending external call cancelled; a park that asks a person still parks and the Stop is dropped. A later human action wins over an earlier Stop: resume and a person's wake clear the flag.
-- Graph sessions and the pre-turn compaction are not interruptible (a graph is stopped between events). A parked session refuses Stop with 409 (tool-job rounds excepted). A failed publish still lands through the poll.
+- A park that waits on no person (timer, trigger, external tool, tool jobs) is turned into a Stop and its pending external call cancelled; a park that asks a person still parks and the Stop is dropped. A later human action wins over an earlier Stop: a person's wake clears the flag, and so does a resume when the flag predates the park becoming resumable.
+- A graph run ends where the Stop finds it: each node ends itself (its turn and its calls, child graphs and subagents included, read the Stop as `current_interrupt()`), the cut superstep records nothing and no new one starts. The pre-turn compaction is not interruptible. A parked session refuses Stop with 409 (tool-job rounds excepted). A resumable one takes it: the resume runs under `resume_stop`, and `land_resume_stop` lands it, ending a graph's open jobs. A failed publish still lands through the poll.
 - A session may stop itself with `interrupt_workspace_session`.
 - Completed rounds of an interrupted turn are kept in history; the partial assistant text is in the transcript only.
 - **Cancel** ends the session `cancelled`. A Cancel that lands after the model finished, even just before the completion lock, takes the cancel exit, with no reply relay.
@@ -149,7 +149,7 @@ A `canvas_wait` whose element disappears or is disabled ends `unanswerable` at o
 With `tool_calls_as_claims_enabled`, a round that gains from it raises `ToolWaitPark`: the dispatch writes the phase, a `yielded` record, one `ToolCallTask` and `TOOL_CALL` lease per queued call, and a park keyed `tool_wait:<session>:<turn>:<node>` with no deadline. The durable `TOOL_CALL` record is appended before a task is claimable; task ids are the scoped id qualified by session. When the last task ends the session is re-armed and `resume_engine_tool_wait` builds the tool message from the results, never re-running a tool. See [the claim machine](../architecture/claim-machine.md).
 
 - **Ending a round** (`end_open_jobs`) is one guarded write per unfinished job: a job that finished keeps its result and a late worker write is refused.
-- **Stop** takes a round although no turn runs; a graph park with its own gate, or a graph resuming its round, refuses with 409.
+- **Stop** takes a round although no turn runs; a graph park with its own gate refuses with 409 while it is parked.
 - Every end of a session ends its open jobs; pause keeps them running; a binding switch or message waits for the round; the reconciler restores lost leases.
 
 ### Messages between sessions and from the canvas
