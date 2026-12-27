@@ -269,6 +269,14 @@ const FILES = {
   path: ".",
 };
 
+// Both lists are there and long, so the message box must stay in view with them open.
+const todoFile = (path, items) => {
+  const lines = Array.from({ length: items }, (_, i) => `- [ ] T-${i + 1} Check part ${i + 1} of the report | high`);
+  const content = `# Todos\n\n${lines.join("\n")}\n- [x] T-${items + 1} (2026-12-21) Collect the files\n`;
+  return { path, content, size_bytes: content.length, etag: `etag-${path}` };
+};
+const TODOS = { workspace: todoFile("workspace.todo", 20), session: todoFile("todos/sess-1.todo", 12) };
+
 const CONSOLE_CONFIG = { docs_url: "https://example.invalid/docs", version: "gate-1" };
 
 // Exact path -> body. Query strings are ignored (the gate never searches).
@@ -288,6 +296,7 @@ const API_ROUTES = {
   "GET /v1/yields/pending": YIELDS,
   "GET /v1/workspaces/ws-1/access": ACCESS,
   "GET /v1/workspaces/ws-1/files": FILES,
+  "GET /v1/workspaces/ws-1/todos": TODOS,
   "POST /v1/sessions/find": { items: SESSION_ROWS, total: SESSION_ROWS.length },
   "POST /v1/auth/logout": { ok: true },
   "POST /v1/auth/logout-all": { ok: true },
