@@ -125,6 +125,7 @@ class TestEachAdapterTranslatesForItsOwnWire:
         ("gpt-6.1-sol", ReasoningLevel.HIGH, {"reasoning_effort": "high"}),
         # Not in the table: the generic value; the stream-open guard covers a refusal.
         ("my-deployment", ReasoningLevel.OFF, {"reasoning_effort": "none"}),
+        ("qwen-72b-chat", ReasoningLevel.OFF, {"reasoning_effort": "none"}),  # "chat" says nothing outside OpenAI
     ])
     def test_openchat_effort_is_the_models(self, model, level, expected) -> None:
         llm = OpenChatLLM(_openchat())
