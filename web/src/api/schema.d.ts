@@ -12235,7 +12235,7 @@ export interface components {
             pending_messages?: components["schemas"]["PendingSessionMessage"][];
             /**
              * Usage
-             * @description Usage folded from the VISIBLE records (see primer.session.usage.session_usage). `turns`: the turns in view, by the same rule as the trace's turn ordinals (a compaction folds earlier turns away and a rewind drops rewound ones, so it is not the lifetime count: that is `turn_no`). `model_calls`: every visible model call (tool rounds and subagent runs included). `total_input_tokens`, `total_output_tokens`, etc. are summed over those model calls. Null when the log could not be read.
+             * @description Usage folded from the VISIBLE records (see primer.session.usage.session_usage). `turns`: the turns in view, by the same rule as the trace's turn ordinals (a compaction folds earlier turns away and a rewind drops rewound ones, so it is not the lifetime count: that is `turn_no`). `model_calls`: every visible model call (tool rounds and subagent runs included). `total_input_tokens`, `total_output_tokens`, etc. are summed over those model calls. `last_input_tokens` / `last_output_tokens` are the newest call of the session's own turns (a subagent's calls are left out). `compacted_to_tokens`: the prompt size the newest summary left, 0 without one. Null when the log could not be read.
              */
             usage?: {
                 [key: string]: number;
@@ -12245,6 +12245,21 @@ export interface components {
              * @description Context window size of the currently bound model, resolved the same way compaction budgets it. Null for a graph-bound session or one whose agent/model can no longer be resolved.
              */
             context_length?: number | null;
+            /**
+             * Model Profile Id
+             * @description The model profile the session runs with: the binding's override, else the agent's. Null for a graph-bound session or one that can no longer be resolved.
+             */
+            model_profile_id?: string | null;
+            /**
+             * Soft Compaction At
+             * @description Prompt size in tokens from which the agent is asked to compact its own context. Null without `soft_compaction` on the agent, or when the window is unknown.
+             */
+            soft_compaction_at?: number | null;
+            /**
+             * Compaction At
+             * @description Prompt size in tokens at which primer summarises the older history. Null when the window is unknown.
+             */
+            compaction_at?: number | null;
             /**
              * Session State
              * @description One served state, derived from ``status``, ``parked_status`` and ``turn_status`` on every read.

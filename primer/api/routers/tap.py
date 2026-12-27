@@ -529,6 +529,7 @@ def usage_frame(usage) -> dict:
         "total_output_tokens": usage.total_output_tokens,
         "total_cached_input_tokens": usage.total_cached_input_tokens,
         "total_reasoning_tokens": usage.total_reasoning_tokens,
+        "compacted_to_tokens": usage.compacted_to_tokens,
     }
 
 

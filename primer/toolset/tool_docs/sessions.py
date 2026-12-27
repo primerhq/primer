@@ -126,8 +126,10 @@ DOCS: dict[str, ToolDoc] = {
         returns=(
             "the session row with `pending_messages` (queued follow-up steers, in "
             "enqueue order), `parked_priority_token` (the generation a priority "
-            "edit must name) and `parked_priority_max`, `usage` (token totals) "
-            "and `context_length` (the model's context window, when resolvable)."
+            "edit must name) and `parked_priority_max`, `usage` (token totals), "
+            "and for an agent session, when resolvable, `model_profile_id`, "
+            "`context_length` (the model's context window) and the prompt sizes "
+            "where compaction acts, `soft_compaction_at` and `compaction_at`."
         ),
         examples=(
             ToolExample(

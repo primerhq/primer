@@ -7,7 +7,7 @@ need reconciling on every rewind and compaction.
 
 import json
 
-from primer.session.usage import session_usage
+from primer.session.usage import UsageFold, session_usage
 from tests._support.log_rows import record_line as _rec
 
 
@@ -50,13 +50,16 @@ def test_rewound_turns_stop_counting():
 
 
 def test_compaction_folds_prior_usage_away():
-    u = session_usage([
+    """By the whole-log fold and by the incremental one, which both keep the size the summary left."""
+    lines = [
         _done(3, 100, 10),
-        _rec(4, "compaction_marker", summary="s", replaced_to_seq=3),
+        _rec(4, "compaction_marker", summary="s", replaced_to_seq=3, tokens_after=40),
         _done(7, 50, 5),
-    ])
-    assert u.turns == 1
-    assert u.total_input_tokens == 50
+    ]
+    fold = UsageFold()
+    assert fold.feed(lines[:1]) and fold.feed(lines[1:])
+    for u in (session_usage(lines), fold.usage()):
+        assert (u.turns, u.total_input_tokens, u.compacted_to_tokens) == (1, 50, 40)
 
 
 def test_optional_token_kinds_are_summed_when_present():
