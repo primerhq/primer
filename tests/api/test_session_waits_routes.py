@@ -1,7 +1,7 @@
-"""The waits routes: list a session's waits and cancel one.
+"""The waits routes: list what can wake a session and cancel one of those.
 
-``GET /v1/sessions/{session_id}/waits`` lists the session's waits oldest first; ``POST .../cancel`` ends one waiting
-wait. Both apply the access rule of the yields cancel route.
+``GET /v1/sessions/{session_id}/waits`` lists the session's waits oldest first, then the triggers that feed it, and needs
+read; ``POST .../cancel`` ends one and needs full.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from pydantic import SecretStr
 from primer.model.access import Access
 from primer.model.session_wait import SessionWait
 from primer.model.storage import FieldRef, OffsetPage, Op, Predicate, Value
+from primer.model.trigger import DelayedTriggerConfig, SessionAppendSubConfig, Subscription, Trigger
 from primer.model.user import User
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 from primer.model.workspace_session import (
@@ -112,7 +113,7 @@ async def world(app, cast):
 
 
 async def test_list_answers_the_waiting_waits_oldest_first(app, client, world, cast) -> None:
-    """The default read is the waiting waits, oldest first, each row the full record."""
+    """The default read is the waiting waits, oldest first, each row the view: nothing the tool stored for itself."""
     await world.get_storage(SessionWait).create(_wait("wait-b", created_at=NOW + timedelta(seconds=1)))
     await world.get_storage(SessionWait).create(_wait("wait-a", created_at=NOW))
     await world.get_storage(SessionWait).create(_wait("wait-f", created_at=NOW, state="fired"))
@@ -122,7 +123,42 @@ async def test_list_answers_the_waiting_waits_oldest_first(app, client, world, c
     assert [w["id"] for w in items] == ["wait-a", "wait-b"]
     assert all(w["state"] == "waiting" for w in items)
     assert items[0]["on"] == "waiting for a timer (sleep)"
-    assert items[0]["deadline"]
+    assert items[0]["ends_at"] and items[0]["can_cancel"] is True
+    assert not {"resume_metadata", "event_keys", "payload", "result"} & set(items[0])
+
+
+async def test_a_reader_sees_the_list_and_may_cancel_nothing(app, client, world, cast) -> None:
+    await world.get_storage(SessionWait).create(_wait("wait-1", created_at=NOW))
+    resp = await cast.erin.get(f"/v1/sessions/{SID}/waits")
+    assert resp.status_code == 200, resp.text
+    assert [(w["id"], w["can_cancel"]) for w in resp.json()["items"]] == [("wait-1", False)]
+
+
+async def test_a_trigger_that_feeds_the_session_is_listed_and_cancelled_under_the_triggers_rule(app, client, world, cast) -> None:
+    """carol owns the workspace but holds nothing on the trigger; dave holds full on both."""
+    await world.get_storage(Trigger).create(Trigger(
+        id="tr-nightly", slug="nightly", name="Nightly report", config=DelayedTriggerConfig(fire_at=NOW),
+        created_at=NOW, access=Access(owners=[cast.dave_id]),
+    ))
+    subs = world.get_storage(Subscription)
+    await subs.create(Subscription(
+        id="sb-feed", trigger_id="tr-nightly", config=SessionAppendSubConfig(session_id=SID), created_at=NOW,
+    ))
+
+    [row] = (await cast.carol.get(f"/v1/sessions/{SID}/waits")).json()["items"]
+    assert (row["id"], row["tool_name"], row["on"], row["repeat"], row["can_cancel"]) == (
+        "sb-feed", "trigger", "every fire of Nightly report", True, False,
+    )
+    refused = await cast.carol.post(f"/v1/sessions/{SID}/waits/sb-feed/cancel")
+    assert refused.status_code == 404, refused.text
+    assert await subs.get("sb-feed") is not None
+
+    [row] = (await cast.dave.get(f"/v1/sessions/{SID}/waits")).json()["items"]
+    assert row["can_cancel"] is True
+    done = await cast.dave.post(f"/v1/sessions/{SID}/waits/sb-feed/cancel")
+    assert done.status_code == 200, done.text
+    assert done.json()["state"] == "cancelled"
+    assert await subs.get("sb-feed") is None
 
 
 async def test_list_names_the_state_for_the_record(app, client, world, cast) -> None:
@@ -194,12 +230,11 @@ ROUTES = [
 ]
 
 
-@pytest.mark.parametrize("which", range(len(ROUTES)))
-async def test_a_holder_below_full_is_refused_with_the_level_named(app, client, world, cast, which) -> None:
-    """erin holds read: a 403 with the level named, on both routes."""
-    method, path, body = ROUTES[which]
+async def test_a_reader_may_not_cancel_and_the_level_is_named(app, client, world, cast) -> None:
+    """erin holds read: a 403 with the level named."""
+    method, path, body = ROUTES[1]
     await world.get_storage(SessionWait).create(_wait("wait-1", created_at=NOW))
-    refused = await getattr(cast.erin, method)(path, **({"json": body} if body is not None else {}))
+    refused = await getattr(cast.erin, method)(path, json=body)
     assert refused.status_code == 403, refused.text
     assert "full" in refused.json()["detail"]
 

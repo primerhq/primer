@@ -25,7 +25,7 @@ from primer.agent.invoke import (
     run_subagent,
 )
 from primer.access.person import person_for_tool
-from primer.access.workspaces import require_session, workspace_level
+from primer.access.workspaces import workspace_level
 from primer.model.access import AccessLevel, LEVEL_RANK
 from primer.model.agent import Agent
 from primer.model.model_profile import ModelProfile
@@ -86,7 +86,7 @@ from primer.model.workspace import (
 )
 from primer.model.yield_ import ToolContext
 from primer.session.mutation_lock import session_lifecycle_lock
-from primer.session.waits import cancel_wait, list_waits
+from primer.session.waits import cancel_session_subscription, session_subscriptions
 from primer.toolset._system_guards import AGENT_GUARDS, GRAPH_GUARDS, CrudGuards, ToolReference, toolset_guards
 from primer.storage.references import MODEL_PROFILE_GRAPH_REFERENCE
 from primer.artifact.checks import (
@@ -1457,8 +1457,8 @@ def build_system_toolset(
             ),
         )
 
-    # Tool twins of the waits routes, with their rule (full on the session's workspace) and answers. cancel_wait takes
-    # no session argument: like the route's URL it acts on the calling session's waits only.
+    # Tool twins of the waits routes, with their rules (read to list, full to cancel) and answers. cancel_wait takes
+    # no session argument: like the route's URL it acts on the calling session's subscriptions only.
     class _ListWaitsArgs(BaseModel):
         session_id: str | None = Field(
             default=None,
@@ -1496,14 +1496,12 @@ def build_system_toolset(
                 error_type="bad-request",
             )
         try:
-            # The same gate as the route.
-            await require_session(storage_provider, person_for_tool(ctx), session_id, AccessLevel.FULL)
+            items = await session_subscriptions(storage_provider, session_id=session_id, person=person_for_tool(ctx))
         except NotFoundError as exc:
             return _err(str(exc), error_type="not-found")
         except AccessDeniedError as exc:
             return _err(str(exc), error_type="forbidden")
-        waits = await list_waits(storage_provider, session_id=session_id)
-        return _ok({"items": [wait.model_dump(mode="json") for wait in waits]})
+        return _ok({"items": [item.model_dump(mode="json") for item in items]})
 
     async def _cancel_wait_handler(
         arguments: dict[str, Any], *, ctx: ToolContext | None = None,
@@ -1518,21 +1516,17 @@ def build_system_toolset(
                 error_type="bad-request",
             )
         try:
-            await require_session(storage_provider, person_for_tool(ctx), ctx.session_id, AccessLevel.FULL)
+            view = await cancel_session_subscription(
+                storage_provider, session_id=ctx.session_id, subscription_id=args.wait_id, reason=args.reason,
+                person=person_for_tool(ctx), resolve_provider=provider_registry.get_toolset,
+            )
         except NotFoundError as exc:
             return _err(str(exc), error_type="not-found")
         except AccessDeniedError as exc:
             return _err(str(exc), error_type="forbidden")
-        try:
-            wait = await cancel_wait(
-                storage_provider, session_id=ctx.session_id, wait_id=args.wait_id,
-                reason=args.reason, resolve_provider=provider_registry.get_toolset,
-            )
-        except NotFoundError as exc:
-            return _err(str(exc), error_type="not-found")
         except ConflictError as exc:
             return _err(str(exc), error_type="conflict")
-        return _ok(wait.model_dump(mode="json"))
+        return _ok(view.model_dump(mode="json"))
 
     registry["list_waits"] = (
         make_tool(

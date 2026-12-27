@@ -18,7 +18,7 @@ from primer.access.policy import level_of, require, visible_predicate
 from primer.access.service import update_keeping_access
 from primer.model.access import LEVEL_RANK, Access, AccessLevel
 from primer.model.event_matcher import validate_text_pattern
-from primer.model.except_ import NotFoundError
+from primer.model.except_ import AccessDeniedError, NotFoundError
 from primer.model.principal import PrincipalRef
 from primer.model.storage import OffsetPage, Op, Predicate
 from primer.model.trigger import (
@@ -37,12 +37,7 @@ from primer.trigger.reach import (
     subscription_reaches_outside,
     subscriptions_in_reach,
 )
-from primer.trigger.cron import (
-    CronInvalid,
-    TimezoneInvalid,
-    validate_cron,
-    validate_timezone,
-)
+from primer.trigger.cron import validate_cron, validate_timezone
 from primer.trigger.sources import get_source
 
 
@@ -640,6 +635,17 @@ async def _subscription_in_reach(
     if sub is None or sub.trigger_id != trigger_id or not await subscription_in_reach(deps.storage_provider, reach, sub):
         raise SubscriptionNotFound(subscription_id)
     return sub
+
+
+async def may_delete_subscription(
+    *, trigger_id: str, subscription_id: str, person: Person | None = None, reach: Person | None = None, deps: ServiceDeps,
+) -> bool:
+    """Whether :func:`delete_subscription` would let this caller delete it: the same lookup and the same level."""
+    try:
+        await _subscription_in_reach(trigger_id, subscription_id, reach, deps, person=person, need=AccessLevel.FULL)
+    except (TriggerNotFound, SubscriptionNotFound, AccessDeniedError):
+        return False
+    return True
 
 
 async def delete_subscription(

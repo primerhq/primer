@@ -18,9 +18,16 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from primer.model.except_ import ConflictError, NotFoundError
+from pydantic import BaseModel, Field
+
+from primer.access.person import Person
+from primer.access.workspaces import require_session
+from primer.events.redaction import redact_payload
+from primer.model.access import AccessLevel
+from primer.model.except_ import AccessDeniedError, ConflictError, NotFoundError
 from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.session_wait import SessionWait
+from primer.model.trigger import Subscription, Trigger
 from primer.model.yield_ import WAKE_ENTRY_KEY, Yielded, YieldCancelled, YieldTimeout, entry_id_of, wait_ends_at
 
 logger = logging.getLogger(__name__)
@@ -49,15 +56,36 @@ def _eq(field: str, value: Any) -> Predicate:
     return Predicate(left=FieldRef(name=field), op=Op.EQ, right=Value(value=value))
 
 
-def _wait_on_description(tool_name: str, resume_metadata: dict, event_keys: list[str]) -> str:
-    """The one-line description of what a wait waits for, built from the tool
-    and its resume metadata's own hint (a subscription, a path, a pattern),
-    else the first event key."""
-    for key in ("description", "subscription_id", "path", "pattern", "event_key", "run_id"):
-        value = (resume_metadata or {}).get(key)
-        if value:
-            return f"{tool_name}: {value}"
-    return f"{tool_name}: {event_keys[0] if event_keys else 'the event'}"
+_MATCH_WORDS = {"eq": "is", "prefix": "starts with", "regex": "matches"}
+
+
+def _match_words(match: dict) -> str:
+    """One field matcher in words; its value is masked as the field of that name is in an event payload."""
+    path = str(match.get("path"))
+    leaf = path.rsplit(".", 1)[-1]
+    return f"{path} {_MATCH_WORDS.get(match.get('op'), 'is')} {redact_payload({leaf: match.get('value')})[leaf]}"
+
+
+def _wait_on_description(tool_name: str, resume_metadata: dict) -> str:
+    """What a wait waits for, in plain words, made when the wait is made: one text per waiting tool, else its name."""
+    meta = resume_metadata or {}
+    if tool_name == "wait_for_event":
+        words = ", ".join(meta.get("event_types") or ["an event"])
+        where = " and ".join(_match_words(m) for m in meta.get("matches") or [])
+        words += f" where {where}" if where else ""
+        return words + (" (and a rule)" if meta.get("has_rule") else "")
+    if tool_name == "watch_files":
+        return "changes to " + ", ".join(meta.get("paths") or [])
+    if tool_name in ("subscribe_to_trigger", "subscribe_to_channel_event"):
+        return str(meta.get("trigger_name") or meta.get("trigger_id") or tool_name)
+    if tool_name == "sleep":
+        return "a timer"
+    if tool_name == "canvas_wait":
+        ids = ", ".join(meta.get("ids") or [])
+        return "input on the canvas" + (f" from {ids}" if ids else "")
+    if tool_name == "__mcp_task__":
+        return f"a task of {meta.get('tool_name') or 'an MCP tool'}"
+    return tool_name
 
 
 async def create_wait(
@@ -87,8 +115,7 @@ async def create_wait(
         tool_call_id=tool_call_id,
         event_keys=list(yielded.event_keys or [yielded.event_key]),
         resume_metadata=dict(stamped.resume_metadata or {}),
-        on=_wait_on_description(yielded.tool_name, stamped.resume_metadata or {},
-                               list(yielded.event_keys or [yielded.event_key])),
+        on=_wait_on_description(yielded.tool_name, stamped.resume_metadata or {}),
         deadline=wait_ends_at(yielded.timeout, start),
         created_at=start,
         state="waiting",
@@ -384,3 +411,112 @@ async def find_waits(
         if len(page.items) < 200:
             return out
         offset += 200
+
+
+# --- what people and agents see --------------------------------------------
+
+
+class SubscriptionView(BaseModel):
+    """One thing that can wake a session, as the list shows it: no stored payload, result, event keys or resume data."""
+
+    id: str = Field(..., description="What cancel_wait and the cancel route take.")
+    tool_name: str = Field(..., description="The tool that made it, or 'trigger' for a trigger that feeds the session.")
+    on: str = Field(..., description="What it waits for, in plain words.")
+    description: str | None = Field(default=None, description="Its own line for people, when it has one.")
+    repeat: bool = Field(default=False, description="It stays after it fires.")
+    created_at: datetime | None = Field(default=None, description="When it was made; null for a trigger's row.")
+    ends_at: datetime | None = Field(default=None, description="When it times out; null when it has no time limit.")
+    fired_count: int = Field(default=0, description="How often it has fired; not counted for a trigger's row.")
+    last_fired_at: datetime | None = Field(default=None, description="When it last fired.")
+    state: str = Field(default="waiting", description="waiting, fired, timed_out or cancelled.")
+    end_note: str | None = Field(default=None, description="Why it was cancelled.")
+    can_cancel: bool = Field(default=False, description="Whether the one who asks may cancel it.")
+
+
+def _wait_view(wait: SessionWait, *, may_cancel: bool) -> SubscriptionView:
+    return SubscriptionView(
+        id=wait.id, tool_name=wait.tool_name, on=wait.on, created_at=wait.created_at, ends_at=wait.deadline,
+        last_fired_at=wait.fired_at, fired_count=1 if wait.state == "fired" else 0, state=wait.state,
+        end_note=wait.end_note, can_cancel=may_cancel and wait.state == "waiting",
+    )
+
+
+async def _trigger_views(storage_provider: Any, *, session_id: str, person: Person, may_cancel: bool) -> list[SubscriptionView]:
+    """The enabled ``session_append`` trigger subscriptions that feed the session."""
+    from primer.storage.q import Q
+    from primer.trigger.service import ServiceDeps, may_delete_subscription
+
+    rows = storage_provider.get_storage(Subscription)
+    query = (
+        Q(Subscription).where("config.kind", "session_append").where("config.session_id", session_id)
+        .where("enabled", True).build()
+    )
+    found: list[Subscription] = []
+    while True:
+        page = await rows.find(query, OffsetPage(offset=len(found), length=200))
+        found.extend(page.items)
+        if len(page.items) < 200:
+            break
+    deps = ServiceDeps(storage_provider=storage_provider)
+    out: list[SubscriptionView] = []
+    for row in found:
+        trigger = await storage_provider.get_storage(Trigger).get(row.trigger_id)
+        if trigger is None:
+            continue
+        allowed = may_cancel and await may_delete_subscription(
+            trigger_id=row.trigger_id, subscription_id=row.id, person=person, reach=None if person.is_admin else person, deps=deps,
+        )
+        out.append(SubscriptionView(
+            id=row.id, tool_name="trigger", on=f"every fire of {trigger.name}", description=row.description,
+            repeat=True, last_fired_at=row.last_fired_at, can_cancel=allowed,
+        ))
+    return out
+
+
+async def session_subscriptions(
+    storage_provider: Any, *, session_id: str, person: Person, state: str = "waiting",
+) -> list[SubscriptionView]:
+    """Everything that can wake the session: its waits, oldest first, then (with the waiting ones) the triggers that feed
+    it. Needs READ on the session's workspace; ``can_cancel`` says whether ``person`` also holds what a cancel needs.
+    """
+    await require_session(storage_provider, person, session_id, AccessLevel.READ)
+    try:
+        await require_session(storage_provider, person, session_id, AccessLevel.FULL)
+        may_cancel = True
+    except AccessDeniedError:
+        may_cancel = False
+    out = [_wait_view(w, may_cancel=may_cancel) for w in await list_waits(storage_provider, session_id=session_id, state=state)]
+    if state == "waiting":
+        out += await _trigger_views(storage_provider, session_id=session_id, person=person, may_cancel=may_cancel)
+    return out
+
+
+async def cancel_session_subscription(
+    storage_provider: Any, *, session_id: str, subscription_id: str, person: Person, reason: str | None = None,
+    resolve_provider: Callable[[str], Awaitable[Any]] | None = None,
+) -> SubscriptionView:
+    """Cancel one row of :func:`session_subscriptions`; needs FULL on the session's workspace. A trigger's row is deleted
+    under the rule of the trigger's own delete route.
+    """
+    from primer.trigger.service import ServiceDeps, SubscriptionNotFound, TriggerNotFound, delete_subscription
+
+    await require_session(storage_provider, person, session_id, AccessLevel.FULL)
+    if await _waits(storage_provider).get(subscription_id) is None:
+        row = await storage_provider.get_storage(Subscription).get(subscription_id)
+        if row is not None and row.config.kind == "session_append" and row.config.session_id == session_id:
+            try:
+                await delete_subscription(
+                    trigger_id=row.trigger_id, subscription_id=row.id, person=person,
+                    reach=None if person.is_admin else person, deps=ServiceDeps(storage_provider=storage_provider),
+                )
+            except (TriggerNotFound, SubscriptionNotFound):
+                raise NotFoundError(f"Wait {subscription_id!r} does not exist for this session") from None
+            return SubscriptionView(
+                id=row.id, tool_name="trigger", on="every fire of a trigger", description=row.description, repeat=True,
+                last_fired_at=row.last_fired_at, state="cancelled", end_note=reason,
+            )
+    wait = await cancel_wait(
+        storage_provider, session_id=session_id, wait_id=subscription_id, reason=reason, resolve_provider=resolve_provider,
+    )
+    return _wait_view(wait, may_cancel=False)
+
