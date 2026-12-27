@@ -103,6 +103,12 @@ pushed events stream, not from timers. The setup wizard and the gate screens
 replace the whole app until the install is ready; an admin may skip the
 wizard into the shell and finish setup later (a System-area task).
 
+The composer is one card with the context line on its top edge: how full the
+model's window is after the session's own newest call (after a summary, what it
+left), with marks at `soft_compaction_at` and `compaction_at`
+([compaction](compaction.md)). The agent and model popover is the pill inside
+the card; a graph session has the pill and no line.
+
 ## 7. Persistence
 
 Pages persist nothing server-side beyond the entities themselves. Dialogs

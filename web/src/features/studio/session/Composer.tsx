@@ -1,5 +1,5 @@
-// The composer. A single primary action button that morphs Send -> Stop while
-// a turn runs (no duplicate stacked interrupt buttons), an auto-growing
+// The composer: one rounded card with the context line on its top edge. A single
+// round action button morphs Send -> Stop while a turn runs, over an auto-growing
 // textarea driven by CSS field-sizing (no JS height recalc per keystroke), a
 // NON-hijacking "/" slash-command popover, and attachments (paperclip +
 // drag-and-drop, both disabled on read-only workspaces).
@@ -9,6 +9,7 @@ import {
   type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { Paperclip, Send, Square, X } from "lucide-react";
 import { Button, Tooltip, useToastStore } from "@/components/ui";
@@ -49,6 +50,12 @@ export interface ComposerProps {
   running: boolean;
   onNewSession: () => void;
   onToggleTrace: () => void;
+  /** Drawn on the box's top edge. */
+  contextLine?: ReactNode;
+  /** The agent and model pill. */
+  agentPicker?: ReactNode;
+  /** A compaction from the slash menu finished. */
+  onCompacted?: () => void;
 }
 
 export function Composer({
@@ -58,6 +65,9 @@ export function Composer({
   running,
   onNewSession,
   onToggleTrace,
+  contextLine,
+  agentPicker,
+  onCompacted,
 }: ComposerProps) {
   const pushToast = useToastStore((s) => s.push);
   // The unsent message is kept per session: this box is reused between them.
@@ -91,9 +101,10 @@ export function Composer({
         `/workspaces/${encodeURIComponent(wid)}/sessions/${encodeURIComponent(sid)}/compact`,
         {},
       )
-        .then(() =>
-          pushToast({ tone: "success", message: "History compacted" }),
-        )
+        .then(() => {
+          onCompacted?.();
+          pushToast({ tone: "success", message: "History compacted" });
+        })
         .catch(() =>
           pushToast({ tone: "error", message: "Could not compact history" }),
         );
@@ -211,7 +222,7 @@ export function Composer({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: a drag-and-drop zone needs drop handlers on its container; no semantic element models one
     <div
-      className="shrink-0 border-t border-border-subtle p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      className="shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
       data-testid="composer"
@@ -234,60 +245,37 @@ export function Composer({
         </div>
       ) : null}
 
-      {attachments.length > 0 ? (
-        <div className="mb-2 flex flex-wrap gap-1">
-          {attachments.map((a) => (
-            <span
-              key={a.id}
-              className="inline-flex items-center gap-1 rounded bg-bg-2 px-2 py-0.5 font-mono text-xs text-text-secondary"
-            >
-              {a.isImage ? "Image · Vision" : `File · ${a.path}`}
-              {a.status === "uploading" ? (
-                <span className="text-text-muted">uploading</span>
-              ) : null}
-              {a.status === "failed" ? (
-                <span className="text-danger">failed</span>
-              ) : null}
-              <button
-                type="button"
-                aria-label={`Remove ${a.name}`}
-                onClick={() =>
-                  setAttachments((prev) => prev.filter((x) => x.id !== a.id))
-                }
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded p-0.5 hover:bg-bg-hover sm:min-h-0 sm:min-w-0"
+      {contextLine}
+      <div className="rounded-2xl border border-border-subtle bg-bg-2 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent">
+        {attachments.length > 0 ? (
+          <div className="flex flex-wrap gap-1 px-3 pt-3">
+            {attachments.map((a) => (
+              <span
+                key={a.id}
+                className="inline-flex items-center gap-1 rounded bg-bg-1 px-2 py-0.5 font-mono text-xs text-text-secondary"
               >
-                <X aria-hidden="true" size={11} />
-              </button>
-            </span>
-          ))}
-        </div>
-      ) : null}
+                {a.isImage ? "Image · Vision" : `File · ${a.path}`}
+                {a.status === "uploading" ? (
+                  <span className="text-text-muted">uploading</span>
+                ) : null}
+                {a.status === "failed" ? (
+                  <span className="text-danger">failed</span>
+                ) : null}
+                <button
+                  type="button"
+                  aria-label={`Remove ${a.name}`}
+                  onClick={() =>
+                    setAttachments((prev) => prev.filter((x) => x.id !== a.id))
+                  }
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded p-0.5 hover:bg-bg-hover sm:min-h-0 sm:min-w-0"
+                >
+                  <X aria-hidden="true" size={11} />
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
 
-      <div className="flex items-end gap-2">
-        <button
-          type="button"
-          aria-label="Attach files"
-          disabled={readOnly}
-          onClick={() => fileInputRef.current?.click()}
-          className={cn(
-            "flex items-center justify-center rounded-md p-2 text-text-muted hover:bg-bg-hover hover:text-text max-sm:min-h-[44px] max-sm:min-w-[44px]",
-            readOnly && "cursor-not-allowed opacity-50",
-          )}
-          data-testid="attach-button"
-        >
-          <Paperclip aria-hidden="true" size={16} />
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          hidden
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? []);
-            if (files.length > 0) uploadFiles(files);
-            e.target.value = "";
-          }}
-        />
         <textarea
           ref={textareaRef}
           value={text}
@@ -299,60 +287,90 @@ export function Composer({
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}
           rows={1}
+          // The card draws the focus ring; the important modifier beats the unlayered global outline.
           className={cn(
-            "min-w-0 flex-1 resize-none rounded-md border border-border-control bg-bg-2 px-3 py-2 text-[14px] text-text placeholder:text-text-muted",
+            "block w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[14px] text-text placeholder:text-text-muted focus-visible:outline-none!",
             "max-h-[176px] min-h-[38px] overflow-y-auto",
             readOnly && "cursor-not-allowed opacity-60",
           )}
           style={{ fieldSizing: "content" } as CSSProperties}
           data-testid="composer-input"
         />
-        {running && text.trim() !== "" ? (
-          <Tooltip content="Runs after the current step">
-            <Button
-              variant="secondary"
-              size="md"
-              busy={sending}
-              onClick={() => void doSend(text)}
-              data-testid="queue-followup"
-            >
-              Queue follow-up
-            </Button>
-          </Tooltip>
-        ) : null}
-        <Button
-          variant="primary"
-          size="md"
-          busy={sending}
-          blocked={readOnly || (!running && !canSend)}
-          onClick={() => {
-            if (running) {
-              void apiPost(
-                `/workspaces/${encodeURIComponent(wid)}/sessions/${encodeURIComponent(sid)}/interrupt`,
-                {},
-              )
-                .then(() =>
-                  pushToast({ tone: "success", message: "Turn stopped" }),
+
+        <div className="flex items-center gap-2 p-2">
+          <div className="min-w-0 flex-1">{agentPicker}</div>
+          <button
+            type="button"
+            aria-label="Attach files"
+            disabled={readOnly}
+            onClick={() => fileInputRef.current?.click()}
+            className={cn(
+              "flex items-center justify-center rounded-full p-2 text-text-muted hover:bg-bg-hover hover:text-text max-sm:min-h-[44px] max-sm:min-w-[44px]",
+              readOnly && "cursor-not-allowed opacity-50",
+            )}
+            data-testid="attach-button"
+          >
+            <Paperclip aria-hidden="true" size={16} />
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              if (files.length > 0) uploadFiles(files);
+              e.target.value = "";
+            }}
+          />
+          {running && text.trim() !== "" ? (
+            <Tooltip content="Runs after the current step">
+              <Button
+                variant="secondary"
+                size="md"
+                busy={sending}
+                onClick={() => void doSend(text)}
+                data-testid="queue-followup"
+              >
+                Queue follow-up
+              </Button>
+            </Tooltip>
+          ) : null}
+          <Button
+            variant="primary"
+            size="icon"
+            className="shrink-0 rounded-full"
+            aria-label={primaryLabel}
+            busy={sending}
+            blocked={readOnly || (!running && !canSend)}
+            onClick={() => {
+              if (running) {
+                void apiPost(
+                  `/workspaces/${encodeURIComponent(wid)}/sessions/${encodeURIComponent(sid)}/interrupt`,
+                  {},
                 )
-                .catch(() =>
-                  pushToast({
-                    tone: "error",
-                    message: "Could not stop the turn",
-                  }),
-                );
-            } else if (canSend) {
-              void doSend(text);
-            }
-          }}
-          data-testid="composer-primary"
-        >
-          {running ? (
-            <Square aria-hidden="true" size={14} />
-          ) : (
-            <Send aria-hidden="true" size={14} />
-          )}
-          {primaryLabel}
-        </Button>
+                  .then(() =>
+                    pushToast({ tone: "success", message: "Turn stopped" }),
+                  )
+                  .catch(() =>
+                    pushToast({
+                      tone: "error",
+                      message: "Could not stop the turn",
+                    }),
+                  );
+              } else if (canSend) {
+                void doSend(text);
+              }
+            }}
+            data-testid="composer-primary"
+          >
+            {sending ? null : running ? (
+              <Square aria-hidden="true" size={14} />
+            ) : (
+              <Send aria-hidden="true" size={16} />
+            )}
+          </Button>
+        </div>
       </div>
     </div>
   );

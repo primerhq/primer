@@ -34,6 +34,8 @@ import { TranscriptList } from "./TranscriptList";
 import { WaitControls } from "./WaitControls";
 import { TodoPanel } from "../todos/TodoPanel";
 import { Composer } from "./Composer";
+import { AgentModelPicker } from "./AgentModelPicker";
+import { ContextLine } from "./ContextLine";
 import { TraceDrawer } from "./TraceDrawer";
 import type { GateInfo } from "./GateCard";
 import { failureWords } from "./session-store";
@@ -293,6 +295,15 @@ export function SessionView({
             setTraceTurnNo(null);
             setTraceOpen((v) => !v);
           }}
+          onCompacted={() =>
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.session(sid),
+            })
+          }
+          contextLine={<ContextLine session={session} />}
+          agentPicker={
+            <AgentModelPicker session={session} wid={wid} sid={sid} />
+          }
         />
 
         <TraceDrawer
