@@ -328,6 +328,12 @@ jobs:
           uv run pytest tests/session/test_session_waits.py
           -o addopts= -n 0 -p no:cacheprovider -m postgres -v -rs
           --timeout=120 --timeout-method=thread
+      - name: Postgres-gated test, session tree walk (skips are failures)
+        if: ${{ !cancelled() }}
+        run: >-
+          uv run pytest tests/session/test_children.py
+          -o addopts= -n 0 -p no:cacheprovider -m postgres -v -rs
+          --timeout=120 --timeout-method=thread
       - name: Postgres-gated test, wait cursor below a late commit (skips are failures)
         if: ${{ !cancelled() }}
         run: >-
