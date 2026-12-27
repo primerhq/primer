@@ -1,8 +1,8 @@
 """steer_workspace_session called from inside a workspace session is a message from that session, and gets the peer guards.
 
 An AGENT in a session that calls the tool is another session putting a message into the target, so it goes through
-``send_peer_message``, the service ``message_session`` uses: the target sees who sent it, the hop count and the
-per-sender rate limit apply, and the sender's person needs full on the target's workspace.
+``send_peer_message``, the service ``message_session`` uses: the target sees who sent it, and the sender's person needs
+full on the target's workspace.
 """
 
 from __future__ import annotations
@@ -15,14 +15,12 @@ import pytest
 
 from primer.model.principal import Principal, PrincipalRef
 from primer.model.storage import OffsetPage
-from primer.model.workspace_session import AgentSessionBinding, GraphSessionBinding, PeerMessage, PendingSessionMessage, SessionStatus
+from primer.model.workspace_session import AgentSessionBinding, GraphSessionBinding, PendingSessionMessage, SessionStatus
 from primer.model.yield_ import ToolContext
 from primer.mcp.server import current_actor
-from primer.session.peer_messages import PEER_MESSAGE_MAX_CHARS, PEER_RATE_LIMIT, REFUSE_QUEUE_FULL
-from primer.session.pending_messages import _MAX_PENDING_PER_SESSION, store_pending_steer
+from primer.session.peer_messages import PEER_MESSAGE_MAX_CHARS
 from primer.toolset.workspaces import build_workspaces_toolset
 from tests.session._peer_fakes import make_world, records, seed_session, seed_workspace, slot
-from tests._support.peer_rows import peer_messages as _ledger
 
 T0 = datetime(2026, 10, 18, 9, 0, tzinfo=UTC)
 INSTRUCTION = "Focus on the failing test first."
@@ -81,18 +79,9 @@ def _kinds(world, session_id: str, *, workspace_id: str = "ws-1") -> list[str]:
 
 
 async def _assert_nothing_stored(world, *, target: str = "ses-b", workspace_id: str = "ws-1", queued: int = 0) -> None:
-    assert await _ledger(world) == []
     assert len(await _pending(world)) == queued
     assert await _events(world, "session.") == []
     assert records(world, target, workspace_id=workspace_id) == [] and world.scheduler.enqueued == [] and world.engine.upserts == []
-
-
-async def _fill_queue(world, target: str = "ses-b") -> None:
-    row = await world.sessions.get(target)
-    for i in range(_MAX_PENDING_PER_SESSION):
-        await store_pending_steer(
-            storage_provider=world.sp, session=row, text=f"a person's steer {i}", workspace_registry=world.registry, event_bus=world.bus,
-        )
 
 
 # ---- the message is attributed -------------------------------------------------------------------
@@ -107,12 +96,11 @@ async def test_a_steer_from_inside_a_session_is_a_message_from_that_session():
     assert slot(world, "ses-b").appended == [PREFIXED]
     (user_input,) = [r for r in records(world, "ses-b") if r["kind"] == "user_input"]
     assert user_input["payload"]["text"] == PREFIXED
+    (event,) = await _events(world, "session.messaged")
     assert user_input["payload"]["peer"] == {
-        "from_session_id": "ses-a", "from_workspace_id": "ws-1", "from_agent_id": "planner", "from_graph_id": None, "hops": 1,
-        "message_id": (await _ledger(world))[0].id,
+        "from_session_id": "ses-a", "from_workspace_id": "ws-1", "from_agent_id": "planner", "from_graph_id": None,
+        "message_id": event.payload["message_id"],
     }
-    assert (await world.sessions.get("ses-b")).peer_hops == 1
-    assert [(m.from_session_id, m.to_session_id, m.hops, m.delivery) for m in await _ledger(world)] == [("ses-a", "ses-b", 1, "woken")]
     assert world.scheduler.enqueued == ["ses-b"]
 
 
@@ -135,15 +123,14 @@ async def test_a_steer_from_inside_a_session_is_announced_as_a_message_and_as_a_
     assert all(INSTRUCTION not in json.dumps(e.payload) for e in messaged + steered)
 
 
-async def test_a_busy_target_queues_the_steer_with_its_attribution_and_keeps_its_own_hop_count():
+async def test_a_busy_target_queues_the_steer_with_its_attribution():
     world = await _world()
-    await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="running", turn_no=1, peer_hops=2, created_at=T0 + timedelta(minutes=5))
+    await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="running", turn_no=1, created_at=T0 + timedelta(minutes=5))
     result, body = await _steer(world, "ses-b", ctx=_ctx())
     assert not result.is_error and body["delivery"] == "queued", result.output
     (pending,) = await _pending(world)
     assert pending.parts == [{"type": "text", "text": PREFIXED}]
-    assert pending.attribution["peer"]["from_session_id"] == "ses-a" and pending.attribution["peer"]["hops"] == 1
-    assert (await world.sessions.get("ses-b")).peer_hops == 2, "a queued message has not started a turn"
+    assert pending.attribution["peer"]["from_session_id"] == "ses-a"
     assert "user_input" not in _kinds(world, "ses-b") and world.scheduler.enqueued == []
 
 
@@ -179,43 +166,6 @@ async def test_the_answer_keeps_every_key_of_the_session_row_and_adds_delivery()
 # ---- the guards ----------------------------------------------------------------------------------
 
 
-async def test_a_steer_carries_the_senders_hop_count_and_stops_at_the_limit():
-    world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1, created_at=T0 + timedelta(minutes=5))
-    await seed_session(world, sid="ses-h3", binding=AgentSessionBinding(agent_id="planner"), initiated_by=USER, peer_hops=3, created_at=T0)
-    await seed_session(world, sid="ses-h8", binding=AgentSessionBinding(agent_id="planner"), initiated_by=USER, peer_hops=8, created_at=T0)
-    result, body = await _steer(world, "ses-b", ctx=_ctx("ses-h8"))
-    assert result.is_error and body["type"] == "hop-limit"
-    assert "8 hops" in body["message"] and "limit is 8" in body["message"]
-    await _assert_nothing_stored(world)
-    result, body = await _steer(world, "ses-b", ctx=_ctx("ses-h3"))
-    assert not result.is_error, result.output
-    (user_input,) = [r for r in records(world, "ses-b") if r["kind"] == "user_input"]
-    assert user_input["payload"]["peer"]["hops"] == 4 and (await world.sessions.get("ses-b")).peer_hops == 4
-
-
-async def test_a_steer_and_a_message_share_the_senders_allowance():
-    """Both are a peer message: 20 in ten minutes between them, and the 21st is refused whichever tool sends it."""
-    world = await _world()
-    await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="running", turn_no=1, created_at=T0 + timedelta(minutes=5))
-    for i in range(PEER_RATE_LIMIT - 1):
-        await world.sp.get_storage(PeerMessage).create(PeerMessage(
-            from_session_id="ses-a", from_workspace_id="ws-1", to_session_id="ses-b", to_workspace_id="ws-1", hops=1, delivery="queued",
-            sent_at=datetime.now(UTC) - timedelta(seconds=i),
-        ))
-    result, body = await _steer(world, "ses-b", ctx=_ctx())
-    assert not result.is_error and body["delivery"] == "queued", result.output
-    assert len(await _ledger(world)) == PEER_RATE_LIMIT
-    before = len(await _pending(world))
-    result, body = await _steer(world, "ses-b", ctx=_ctx())
-    assert result.is_error and body["type"] == "rate-limited" and "sent 20 messages in the last 10 minutes" in body["message"]
-    assert len(await _pending(world)) == before and len(await _ledger(world)) == PEER_RATE_LIMIT
-    # another session of the same workspace has its own allowance
-    await seed_session(world, sid="ses-d", binding=AgentSessionBinding(agent_id="coder"), initiated_by=USER, created_at=T0)
-    result, _ = await _steer(world, "ses-b", ctx=_ctx("ses-d"))
-    assert not result.is_error, result.output
-
-
 async def test_the_senders_persons_level_decides_not_the_targets_creator():
     """The creator's rank is no longer consulted: the sender's person's level on the target's workspace is the whole rule."""
     world = await _world()
@@ -245,7 +195,7 @@ async def test_a_session_cannot_steer_itself():
     world = await _world()
     result, body = await _steer(world, "ses-a", ctx=_ctx())
     assert result.is_error and body == {"type": "bad-request", "message": "a session cannot message itself"}
-    assert await _ledger(world) == [] and await _events(world, "session.") == [] and world.scheduler.enqueued == []
+    assert await _events(world, "session.") == [] and world.scheduler.enqueued == []
 
 
 async def test_a_steer_from_a_session_that_is_gone_is_refused_not_sent_unattributed():
@@ -255,7 +205,7 @@ async def test_a_steer_from_a_session_that_is_gone_is_refused_not_sent_unattribu
     await seed_session(world, sid="ses-b", turn_no=1)
     result, body = await _steer(world, "ses-b", ctx=_ctx("ses-ghost"))
     assert result.is_error and body["type"] == "unsupported-surface"
-    assert records(world, "ses-b") == [] and world.scheduler.enqueued == [] and await _ledger(world) == []
+    assert records(world, "ses-b") == [] and world.scheduler.enqueued == []
 
 
 async def test_the_text_cap_of_a_message_applies_to_a_steer_from_a_session_and_to_no_one_else():
@@ -271,22 +221,6 @@ async def test_the_text_cap_of_a_message_applies_to_a_steer_from_a_session_and_t
 
 
 # ---- the rules that are keyed on a peer message --------------------------------------------------
-
-
-async def test_r1_a_steer_from_a_session_never_evicts_a_persons_queued_steer():
-    world = await _world()
-    await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="running", turn_no=1, created_at=T0 + timedelta(minutes=5))
-    await _fill_queue(world)
-    queued_before = sorted(p.id for p in await _pending(world))
-    result, body = await _steer(world, "ses-b", ctx=_ctx())
-    assert result.is_error and body == {"type": "conflict", "message": REFUSE_QUEUE_FULL.format(session_id="ses-b")}
-    assert sorted(p.id for p in await _pending(world)) == queued_before
-    assert await _ledger(world) == [] and await _events(world, "session.") == []
-    # a person's steer (no calling session) still takes the room, as before: the oldest queued row goes
-    with _as_person("u1"):
-        result, body = await _steer(world, "ses-b")
-    assert not result.is_error and body["delivery"] == "queued", result.output
-    assert len(await _pending(world)) == _MAX_PENDING_PER_SESSION and sorted(p.id for p in await _pending(world)) != queued_before
 
 
 async def test_r4_a_steer_from_a_session_never_reopens_a_session_an_operator_cancelled():
@@ -337,8 +271,8 @@ async def test_a_steer_reaches_a_workspace_the_senders_person_holds_full_on_from
     await seed_session(world, sid="ses-x", workspace_id="ws-2", turn_no=1, created_at=T0 + timedelta(minutes=5))
     result, body = await _steer(world, "ses-x", workspace_id="ws-2", ctx=_ctx("ses-p", "ws-prime"))
     assert not result.is_error and body["delivery"] == "woken", result.output
-    (message,) = await _ledger(world)
-    assert (message.from_workspace_id, message.to_workspace_id) == ("ws-prime", "ws-2")
+    (event,) = await _events(world, "session.messaged")
+    assert (event.payload["from_workspace_id"], event.payload["to_workspace_id"]) == ("ws-prime", "ws-2")
     (user_input,) = [r for r in records(world, "ses-x", workspace_id="ws-2") if r["kind"] == "user_input"]
     assert user_input["payload"]["peer"]["from_workspace_id"] == "ws-prime"
 
@@ -364,7 +298,7 @@ async def test_a_session_that_is_not_on_the_named_workspace_is_still_not_found_b
 )
 async def test_a_steer_with_no_calling_session_is_a_plain_instruction_with_no_sender(ctx):
     world = await _world()
-    await seed_session(world, sid="ses-b", turn_no=1, peer_hops=5, created_at=T0 + timedelta(minutes=5))
+    await seed_session(world, sid="ses-b", turn_no=1, created_at=T0 + timedelta(minutes=5))
     # With no calling session the MCP endpoint's token user is the person; a chat's context carries the run's initiator instead.
     with _as_person("u1"):
         result, body = await _steer(world, "ses-b", ctx=ctx)
@@ -372,7 +306,6 @@ async def test_a_steer_with_no_calling_session_is_a_plain_instruction_with_no_se
     assert slot(world, "ses-b").appended == [INSTRUCTION]
     (user_input,) = [r for r in records(world, "ses-b") if r["kind"] == "user_input"]
     assert "peer" not in user_input["payload"]
-    assert (await world.sessions.get("ses-b")).peer_hops == 0, "a person's message starts a fresh chain"
-    assert await _ledger(world) == [] and await _events(world, "session.messaged") == []
+    assert await _events(world, "session.messaged") == []
     (event,) = await _events(world, "session.steered")
     assert "from_session_id" not in event.payload

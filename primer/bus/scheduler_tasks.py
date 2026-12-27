@@ -723,7 +723,7 @@ def _never_started(session, grace_seconds: float) -> bool:
 
 
 class SessionMessagingSweeper(_BackgroundTask):
-    """Delivers the queued messages of a session at rest, and trims the peer-message ledger.
+    """Delivers the queued messages of a session at rest.
 
     Queued messages (``PendingSessionMessage``) are realized at a turn boundary, and a resting session has none to come.
     Each tick realizes the queue head of every such session through the conditional arm of ``wake_session``, one message
@@ -769,7 +769,7 @@ class SessionMessagingSweeper(_BackgroundTask):
                 break
 
     async def _tick(self) -> int:
-        """Trim the peer-message ledger, repair accepted wakes and armed turns with no claim, then realize queued heads at rest.
+        """Repair accepted wakes and armed turns with no claim, then realize queued heads at rest.
 
         Returns how many sessions were woken from their queue.
         """
@@ -779,7 +779,6 @@ class SessionMessagingSweeper(_BackgroundTask):
             await recover_preparations(self._sp)
         except Exception:
             logger.exception("session-messaging-sweeper: creation receipt recovery failed")
-        await self._trim_peer_ledger()
         if self._claim_engine is None:
             return 0
         try:
@@ -874,22 +873,6 @@ class SessionMessagingSweeper(_BackgroundTask):
             # Repair changes only the claim table, never the session fields in
             # this predicate, so offset pagination cannot skip its own rows.
             offset += _MAX_PAGE
-
-    async def _trim_peer_ledger(self) -> int:
-        """Delete the peer-message ledger rows older than ``PEER_LEDGER_TTL``: they count for no rate check, and the
-        per-sender trim never reaches the rows of a sender that is gone or stopped sending. Never fails the tick: the
-        queue sweep runs anyway.
-        """
-        from primer.session.peer_messages import trim_stale_peer_ledger
-
-        try:
-            deleted = await trim_stale_peer_ledger(self._sp, now=datetime.now(timezone.utc))
-        except Exception:  # noqa: BLE001 - the rows are kept for the next tick
-            logger.exception("session-messaging-sweeper: trimming the peer-message ledger failed")
-            return 0
-        if deleted:
-            logger.info("session-messaging-sweeper: deleted %d stale peer-message ledger row(s)", deleted)
-        return deleted
 
     def _grace(self) -> float:
         if self._stale_arm_grace is not None:
@@ -1081,8 +1064,8 @@ class SessionMessagingSweeper(_BackgroundTask):
         return has_open_turn(lines, cursor=row.next_unprocessed_seq)
 
     async def _sessions_with_queued_messages(self) -> list[str]:
-        """The ids of the sessions that have a queued message, oldest queue head first. Paged: the queue is capped per session, but a tick
-        that silently read one page would leave the tail stranded while looking like it had swept."""
+        """The ids of the sessions that have a queued message, oldest queue head first. Paged: a tick that silently read
+        one page would leave the tail stranded while looking like it had swept."""
         from primer.model.workspace_session import PendingSessionMessage
 
         storage = self._sp.get_storage(PendingSessionMessage)

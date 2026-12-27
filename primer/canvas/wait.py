@@ -34,10 +34,8 @@ CANVAS_WAIT_PREFIX = "canvaswait:"
 #: the delivery code (``primer.canvas.delivery``) writes it with the same key.
 _ATTRIBUTION_KEY = CANVAS_EVENT_PAYLOAD_KEY
 
-#: Queued steers are read a page at a time; a session queues at most 50 (``pending_messages``), so one page is the usual case and the
-#: page count only bounds a bug.
+#: Queued steers are read a page at a time: the queue has no limit.
 _PAGE = 200
-_MAX_PAGES = 5
 
 
 def canvas_wait_event_key(ctx: ToolContext, node_id: str | None) -> str:
@@ -159,17 +157,16 @@ def _event_id_of(attribution: Mapping[str, Any] | None) -> str | None:
 
 
 async def _queued_steers(storage_provider: Any, session_id: str) -> list[PendingSessionMessage]:
-    """The session's queued steers, oldest first (at most ``_MAX_PAGES`` pages)."""
+    """All of the session's queued steers, oldest first."""
     storage = storage_provider.get_storage(PendingSessionMessage)
     predicate = Predicate(left=FieldRef(name="session_id"), op=Op.EQ, right=Value(value=session_id))
     order = [OrderBy(field="enqueued_at", direction="asc"), OrderBy(field="id", direction="asc")]
     rows: list[PendingSessionMessage] = []
-    for page_no in range(_MAX_PAGES):
-        page = await storage.find(predicate, OffsetPage(offset=page_no * _PAGE, length=_PAGE), order_by=order)
+    while True:
+        page = await storage.find(predicate, OffsetPage(offset=len(rows), length=_PAGE), order_by=order)
         rows += page.items
         if len(page.items) < _PAGE:
-            break
-    return rows
+            return rows
 
 
 async def queued_steer_carries(storage_provider: Any, session_id: str, event_id: str) -> bool:

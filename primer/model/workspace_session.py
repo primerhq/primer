@@ -764,14 +764,6 @@ class WorkspaceSession(Identifiable):
         ),
     )
     last_worker_id: str | None = Field(default=None)
-    peer_hops: int = Field(
-        default=0,
-        ge=0,
-        description=(
-            "Hop count of the peer message (message_session) that started the current turn; 0 when a person, a trigger or a channel started it. "
-            "Written by wake_session whenever a wake lands an instruction. Additive/optional, no migration: a row without it reads 0."
-        ),
-    )
 
     # Cancel/pause request flags (set by API, read by worker)
     pause_requested: bool = Field(default=False)
@@ -1436,19 +1428,17 @@ text part: ``{"rev", "events": [event_attribution ...]}``, again without what th
 
 
 class PeerAttribution(BaseModel):
-    """Who sent a message that came from another session (``message_session``), and how far it is from a person.
+    """Who sent a message that came from another session (``message_session``).
 
     Rides the delivery of the message: into the USER_INPUT record's ``payload`` (``payload["peer"]``) when it starts a turn, and into
     ``PendingSessionMessage.attribution`` (``{"peer": ...}``) when it is queued, from where the drain carries it back into the wake that
-    realizes it, so the hop count survives the queue. ``hops`` is the hop count OF THIS MESSAGE: 1 when the sender's turn was started by a
-    person, a trigger or a channel, and one more than the sender's own count otherwise (``WorkspaceSession.peer_hops``).
+    realizes it.
     """
 
     from_session_id: str = Field(..., min_length=1)
     from_workspace_id: str = Field(..., min_length=1)
     from_agent_id: str | None = None
     from_graph_id: str | None = None
-    hops: int = Field(..., ge=1)
     message_id: str | None = None
 
     def as_attribution(self) -> dict[str, Any]:
@@ -1463,27 +1453,6 @@ class PeerAttribution(BaseModel):
         if not isinstance(attribution, dict) or PEER_PAYLOAD_KEY not in attribution:
             return None
         return cls.model_validate(attribution[PEER_PAYLOAD_KEY])
-
-
-class PeerMessage(Identifiable):
-    """One delivered session-to-session message (message_session): the rate limit's ledger. Only a sender's newest PEER_RATE_LIMIT rows are kept,
-    a deleted session's own rows go with it, and every row older than PEER_LEDGER_TTL is swept (``primer.session.peer_messages``).
-
-    A row carries who sent to whom and how, never the text. The sender's recent rows are what the limit counts (``primer.session.peer_messages``);
-    a refused attempt writes none, so a refusal never spends the sender's allowance.
-    """
-
-    _id_prefix: ClassVar[str | None] = "pmsg"
-
-    from_session_id: str = Field(..., min_length=1)
-    from_workspace_id: str = Field(..., min_length=1)
-    to_session_id: str = Field(..., min_length=1)
-    to_workspace_id: str = Field(..., min_length=1)
-    hops: int = Field(..., ge=1, description="The hop count of the message (see PeerAttribution.hops).")
-    delivery: Literal["woken", "queued"] = Field(
-        ..., description="How the message reached the target: it started a turn (woken) or waited for a turn boundary (queued).",
-    )
-    sent_at: datetime
 
 
 # Agent and Graph are imported only under TYPE_CHECKING (graph imports SessionStatus from here), so their forward refs
@@ -1519,7 +1488,6 @@ __all__ = [
     "NON_ENDED_STATUSES_NOT_PAUSED",
     "PEER_PAYLOAD_KEY",
     "PeerAttribution",
-    "PeerMessage",
     "RESPONDER_RESERVATION_LIMIT",
     "RESPONDER_SOURCE_DOMAIN_MAX_BYTES",
     "RESPONDER_SOURCE_IDENTITY_MAX_BYTES",

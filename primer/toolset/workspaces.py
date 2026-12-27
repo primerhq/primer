@@ -2340,7 +2340,7 @@ def build_workspaces_toolset(
             return _err(_session_not_on_workspace(args), error_type="not-found")
         if ctx is not None and ctx.session_id:
             # An AGENT steering another session sends it a message, so it goes through the service ``message_session``
-            # uses and gets its guards (sender, hop count, rate limit, access level). A call with no calling session
+            # uses and gets its guards (sender, access level). A call with no calling session
             # (the MCP endpoint, a chat) is a person or an API client and takes the path below. The named workspace is
             # checked first, then the target's: a session whose person holds no access to it answers exactly as one that
             # does not exist.

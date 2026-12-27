@@ -605,8 +605,7 @@ async def test_a_queued_steer_the_skipped_checkpoint_left_is_realized_and_answer
 
     await _complete_a_turn_whose_release_rolled_back(world)
     await store_pending_steer(
-        storage_provider=world.storage, session=await world.row(), text="queued", workspace_registry=world.registry,
-    )
+        storage_provider=world.storage, session=await world.row(), text="queued",     )
     world.expire_lease()
     await _claim_until_idle(world, world.pool("wrk-b"))
 
@@ -739,8 +738,7 @@ async def _store_pending(world: _World, text: str) -> None:
     from primer.session.pending_messages import store_pending_steer
 
     await store_pending_steer(
-        storage_provider=world.storage, session=await world.row(), text=text, workspace_registry=world.registry,
-    )
+        storage_provider=world.storage, session=await world.row(), text=text,     )
 
 
 @pytest.mark.asyncio

@@ -73,7 +73,7 @@ async def _queue(world: World, sid: str, *texts: str) -> list[str]:
     row = await world.sessions.get(sid)
     ids = []
     for text in texts:
-        queued = await store_pending_steer(storage_provider=world.sp, session=row, text=text, workspace_registry=world.registry, event_bus=world.bus)
+        queued = await store_pending_steer(storage_provider=world.sp, session=row, text=text)
         ids.append(queued.id)
     return ids
 

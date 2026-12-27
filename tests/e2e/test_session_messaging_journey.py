@@ -1,6 +1,6 @@
 """Two sessions in one workspace message each other: A lists the sessions (its own marked ``self: true``) and messages
-B, which wakes with a ``[from session ... (agent ...)]`` prefix and ``payload.peer`` (hops 1). B's reply arrives while
-A's turn is open, so it is queued to A's next turn boundary and keeps the hop count (hops 2). Every delivery emits
+B, which wakes with a ``[from session ... (agent ...)]`` prefix and ``payload.peer``. B's reply arrives while
+A's turn is open, so it is queued to A's next turn boundary and keeps its sender. Every delivery emits
 ``session.messaged`` (envelope ``session_id`` = the target)."""
 from __future__ import annotations
 
@@ -180,13 +180,12 @@ async def test_two_sessions_in_one_workspace_message_each_other(
         assert peer["from_workspace_id"] == wid
         assert peer["from_agent_id"] == agents["a"]
         assert peer["from_graph_id"] is None
-        assert peer["hops"] == 1
-        # message_id is the rate ledger's row id (pmsg-...); pin its shape, not its value.
+        # message_id is a generated id (pmsg-...); pin its shape, not its value.
         assert isinstance(peer["message_id"], str)
         assert peer["message_id"].startswith("pmsg-")
 
-        # A saw B's pong as a user message; the hop count survived the
-        # queue (B replied while A's turn was still open).
+        # A saw B's pong as a user message, sender kept, though B replied
+        # while A's turn was still open.
         pongs = _user_inputs(a_log, f"pong-{suffix}")
         assert pongs, "B's pong never reached A's transcript"
         pong = pongs[0]
@@ -194,7 +193,6 @@ async def test_two_sessions_in_one_workspace_message_each_other(
             f"[from session {sid_b} (agent {agents['b']})]"
         ), pong["text"]
         assert pong["peer"]["from_session_id"] == sid_b
-        assert pong["peer"]["hops"] == 2, pong["peer"]
 
         # A's list_my_sessions result named B (not itself) as the other
         # session and marked its own item self: true.

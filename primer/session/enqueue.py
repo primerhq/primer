@@ -68,7 +68,7 @@ _RESUMABLE = {
 def queued_attribution(peer: PeerAttribution | None, *, by_a_person: bool) -> dict | None:
     """What a queued message carries about its sender, so the drain that realizes it later wakes with the right rule.
 
-    A message from another session carries its ``peer`` attribution (the hop count survives the queue); one no person
+    A message from another session carries its ``peer`` attribution (so the sender survives the queue); one no person
     wrote and no session sent (a trigger fire, a tool call with no calling session) carries the machine marker
     (``{"machine": True}``), so it does not reopen a session an operator cancelled when it is realized; a person's
     message carries nothing, as it always did.
@@ -286,14 +286,14 @@ async def wake_session(
     instruction (None means ``human_intent``); only such a message reopens a session that ended ``cancelled`` (else
     :class:`~primer.session.reset.OnlyAPersonReopens`). It travels into the queue. ``by`` is the ``turn_person`` written
     with the arm, or carried in a queued message. ``may_answer_ask_user``: False for the channel steer, whose thread
-    message must queue, never answer a parked ask_user. ``peer`` marks a message from another session and sets
-    ``peer_hops`` (every other landed instruction resets it to 0). ``queued_message_id`` is the drain realizing the
-    queue head: the caller deletes the queued row only when ``receipt`` says ``woken``.
+    message must queue, never answer a parked ask_user. ``peer`` marks a message from another session.
+    ``queued_message_id`` is the drain realizing the queue head: the caller deletes the queued row only when
+    ``receipt`` says ``woken``.
 
     The unread canvas changes ride the message and are marked read once it is written; neither ever fails the wake.
-    Raises NotFoundError (missing or wrong workspace) and ConflictError (``workspace_lost``/``force_deleted``, or
-    ``PendingQueueFull`` for a peer on a paused session). The lifecycle lock serialises this process only, so every
-    decision is also fenced in the data; a Cancel or pause that landed since wins.
+    Raises NotFoundError (missing or wrong workspace) and ConflictError (``workspace_lost``/``force_deleted``). The
+    lifecycle lock serialises this process only, so every decision is also fenced in the data; a Cancel or pause that
+    landed since wins.
     """
     sent_by_a_person = human_intent if by_a_person is None else by_a_person
     if prepared_intent is not None and trusted_responder_input is not None:
@@ -402,7 +402,7 @@ async def wake_session(
                 if (row.pause_requested or row.status == SessionStatus.PAUSED) and not human_intent:
                     # A non-human wake must not silently un-pause a session paused on purpose (``pause_requested``, or
                     # PAUSED with no flag). The message is queued in the pending queue instead: no wake write, only
-                    # ``last_seq`` moves (the PAUSE_SUPERSEDED record, and a full queue's dropped-message record).
+                    # ``last_seq`` moves (the PAUSE_SUPERSEDED record).
                     if queued_message_id is not None:
                         # The drain realizing a message that is already queued: it stays where it is (its place is its
                         # order) and nothing is written; it is realized at a turn boundary after the pause is lifted.
@@ -419,13 +419,10 @@ async def wake_session(
                             storage_provider=deps.storage_provider,
                             session=row,
                             text=instruction,
-                            workspace_registry=deps.workspace_registry,
-                            event_bus=deps.event_bus,
-                            # The sender and hop count ride the queue: realize_next_pending hands them back to the wake
-                            # that delivers this message, or a reply chain would restart at hop 1 each time a pause held
-                            # it. So does whether a person wrote it: a held trigger message must not reopen a session
-                            # cancelled before it is realized. And so does the canvas click it is, marked read only when
-                            # it is realized. So does the person whose input this is: the realized turn runs as it.
+                            # The sender rides the queue: realize_next_pending hands it back to the wake that delivers
+                            # this message. So does whether a person wrote it (a held trigger message must not reopen a
+                            # session cancelled before it is realized), the canvas click it is, marked read only when it
+                            # is realized, and the person whose input this is: the realized turn runs as them.
                             attribution=_attribution_to_queue(
                                 peer, by_a_person=sent_by_a_person, extra_payload=extra_payload,
                                 may_answer_ask_user=may_answer_ask_user,
@@ -951,8 +948,6 @@ async def _defer_routed(
         storage_provider=deps.storage_provider,
         session=row,
         text=instruction,
-        workspace_registry=deps.workspace_registry,
-        event_bus=deps.event_bus,
         attribution=_attribution_to_queue(
             peer, by_a_person=by_a_person, extra_payload=extra_payload, may_answer_ask_user=may_answer_ask_user,
         ),
@@ -1007,11 +1002,6 @@ async def _write_the_wake(
         round_of_jobs = decided.parked_status is not None and is_tool_wait_park(decided.parked_state)
         if human_intent and instruction and decided.turn_status != "running" and not round_of_jobs:
             fields["interrupt_requested"] = False
-        if instruction:
-            # The hop count of the message that starts this turn: a peer's, else 0. A person, a trigger and a channel
-            # start a fresh chain, so the count never carries from one chain into the next. It rides this write, which
-            # is the one that arms the turn.
-            fields["peer_hops"] = peer.hops if peer is not None else 0
         # The person whose input started this turn: the write that arms the turn names it, and the turn runs as it. A
         # wake with no person (a park, yield or approval resume) leaves the person the row already ran with in place.
         if by is not None:

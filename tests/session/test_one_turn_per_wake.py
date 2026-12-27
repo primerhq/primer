@@ -40,7 +40,7 @@ from tests.session.test_dispatch import FakeExecutor, _make_lease
 
 T0 = datetime(2026, 10, 18, 9, 0, tzinfo=UTC)
 USER = PrincipalRef(type="user", id="u1", display="u1", role="user", source="local")
-PEER = {"peer": {"from_session_id": "ses-a", "from_workspace_id": "ws-1", "hops": 1}}
+PEER = {"peer": {"from_session_id": "ses-a", "from_workspace_id": "ws-1"}}
 BOUND_S = 15.0
 
 
@@ -200,7 +200,7 @@ async def test_a_message_that_lands_while_an_older_one_is_queued_goes_behind_it(
         await seed_workspace(world, "ws-1", owners=["u1"])
         row = await seed_session(world, sid="ses-b", turn_no=1, turn_status="idle", created_at=T0)
         await store_pending_steer(storage_provider=world.sp, session=row, text="older queued peer message",
-                                  workspace_registry=world.registry, event_bus=world.bus, attribution=PEER)
+                                  attribution=PEER)
 
         first = await deliver_steer(session_id="ses-b", text="newer person message", parallelism="queue", human_intent=True,
                                     **world.deliver_kwargs())
@@ -221,7 +221,7 @@ async def test_a_peer_message_to_an_idle_session_with_older_messages_waiting_is_
         await seed_session(world, sid="ses-a", binding=AgentSessionBinding(agent_id="planner"), initiated_by=USER,
                            status=SessionStatus.RUNNING, turn_status="running", turn_no=1, created_at=T0)
         row = await seed_session(world, sid="ses-b", turn_no=1, turn_status="idle", created_at=T0)
-        await store_pending_steer(storage_provider=world.sp, session=row, text="older", workspace_registry=world.registry, event_bus=world.bus)
+        await store_pending_steer(storage_provider=world.sp, session=row, text="older")
 
         result = await send_peer_message(sender_session_id="ses-a", sender_principal=USER, target_session_id="ses-b", text="newer",
                                          **world.deliver_kwargs())
@@ -242,8 +242,7 @@ async def test_a_realize_that_finds_the_turn_already_armed_leaves_the_message_qu
         await seed_workspace(world, "ws-1", owners=["u1"])
         _each_wake_in_its_own_process(monkeypatch)
         row = await seed_session(world, sid="ses-b", turn_no=1, turn_status="idle", created_at=T0)
-        queued = await store_pending_steer(storage_provider=world.sp, session=row, text="older", workspace_registry=world.registry,
-                                           event_bus=world.bus)
+        queued = await store_pending_steer(storage_provider=world.sp, session=row, text="older")
         # the other wake: it armed the turn and wrote its USER_INPUT
         await enqueue_mod.wake_session(workspace_id="ws-1", session_id="ses-b", instruction="armed first", human_intent=True,
                                        deps=world.wake_deps())
@@ -264,8 +263,7 @@ async def test_two_realizes_of_one_queue_head_in_two_processes_deliver_it_once(n
         await seed_workspace(world, "ws-1", owners=["u1"])
         _each_wake_in_its_own_process(monkeypatch)
         row = await seed_session(world, sid="ses-b", turn_no=1, created_at=T0)
-        await store_pending_steer(storage_provider=world.sp, session=row, text="only once", workspace_registry=world.registry,
-                                  event_bus=world.bus)
+        await store_pending_steer(storage_provider=world.sp, session=row, text="only once")
         barrier = _ReadBarrier(world.sp.get_storage(WorkspaceSession), "ses-b")
         install_sessions(world, barrier)
         barrier.armed = True
@@ -565,7 +563,7 @@ async def test_a_steer_that_lands_the_moment_the_turn_reads_idle_goes_behind_a_m
             _each_wake_in_its_own_process(monkeypatch)
             row = await world.sessions.get("ses-b")
             await store_pending_steer(storage_provider=world.sp, session=row, text="older, queued during the turn",
-                                      workspace_registry=world.registry, event_bus=world.bus, attribution=PEER)
+                                      attribution=PEER)
             deliveries = []
 
             async def steer() -> None:

@@ -21,7 +21,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from primer.model.except_ import ConflictError, NotFoundError
+from primer.model.except_ import NotFoundError
 from primer.model.principal import PrincipalRef, person_ref
 from primer.model.responder_source import (
     canonical_responder_payload,
@@ -56,15 +56,8 @@ from primer.session.seq_reservation import reserve_next_seq
 
 logger = logging.getLogger(__name__)
 
-# A module-level constant, not a config subsystem on purpose. An automated source (a trigger firing on a schedule, an
-# agent steering another session) can queue indefinitely against a session paused for days -- nothing else drains the
-# queue until a human resumes it, so an unbounded queue trades "the pause gets silently cleared" for "the operator
-# drains a stale backlog one turn at a time before their own message gets a turn," which is worse.
-_MAX_PENDING_PER_SESSION = 50
-
 # Why a message was dropped, as the PAUSE_SUPERSEDED record says it (the console shows "queued message dropped
 # (<reason>): <text>").
-_REASON_CAP = f"pending queue exceeded {_MAX_PENDING_PER_SESSION}"
 _REASON_CANCELLED = "the session was cancelled, and a message no person wrote does not reopen it"
 _REASON_CANVAS_ENDED = "the session has ended, and a canvas click does not reopen it"
 
@@ -73,23 +66,7 @@ _OLDEST_FIRST = [
     OrderBy(field="id", direction="asc"),
 ]
 
-
-class PendingQueueFull(ConflictError):
-    """A message from another session was refused: the session already has ``_MAX_PENDING_PER_SESSION`` messages
-    waiting.
-
-    The queue's cap drops the oldest message to make room, and a message from another session must never do that to a
-    person's steer. So such a message is refused before anything is written. A person's steer, a trigger and a channel
-    reply are not refused: they take the room.
-    """
-
-
-def _carries_peer(attribution: dict | None) -> bool:
-    """Whether a queued message's attribution says it came from another session. Reads the key and not the value, as
-    :meth:`PeerAttribution.from_attribution` does to tell "no peer" from "a malformed peer": the cap must be able to
-    tell a message from another session without validating it.
-    """
-    return isinstance(attribution, dict) and PEER_PAYLOAD_KEY in attribution
+_PAGE = 200  # a storage page holds at most this many rows
 
 
 def _written_by_a_person(attribution: dict | None) -> bool:
@@ -154,6 +131,17 @@ def text_of_pending(row: PendingSessionMessage) -> str:
     return _text_of(row)
 
 
+async def queued_messages(storage_provider: Any, session_id: str) -> list[PendingSessionMessage]:
+    """Every queued message of ``session_id``, oldest first. The queue has no limit, so every page is read."""
+    storage = storage_provider.get_storage(PendingSessionMessage)
+    rows: list[PendingSessionMessage] = []
+    while True:
+        page = await storage.find(_queued_for(session_id), OffsetPage(offset=len(rows), length=_PAGE), order_by=_OLDEST_FIRST)
+        rows += page.items
+        if len(page.items) < _PAGE:
+            return rows
+
+
 async def has_queued_messages(storage_provider: Any, session_id: str) -> bool:
     """Whether ``session_id`` has a message waiting in its pending queue: a new message then goes behind it
     (``route_steer``'s ``queued``).
@@ -172,35 +160,17 @@ async def has_queued_messages(storage_provider: Any, session_id: str) -> bool:
     return bool(page.items)
 
 
-async def _queue_is_full(storage: Any, session_id: str) -> bool:
-    """Whether ``session_id`` already has ``_MAX_PENDING_PER_SESSION`` messages waiting: the row at that position
-    exists.
-    """
-    page = await storage.find(
-        _queued_for(session_id), OffsetPage(offset=_MAX_PENDING_PER_SESSION - 1, length=1), order_by=_OLDEST_FIRST,
-    )
-    return bool(page.items)
-
-
 async def store_pending_steer(
     *,
     storage_provider: Any,
     session: WorkspaceSession,
     text: str,
-    workspace_registry: Any,
-    event_bus: Any | None = None,
     attribution: dict | None = None,
     by: PrincipalRef | None = None,
     client_msg_id: str | None = None,
     trusted_responder_input: TrustedResponderInput | None = None,
 ) -> PendingSessionMessage:
-    """Queue a follow-up steer without touching the message log. The announcement's seq is RESERVED on the stored row
-    (``reserve_next_seq`` reads the row fresh, so the snapshot passed in may be stale).
-
-    A message from another session (``attribution`` carries a ``peer``) never takes room from a person: when the session
-    already has the cap's worth of messages waiting it raises :class:`PendingQueueFull` before anything is written. Two
-    such messages can still pass that check together, and then the cap drops the oldest PEER message first, so a
-    person's steer is never the one that goes.
+    """Queue a follow-up steer without touching the message log. The queue has no limit.
 
     ``by`` is the person whose input this message is: it rides the stored row as ``attribution["by"]``, so the wake that
     realizes the message later runs the turn as that person.
@@ -208,10 +178,6 @@ async def store_pending_steer(
     if by is not None:
         attribution = {**(attribution or {}), BY_ATTRIBUTION_KEY: by.model_dump(mode="json")}
     storage = storage_provider.get_storage(PendingSessionMessage)
-    if _carries_peer(attribution) and await _queue_is_full(storage, session.id):
-        raise PendingQueueFull(
-            f"Session {session.id!r} already has {_MAX_PENDING_PER_SESSION} messages waiting; a message from another session does not take their place"
-        )
     now = datetime.now(UTC)
     proof = None
     if trusted_responder_input is not None:
@@ -250,62 +216,7 @@ async def store_pending_steer(
         responder_proof=proof,
     )
     await storage.create(row)
-    await _enforce_pending_cap(
-        storage_provider=storage_provider,
-        session=session,
-        workspace_registry=workspace_registry,
-        event_bus=event_bus,
-    )
     return row
-
-
-async def _enforce_pending_cap(
-    *,
-    storage_provider: Any,
-    session: WorkspaceSession,
-    workspace_registry: Any,
-    event_bus: Any | None,
-) -> None:
-    """Drop queued messages once the session exceeds the cap: the oldest message from another session first, then the
-    oldest of the rest.
-
-    The drop must never be silent: every drop writes a PAUSE_SUPERSEDED(action="dropped") record naming the dropped
-    text.
-
-    A person's steer that takes the queue past the cap therefore drops the oldest peer message; only when there is none
-    does it drop the oldest row.
-    """
-    storage = storage_provider.get_storage(PendingSessionMessage)
-    page = await storage.find(
-        _queued_for(session.id),
-        # Fetches a generous ceiling, not just cap+1: this runs after every single store_pending_steer call, so the
-        # excess is normally exactly one row -- but fetching more stays correct even if something else ever inserts a
-        # burst directly. OffsetPage.length is itself capped at 200 storage-wide.
-        OffsetPage(offset=0, length=min(_MAX_PENDING_PER_SESSION * 3, 200)),
-        order_by=_OLDEST_FIRST,
-    )
-    rows = list(page.items)
-    excess = len(rows) - _MAX_PENDING_PER_SESSION
-    if excess <= 0:
-        return
-    victims = [row for row in rows if _carries_peer(row.attribution)][:excess]
-    if len(victims) < excess:
-        # Fewer messages from other sessions than rows over the cap: they all go, and the oldest of the rest make up the
-        # difference.
-        gone = {row.id for row in victims}
-        victims += [row for row in rows if row.id not in gone][: excess - len(victims)]
-    for row in victims:
-        await storage.delete(row.id)
-        await _record_dropped_pending(
-            workspace_registry=workspace_registry,
-            event_bus=event_bus,
-            storage_provider=storage_provider,
-            workspace_id=session.workspace_id,
-            session_id=session.id,
-            dropped_text=_dropped_text(row),
-            enqueued_at=row.enqueued_at,
-            reason=_REASON_CAP,
-        )
 
 
 async def _record_dropped_pending(
@@ -379,7 +290,7 @@ async def realize_next_pending(
     written).
 
     The row is deleted only AFTER its wake landed: a crash between delivers it twice rather than losing it.
-    ``attribution`` (sender, hop count, canvas click) goes back into the wake, or reply chains would restart at hop 1. A
+    ``attribution`` (sender, canvas click, person) goes back into the wake, or the turn would lose who sent it. A
     message the session refuses (only a person reopens a cancelled one) is dropped on the record and the next row is
     realized now, as no later checkpoint comes for an ended session.
     """
@@ -673,4 +584,4 @@ async def _delete_queued(storage: Any, pending_id: str) -> None:
         logger.debug("pending_messages: queued row %s was already gone", pending_id)
 
 
-__all__ = ["PendingQueueFull", "drop_queue_of_missing_session", "has_queued_messages", "realize_next_pending", "store_pending_steer", "text_of_pending"]
+__all__ = ["drop_queue_of_missing_session", "has_queued_messages", "queued_messages", "realize_next_pending", "store_pending_steer", "text_of_pending"]

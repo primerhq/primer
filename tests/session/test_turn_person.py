@@ -70,7 +70,7 @@ async def test_a_queued_steer_realized_later_runs_as_its_sender():
     )
     stored = await store_pending_steer(
         storage_provider=world.sp, session=row, text="later",
-        workspace_registry=world.registry, event_bus=world.bus, by=PEER,
+        by=PEER,
     )
     assert stored.attribution["by"] == PEER.model_dump(mode="json"), "the queue must keep who sent it"
     # The turn ends; the drain checkpoint realizes the queued steer.

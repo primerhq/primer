@@ -1,4 +1,4 @@
-"""A peer message keeps its sender and its hop count through the wake, the queue and the realize.
+"""A peer message keeps its sender through the wake, the queue and the realize.
 
 Everything here drives the REAL ``deliver_steer``, ``wake_session``, ``store_pending_steer`` and
 ``realize_next_pending`` over the in-memory world of ``tests/session/_peer_fakes.py``.
@@ -26,9 +26,8 @@ from primer.model.workspace_session import (
     SessionStatus,
     WorkspaceSession,
 )
-from primer.session import steer_delivery
 from primer.session.enqueue import wake_session
-from primer.session.pending_messages import _MAX_PENDING_PER_SESSION, realize_next_pending, store_pending_steer
+from primer.session.pending_messages import realize_next_pending, store_pending_steer
 from primer.session.steer_delivery import (
     DELIVERED_MISSING,
     DELIVERED_QUEUED,
@@ -40,7 +39,7 @@ from tests.session._peer_fakes import make_world, records, seed_session, slot
 from tests._support.peer_rows import pending_messages as _pending
 
 PEER = PeerAttribution(
-    from_session_id="ses-a", from_workspace_id="ws-1", from_agent_id="planner", hops=3, message_id="pmsg-1",
+    from_session_id="ses-a", from_workspace_id="ws-1", from_agent_id="planner", message_id="pmsg-1",
 )
 TEXT = "[from session ses-a (agent planner)]\nping"
 NOW = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
@@ -73,10 +72,9 @@ def test_an_attribution_without_a_peer_reads_as_none(attribution):
 @pytest.mark.parametrize(
     "bad",
     [
-        {"peer": {"hops": "many"}},
-        {"peer": {"from_session_id": "s", "from_workspace_id": "w", "hops": 0}},
-        {"peer": {"from_session_id": "", "from_workspace_id": "w", "hops": 1}},
-        {"peer": {"from_workspace_id": "w", "hops": 1}},
+        {"peer": {}},
+        {"peer": {"from_session_id": "", "from_workspace_id": "w"}},
+        {"peer": {"from_workspace_id": "w"}},
         {"peer": "ses-a"},
         {"peer": None},
     ],
@@ -86,53 +84,43 @@ def test_a_malformed_peer_value_is_a_validation_error(bad):
         PeerAttribution.from_attribution(bad)
 
 
-def test_a_session_row_defaults_to_hop_zero_and_a_row_stored_without_the_key_reads_zero():
-    world = make_world()
-    row = WorkspaceSession.model_validate({
+async def test_rows_that_still_carry_the_old_hop_fields_load_and_deliver():
+    stored = WorkspaceSession.model_validate({
         "id": "ses-old", "workspace_id": "ws-1", "binding": {"kind": "agent", "agent_id": "a"},
-        "status": "waiting", "created_at": NOW.isoformat(),
+        "status": "waiting", "created_at": NOW.isoformat(), "peer_hops": 3,
     })
-    assert row.peer_hops == 0
-    stored = world.sessions.seed_raw("ses-raw", {
-        "workspace_id": "ws-1", "binding": {"kind": "agent", "agent_id": "a"}, "status": "waiting", "created_at": NOW.isoformat(),
-    })
-    assert stored.peer_hops == 0
+    assert "peer_hops" not in stored.model_dump()
+    world = make_world()
+    row = await seed_session(world, sid="ses-b", turn_no=1)
+    old = {PEER_PAYLOAD_KEY: {"from_session_id": "ses-a", "from_workspace_id": "ws-1", "hops": 4}}
+    await store_pending_steer(storage_provider=world.sp, session=row, text=TEXT, attribution=old)
+    assert await realize_next_pending(
+        storage_provider=world.sp, workspace_id="ws-1", session_id="ses-b", wake_deps=world.wake_deps(),
+    ) is True
+    sender = _user_inputs(world, "ses-b")[-1]["payload"]["peer"]
+    assert sender["from_session_id"] == "ses-a" and "hops" not in sender
 
 
 # ---- ---- the wake --------------------
 
 
-async def test_a_woken_peer_message_records_its_sender_and_sets_the_hop_count():
+async def test_a_woken_peer_message_records_its_sender():
     world = make_world()
     await seed_session(world, sid="ses-b", turn_no=1)
     out = await _send(world, "ses-b")
     assert out.outcome == DELIVERED_WOKEN
-    row = await world.sessions.get("ses-b")
-    assert row.peer_hops == 3 and row.turn_status == "claimable"
+    assert (await world.sessions.get("ses-b")).turn_status == "claimable"
     user_input = _user_inputs(world, "ses-b")[-1]
     assert user_input["payload"]["text"] == TEXT
     assert user_input["payload"]["peer"] == PEER.model_dump(mode="json")
     assert slot(world, "ses-b").appended == [TEXT]
 
 
-async def test_a_wake_without_a_peer_starts_a_fresh_chain():
+async def test_a_wake_without_a_peer_records_no_sender():
     world = make_world()
-    await seed_session(world, sid="ses-b", turn_no=1, peer_hops=5)
+    await seed_session(world, sid="ses-b", turn_no=1)
     await _send(world, "ses-b", text="from a person", peer=None, human_intent=True)
-    row = await world.sessions.get("ses-b")
-    assert row.peer_hops == 0
     assert "peer" not in _user_inputs(world, "ses-b")[-1]["payload"]
-
-
-async def test_a_wake_that_lands_no_message_leaves_the_hop_count_alone():
-    """``peer_hops`` is the hop count of the message that started the turn."""
-    world = make_world()
-    await seed_session(world, sid="ses-b", turn_no=1, peer_hops=5)
-    await wake_session(
-        workspace_id="ws-1", session_id="ses-b", instruction=None, human_intent=True, peer=PEER, deps=world.wake_deps(),
-    )
-    assert (await world.sessions.get("ses-b")).peer_hops == 5
-    assert records(world, "ses-b") == []
 
 
 @pytest.mark.parametrize(
@@ -147,11 +135,11 @@ async def test_a_wake_that_lands_no_message_leaves_the_hop_count_alone():
 )
 async def test_an_idle_target_starts_its_next_turn_with_the_message(seed):
     world = make_world()
-    await seed_session(world, sid="ses-b", peer_hops=1, **seed)
+    await seed_session(world, sid="ses-b", **seed)
     out = await _send(world, "ses-b")
     assert out.outcome == DELIVERED_WOKEN and out.session_id == "ses-b"
     row = await world.sessions.get("ses-b")
-    assert (row.status, row.turn_status, row.peer_hops) == (SessionStatus.RUNNING, "claimable", 3)
+    assert (row.status, row.turn_status) == (SessionStatus.RUNNING, "claimable")
     assert [r["payload"]["peer"] for r in _user_inputs(world, "ses-b")] == [PEER.model_dump(mode="json")]
     assert slot(world, "ses-b").appended == [TEXT]
     assert world.scheduler.enqueued == ["ses-b"] and world.engine.upserts == [(ClaimKind.SESSION, "ses-b")]
@@ -164,9 +152,9 @@ async def test_an_ended_restartable_target_reopens_and_starts_a_turn_with_the_me
     out = await _send(world, "ses-b")
     assert out.outcome == DELIVERED_WOKEN
     row = await world.sessions.get("ses-b")
-    assert (row.status, row.ended_reason, row.peer_hops, row.metadata["invocation"]) == (SessionStatus.RUNNING, None, 3, 2)
+    assert (row.status, row.ended_reason, row.metadata["invocation"]) == (SessionStatus.RUNNING, None, 2)
     assert [r["kind"] for r in records(world, "ses-b")] == ["invocation_divider", "user_input"]
-    assert _user_inputs(world, "ses-b")[0]["payload"]["peer"]["hops"] == 3
+    assert _user_inputs(world, "ses-b")[0]["payload"]["peer"] == PEER.model_dump(mode="json")
     assert slot(world, "ses-b").reopened is True and slot(world, "ses-b").appended == [TEXT]
 
 
@@ -183,16 +171,16 @@ async def test_an_ended_target_that_cannot_reopen_takes_nothing(ended_reason, ph
 
     world = make_world()
     world.registry.phase = phase
-    await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason=ended_reason, turn_no=2, peer_hops=2)
+    await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason=ended_reason, turn_no=2)
     out = await _send(world, "ses-b")
     assert out.outcome == outcome
     row = await world.sessions.get("ses-b")
     if outcome == DELIVERED_MISSING:
-        assert (row.status, row.ended_reason, row.peer_hops) == (SessionStatus.ENDED, ended_reason, 2)
+        assert (row.status, row.ended_reason) == (SessionStatus.ENDED, ended_reason)
         assert records(world, "ses-b") == [] and await _pending(world) == []
         assert world.scheduler.enqueued == [] and world.engine.upserts == []
     else:
-        assert (row.status, row.peer_hops) == (SessionStatus.RUNNING, 3)
+        assert row.status == SessionStatus.RUNNING
 
 
 # ---- ---- the queue --------------------
@@ -228,7 +216,7 @@ async def test_a_target_with_a_turn_open_queues_the_message_and_changes_nothing_
     """Armed, running or parked (on any gate): the message waits behind the turn or the park."""
 
     world = make_world(with_bus=True)
-    await seed_session(world, sid="ses-b", turn_no=1, peer_hops=2, **seed)
+    await seed_session(world, sid="ses-b", turn_no=1, **seed)
     before = (await world.sessions.get("ses-b")).model_dump(mode="json")
     out = await _send(world, "ses-b")
     assert out.outcome == DELIVERED_QUEUED and out.session_id == "ses-b"
@@ -250,15 +238,6 @@ async def test_a_target_with_a_turn_open_queues_the_message_and_changes_nothing_
     assert world.scheduler.enqueued == [] and world.engine.upserts == []
 
 
-async def test_a_busy_target_queues_the_message_with_its_attribution():
-    world = make_world()
-    await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="running")
-    out = await _send(world, "ses-b")
-    assert out.outcome == DELIVERED_QUEUED
-    assert [p.attribution for p in await _pending(world)] == [{"peer": PEER.model_dump(mode="json")}]
-    assert (await world.sessions.get("ses-b")).peer_hops == 0  # the queued message has not started a turn
-
-
 async def test_a_plain_message_to_a_busy_target_queues_with_no_peer_attribution():
     """A message no person wrote (a trigger's, ``human_intent=False``) carries the machine mark, so the drain does not
     let it reopen a session cancelled before it is realized."""
@@ -276,11 +255,10 @@ async def test_a_plain_message_to_a_busy_target_queues_with_no_peer_attribution(
 
 async def test_skip_parallelism_drops_a_peer_message_for_a_busy_target_and_stores_nothing():
     world = make_world()
-    await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="running", peer_hops=2)
+    await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="running")
     out = await _send(world, "ses-b", parallelism="skip")
     assert out.outcome == DELIVERED_SKIPPED_BUSY
     assert await _pending(world) == [] and records(world, "ses-b") == []
-    assert (await world.sessions.get("ses-b")).peer_hops == 2
 
 
 # ---- ---- the pause hold --------------------
@@ -295,11 +273,11 @@ async def test_skip_parallelism_drops_a_peer_message_for_a_busy_target_and_store
 )
 async def test_a_pause_hold_reports_queued_and_keeps_the_attribution(seed):
     world = make_world()
-    await seed_session(world, sid="ses-b", status=SessionStatus.PAUSED, turn_no=1, peer_hops=2, **seed)
+    await seed_session(world, sid="ses-b", status=SessionStatus.PAUSED, turn_no=1, **seed)
     out = await _send(world, "ses-b")
     assert out.outcome == DELIVERED_QUEUED and out.session_id == "ses-b"
     row = await world.sessions.get("ses-b")
-    assert (row.status, row.pause_requested, row.peer_hops) == (SessionStatus.PAUSED, bool(seed), 2)
+    assert (row.status, row.pause_requested) == (SessionStatus.PAUSED, bool(seed))
     assert row.turn_status != "claimable"
     pending = await _pending(world)
     assert [p.attribution for p in pending] == [{"peer": PEER.model_dump(mode="json")}]
@@ -335,67 +313,56 @@ async def test_the_pause_route_pauses_an_idle_session_without_the_flag_and_a_mac
 
 
 @pytest.mark.parametrize("seed", [{}, {"pause_requested": True}])
-async def test_a_person_message_resumes_a_paused_session_and_starts_a_fresh_chain(seed):
+async def test_a_person_message_resumes_a_paused_session(seed):
     world = make_world()
-    await seed_session(world, sid="ses-b", status=SessionStatus.PAUSED, turn_no=1, peer_hops=4, **seed)
+    await seed_session(world, sid="ses-b", status=SessionStatus.PAUSED, turn_no=1, **seed)
     out = await _send(world, "ses-b", text="carry on", peer=None, human_intent=True)
     assert out.outcome == DELIVERED_WOKEN
     row = await world.sessions.get("ses-b")
-    assert (row.status, row.pause_requested, row.turn_status, row.peer_hops) == (SessionStatus.RUNNING, False, "claimable", 0)
+    assert (row.status, row.pause_requested, row.turn_status) == (SessionStatus.RUNNING, False, "claimable")
     assert await _pending(world) == []
 
 
 # ---- ---- the realize --------------------
 
 
-async def test_a_realized_queued_peer_message_keeps_its_sender_and_hops():
-    """A reply queued behind a turn must keep its hop count when the drain realizes it."""
+async def test_a_realized_queued_peer_message_keeps_its_sender():
     world = make_world()
     row = await seed_session(world, sid="ses-b", turn_no=1)
-    queued = PEER.model_copy(update={"hops": 4})
-    await store_pending_steer(
-        storage_provider=world.sp, session=row, text=TEXT, workspace_registry=world.registry, attribution=queued.as_attribution(),
-    )
+    await store_pending_steer(storage_provider=world.sp, session=row, text=TEXT, attribution=PEER.as_attribution())
     assert await realize_next_pending(
         storage_provider=world.sp, workspace_id="ws-1", session_id="ses-b", wake_deps=world.wake_deps(),
     ) is True
-    assert (await world.sessions.get("ses-b")).peer_hops == 4
     user_input = _user_inputs(world, "ses-b")[-1]
-    assert user_input["payload"]["peer"]["hops"] == 4
-    assert user_input["payload"]["peer"]["from_session_id"] == "ses-a"
+    assert user_input["payload"]["peer"] == PEER.model_dump(mode="json")
     assert user_input["payload"]["text"] == TEXT
     assert await _pending(world) == []
 
 
-async def test_a_queued_message_is_realized_in_the_order_it_arrived_each_with_its_own_hops():
+async def test_a_queued_message_is_realized_in_the_order_it_arrived_each_with_its_own_sender():
     world = make_world()
     row = await seed_session(world, sid="ses-b", turn_no=1)
-    for text, hops in (("first", 2), ("second", 6)):
-        peer = PEER.model_copy(update={"hops": hops})
-        await store_pending_steer(
-            storage_provider=world.sp, session=row, text=text, workspace_registry=world.registry, attribution=peer.as_attribution(),
-        )
-    seen = []
+    for text, sender in (("first", "ses-a"), ("second", "ses-c")):
+        peer = PEER.model_copy(update={"from_session_id": sender})
+        await store_pending_steer(storage_provider=world.sp, session=row, text=text, attribution=peer.as_attribution())
     for _ in range(2):
         assert await realize_next_pending(
             storage_provider=world.sp, workspace_id="ws-1", session_id="ses-b", wake_deps=world.wake_deps(),
         ) is True
-        seen.append((await world.sessions.get("ses-b")).peer_hops)
         # The turn the message armed runs and ends: the next boundary realizes the next message.
-
         await world.sessions.patch_if("ses-b", {"turn_status": "idle"}, where={"turn_status": ["claimable"]})
-    assert seen == [2, 6]
-    assert [(r["payload"]["text"], r["payload"]["peer"]["hops"]) for r in _user_inputs(world, "ses-b")] == [("first", 2), ("second", 6)]
+    assert [(r["payload"]["text"], r["payload"]["peer"]["from_session_id"]) for r in _user_inputs(world, "ses-b")] == [
+        ("first", "ses-a"), ("second", "ses-c"),
+    ]
 
 
-async def test_a_plain_queued_message_realizes_without_a_peer_and_resets_the_chain():
+async def test_a_plain_queued_message_realizes_without_a_peer():
     world = make_world()
-    row = await seed_session(world, sid="ses-b", turn_no=1, peer_hops=5)
-    await store_pending_steer(storage_provider=world.sp, session=row, text="from a person", workspace_registry=world.registry)
+    row = await seed_session(world, sid="ses-b", turn_no=1)
+    await store_pending_steer(storage_provider=world.sp, session=row, text="from a person")
     assert await realize_next_pending(
         storage_provider=world.sp, workspace_id="ws-1", session_id="ses-b", wake_deps=world.wake_deps(),
     ) is True
-    assert (await world.sessions.get("ses-b")).peer_hops == 0
     assert "peer" not in _user_inputs(world, "ses-b")[-1]["payload"]
 
 
@@ -404,34 +371,29 @@ async def test_a_realized_message_for_a_session_that_was_paused_since_stays_queu
     where it is."""
 
     world = make_world()
-    row = await seed_session(world, sid="ses-b", status=SessionStatus.PAUSED, turn_no=1, peer_hops=1)
-    queued = PEER.model_copy(update={"hops": 5})
-    stored = await store_pending_steer(
-        storage_provider=world.sp, session=row, text=TEXT, workspace_registry=world.registry, attribution=queued.as_attribution(),
-    )
+    row = await seed_session(world, sid="ses-b", status=SessionStatus.PAUSED, turn_no=1)
+    stored = await store_pending_steer(storage_provider=world.sp, session=row, text=TEXT, attribution=PEER.as_attribution())
     assert await realize_next_pending(
         storage_provider=world.sp, workspace_id="ws-1", session_id="ses-b", wake_deps=world.wake_deps(),
     ) is False
-    after = await world.sessions.get("ses-b")
-    assert (after.status, after.peer_hops) == (SessionStatus.PAUSED, 1)
+    assert (await world.sessions.get("ses-b")).status == SessionStatus.PAUSED
     pending = await _pending(world)
     assert [p.id for p in pending] == [stored.id]
-    assert [p.attribution for p in pending] == [{"peer": queued.model_dump(mode="json")}]
+    assert [p.attribution for p in pending] == [{"peer": PEER.model_dump(mode="json")}]
     assert [p.parts for p in pending] == [[{"type": "text", "text": TEXT}]]
     assert _user_inputs(world, "ses-b") == []
 
 
 async def test_a_malformed_attribution_is_realized_as_a_plain_message(caplog):
     world = make_world()
-    row = await seed_session(world, sid="ses-b", turn_no=1, peer_hops=2)
+    row = await seed_session(world, sid="ses-b", turn_no=1)
     await store_pending_steer(
-        storage_provider=world.sp, session=row, text="x", workspace_registry=world.registry, attribution={"peer": {"hops": "many"}},
+        storage_provider=world.sp, session=row, text="x", attribution={"peer": {"from_session_id": "s"}},
     )
     with caplog.at_level(logging.WARNING, logger="primer.session.pending_messages"):
         assert await realize_next_pending(
             storage_provider=world.sp, workspace_id="ws-1", session_id="ses-b", wake_deps=world.wake_deps(),
         ) is True
-    assert (await world.sessions.get("ses-b")).peer_hops == 0
     assert "peer" not in _user_inputs(world, "ses-b")[-1]["payload"]
     assert "attribution" in caplog.text
 
@@ -459,18 +421,18 @@ _STALE_PARKS = {
 async def test_a_target_that_ended_with_its_park_still_set_is_reopened_or_refused_never_queued(park, ended_reason, phase, outcome):
     world = make_world(with_bus=True)
     world.registry.phase = phase
-    await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason=ended_reason, turn_no=2, peer_hops=2, **_STALE_PARKS[park])
+    await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason=ended_reason, turn_no=2, **_STALE_PARKS[park])
     out = await _send(world, "ses-b")
     assert out.outcome == outcome
     row = await world.sessions.get("ses-b")
     if outcome == DELIVERED_WOKEN:
-        assert (row.status, row.ended_reason, row.turn_status, row.peer_hops) == (SessionStatus.RUNNING, None, "claimable", 3)
+        assert (row.status, row.ended_reason, row.turn_status) == (SessionStatus.RUNNING, None, "claimable")
         assert (row.parked_status, row.parked_event_key, row.parked_at) == (None, None, None), "the reopen did not clear the park"
         assert [r["payload"]["peer"]["from_session_id"] for r in _user_inputs(world, "ses-b")] == ["ses-a"]
         assert slot(world, "ses-b").reopened is True and slot(world, "ses-b").appended == [TEXT]
         assert world.scheduler.enqueued == ["ses-b"]
     else:
-        assert (row.status, row.ended_reason, row.peer_hops) == (SessionStatus.ENDED, ended_reason, 2)
+        assert (row.status, row.ended_reason) == (SessionStatus.ENDED, ended_reason)
         assert row.parked_status == _STALE_PARKS[park]["parked_status"], "a refused steer must not touch the row"
         assert records(world, "ses-b") == [] and world.scheduler.enqueued == [] and world.engine.upserts == []
     assert await _pending(world) == [], "an ended session has no turn to queue behind, so nothing may be stored"
@@ -557,10 +519,8 @@ async def test_a_steer_in_the_window_where_end_session_has_written_ended_but_not
     # The session ended ``completed``: the window, not the reason, is what this test is about.
 
     row = await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="completed", turn_no=2, **_STALE_PARKS["parked"])
-    queued_earlier = PEER.model_copy(update={"hops": 2})
     await store_pending_steer(
-        storage_provider=world.sp, session=row, text="queued while it was parked", workspace_registry=world.registry,
-        attribution=queued_earlier.as_attribution(),
+        storage_provider=world.sp, session=row, text="queued while it was parked", attribution=PEER.as_attribution(),
     )
 
     out = await _send(world, "ses-b", peer=None, text="arrives in the window")
@@ -587,7 +547,7 @@ async def test_a_steer_in_the_window_where_end_session_has_written_ended_but_not
     assert await _pending(world) == []
     delivered = [(r["payload"]["text"], r["payload"].get("peer")) for r in _user_inputs(world, "ses-b")]
     assert [text for text, _ in delivered] == ["arrives in the window", "queued while it was parked"]
-    assert delivered[1][1]["hops"] == 2, "the queued message lost its attribution"
+    assert delivered[1][1]["from_session_id"] == "ses-a", "the queued message lost its attribution"
 
 
 @pytest.mark.parametrize("turn_status", ["running", "claimable"])
@@ -604,7 +564,7 @@ async def test_an_ended_target_whose_turn_status_still_reads_open_is_reopened_no
     out = await _send(world, "ses-b")
     assert out.outcome == DELIVERED_WOKEN
     row = await world.sessions.get("ses-b")
-    assert (row.status, row.ended_reason, row.turn_status, row.peer_hops) == (SessionStatus.RUNNING, None, "claimable", 3)
+    assert (row.status, row.ended_reason, row.turn_status) == (SessionStatus.RUNNING, None, "claimable")
     assert [r["kind"] for r in records(world, "ses-b")] == ["invocation_divider", "user_input"]
     assert slot(world, "ses-b").reopened is True and await _pending(world) == []
 
@@ -627,8 +587,7 @@ async def test_a_binding_switch_queued_on_the_parked_session_waits_for_the_turn_
         world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="completed", turn_no=2, pending_binding_switch=request, **_STALE_PARKS["parked"],
     )
     await store_pending_steer(
-        storage_provider=world.sp, session=row, text="queued while it was parked", workspace_registry=world.registry,
-    )
+        storage_provider=world.sp, session=row, text="queued while it was parked",     )
     out = await _send(world, "ses-b", peer=None, text="arrives in the window")
     assert out.outcome == DELIVERED_WOKEN
 
@@ -661,48 +620,8 @@ async def test_a_binding_switch_queued_on_the_parked_session_waits_for_the_turn_
     assert await _pending(world) == []
 
 
-# ---- a full queue refuses a peer message, whichever way it would be queued -------------------------------------------
-
-
 def _dropped(world) -> list[dict]:
     return [r["payload"] for r in records(world, "ses-b") if r["kind"] == "pause_superseded" and r["payload"]["action"] == "dropped"]
-
-
-@pytest.mark.parametrize(
-    "seed",
-    [
-        pytest.param({"status": SessionStatus.RUNNING, "turn_status": "running"}, id="behind a turn: deliver_steer stores it"),
-        pytest.param({"status": SessionStatus.PAUSED}, id="behind a pause: wake_session holds it"),
-    ],
-)
-async def test_a_peer_message_to_a_full_queue_is_reported_queue_full_with_nothing_stored(seed):
-    world = make_world(with_bus=True)
-    row = await seed_session(world, sid="ses-b", turn_no=1, **seed)
-    for i in range(_MAX_PENDING_PER_SESSION):
-        await store_pending_steer(storage_provider=world.sp, session=row, text=f"steer {i}", workspace_registry=world.registry)
-    queued = sorted(p.id for p in await _pending(world))
-    before = (await world.sessions.get("ses-b")).model_dump(mode="json")
-
-    out = await _send(world, "ses-b")
-
-    assert (out.outcome, out.session_id) == (steer_delivery.DELIVERED_QUEUE_FULL, "ses-b")
-    assert sorted(p.id for p in await _pending(world)) == queued
-    assert (await world.sessions.get("ses-b")).model_dump(mode="json") == before
-    assert records(world, "ses-b") == [] and world.scheduler.enqueued == [] and world.engine.upserts == []
-
-
-async def test_a_message_that_is_not_a_peers_is_queued_at_a_full_queue_and_the_cap_drops_the_oldest_row_as_before():
-    world = make_world(with_bus=True)
-    row = await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="running", turn_no=1)
-    for i in range(_MAX_PENDING_PER_SESSION):
-        await store_pending_steer(storage_provider=world.sp, session=row, text=f"steer {i}", workspace_registry=world.registry)
-
-    out = await _send(world, "ses-b", peer=None, text="a trigger fired")
-
-    assert out.outcome == DELIVERED_QUEUED
-    assert len(await _pending(world)) == _MAX_PENDING_PER_SESSION
-    assert "a trigger fired" in {p.parts[0]["text"] for p in await _pending(world)}
-    assert len(_dropped(world)) == 1
 
 
 # ---- a cancelled session stays cancelled for every wake no person stands behind ---------------
@@ -714,11 +633,11 @@ async def test_a_message_that_is_not_a_peers_is_queued_at_a_full_queue_and_the_c
 @pytest.mark.parametrize("park", sorted(_STALE_PARKS))
 async def test_a_persons_message_reopens_a_cancelled_target_even_with_its_park_still_set(park):
     world = make_world(with_bus=True)
-    await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2, peer_hops=2, **_STALE_PARKS[park])
+    await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2, **_STALE_PARKS[park])
     out = await _send(world, "ses-b", peer=None, human_intent=True)
     assert out.outcome == DELIVERED_WOKEN
     row = await world.sessions.get("ses-b")
-    assert (row.status, row.ended_reason, row.turn_status, row.peer_hops) == (SessionStatus.RUNNING, None, "claimable", 0)
+    assert (row.status, row.ended_reason, row.turn_status) == (SessionStatus.RUNNING, None, "claimable")
     assert (row.parked_status, row.parked_event_key) == (None, None)
     assert slot(world, "ses-b").reopened is True and await _pending(world) == []
 
@@ -728,7 +647,7 @@ async def test_a_trigger_or_tool_message_does_not_reopen_a_cancelled_target(park
     """A message no person stands behind is refused like a peer's, and nothing is
     written."""
     world = make_world(with_bus=True)
-    await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2, peer_hops=2, **_STALE_PARKS[park])
+    await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2, **_STALE_PARKS[park])
     before = (await world.sessions.get("ses-b")).model_dump(mode="json")
     out = await _send(world, "ses-b", peer=None, human_intent=False)
     assert (out.outcome, out.conflict) == (DELIVERED_MISSING, True)
@@ -747,7 +666,7 @@ async def test_wake_session_refuses_a_wake_no_person_stands_behind_to_a_cancelle
     from primer.session.enqueue import OnlyAPersonReopens
 
     world = make_world(with_bus=True)
-    await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2, peer_hops=2, metadata={"invocation": 1})
+    await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2, metadata={"invocation": 1})
     before = (await world.sessions.get("ses-b")).model_dump(mode="json")
     with pytest.raises(OnlyAPersonReopens) as info:
         await wake_session(
@@ -794,13 +713,13 @@ async def test_a_queued_peer_message_is_not_realized_into_a_session_that_was_can
 
 
     world = make_world(with_bus=True)
-    await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2, peer_hops=2, metadata={"invocation": 1})
+    await seed_session(world, sid="ses-b", status=SessionStatus.ENDED, ended_reason="cancelled", turn_no=2, metadata={"invocation": 1})
     await _queue(world, [(TEXT, PEER)])
 
     await _realize(world)
 
     after = await world.sessions.get("ses-b")
-    assert (after.status, after.ended_reason, after.turn_status, after.peer_hops) == (SessionStatus.ENDED, "cancelled", "idle", 2)
+    assert (after.status, after.ended_reason, after.turn_status) == (SessionStatus.ENDED, "cancelled", "idle")
     assert await _pending(world) == []
     assert [r["kind"] for r in records(world, "ses-b")] == ["pause_superseded"], "no divider, no user message: the session was not reopened"
     [dropped] = _dropped(world)
@@ -889,7 +808,7 @@ async def test_a_queued_peer_message_is_still_realized_into_a_session_that_ended
     await _realize(world)
 
     after = await world.sessions.get("ses-b")
-    assert (after.status, after.peer_hops) == (SessionStatus.RUNNING, 3)
+    assert after.status == SessionStatus.RUNNING
     assert [r["payload"]["peer"]["from_session_id"] for r in _user_inputs(world, "ses-b")] == ["ses-a"] and _dropped(world) == []
 
 

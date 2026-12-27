@@ -16,7 +16,6 @@ from primer.model.workspace_session import (
     AgentSessionBinding, SessionMessageKind, SessionMessageRecord, SessionStatus, WorkspaceSession,
 )
 from primer.session.enqueue import SessionWakeDeps, wake_session
-from primer.session.pending_messages import store_pending_steer
 from primer.session.persistence import WorkspaceMessageWriter
 from primer.session.seq_reservation import reserve_next_seq
 from tests.conftest import _FakeStorageProvider
@@ -135,23 +134,6 @@ async def test_pause_superseded_record_during_a_running_turn_repeats_no_seq():
     await writer.flush()
     await sessions.patch_if(sid, {"pause_requested": True}, where={"workspace_id": ["w"]})
     await wake_session(workspace_id="w", session_id=sid, instruction="from a trigger", human_intent=False, deps=_deps(sp, ws))
-    await writer.append(_rec())
-    await writer.flush()
-    nums = _seqs(ws, sid)
-    assert len(nums) == len(set(nums))
-
-
-@pytest.mark.asyncio
-async def test_dropped_pending_record_during_a_running_turn_repeats_no_seq():
-    sp, ws, sid = _FakeStorageProvider(), _WS(), "s4"
-    sessions = await _running(sp, sid)
-    writer = _turn_writer(ws, sessions, sid)
-    for _ in range(2):
-        await writer.append(_rec())
-    await writer.flush()
-    row = await sessions.get(sid)
-    for i in range(51):
-        await store_pending_steer(storage_provider=sp, session=row, text=f"m{i}", workspace_registry=_Reg(ws))
     await writer.append(_rec())
     await writer.flush()
     nums = _seqs(ws, sid)

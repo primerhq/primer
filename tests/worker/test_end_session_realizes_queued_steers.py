@@ -33,8 +33,7 @@ PEER_STEER = "[from session ses-a (agent planner)]\na message from another sessi
 async def _queue(world: _World, text: str = STEER) -> None:
     row = await world.row()
     await store_pending_steer(
-        storage_provider=world.storage, session=row, text=text, workspace_registry=world.registry, event_bus=world.bus,
-    )
+        storage_provider=world.storage, session=row, text=text,     )
 
 
 async def _pending(world: _World) -> list[str]:
@@ -149,10 +148,9 @@ async def test_a_failed_resume_answers_the_message_queued_on_the_parked_session(
 
 async def _queue_peer(world: _World, text: str = PEER_STEER) -> None:
     row = await world.row()
-    peer = PeerAttribution(from_session_id="ses-a", from_workspace_id=row.workspace_id, from_agent_id="planner", hops=1)
+    peer = PeerAttribution(from_session_id="ses-a", from_workspace_id=row.workspace_id, from_agent_id="planner")
     await store_pending_steer(
-        storage_provider=world.storage, session=row, text=text, workspace_registry=world.registry, event_bus=world.bus,
-        attribution=peer.as_attribution(),
+        storage_provider=world.storage, session=row, text=text, attribution=peer.as_attribution(),
     )
 
 

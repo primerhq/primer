@@ -185,7 +185,6 @@ async def test_a_follow_up_queued_while_the_turn_failed_is_delivered_not_lost(tm
         deps = _deps(workspace, llm, fake_storage_provider, fake_event_bus)
         await store_pending_steer(
             storage_provider=fake_storage_provider, session=row, text="FOLLOW-UP typed during the turn",
-            workspace_registry=_Registry(workspace),
         )
 
         await run_one_session_turn(_make_lease(row.id), deps)

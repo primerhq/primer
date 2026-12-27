@@ -130,9 +130,7 @@ async def test_another_sessions_message_still_queues():
     answers."""
     world = make_world()
     await _seed_parked_ask_user(world)
-    peer = PeerAttribution(
-        from_session_id="ses-other", from_workspace_id="ws-2", hops=1,
-    )
+    peer = PeerAttribution(from_session_id="ses-other", from_workspace_id="ws-2")
     row, receipt = await _wake(world, human_intent=True, by=OWNER, peer=peer)
 
     fresh = await world.sessions.get(SID)

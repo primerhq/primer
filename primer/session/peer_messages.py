@@ -1,28 +1,24 @@
-"""Messages from one session to another: guards, rate ledger and send. Delivery is
+"""Messages from one session to another: guards and send. Delivery is
 :func:`primer.session.steer_delivery.deliver_steer` (a restart is ``restart_session``); a gate the session waits on is
 never answered by it.
 
 An empty or over-long text and a ``mode`` other than ``auto`` or ``if_idle`` are refused first. Then the guards, in
 order, each raising :class:`PeerMessageRefused` and writing NOTHING: not the sender; the sender is a session; its person
-holds full on the target's workspace (else ``forbidden``, or ``not-found``); hops below ``MAX_PEER_HOPS``; rate below
-``PEER_RATE_LIMIT``; ``if_idle`` needs an idle target; the target can take a message.
+holds full on the target's workspace (else ``forbidden``, or ``not-found``); ``if_idle`` needs an idle target; the
+target can take a message.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import math
 import re
-import weakref
-from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
+from uuid import uuid4
 
 from pydantic import BaseModel
 
 from primer.access.person import person_from_ref
 from primer.access.workspaces import workspace_level
-from primer.agent.invoke import MAX_INVOCATION_DEPTH
 from primer.events.recorder import actor_of, recorder_for
 from primer.model.access import AccessLevel, LEVEL_RANK
 from primer.model.except_ import ConflictError, NotFoundError
@@ -31,7 +27,6 @@ from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, V
 from primer.model.workspace_session import (
     GraphSessionBinding,
     PeerAttribution,
-    PeerMessage,
     SessionState,
     SessionStatus,
     WorkspaceSession,
@@ -41,7 +36,6 @@ from primer.session.pending_messages import has_queued_messages
 from primer.session.reset import SessionResetDeps, restart_session
 from primer.session.steer_delivery import (
     DELIVERED_MISSING,
-    DELIVERED_QUEUE_FULL,
     DELIVERED_QUEUED,
     DELIVERED_SKIPPED_BUSY,
     DELIVERED_WOKEN,
@@ -52,18 +46,6 @@ from primer.session.steer_routing import ROUTE_PENDING, route_steer
 
 logger = logging.getLogger(__name__)
 
-#: The longest chain of peer messages. A message a person, a trigger or a channel starts has hop 0; a peer message
-#: carries its sender's hop count plus one. A send is refused when the sender's own count is already at the limit, so
-#: delivered counts run from 1 to ``MAX_PEER_HOPS``. One bound for delegation and for messaging
-#: (``PRIMER_MAX_INVOCATION_DEPTH``).
-MAX_PEER_HOPS: int = MAX_INVOCATION_DEPTH
-#: A sender may send this many messages in any ``PEER_RATE_WINDOW``. The ledger keeps exactly this many rows per sender.
-PEER_RATE_LIMIT: int = 20
-PEER_RATE_WINDOW: timedelta = timedelta(minutes=10)
-#: How long a ledger row is kept at most. The rate check counts only rows inside ``PEER_RATE_WINDOW``, so a row older
-#: than this counts for nothing; the session-messaging sweep deletes it. Twice the window, so a sweep never races the
-#: check.
-PEER_LEDGER_TTL: timedelta = 2 * PEER_RATE_WINDOW
 #: The longest message text. Larger outputs go in a file; the tool description says so.
 PEER_MESSAGE_MAX_CHARS: int = 32_000
 
@@ -84,12 +66,6 @@ PARKED_ON_LABELS: dict[str, str] = {
     "tool_wait": "tool_call",
 }
 
-REFUSE_HOPS = (
-    "this turn was started by a peer message that is already {hops} hops from a person (the limit is {limit}); "
-    "answer without messaging another session"
-)
-REFUSE_RATE = "this session sent {limit} messages in the last 10 minutes; retry in {seconds} seconds"
-
 # What the sending agent reads when a send is refused (the tool answers with the error type named beside each).
 REFUSE_SELF = "a session cannot message itself"  # bad-request
 REFUSE_NO_CALLER = "message_session works only inside a workspace session"  # unsupported-surface
@@ -99,8 +75,6 @@ REFUSE_NO_FULL = (
 )  # forbidden
 REFUSE_BUSY = "session {session_id!r} is {reason}; nothing was sent (mode if_idle)"  # conflict
 REFUSE_ENDED = "session {session_id!r} has ended ({ended_reason}) and cannot take a message"  # conflict
-# The target's queue of waiting messages is at its cap, and a peer message never takes a person's place in it.
-REFUSE_QUEUE_FULL = "session {session_id!r} is busy and its queue of waiting messages is full; nothing was sent, retry later"  # conflict
 # The tool's argument model rejects these first; they keep the service safe for any other caller (an empty text would
 # re-arm a session with nothing).
 REFUSE_TEXT = "a message is 1 to {limit} characters; write larger outputs to a file and send its path"  # bad-request
@@ -136,138 +110,13 @@ NOTE_GRAPH = (
 
 class PeerMessageRefused(Exception):
     """A peer message was refused. ``error_type`` is the ``type`` the tool answers with (``forbidden``, ``not-found``,
-    ``hop-limit``...), ``message`` the text the sending agent reads. A refusal writes nothing.
+    ``conflict``...), ``message`` the text the sending agent reads. A refusal writes nothing.
     """
 
     def __init__(self, error_type: str, message: str) -> None:
         super().__init__(message)
         self.error_type = error_type
         self.message = message
-
-
-def next_peer_hops(sender: WorkspaceSession) -> int:
-    """The hop count of a message ``sender`` sends now: one more than the message that started its current turn (0 when
-    a person, a trigger or a channel did). A sender already at ``MAX_PEER_HOPS`` is refused: a reply chain between two
-    sessions ends here.
-    """
-    if sender.peer_hops >= MAX_PEER_HOPS:
-        raise PeerMessageRefused("hop-limit", REFUSE_HOPS.format(hops=sender.peer_hops, limit=MAX_PEER_HOPS))
-    return sender.peer_hops + 1
-
-
-# The ledger is read newest first. ``id`` breaks a tie between two rows of the same instant, the same way on every read,
-# so the rows the check counts are the rows the trim keeps.
-_NEWEST_FIRST = [OrderBy(field="sent_at", direction="desc"), OrderBy(field="id", direction="desc")]
-
-
-def _sent_by(sender_session_id: str) -> Predicate:
-    return Predicate(left=FieldRef(name="from_session_id"), op=Op.EQ, right=Value(value=sender_session_id))
-
-
-def _as_utc(moment: datetime) -> datetime:
-    """``moment`` in UTC; a time with no zone is read as UTC: the ledger is always written in UTC. The storage orders a
-    datetime by its text, so every row must carry the same zone for "newest" to mean newest.
-    """
-    if moment.tzinfo is None:
-        return moment.replace(tzinfo=UTC)
-    return moment.astimezone(UTC)
-
-
-async def check_peer_rate(storage_provider: Any, sender_session_id: str, *, now: datetime) -> None:
-    """Refuse (``rate-limited``) when ``sender_session_id`` has already sent ``PEER_RATE_LIMIT`` messages in the last
-    ``PEER_RATE_WINDOW``.
-
-    The limit is hit when the newest ``PEER_RATE_LIMIT`` ledger rows are all inside the window. The retry time is when
-    the oldest of them leaves the window, at least one second.
-
-    A check is not a reservation: the caller holds the sender's lock from the check until the message is recorded, so
-    two sends of one sender cannot both pass at the limit.
-    """
-    page = await storage_provider.get_storage(PeerMessage).find(
-        _sent_by(sender_session_id), OffsetPage(offset=0, length=PEER_RATE_LIMIT), order_by=_NEWEST_FIRST,
-    )
-    sent = [_as_utc(row.sent_at) for row in page.items]
-    if len(sent) < PEER_RATE_LIMIT:
-        return
-    now = _as_utc(now)
-    window_start = now - PEER_RATE_WINDOW
-    if not all(moment > window_start for moment in sent):
-        return
-    seconds = max(1, math.ceil((min(sent) + PEER_RATE_WINDOW - now).total_seconds()))
-    raise PeerMessageRefused("rate-limited", REFUSE_RATE.format(limit=PEER_RATE_LIMIT, seconds=seconds))
-
-
-async def record_peer_message(storage_provider: Any, message: PeerMessage) -> None:
-    """Write the ledger row of one delivered message, then drop the sender's rows beyond its newest ``PEER_RATE_LIMIT``,
-    so the ledger never holds more per sender however long the session lives. Only a delivery is recorded: a refused
-    attempt writes nothing, so a refusal does not spend the allowance. The trim is idempotent, and the rows it finds are
-    the ones :func:`check_peer_rate` does not count.
-    """
-    storage = storage_provider.get_storage(PeerMessage)
-    await storage.create(message)
-    stale = await storage.find(
-        _sent_by(message.from_session_id), OffsetPage(offset=PEER_RATE_LIMIT, length=200), order_by=_NEWEST_FIRST,
-    )
-    for row in stale.items:
-        try:
-            await storage.delete(row.id)
-        except NotFoundError:
-            logger.debug("peer ledger: row %s was already gone", row.id)
-
-
-#: The ledger is swept oldest first, a page at a time; the page count bounds one sweep (the next sweep goes on where
-#: this one stopped).
-_LEDGER_PAGE = 200
-_LEDGER_MAX_PAGES = 50
-_OLDEST_FIRST = [OrderBy(field="sent_at", direction="asc"), OrderBy(field="id", direction="asc")]
-
-
-async def delete_peer_ledger_of(storage_provider: Any, session_id: str) -> int:
-    """Delete the ledger rows of the messages ``session_id`` sent, when the session itself is deleted. Returns how many
-    went.
-
-    Those rows are only the deleted session's allowance. The rows of messages OTHER sessions sent to it stay: they are
-    those senders' allowance, trimmed with their next message or by the TTL sweep (:func:`trim_stale_peer_ledger`).
-    """
-    storage = storage_provider.get_storage(PeerMessage)
-    deleted = 0
-    for _ in range(_LEDGER_MAX_PAGES):
-        page = await storage.find(_sent_by(session_id), OffsetPage(offset=0, length=_LEDGER_PAGE), order_by=_OLDEST_FIRST)
-        rows = list(page.items)
-        for row in rows:
-            deleted += await _delete_ledger_row(storage, row.id)
-        if len(rows) < _LEDGER_PAGE:
-            break
-    return deleted
-
-
-async def trim_stale_peer_ledger(storage_provider: Any, *, now: datetime) -> int:
-    """Delete every ledger row older than ``PEER_LEDGER_TTL``, oldest first; return how many went.
-
-    A row inside the TTL is never touched, so no row the rate check counts goes. Stops at the first row inside the TTL,
-    and after ``_LEDGER_MAX_PAGES`` pages.
-    """
-    storage = storage_provider.get_storage(PeerMessage)
-    cutoff = _as_utc(now) - PEER_LEDGER_TTL
-    deleted = 0
-    for _ in range(_LEDGER_MAX_PAGES):
-        page = await storage.find(None, OffsetPage(offset=0, length=_LEDGER_PAGE), order_by=_OLDEST_FIRST)
-        rows = list(page.items)
-        stale = [row for row in rows if _as_utc(row.sent_at) < cutoff]
-        for row in stale:
-            deleted += await _delete_ledger_row(storage, row.id)
-        if len(stale) < len(rows) or len(rows) < _LEDGER_PAGE:
-            break
-    return deleted
-
-
-async def _delete_ledger_row(storage: Any, row_id: str) -> int:
-    try:
-        await storage.delete(row_id)
-    except NotFoundError:
-        logger.debug("peer ledger: row %s was already gone", row_id)
-        return 0
-    return 1
 
 
 def parked_on(row: WorkspaceSession) -> str | None:
@@ -362,25 +211,10 @@ class PeerSendResult(BaseModel):
     session_id: str
     workspace_id: str
     delivery: Literal["woken", "queued"]
-    hops: int
     target_state: SessionState
     target_parked_on: str | None
     restarts_graph: bool
     note: str
-
-
-# One lock per sender, held from the rate check until the message is recorded, so the check and the write are one step.
-# A session's turn runs in one process (the claim lease), so a process-local lock is exact. Weakly held: a sender that
-# is not sending has no lock.
-_SENDER_LOCKS: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
-
-
-def _sender_lock(sender_session_id: str) -> asyncio.Lock:
-    lock = _SENDER_LOCKS.get(sender_session_id)
-    if lock is None:
-        lock = asyncio.Lock()
-        _SENDER_LOCKS[sender_session_id] = lock
-    return lock
 
 
 def _is_paused(row: WorkspaceSession) -> bool:
@@ -482,15 +316,12 @@ async def send_peer_message(
     target_session_id: str,
     text: str,
     mode: Literal["auto", "if_idle"] = "auto",
-    now: datetime | None = None,
     steered_on_every_delivery: bool = False,
     restart: bool = False,
 ) -> PeerSendResult:
     """Deliver ``text`` to the target, or raise :class:`PeerMessageRefused` (guards in the module docstring's order).
-    Delivery is ``human_intent=False``: a paused session stays paused and queues it. Rate check, delivery and ledger
-    write are one step under the sender's lock; a ledger row that cannot be written is logged, so that message is not
-    counted. ``session.messaged`` carries the attribution, never the text. ``restart`` needs an ENDED session an
-    operator did not cancel.
+    Delivery is ``human_intent=False``: a paused session stays paused and queues it. ``session.messaged`` carries the
+    attribution, never the text. ``restart`` needs an ENDED session an operator did not cancel.
     """
     if not text or len(text) > PEER_MESSAGE_MAX_CHARS:
         raise PeerMessageRefused("bad-request", REFUSE_TEXT.format(limit=PEER_MESSAGE_MAX_CHARS))
@@ -517,107 +348,71 @@ async def send_peer_message(
         raise PeerMessageRefused("not-found", REFUSE_NOT_FOUND.format(session_id=target_session_id))
     if LEVEL_RANK[level] < LEVEL_RANK[AccessLevel.FULL]:
         raise PeerMessageRefused("forbidden", REFUSE_NO_FULL.format(workspace_id=target.workspace_id))
-    hops = next_peer_hops(sender)
+    if restart and target.status != SessionStatus.ENDED:
+        raise PeerMessageRefused("conflict", REFUSE_NOT_ENDED.format(session_id=target.id, status=target.status.value))
+    if mode == "if_idle":
+        busy = _busy_reason(target)
+        if busy is not None:
+            raise PeerMessageRefused("conflict", REFUSE_BUSY.format(session_id=target.id, reason=busy))
 
-    async with _sender_lock(sender.id):
-        # Taken here, not before the wait for the lock: a send that waited behind another send of the same sender is
-        # recorded when it was sent, and the rate window counts from the time on the row.
-        sent_at = _as_utc(now) if now is not None else datetime.now(UTC)
-        await check_peer_rate(storage_provider, sender.id, now=sent_at)
-        # Reach and rank were decided from the first read (its workspace and its creator never change). What STATE the
-        # target is in is read again here, after the lock wait and the rate check, so the if_idle guard, the result, the
-        # note and the events describe the row the delivery is about to look at.
-        target = await sessions.get(target.id)
-        if target is None:
-            raise PeerMessageRefused("not-found", REFUSE_NOT_FOUND.format(session_id=target_session_id))
-        if restart and target.status != SessionStatus.ENDED:
-            raise PeerMessageRefused("conflict", REFUSE_NOT_ENDED.format(session_id=target.id, status=target.status.value))
-        if mode == "if_idle":
-            busy = _busy_reason(target)
-            if busy is not None:
-                raise PeerMessageRefused("conflict", REFUSE_BUSY.format(session_id=target.id, reason=busy))
+    message_id = f"pmsg-{uuid4().hex[:12]}"
+    sender_graph = sender.binding.graph_id if isinstance(sender.binding, GraphSessionBinding) else None
+    attribution = PeerAttribution(
+        from_session_id=sender.id,
+        from_workspace_id=sender.workspace_id,
+        from_agent_id=None if sender_graph is not None else sender.binding.agent_id,
+        from_graph_id=sender_graph,
+        message_id=message_id,
+    )
+    graph_target = isinstance(target.binding, GraphSessionBinding)
+    # A graph target keeps the raw text, with no prefix: the graph never reads it (NOTE_GRAPH), it is only recorded,
+    # and the record names the sender (``payload["peer"]``).
+    body = text if graph_target else f"{peer_prefix(sender)}\n{text}"
+    # Older messages waiting in the target's queue make this one wait behind them (route_steer's ``queued``: first
+    # in, first out), as the delivery itself decides; the events and the note say so.
+    queued_behind = target.status not in (SessionStatus.ENDED, SessionStatus.PAUSED) and await has_queued_messages(
+        storage_provider, target.id,
+    )
+    is_steer = route_steer(target, queued=queued_behind) == ROUTE_PENDING
+    target_state = target.session_state
+    waiting_on = parked_on(target)
+    paused = _is_paused(target)
 
-        message = PeerMessage(
-            from_session_id=sender.id,
-            from_workspace_id=sender.workspace_id,
-            to_session_id=target.id,
-            to_workspace_id=target.workspace_id,
-            hops=hops,
-            delivery="woken",  # placeholder: the ledger row is written with the real delivery below, and keeps this id
-            sent_at=sent_at,
+    # The person the message's turn runs as: the sending run's, when it names one; a run with no person behind it
+    # (unattributed) leaves the target's person in place.
+    sender_person = person_ref(sender_principal)
+    if restart:
+        delivery = await _deliver_restart(
+            storage_provider=storage_provider,
+            scheduler=scheduler,
+            claim_engine=claim_engine,
+            workspace_registry=workspace_registry,
+            event_bus=event_bus,
+            target=target,
+            text=body,
+            peer=attribution,
+            by=sender_person,
         )
-        sender_graph = sender.binding.graph_id if isinstance(sender.binding, GraphSessionBinding) else None
-        attribution = PeerAttribution(
-            from_session_id=sender.id,
-            from_workspace_id=sender.workspace_id,
-            from_agent_id=None if sender_graph is not None else sender.binding.agent_id,
-            from_graph_id=sender_graph,
-            hops=hops,
-            message_id=message.id,
+    else:
+        delivery = await deliver_steer(
+            session_id=target.id,
+            text=body,
+            parallelism="queue" if mode == "auto" else "skip",
+            human_intent=False,
+            peer=attribution,
+            storage_provider=storage_provider,
+            scheduler=scheduler,
+            claim_engine=claim_engine,
+            workspace_registry=workspace_registry,
+            event_bus=event_bus,
+            by=sender_person,
         )
-        graph_target = isinstance(target.binding, GraphSessionBinding)
-        # A graph target keeps the raw text, with no prefix: the graph never reads it (NOTE_GRAPH), it is only recorded,
-        # and the record names the sender (``payload["peer"]``).
-        body = text if graph_target else f"{peer_prefix(sender)}\n{text}"
-        # Older messages waiting in the target's queue make this one wait behind them (route_steer's ``queued``: first
-        # in, first out), as the delivery itself decides; the events and the note say so.
-        queued_behind = target.status not in (SessionStatus.ENDED, SessionStatus.PAUSED) and await has_queued_messages(
-            storage_provider, target.id,
-        )
-        is_steer = route_steer(target, queued=queued_behind) == ROUTE_PENDING
-        target_state = target.session_state
-        waiting_on = parked_on(target)
-        paused = _is_paused(target)
-
-        # The person the message's turn runs as: the sending run's, when it names one; a run with no person behind it
-        # (unattributed) leaves the target's person in place.
-        sender_person = person_ref(sender_principal)
-        if restart:
-            delivery = await _deliver_restart(
-                storage_provider=storage_provider,
-                scheduler=scheduler,
-                claim_engine=claim_engine,
-                workspace_registry=workspace_registry,
-                event_bus=event_bus,
-                target=target,
-                text=body,
-                peer=attribution,
-                by=sender_person,
-            )
-        else:
-            delivery = await deliver_steer(
-                session_id=target.id,
-                text=body,
-                parallelism="queue" if mode == "auto" else "skip",
-                human_intent=False,
-                peer=attribution,
-                storage_provider=storage_provider,
-                scheduler=scheduler,
-                claim_engine=claim_engine,
-                workspace_registry=workspace_registry,
-                event_bus=event_bus,
-                by=sender_person,
-            )
-        if delivery.outcome == DELIVERED_SKIPPED_BUSY:
-            # The target had a turn open by the time the delivery looked (the guards saw it idle): nothing was stored.
-            raise PeerMessageRefused("conflict", REFUSE_BUSY.format(session_id=target.id, reason="busy"))
-        if delivery.outcome == DELIVERED_QUEUE_FULL:
-            # The target's queue of waiting messages is full (checked by the queue itself, under the delivery, for both
-            # ways a message is queued): nothing was stored, so no ledger row is written and the allowance is not spent.
-            raise PeerMessageRefused("conflict", REFUSE_QUEUE_FULL.format(session_id=target.id))
-        if delivery.outcome == DELIVERED_MISSING:
-            raise await _refusal_for_missing(sessions, target.id, delivery)
-        how: Literal["woken", "queued"] = "queued" if delivery.outcome == DELIVERED_QUEUED else "woken"
-        try:
-            await record_peer_message(storage_provider, message.model_copy(update={"delivery": how}))
-        except Exception:  # noqa: BLE001 -- the message is delivered; see below
-            # The message HAS been delivered. Failing the call now would make the sender send it again and the target
-            # read it twice; the price of answering is one delivered message the rate limit does not count. Loud, not
-            # silent.
-            logger.exception(
-                "peer ledger: message %s from session %s to session %s was delivered but its ledger row was not written",
-                message.id, sender.id, target.id,
-            )
+    if delivery.outcome == DELIVERED_SKIPPED_BUSY:
+        # The target had a turn open by the time the delivery looked (the guards saw it idle): nothing was stored.
+        raise PeerMessageRefused("conflict", REFUSE_BUSY.format(session_id=target.id, reason="busy"))
+    if delivery.outcome == DELIVERED_MISSING:
+        raise await _refusal_for_missing(sessions, target.id, delivery)
+    how: Literal["woken", "queued"] = "queued" if delivery.outcome == DELIVERED_QUEUED else "woken"
 
     recorder = recorder_for(storage_provider, event_bus)
     actor = actor_of(sender_principal)
@@ -626,16 +421,15 @@ async def send_peer_message(
         actor=actor,
         workspace_id=target.workspace_id,
         session_id=target.id,
-        correlation_id=message.id,
+        correlation_id=message_id,
         payload={
-            "message_id": message.id,
+            "message_id": message_id,
             "from_session_id": sender.id,
             "from_workspace_id": sender.workspace_id,
             "from_agent_id": attribution.from_agent_id,
             "from_graph_id": attribution.from_graph_id,
             "to_session_id": target.id,
             "to_workspace_id": target.workspace_id,
-            "hops": hops,
             "mode": mode,
             "delivery": how,
         },
@@ -646,7 +440,7 @@ async def send_peer_message(
             actor=actor,
             workspace_id=target.workspace_id,
             session_id=target.id,
-            correlation_id=message.id,
+            correlation_id=message_id,
             payload={
                 "has_instruction": True,
                 "has_tool_results": False,
@@ -671,14 +465,13 @@ async def send_peer_message(
     if graph_target:
         note += NOTE_GRAPH
     logger.info(
-        "peer message %s: session %s -> session %s (%s, hop %d, mode %s)", message.id, sender.id, target.id, how, hops, mode,
+        "peer message %s: session %s -> session %s (%s, mode %s)", message_id, sender.id, target.id, how, mode,
     )
     return PeerSendResult(
-        message_id=message.id,
+        message_id=message_id,
         session_id=target.id,
         workspace_id=target.workspace_id,
         delivery=how,
-        hops=hops,
         target_state=target_state,
         target_parked_on=waiting_on,
         restarts_graph=graph_target,
@@ -687,15 +480,11 @@ async def send_peer_message(
 
 
 __all__ = [
-    "MAX_PEER_HOPS",
     "PARKED_ON_LABELS",
     "PEER_MESSAGE_MAX_CHARS",
     "PEER_PREFIX_AGENT",
-    "PEER_LEDGER_TTL",
     "PEER_PREFIX_GRAPH",
     "strip_peer_prefix",
-    "PEER_RATE_LIMIT",
-    "PEER_RATE_WINDOW",
     "NOTE_GRAPH",
     "NOTE_QUEUED_BEHIND",
     "NOTE_QUEUED_BUSY",
@@ -706,27 +495,19 @@ __all__ = [
     "NOTE_WOKEN",
     "REFUSE_BUSY",
     "REFUSE_ENDED",
-    "REFUSE_HOPS",
     "REFUSE_MODE",
     "REFUSE_NOT_FOUND",
     "REFUSE_NO_CALLER",
     "REFUSE_NOT_ENDED",
     "REFUSE_NO_FULL",
-    "REFUSE_QUEUE_FULL",
-    "REFUSE_RATE",
     "REFUSE_RESTART_NEEDS_INPUT",
     "REFUSE_SELF",
     "REFUSE_TEXT",
     "PeerMessageRefused",
     "PeerSendResult",
-    "check_peer_rate",
-    "delete_peer_ledger_of",
     "list_workspace_session_summaries",
-    "next_peer_hops",
     "parked_on",
     "peer_prefix",
-    "record_peer_message",
-    "trim_stale_peer_ledger",
     "send_peer_message",
     "session_summary",
 ]

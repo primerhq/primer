@@ -165,7 +165,7 @@ async def test_a_persons_steer_held_by_a_pause_and_realized_stays_a_persons_stee
 
     world = make_world(with_bus=True)
     row = await seed_session(world, sid="ses-b", status=SessionStatus.PAUSED, turn_no=1, created_at=NOW)
-    await store_pending_steer(storage_provider=world.sp, session=row, text="from a person", workspace_registry=world.registry)
+    await store_pending_steer(storage_provider=world.sp, session=row, text="from a person")
     await realize_queued_steer(
         storage_provider=world.sp, workspace_id="ws-1", session_id="ses-b", scheduler=world.scheduler,
         claim_engine=world.engine, workspace_registry=world.registry, event_bus=world.bus,

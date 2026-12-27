@@ -192,7 +192,7 @@ async def test_a_redelivered_event_sends_no_second_report() -> None:
 
 
 async def test_a_gone_target_is_consumed() -> None:
-    """A target that is gone (or otherwise refuses: rate, hops, access) is logged at INFO and consumed: the one-shot completes,
+    """A target that is gone (or otherwise refuses the sender) is logged at INFO and consumed: the one-shot completes,
     the cursor moves on, and nothing is retried forever."""
     world = await _world(with_parent=False)
     await create_report_subscription(world.sp, child_id=CHILD, target_session_id=PARENT)
