@@ -118,7 +118,7 @@ def test_a_wait_duration_that_cannot_be_read(kind, expected) -> None:
         y = to_yielded(
             {"kind": kind, "params": {"seconds": bad, "paths": ["a.txt"]}, "meta": {}},
             tool_name="nap",
-            ctx=CTX,
+            ctx=dataclasses.replace(CTX, workspace_id="ws-1"),
             source_version=1,
         )
         assert y.timeout == expected, bad
