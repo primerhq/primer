@@ -12,7 +12,7 @@ import contextlib
 import logging
 import time
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from primer.channel.correlation import CorrelationStore
 from primer.channel.reply_binding import SESSION_REPLY_BINDING_KEY
@@ -447,6 +447,13 @@ class ChannelEventRouter:
         """Fire the matched triggers and map the conversation to the first session they start or feed."""
         fire_ids: list[str] = []
         mapped_session_id: str | None = None
+        fire_deps = self._fire_deps
+        if channel_id is not None:
+            # Whether a session started here posts into the chat (the mapping below). A second or later session of one
+            # message with no reply target counts too, though it posts nothing.
+            fire_deps = replace(
+                fire_deps, binds_conversation=lambda sub: anchor is not None or sub.reply_target is not None,
+            )
         keys = await owner_keys(self._sp, [sub for subs in subscriptions.values() for sub in subs])
         with channel_event_text_budget(owner_keys=keys, subscriptions=subscriptions):
             for trigger in triggers:
@@ -454,7 +461,7 @@ class ChannelEventRouter:
                     result = await self._fire_trigger(
                         trigger_id=trigger.id,
                         scheduled_for=None,
-                        deps=self._fire_deps,
+                        deps=fire_deps,
                         extra_context=extra_context,
                     )
                 except Exception:  # noqa: BLE001 -- isolate per-trigger failures

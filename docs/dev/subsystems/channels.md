@@ -118,7 +118,9 @@ may not have arrived. There is no start acknowledgement, so a thread appears onl
 4. The first session the fire starts or feeds maps the thread. Its outbound binding comes from `reply_target`; with
    none, only that session is bound, and an unthreaded room post is left to the workspace binding. The binding and
    `metadata["relay_every_turn"]` are written as two leaves with one `patch_if`, never a whole-document write. A
-   non-interactive trigger binds `quiet`.
+   non-interactive trigger binds `quiet`. A fresh agent session that will post into the conversation also carries the
+   mark from its creation (`DispatchDeps.binds_conversation`), as its first turn can be claimed before that write; a
+   marked session gets no finish check ([agents](agents.md)).
 
 - **A room with `chats.enabled: false`** starts no session (`agent_fresh_session` and `graph_fresh_session` are dropped,
   `channel_events_skipped_total{reason="room_disabled"}`); appends, wake-ups and replies work. The check reads the

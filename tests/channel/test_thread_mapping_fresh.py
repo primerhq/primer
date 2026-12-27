@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
+
+import pytest
 
 from primer.channel.correlation import CorrelationStore
 from primer.channel.event_dispatch import ChannelEventRouter
@@ -128,3 +131,34 @@ async def test_a_dm_maps_on_its_dm_anchor_with_no_thread_reply_anchor():
     assert record.session_id == "s-new"
     row = await sp.get_storage(WorkspaceSession).get("s-new")
     assert row.metadata[SESSION_REPLY_BINDING_KEY]["anchor"] is None
+
+
+@pytest.mark.parametrize(
+    ("surface", "thread", "reply_target", "posts"),
+    [
+        ("thread", "thr-new", None, True),
+        ("dm", None, None, True),
+        ("channel", None, None, False),
+        ("channel", None, "source_room", True),
+    ],
+    ids=["a thread", "a dm", "a room message", "a room message with a reply target"],
+)
+async def test_the_fire_is_told_which_sessions_post_into_the_chat(surface, thread, reply_target, posts):
+    """A session is marked as a chat's with its row, so its first turn cannot be claimed without the mark."""
+    sp = _FakeStorageProvider()
+    await _seed(sp, interactive=True)
+    asked = []
+
+    async def _fake_fire(*, trigger_id, scheduled_for, deps, extra_context=None):
+        asked.append(deps.binds_conversation(SimpleNamespace(reply_target=reply_target)))
+        return FireResult(fire_id="fire-1", results=[])
+
+    router = ChannelEventRouter(
+        storage_provider=sp, correlation_store=CorrelationStore(sp),
+        fire_deps=DispatchDeps(storage_provider=sp, claim_engine=None), event_bus=None, fire_trigger=_fake_fire,
+    )
+    await router.route_event(
+        event=_event().model_copy(update={"surface": surface, "thread_anchor": thread}), channel=_channel(),
+    )
+
+    assert asked == [posts]

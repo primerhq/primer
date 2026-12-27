@@ -204,7 +204,7 @@ Top level `/v1/sessions`: list and `find` (filters AND together; `session_state`
 
 `parked_priority_token` on the get lets `PUT .../priority` re-prioritise a dated park with no cancel, interrupt, pause or responder change pending: a changed generation is 409, a number below the caller's own is refused.
 
-**Usage** is folded from the visible records, so rewinds and compactions are right: `turns` counts turn windows, `model_calls` every `done` (delegated included), tokens sum the envelopes.
+**Usage** is folded from the visible records, so rewinds and compactions are right: `turns` counts turn windows, `model_calls` every `done` (delegated included) and every `llm_call` marked `no_done` (a call with no `done`, such as a finish check the message survived), tokens sum their envelopes; `last_*` come from `done` alone.
 
 Agent tools: `list_my_sessions`, `message_session`, `switch_binding`, `find_sessions` (readable workspaces only; end-time window).
 

@@ -891,6 +891,7 @@ def translate_stream_event(
                 ),
                 **({"context_length": call.context_length} if call.context_length is not None else {}),
                 **({"guard": call.guard} if call.guard != "none" else {}),
+                **({"no_done": True} if call.no_done else {}),
                 "duration_ms": call.duration_ms,
                 "status": call.status,
             },

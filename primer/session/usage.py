@@ -1,8 +1,7 @@
-"""Per-session token accounting, folded from the record ledger. The DONE records already carry a usage envelope, so they
-are the ledger. Keeping a counter column on the row would add a second source of truth that has to be reconciled on
-every rewind and compaction. Folding the VISIBLE set instead means both come out right for free: rewound turns stop
-counting, and a compaction folds the usage of the turns it replaced along with their text. A counter column could
-express neither without a compensating write.
+"""Per-session token accounting, folded from the record ledger. A DONE record carries its call's usage (an ``llm_call``
+marked ``no_done`` does for a call with none), so the records are the ledger. A counter column on the row would be a
+second source of truth to reconcile on every rewind and compaction; folding the VISIBLE set gets both right: rewound
+turns stop counting, and a compaction folds the usage of the turns it replaced along with their text.
 """
 
 from __future__ import annotations
@@ -14,6 +13,7 @@ from primer.session.replay import _COMPACTION, _REWIND, visible_records
 from primer.session.terminals import CLOSES, TurnWindowScanner, is_graph_end, payload_of
 
 _DONE = SessionMessageKind.DONE.value
+_LLM_CALL = SessionMessageKind.LLM_CALL.value
 
 
 @dataclass(frozen=True)
@@ -22,9 +22,9 @@ class SessionUsage:
     number of turns IN VIEW, ended by the shared rule (:class:`primer.session.terminals.TurnWindowScanner`: a failed
     turn is one, however many error records it wrote); it is NOT the session's lifetime count (that is the row's
     ``turn_no``), because a compaction folds the turns it replaced away and a rewind drops the rewound ones.
-    ``model_calls`` is the number of visible ``done`` records: every model call, tool rounds and delegated (subagent)
-    runs included, a graph node's too, but not the graph's own end (:func:`primer.session.terminals.is_graph_end`: it
-    ends the run, it calls no model). It is the population ``total_*`` and ``last_*`` are folded over.
+    ``model_calls`` counts the visible ``done`` records (delegated runs' and graph nodes' too, not the graph's own end,
+    which calls no model) and the ``llm_call`` records marked ``no_done``. ``total_*`` are summed over those calls;
+    ``last_*`` come from ``done`` records alone.
     """
 
     turns: int = 0
@@ -38,36 +38,11 @@ class SessionUsage:
 
 
 def session_usage(raw_lines: list[str]) -> SessionUsage:
-    """Fold the visible records into a usage summary: tokens and model calls over the DONE records, turns over the turn ends."""
-    turns = model_calls = 0
-    last_in = last_out = 0
-    tot_in = tot_out = tot_cached = tot_reasoning = 0
-    scanner = TurnWindowScanner()
+    """Fold the visible records into a usage summary: tokens over the model calls, turns over the turn ends."""
+    fold = UsageFold()
     for rec in visible_records(raw_lines):
-        if scanner.feed(rec) == CLOSES:
-            turns += 1
-        if rec.get("kind") != _DONE or is_graph_end(rec):          # the graph's own end is a done, but not a model call
-            continue
-        model_calls += 1
-        usage = payload_of(rec).get("usage")
-        if not isinstance(usage, dict):
-            continue  # a turn can terminate without a usage envelope
-        last_in = usage.get("input_tokens", 0)
-        last_out = usage.get("output_tokens", 0)
-        tot_in += last_in
-        tot_out += last_out
-        tot_cached += usage.get("cached_input_tokens", 0)
-        tot_reasoning += usage.get("reasoning_tokens", 0)
-    return SessionUsage(
-        turns=turns,
-        model_calls=model_calls,
-        last_input_tokens=last_in,
-        last_output_tokens=last_out,
-        total_input_tokens=tot_in,
-        total_output_tokens=tot_out,
-        total_cached_input_tokens=tot_cached,
-        total_reasoning_tokens=tot_reasoning,
-    )
+        fold._add(rec)
+    return fold.usage()
 
 
 class UsageFold:
@@ -98,21 +73,30 @@ class UsageFold:
                 return False
             if kind == _COMPACTION:
                 self._reset()
-            if self.scanner.feed(rec) == CLOSES:
-                self.turns += 1
-            if kind != _DONE or is_graph_end(rec):
-                continue
-            self.model_calls += 1
-            usage = payload_of(rec).get("usage")
-            if not isinstance(usage, dict):
-                continue
-            self.last_in = usage.get("input_tokens", 0)
-            self.last_out = usage.get("output_tokens", 0)
-            self.tot_in += self.last_in
-            self.tot_out += self.last_out
-            self.tot_cached += usage.get("cached_input_tokens", 0)
-            self.tot_reasoning += usage.get("reasoning_tokens", 0)
+            self._add(rec)
         return True
+
+    def _add(self, rec: dict) -> None:
+        """Count one visible record."""
+        if self.scanner.feed(rec) == CLOSES:
+            self.turns += 1
+        kind, payload = rec.get("kind"), payload_of(rec)
+        if kind == _DONE and not is_graph_end(rec):          # the graph's own end is a done, but not a model call
+            usage = payload.get("usage")
+        elif kind == _LLM_CALL and payload.get("no_done"):
+            usage = payload
+        else:
+            return
+        self.model_calls += 1
+        if not isinstance(usage, dict):
+            return  # a turn can terminate without a usage envelope
+        tokens_in, tokens_out = usage.get("input_tokens") or 0, usage.get("output_tokens") or 0
+        if kind == _DONE:
+            self.last_in, self.last_out = tokens_in, tokens_out
+        self.tot_in += tokens_in
+        self.tot_out += tokens_out
+        self.tot_cached += usage.get("cached_input_tokens") or 0
+        self.tot_reasoning += usage.get("reasoning_tokens") or 0
 
     def usage(self) -> SessionUsage:
         return SessionUsage(

@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from primer.authz import RunRefused, WorkspaceAccessRevoked
+from primer.model.envelope import RELAY_EVERY_TURN_KEY
 from primer.model.principal import ActorRef, PrincipalRef
 from primer.model.tool_call_task import parse_scoped_task_id
 from primer.model.workspace_session import GraphSessionBinding, WorkspaceSession
@@ -496,9 +497,9 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         # build, so the claim re-read, every turn and every resume carry it
         # without any resume plumbing.
         session_base_prompt=session.base_prompt,
-        # The row's interactive-vs-autonomous signal for this turn: the loop's
-        # turn-continuation gate applies to self-driving turns only.
-        autonomous=session_is_autonomous(session),
+        # The loop's turn-continuation gate applies to self-driving turns only. A chat's conversation is started by a
+        # trigger and so is autonomous for how it ends, but a person reads each answer: it is not asked.
+        autonomous=session_is_autonomous(session) and not (session.metadata or {}).get(RELAY_EVERY_TURN_KEY),
         # The prime-workspace flag the Primer agent's manager prompt part renders on.
         workspace_is_prime=await _workspace_is_prime(pool._storage, session.workspace_id),
     )

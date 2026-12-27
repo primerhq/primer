@@ -1812,6 +1812,13 @@ class _LlmCall(BaseModel):
             "for the replay after a context overflow today). The record omits the key for ``none``."
         ),
     )
+    no_done: bool = Field(
+        default=False,
+        description=(
+            "True for a call that gets no ``done`` record, so its tokens are counted from this record. The record "
+            "omits the key otherwise."
+        ),
+    )
     duration_ms: int = Field(
         default=0,
         ge=0,

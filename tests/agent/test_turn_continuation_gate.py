@@ -5,23 +5,38 @@ makes one more model call in the SAME turn, with one outgoing-only system notice
 the task's completion condition and the evidence that it is met. The check runs on an unattended (autonomous) turn,
 and on a graph's agent node or a subagent once it has run a tool; never in a chat. A step is a normal round of the
 turn: it cannot extend any cap, the deadline and a Stop still win. ``continuation_exhausted`` marks only a turn that
-went back to work (a tool round) after its last check. Off by default.
+went back to work (a tool round) after its last check. Only the message that ends the turn is delivered, so the reply to
+the check replaces the earlier one only when it says it is a new answer. Off by default.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 import pytest
 
+from primer.agent.finish_check import AFTER_CHECK_NOTE
 from primer.agent.loop import (
     TOOL_TURN_TAIL_NOTE,
     TURN_CONTINUATION_NOTICE,
     run_agent_turn,
 )
 from primer.model.agent import Agent, AgentModel
-from primer.model.chat import Done, Message, StreamEvent, TextDelta, TextPart, ToolResultPart
+from primer.model.chat import (
+    Done,
+    Error,
+    ExtendedEvent,
+    Message,
+    ReasoningDelta,
+    StreamEvent,
+    TextDelta,
+    TextPart,
+    ToolResultPart,
+    TurnStreamFailure,
+    _LlmCall,
+)
 from tests._support.fake_llms import (
     reasoning_only_turn as _reasoning_only,
     tool_round as _tool_round,
@@ -63,7 +78,7 @@ def _answer_round(text: str = "done") -> list[StreamEvent]:
 
 
 class _RecordingLLM:
-    """Replays one fixed event list per call and records each call's prompt.
+    """Replays one fixed event list per call (an exception in a list is raised there) and records each call's prompt.
 
     ``sleep_before`` delays a call's first event (the wall-clock deadline test
     needs a round that outlasts the turn's deadline); ``set_interrupt_after``
@@ -97,6 +112,8 @@ class _RecordingLLM:
             if sleep:
                 await asyncio.sleep(1.1)
             for ev in events:
+                if isinstance(ev, Exception):
+                    raise ev
                 yield ev
             if flag and event is not None:
                 event.set()
@@ -124,8 +141,12 @@ async def _drive(
     retries: int = 0,
     initial_tool_round: int = 0,
     interrupt: asyncio.Event | None = None,
+    response_format: dict | None = None,
+    take_steers: Callable[[], Awaitable[list[Message]]] | None = None,
+    on_event: Callable[[StreamEvent], None] | None = None,
+    events: list[StreamEvent] | None = None,
 ) -> tuple[list[StreamEvent], list[Message], list[int], list[bool]]:
-    events: list[StreamEvent] = []
+    events = [] if events is None else events
     messages_out: list[Message] = []
     continuations_holder: list[int] = []
     capped_holder: list[bool] = []
@@ -145,8 +166,12 @@ async def _drive(
             capped_out=capped_holder,
             autonomous=autonomous,
             continuations_out=continuations_holder,
+            response_format=response_format,
+            take_steers=take_steers,
         ):
             events.append(ev)
+            if on_event is not None:
+                on_event(ev)
 
     await asyncio.wait_for(_run(), timeout=6.0)
     return events, messages_out, continuations_holder, capped_holder
@@ -195,7 +220,7 @@ async def test_a_reply_to_the_check_without_tool_work_is_a_normal_completion() -
 
     assert llm.calls == 3
     done = [ev for ev in events if isinstance(ev, Done)]
-    assert [d.stop_reason for d in done] == ["tool_use", "stop", "stop"]
+    assert [d.stop_reason for d in done] == ["tool_use", "stop"]
     # The check fired on the first final message (call 2), so the notice rides
     # call 3's outgoing prompt - the check's answer call - and nothing after.
     assert [
@@ -214,7 +239,7 @@ async def test_an_autonomous_turn_with_no_tool_round_is_checked() -> None:
 
     assert llm.calls == 2
     done = [ev for ev in events if isinstance(ev, Done)]
-    assert [d.stop_reason for d in done] == ["stop", "stop"]
+    assert [d.stop_reason for d in done] == ["stop"]
     assert [
         TURN_CONTINUATION_NOTICE in _texts(p) for p in llm.prompts
     ] == [False, True]
@@ -229,7 +254,8 @@ async def test_a_gate_step_is_a_normal_round_that_continues_the_turn() -> None:
     # (no work after the last check), so the terminal keeps the model's own
     # stop reason. The notice rides exactly the gate's answer calls - never
     # the round that followed a tool dispatch - and never the persisted
-    # history, which keeps every final message the turn ran through.
+    # history, which keeps every final message the turn ran through but not the
+    # reply that only confirmed the one before it.
     llm = _RecordingLLM(
         _answer_round("I think it is done"),
         _tool_round(1),
@@ -240,9 +266,7 @@ async def test_a_gate_step_is_a_normal_round_that_continues_the_turn() -> None:
 
     assert llm.calls == 4
     done = [ev for ev in events if isinstance(ev, Done)]
-    assert [d.stop_reason for d in done] == [
-        "stop", "tool_use", "stop", "stop",
-    ]
+    assert [d.stop_reason for d in done] == ["stop", "tool_use", "stop"]
     assert [
         TURN_CONTINUATION_NOTICE in _texts(p) for p in llm.prompts
     ] == [False, True, False, True]
@@ -253,6 +277,7 @@ async def test_a_gate_step_is_a_normal_round_that_continues_the_turn() -> None:
     # round's result is there too.
     assert "I think it is done" in _texts(messages_out)
     assert "still working" in _texts(messages_out)
+    assert "it is done" not in _texts(messages_out)
     assert any(
         isinstance(p, ToolResultPart) and p.output == "ok"
         for m in messages_out for p in m.parts
@@ -335,7 +360,7 @@ async def test_the_deadline_stops_step_spending() -> None:
         _answer_round("two"),
         sleep_before=1,
     )
-    events, _, continuations, _ = await _drive(
+    events, messages_out, continuations, _ = await _drive(
         llm, steps=2, max_turn_seconds=1,
     )
 
@@ -345,6 +370,8 @@ async def test_the_deadline_stops_step_spending() -> None:
         TURN_CONTINUATION_NOTICE in _texts(p) for p in llm.prompts
     ] == [False, True]
     assert continuations == [1]
+    # The reply was complete when the deadline was noticed, so it is read as any reply to the check is.
+    assert _texts([messages_out[-1]]) == "one"
 
 
 @pytest.mark.asyncio
@@ -427,3 +454,174 @@ async def test_the_finish_check_asks_in_a_trailing_user_message() -> None:
     assert all(TURN_CONTINUATION_NOTICE not in _texts([m]) for m in check if m.role == "system")
     # Outgoing-only: the persisted history never carries the notice.
     assert TURN_CONTINUATION_NOTICE not in _texts(messages_out)
+
+
+_STOP = Done(stop_reason="stop", raw_reason="stop")
+_SPLIT = [TextDelta(index=0, text=t) for t in ("**New ", "answer:** the ", "better answer")] + [_STOP]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reply", "kept", "texts", "stops", "reasoning"),
+    [
+        (
+            _answer_round("Yes, the answer above is complete."), "the answer", ["the answer"], ["stop"],
+            "\n\nYes, the answer above is complete.",
+        ),
+        (
+            _answer_round("I should double-check the numbers."), "the answer", ["the answer"], ["stop"],
+            "\n\nI should double-check the numbers.",
+        ),
+        (_answer_round("New answer:  "), "the answer", ["the answer"], ["stop"], "\n\nNew answer:  "),
+        (_reasoning_only(), "the answer", ["the answer"], ["stop"], "let me think about it"),
+        (
+            _answer_round("New answer: the better answer"), "the better answer", ["the answer", "the better answer"],
+            ["stop", "stop"], "",
+        ),
+        (_SPLIT, "the better answer", ["the answer", "the ", "better answer"], ["stop", "stop"], ""),
+        (
+            _answer_round("One number was wrong.\n\nNew answer: the better answer"), "the better answer",
+            ["the answer", "the better answer"], ["stop", "stop"], "One number was wrong.\n\n",
+        ),
+        (
+            _answer_round("I have no new answer: it stands."), "the answer", ["the answer"], ["stop"],
+            "\n\nI have no new answer: it stands.",
+        ),
+        (_tool_round(1), "after tools", ["the answer", "after tools"], ["stop", "tool_use", "continuation_exhausted"], ""),
+    ],
+    ids=[
+        "it stands", "a remark", "an empty new answer", "no text", "a new answer", "a new answer, split",
+        "a remark, then a new answer", "the words inside a sentence", "tools",
+    ],
+)
+async def test_what_the_reply_to_the_check_does(
+    reply: list[StreamEvent], kept: str, texts: list[str], stops: list[str], reasoning: str,
+) -> None:
+    llm = _RecordingLLM(_answer_round("the answer"), reply, _answer_round("after tools"))
+    events, messages_out, continuations, _ = await _drive(llm, steps=1)
+
+    assert [_texts([m]) for m in messages_out if m.role == "assistant" and _texts([m])][-1] == kept
+    assert [ev.text for ev in events if isinstance(ev, TextDelta)] == texts
+    assert [ev.stop_reason for ev in events if isinstance(ev, Done)] == stops
+    assert "".join(ev.text for ev in events if isinstance(ev, ReasoningDelta)) == reasoning
+    # Nothing of the reply comes before the ``Done`` of the message it was asked about.
+    first_done = next(i for i, ev in enumerate(events) if isinstance(ev, Done))
+    assert [ev.text for ev in events[:first_done] if isinstance(ev, TextDelta)] == ["the answer"]
+    # Every call is recorded, whatever came of it; only a check call the message survived has no ``done`` to count it.
+    recorded = [ev for ev in events if isinstance(ev, ExtendedEvent) and isinstance(ev.extended, _LlmCall)]
+    assert len(recorded) == llm.calls
+    assert [i for i, ev in enumerate(recorded) if ev.extended.no_done] == ([1] if stops == ["stop"] else [])
+    assert continuations == [1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reply", "kept", "stops"),
+    [
+        ('```json\n{"a": 2}\n```', '```json\n{"a": 2}\n```', ["stop", "stop"]),
+        ("Yes, everything is done.", '{"a": 1}', ["stop"]),
+        ('{"a": "two"}', '{"a": 1}', ["stop"]),
+    ],
+    ids=["it fits", "prose", "it does not fit"],
+)
+async def test_with_a_response_format_a_reply_that_fits_replaces(reply: str, kept: str, stops: list[str]) -> None:
+    schema = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
+    llm = _RecordingLLM(_answer_round('{"a": 1}'), _answer_round(reply))
+    events, messages_out, _, _ = await _drive(llm, steps=1, response_format=schema)
+
+    assert _texts([messages_out[-1]]) == kept
+    assert [ev.stop_reason for ev in events if isinstance(ev, Done)] == stops
+
+
+@pytest.mark.asyncio
+async def test_a_stop_during_the_check_call_keeps_both_messages() -> None:
+    interrupt = asyncio.Event()
+    llm = _RecordingLLM(
+        _answer_round("the answer"), _answer_round("Yes."), set_interrupt_after=1, interrupt=interrupt,
+    )
+    events, messages_out, continuations, _ = await _drive(llm, steps=2, interrupt=interrupt)
+
+    assert [ev.text for ev in events if isinstance(ev, TextDelta)] == ["the answer", "Yes."]
+    assert [ev.stop_reason for ev in events if isinstance(ev, Done)] == ["stop", "stop"]
+    assert _texts([messages_out[-1]]) == "Yes."
+    assert continuations == [1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cut", ["stop", "deadline"])
+async def test_a_check_cut_off_before_its_call_still_delivers_the_done(cut: str) -> None:
+    interrupt = asyncio.Event()
+
+    def _cut(ev: StreamEvent) -> None:
+        if isinstance(ev, ExtendedEvent) and isinstance(ev.extended, _LlmCall):
+            if cut == "stop":
+                interrupt.set()
+            else:
+                time.sleep(1.1)
+
+    llm = _RecordingLLM(_answer_round("the answer"), _answer_round("Yes."))
+    events, _, _, _ = await _drive(
+        llm, steps=1, interrupt=interrupt, max_turn_seconds=1 if cut == "deadline" else None, on_event=_cut,
+    )
+
+    assert llm.calls == 1
+    assert [ev.stop_reason for ev in events if isinstance(ev, Done)] == ["stop"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reply", "steers_fail", "raised", "after"),
+    [
+        (
+            [TextDelta(index=0, text="half"), Error(code="server_error", message="boom", fatal=True)], False,
+            TurnStreamFailure, [TextDelta, ExtendedEvent, Error],
+        ),
+        ([TextDelta(index=0, text="half"), RuntimeError("boom")], False, RuntimeError, [TextDelta]),
+        ([], True, RuntimeError, []),
+    ],
+    ids=["an error event", "the stream raises", "a failure before the call"],
+)
+async def test_a_failure_during_the_check_delivers_the_done_first(
+    reply: list, steers_fail: bool, raised: type[Exception], after: list[type],
+) -> None:
+    taken: list[int] = []
+
+    async def _steers() -> list[Message]:
+        taken.append(1)
+        if steers_fail and len(taken) > 1:
+            raise RuntimeError("boom")
+        return []
+
+    events: list[StreamEvent] = []
+    llm = _RecordingLLM(_answer_round("the answer"), reply)
+    with pytest.raises(raised):
+        await _drive(llm, steps=1, take_steers=_steers, events=events)
+
+    done = next(i for i, ev in enumerate(events) if isinstance(ev, Done))
+    assert [type(ev) for ev in events[done + 1:]] == after
+
+
+@pytest.mark.asyncio
+async def test_a_message_queued_before_the_check_call_is_answered_as_usual() -> None:
+    queued = [[], [Message(role="user", parts=[TextPart(text="and this")])]]
+
+    async def _steers() -> list[Message]:
+        return queued.pop(0) if queued else []
+
+    llm = _RecordingLLM(_answer_round("the answer"), _answer_round("that too"))
+    events, messages_out, _, _ = await _drive(llm, steps=1, take_steers=_steers)
+
+    assert [ev.stop_reason for ev in events if isinstance(ev, Done)] == ["stop", "stop"]
+    assert _texts([messages_out[-1]]) == "that too"
+    assert AFTER_CHECK_NOTE in _texts(llm.prompts[1])
+    assert TURN_CONTINUATION_NOTICE not in _texts(llm.prompts[1])
+
+
+@pytest.mark.asyncio
+async def test_every_later_round_says_the_last_message_replaces_the_earlier_one() -> None:
+    llm = _RecordingLLM(_answer_round("one"), _tool_round(1), _tool_round(2), _answer_round("two"))
+    _, messages_out, _, _ = await _drive(llm, steps=1)
+
+    assert [AFTER_CHECK_NOTE in _texts(p) for p in llm.prompts] == [False, False, True, True]
+    assert [TURN_CONTINUATION_NOTICE in _texts(p) for p in llm.prompts] == [False, True, False, False]
+    assert AFTER_CHECK_NOTE not in _texts(messages_out)

@@ -1,0 +1,106 @@
+"""The finish check (``Agent.turn_continuation_steps``): the words it asks in, and what its reply means for the message
+it asked about. Only the message that ends a turn is delivered, so a remark about the work must never replace it.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from primer.model.chat import Done, Message, ReasoningDelta, StreamEvent, TextDelta, TextPart
+
+#: Asked on the outgoing prompt of the check round only, never kept in history.
+TURN_CONTINUATION_NOTICE = (
+    "Your last message would end the turn. Before it can stand, answer: what completion condition does "
+    "the task you were given require? What evidence in this conversation establishes that the condition "
+    "is satisfied? What work remains unfinished? If the evidence does not establish the condition, "
+    "continue working with tool calls instead of ending the turn. Only the message that ends the turn is "
+    "delivered. If your last message stands as the complete answer, say so and it is delivered as you "
+    "wrote it. If it must change, start with New answer: and write the whole answer again, not only what "
+    "changed. If you have exhausted the meaningful courses of action, the delivered answer must say what "
+    "you tried and why it is stuck."
+)
+
+#: Closes the outgoing prompt of every later round of a checked turn.
+AFTER_CHECK_NOTE = (
+    "The message that ends this turn replaces the one you wrote before, and only it is delivered: make it "
+    "the complete answer, not only what changed."
+)
+
+# The agreed words at the start of a line, never inside one, with the markdown a model puts round them.
+_NEW_ANSWER = re.compile(
+    r"^[^\S\n]*(?:[#>]+\s*)?([*_`]{0,3})new answer\s*(?:\1\s*:|:(?:\1)?)\s*", re.IGNORECASE | re.MULTILINE,
+)
+
+
+class HeldCheck:
+    """The questioned message's ``Done`` and the reply's content, held until the reply's meaning is known. Every exit
+    that keeps the reply must :meth:`release` first, or the log loses the ``Done``.
+    """
+
+    def __init__(self) -> None:
+        self.active = False
+        self.done: Done | None = None
+        self.reply: list[StreamEvent] = []
+
+    def hold(self, done: Done | None) -> None:
+        self.active, self.done, self.reply = True, done, []
+
+    def release(self) -> list[StreamEvent]:
+        """The held events in the order they happened; nothing is held after."""
+        events = ([] if self.done is None else [self.done]) + self.reply
+        self.active, self.done, self.reply = False, None, []
+        return events
+
+
+def message_text(message: Message) -> str:
+    return "".join(part.text for part in message.parts if isinstance(part, TextPart))
+
+
+async def judge_reply(
+    message: Message, events: list[StreamEvent], response_format: Any,
+) -> tuple[Message, list[StreamEvent]] | None:
+    """The reply as the message that replaces the questioned one, with its events, or ``None`` when the questioned one
+    stands. What precedes the agreed words is a remark, logged as reasoning. A ``response_format`` leaves no room for
+    the words, so there a reply that fits it replaces.
+    """
+    text = message_text(message)
+    if response_format is not None:
+        return (message, events) if await _fits(text, response_format) else None
+    words = _NEW_ANSWER.search(text)
+    if words is None or not text[words.end():].strip():
+        return None
+    remark = text[: words.start()].strip()
+    lead = [ReasoningDelta(index=0, text=remark + "\n\n")] if remark else []
+    kept = _cut(message.parts, TextPart, words.end())
+    return message.model_copy(update={"parts": kept}), lead + _cut(events, TextDelta, words.end())
+
+
+def _cut(items: list, kind: type, count: int) -> list:
+    """``items`` without the first ``count`` characters of those of ``kind``."""
+    out = []
+    for item in items:
+        if count and isinstance(item, kind):
+            rest, count = item.text[count:], max(0, count - len(item.text))
+            if rest:
+                out.append(item.model_copy(update={"text": rest}))
+        else:
+            out.append(item)
+    return out
+
+
+async def _fits(text: str, response_format: Any) -> bool:
+    # Imported here: jsonschema is heavy, and the graph package imports the loop that imports this module.
+    import jsonschema
+
+    from primer.common.bounded_jsonschema import validate_bounded_off_loop
+    from primer.common.user_regex import UserRegexError, UserRegexTimeout
+    from primer.graph._agent_node import _strip_json_fences
+
+    schema = response_format if isinstance(response_format, dict) else response_format.model_json_schema()
+    try:
+        await validate_bounded_off_loop(json.loads(_strip_json_fences(text)), schema)
+    except (ValueError, UserRegexError, UserRegexTimeout, jsonschema.ValidationError, jsonschema.SchemaError):
+        return False
+    return True
