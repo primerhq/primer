@@ -818,7 +818,7 @@ async def test_a_tool_job_that_waits_keeps_its_gate_and_the_session_lists_it():
         (entry,) = enumerate_pending_gates(session.parked_state)
         assert (entry["task_id"], entry["event_key"], entry["tool_call_id"]) == (TASK_ID, event_key, CALL_ID)
         assert session.parked_event_keys == [session.parked_event_key, event_key]
-        assert session.parked_until is not None
+        assert session.parked_until is None, "an approval without a time limit has no end"
         assert session.parked_status == "parked", "one job waiting does not wake the session"
         assert not any(flipped for _signal, flipped in wake_calls)
     finally:

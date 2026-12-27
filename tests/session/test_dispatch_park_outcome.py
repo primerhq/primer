@@ -124,11 +124,8 @@ async def test_yield_to_worker_returns_park_outcome(
     # tool_call_id must be at the top level of the blob
     assert blob["tool_call_id"] == "tc-1"
 
-    # Timestamps must be populated
     assert outcome.park.parked_at is not None
-    assert outcome.park.parked_until is not None
-    # parked_until must be after parked_at (timeout applied)
-    assert outcome.park.parked_until > outcome.park.parked_at
+    assert outcome.park.parked_until is None, "a question without a time limit has no end"
 
 
 @pytest.mark.asyncio
