@@ -10,7 +10,7 @@ from primer.model.external_tool import ExternalToolCall
 from primer.model.principal import PrincipalRef
 from primer.model.session_wait import SessionWait
 from primer.model.user import User
-from primer.model.workspace_session import SessionStatus, WorkspaceSession
+from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.model.yield_ import ToolContext
 
 from tests.api.test_workspace_offline_delete import app, backend, client, registry, sp, workspace  # noqa: F401 (fixtures)
@@ -58,6 +58,22 @@ async def test_a_session_delete_on_an_offline_machine_changes_nothing(client, sp
     assert refused.json()["type"] == "/errors/machine-offline", refused.text
     assert refused.json()["extensions"]["workspace_id"] == workspace, refused.text
     assert await _everything(sp) == before
+
+
+async def test_a_cascade_reaching_an_offline_machine_changes_nothing(client, sp, backend, workspace) -> None:
+    await sp.get_storage(WorkspaceSession).create(WorkspaceSession(
+        id="sess-2", workspace_id="ws-remote", parent_session_id="sess-1", binding=AgentSessionBinding(agent_id="agt-1"),
+        status=SessionStatus.WAITING, created_at=_NOW,
+    ))
+    backend.offline = True
+
+    refused = await client.delete(
+        f"/v1/workspaces/{workspace}/sessions/sess-1", params={"children": "cascade", "force": True},
+    )
+
+    assert refused.status_code == 503 and refused.json()["type"] == "/errors/machine-offline", refused.text
+    assert await sp.get_storage(WorkspaceSession).get("sess-1") is not None
+    assert await sp.get_storage(WorkspaceSession).get("sess-2") is not None
 
 
 async def test_the_session_is_deleted_once_the_machine_is_back(client, sp, backend, workspace) -> None:
