@@ -12,6 +12,8 @@ agent-reference scans run. Python-mode dumps keep the fields; None is the absent
 
 from datetime import datetime, timezone
 
+import pytest
+
 from primer.model.trigger import AgentFreshSubConfig, GraphFreshSubConfig, Subscription
 
 
@@ -58,12 +60,21 @@ def test_python_mode_dumps_keep_the_absent_sentinel():
     assert config["base_runbook"] is None and config["priority"] is None
 
 
-def test_an_unset_report_target_is_absent_for_both_fresh_session_kinds():
+def test_an_unset_parent_is_absent_for_both_fresh_session_kinds():
     agent = _row(AgentFreshSubConfig(workspace_id="ws-1", agent_id="ag-1"))
-    assert "report_to_session_id" not in agent.model_dump(mode="json")["config"]
+    assert "parent_session_id" not in agent.model_dump(mode="json")["config"]
     graph = _row(GraphFreshSubConfig(workspace_id="ws-1", graph_id="gr-1"))
     assert graph.model_dump(mode="json")["config"] == {
         "kind": "graph_fresh_session", "workspace_id": "ws-1", "graph_id": "gr-1",
     }
-    targeted = _row(GraphFreshSubConfig(workspace_id="ws-1", graph_id="gr-1", report_to_session_id="ses-1"))
-    assert targeted.model_dump(mode="json")["config"]["report_to_session_id"] == "ses-1"
+
+
+@pytest.mark.parametrize("name", ["parent_session_id", "report_to_session_id"])
+def test_a_stored_parent_loads_under_either_name_and_is_saved_under_the_new_one(name):
+    """A row stored before the rename must still load."""
+    stored = _row(GraphFreshSubConfig(workspace_id="ws-1", graph_id="gr-1")).model_dump(mode="json")
+    stored["config"][name] = "ses-1"
+
+    config = Subscription.model_validate(stored).model_dump(mode="json")["config"]
+
+    assert config == {"kind": "graph_fresh_session", "workspace_id": "ws-1", "graph_id": "gr-1", "parent_session_id": "ses-1"}

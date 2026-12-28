@@ -25,7 +25,6 @@ from primer.model.event import (
     EventSubscription,
     FlipSink,
     LogSink,
-    SessionReportSink,
     SessionWakeSink,
 )
 from primer.model.storage import OffsetPage
@@ -69,188 +68,6 @@ def _wake_envelope(event: Event, parked_at: datetime | None, subscription_id: st
 def _own_wait_change(sink: Any, event: Event) -> bool:
     """A session's own ``wait.changed``: a wait on ``*`` would otherwise be woken by being made."""
     return isinstance(sink, SessionWakeSink) and event.event_type == "wait.changed" and event.session_id == sink.session_id
-
-
-#: The report's final answer is cut at this length (design 3.2).
-_REPORT_FINAL_ANSWER_MAX = 2000
-#: How much of the transcript tail is read to find the last assistant message (a bigger read is the whole file).
-_REPORT_TAIL_BYTES = 1_000_000
-
-
-def session_report_text(
-    *,
-    name: str | None,
-    session_id: str,
-    workspace_id: str,
-    ended_reason: str,
-    final_answer: str | None,
-    last_turn_error: str | None,
-) -> str:
-    """The report block, exactly (design 3.2): the end line, then the final answer cut at 2,000 characters (or the
-    "none recorded" line), with the ``last_turn_error`` code appended when the session failed."""
-    who = name or session_id
-    if not final_answer:
-        line = "Final answer: No final answer was recorded."
-    elif len(final_answer) > _REPORT_FINAL_ANSWER_MAX:
-        line = (
-            f"Final answer: {final_answer[:_REPORT_FINAL_ANSWER_MAX]} "
-            "(cut; read the full transcript with workspaces__read_workspace_session_messages)"
-        )
-    else:
-        line = f"Final answer: {final_answer}"
-    if last_turn_error is not None:
-        line = f"{line} (last_turn_error: {last_turn_error})"
-    return f"Session {who} ({session_id}) in workspace {workspace_id} ended: {ended_reason}.\n{line}"
-
-
-async def _session_final_answer(workspace_registry: Any, source: "WorkspaceSession", ended_reason: str) -> str | None:
-    """The session's final answer from its transcript, or None (a read failure does not fail delivery)."""
-    import json
-
-    from primer.channel.session_relay import read_session_final_text
-    from primer.model.workspace_session import GraphSessionBinding
-    from primer.workspace.segments import session_log_for
-
-    try:
-        workspace = await workspace_registry.get_workspace(source.workspace_id)
-        # A graph writes no assistant line, only its End record or its last node's tokens. One that was stopped can end
-        # on a node's words before a tool call, which are no answer.
-        if isinstance(source.binding, GraphSessionBinding):
-            return await read_session_final_text(workspace, source.id) if ended_reason == "completed" else None
-        log = session_log_for(workspace, source.id)
-        tail, whole = await log.read_tail(_REPORT_TAIL_BYTES)
-    except Exception:  # noqa: BLE001 - the report degrades to "no final answer"; the delivery still goes out
-        return None
-    lines = tail.decode("utf-8", "replace").splitlines()
-    if not whole and lines:
-        lines = lines[1:]  # the tail's first line may be cut mid-record
-    for line in reversed(lines):
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            data = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(data, dict) or data.get("role") != "assistant":
-            continue
-        parts = data.get("parts")
-        if not isinstance(parts, list):
-            continue
-        answer = "".join(
-            p.get("text", "") for p in parts if isinstance(p, dict) and p.get("type") == "text"
-        ).strip()
-        return answer or None
-    return None
-
-
-async def deliver_pending_session_report(
-    *,
-    storage_provider: Any,
-    scheduler: Any,
-    claim_engine: Any,
-    workspace_registry: Any,
-    event_bus: Any,
-    session_id: str,
-    ended_reason: str,
-    event_id: int,
-) -> None:
-    """Deliver a deleted child's pending ``session_report`` INLINE, while its row still exists.
-
-    The async dispatcher would find the sender gone and consume the one-shot. ``event_id`` is recorded on the sink, so the
-    later delivery sends nothing. A failure is logged and the delete proceeds.
-    """
-    from primer.model.event import EventSubscription
-    from primer.model.workspace_session import WorkspaceSession
-    from primer.session.peer_messages import PeerMessageRefused, send_peer_message
-    from primer.worker.executor_builders import session_run_principal
-
-    subs = storage_provider.get_storage(EventSubscription)
-    pending: "EventSubscription | None" = None
-    offset = 0
-    while pending is None:
-        page = await subs.list(OffsetPage(offset=offset, length=200))
-        for row in page.items:
-            sink = row.sink
-            if (
-                getattr(sink, "kind", None) == "session_report"
-                and sink.source_session_id == session_id
-                and sink.delivered_for_event_id is None
-            ):
-                pending = row
-                break
-        if pending is not None or len(page.items) < 200:
-            break
-        offset += 200
-    if pending is None:
-        return  # no pending report: nothing to deliver inline
-
-    try:
-        source = await storage_provider.get_storage(WorkspaceSession).get(session_id)
-    except Exception:  # noqa: BLE001 - a read hiccup: the delete proceeds
-        logger.warning("inline session report %s: the source row read failed", session_id, exc_info=True)
-        return
-    if source is None:
-        return  # the row went away under us: there is nothing to deliver from
-    if workspace_registry is None or scheduler is None:
-        # The delivery path is not wired (a harness without the full world): the delete proceeds.
-        logger.warning(
-            "inline session report %s: the delivery path is not wired; the delete proceeds", session_id,
-        )
-        return
-
-    ended = ended_reason or (source.ended_reason or "unknown")
-    error_code = source.last_turn_error.code if source.last_turn_error is not None else None
-    text = session_report_text(
-        name=source.name,
-        session_id=source.id,
-        workspace_id=source.workspace_id,
-        ended_reason=ended,
-        final_answer=await _session_final_answer(workspace_registry, source, ended),
-        last_turn_error=error_code,
-    )
-    try:
-        await send_peer_message(
-            storage_provider=storage_provider,
-            scheduler=scheduler,
-            claim_engine=claim_engine,
-            workspace_registry=workspace_registry,
-            event_bus=event_bus,
-            sender_session_id=source.id,
-            sender_principal=session_run_principal(source),
-            target_session_id=pending.sink.target_session_id,
-            text=text,
-            mode="auto",
-        )
-    except PeerMessageRefused as exc:
-        # A refusal that can never succeed (the target ended or was deleted, the child's person reaches it no more):
-        # the dispatcher consumes one like this too; here the delete proceeds.
-        logger.info(
-            "event-dispatcher: inline session report %s -> %s (subscription %s) refused (%s): %s; the delete proceeds",
-            source.id, pending.sink.target_session_id, pending.id, exc.error_type, exc.message,
-        )
-        return
-    except Exception:  # noqa: BLE001 - a transient failure: the delete proceeds, the later event retries by its rules
-        logger.warning(
-            "inline session report %s -> %s (subscription %s) failed; the delete proceeds",
-            source.id, pending.sink.target_session_id, pending.id,
-            exc_info=True,
-        )
-        return
-
-    # Record the delivered event id (at-most-once); the later async delivery sends nothing and completes the one-shot.
-    try:
-        await subs.patch_if(
-            pending.id,
-            set_paths={("sink", "delivered_for_event_id"): event_id},
-            where={("sink", "delivered_for_event_id"): [None]},
-        )
-    except Exception:  # noqa: BLE001
-        logger.warning(
-            "recording the inline session report %s (subscription %s) failed; a redelivery may resend it once",
-            source.id, pending.id,
-            exc_info=True,
-        )
 
 
 class _EventWindow:
@@ -297,8 +114,6 @@ class EventDispatcher(_BackgroundTask):
         provider_registry: Any = None,
         semantic_search_registry: Any = None,
         claim_engine: Any = None,
-        scheduler: Any = None,
-        workspace_registry: Any = None,
         poll_seconds: float = 5.0,
         batch: int = 200,
         max_failures: int = 5,
@@ -315,9 +130,6 @@ class EventDispatcher(_BackgroundTask):
         self._provider_registry = provider_registry
         self._semantic_search_registry = semantic_search_registry
         self._claim_engine = claim_engine
-        # The session_report sink's delivery (send_peer_message) needs the wake path's two other collaborators.
-        self._scheduler = scheduler
-        self._workspace_registry = workspace_registry
         self._poll = poll_seconds
         self._batch = batch
         self._max_failures = max_failures
@@ -543,7 +355,7 @@ class EventDispatcher(_BackgroundTask):
 
     def _sub_completed(self, sub: EventSubscription) -> bool:
         sink = sub.sink
-        if isinstance(sink, (SessionWakeSink, SessionReportSink)):
+        if isinstance(sink, SessionWakeSink):
             return sink.one_shot
         return False
 
@@ -563,8 +375,6 @@ class EventDispatcher(_BackgroundTask):
                 return True
             if isinstance(sink, SessionWakeSink):
                 return await self._deliver_session_wake(sub, sink, event)
-            if isinstance(sink, SessionReportSink):
-                return await self._deliver_session_report(sub, sink, event)
             if isinstance(sink, FlipSink):
                 return await self._deliver_flip(event)
             return await self._deliver_converge(event)
@@ -726,92 +536,6 @@ class EventDispatcher(_BackgroundTask):
         )
         await self._sp.get_event_store().set_cursor(sub.id, event.id)
         return True
-
-    async def _deliver_session_report(self, sub: EventSubscription, sink: SessionReportSink, event: Event) -> bool:
-        """Report the source session's end to the target as a peer message, at most once.
-
-        The delivered event id is recorded before the one-shot completes. A refusal that can never succeed is logged and
-        consumed; a transient failure returns False and is retried.
-        """
-        from primer.model.workspace_session import WorkspaceSession
-        from primer.session.peer_messages import PeerMessageRefused, send_peer_message
-        from primer.worker.executor_builders import session_run_principal
-
-        # The stored row is the at-most-once record (a redelivery after a crash re-reads it): the in-memory sub may be stale.
-        stored = await self._sp.get_storage(EventSubscription).get(sub.id)
-        if stored is None:
-            # Collected already (a completion that outlived the crash this redelivery is replaying): nothing to do.
-            return True
-        sink = stored.sink
-        if sink.delivered_for_event_id == event.id:
-            # The report for this exact event already went out: consume, send nothing, collect the one-shot.
-            await self._complete_one_shot(sub)
-            return True
-
-        sessions = self._sp.get_storage(WorkspaceSession)
-        try:
-            source = await sessions.get(sink.source_session_id)
-        except Exception:  # noqa: BLE001 - a read hiccup is a retry, like any sink failure
-            return False
-        if source is None:
-            # The source row is gone (deleted with its transcript after a force delete): the report cannot be built, and a
-            # send as that session would be refused anyway (the sender's guard answers like a missing session). Consume.
-            logger.info(
-                "event-dispatcher: session report for %s (subscription %s): the source row is gone; consuming",
-                sink.source_session_id, sub.id,
-            )
-            await self._complete_one_shot(sub)
-            return True
-        if self._workspace_registry is None or self._scheduler is None:
-            # The delivery path is not wired (a test harness without the full world): count it like any sink failure.
-            return False
-
-        ended_reason = (event.payload or {}).get("ended_reason") or (source.ended_reason or "unknown")
-        error_code = source.last_turn_error.code if source.last_turn_error is not None else None
-        text = session_report_text(
-            name=source.name,
-            session_id=source.id,
-            workspace_id=source.workspace_id,
-            ended_reason=ended_reason,
-            final_answer=await _session_final_answer(self._workspace_registry, source, ended_reason),
-            last_turn_error=error_code,
-        )
-        try:
-            await send_peer_message(
-                storage_provider=self._sp,
-                scheduler=self._scheduler,
-                claim_engine=self._claim_engine,
-                workspace_registry=self._workspace_registry,
-                event_bus=self._bus,
-                sender_session_id=source.id,
-                sender_principal=session_run_principal(source),
-                target_session_id=sink.target_session_id,
-                text=text,
-                mode="auto",
-            )
-        except PeerMessageRefused as exc:
-            # A refusal that can never succeed (target gone or out of reach): log, consume, never retry.
-            logger.info(
-                "event-dispatcher: session report %s -> %s (subscription %s) refused (%s): %s; consuming",
-                sink.source_session_id, sink.target_session_id, sub.id, exc.error_type, exc.message,
-            )
-            await self._complete_one_shot(sub)
-            return True
-
-        # The report went out: record it on the stored sink (the at-most-once record), then complete the one-shot. The record
-        # write precedes the completion, so the crash between the two still finds the record on a redelivery.
-        await self._record_session_report(sub.id, event.id)
-        if sink.one_shot:
-            await self._complete_one_shot(sub)
-        return True
-
-    async def _record_session_report(self, subscription_id: str, event_id: int) -> None:
-        """Record the delivered event id on the one-shot sink; a refused guard is fine, a failed write retries (may resend)."""
-        await self._sp.get_storage(EventSubscription).patch_if(
-            subscription_id,
-            set_paths={("sink", "delivered_for_event_id"): event_id},
-            where={("sink", "delivered_for_event_id"): [None]},
-        )
 
     async def _park_state(self, sink: SessionWakeSink, subscription_id: str | None = None) -> tuple[str, datetime | None, "WorkspaceSession | None"]:
         """``(state, parked_at, row)``: "parked" (deliver), "pending" (retry, not a failure), or a GC state.

@@ -573,9 +573,6 @@ async def delete_session(
     )
     # Decide under the lifecycle lock on a row re-read INSIDE it: a steer during the awaits above may have made it
     # RUNNING and claimed.
-    # ``report_end`` is the end this route lands: a report_back child's report goes out inline, while the row still
-    # exists.
-    report_end: tuple[str, int] | None = None
     async with session_lifecycle_lock().acquire(session_id):
         fresh = await sessions.get(session_id)
         if fresh is None:
@@ -620,12 +617,10 @@ async def delete_session(
             # double event is safe).
             from primer.session.dispatch import publish_session_ended
 
-            event_id = await publish_session_ended(
+            await publish_session_ended(
                 storage_provider=storage_provider, event_bus=event_bus, session=s,
                 ended_reason="force_deleted", claim_engine=engine,
             )
-            if event_id is not None:
-                report_end = ("force_deleted", event_id)
 
         # No lease holder in these states, so end inline and drop a stale lease, as ``cancel_session`` does.
         if s.status in {
@@ -637,16 +632,14 @@ async def delete_session(
             s.ended_reason = "cancelled"
             s.ended_at = datetime.now(timezone.utc)
             await sessions.update(s)
-            # Inline end with no worker behind it: land session.ended itself (the report-back delivery, design 3.3),
-            # symmetric with cancel_session's inline branch - before the row goes away below.
+            # Inline end with no worker behind it: land session.ended itself, as cancel_session's inline branch does,
+            # before the row goes away below.
             from primer.session.dispatch import publish_session_ended
 
-            event_id = await publish_session_ended(
+            await publish_session_ended(
                 storage_provider=storage_provider, event_bus=event_bus, session=s,
                 ended_reason="cancelled", claim_engine=engine,
             )
-            if event_id is not None:
-                report_end = ("cancelled", event_id)
             if engine is not None:
                 from primer.int.claim import ClaimKind
                 await engine.delete_lease(ClaimKind.SESSION, session_id)
@@ -664,16 +657,6 @@ async def delete_session(
                 )
 
     # The same cleanup as the retention sweep and a workspace destroy.
-    # A report_back child's report goes out INLINE first: async delivery would find the row gone and spend the one-shot
-    # unsent.
-    if report_end is not None:
-        from primer.events.dispatcher import deliver_pending_session_report
-
-        await deliver_pending_session_report(
-            storage_provider=storage_provider, scheduler=scheduler, claim_engine=engine,
-            workspace_registry=workspace_registry, event_bus=event_bus,
-            session_id=session_id, ended_reason=report_end[0], event_id=report_end[1],
-        )
     # Cancel the waiting waits first, so their end is recorded before the rows go. Best effort.
     try:
         from primer.session.waits import drop_session_waits

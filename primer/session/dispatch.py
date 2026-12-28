@@ -2820,15 +2820,14 @@ async def _publish_terminal(
 
 async def publish_session_ended(
     *, storage_provider: Any, event_bus: Any, session: "WorkspaceSession", ended_reason: str, claim_engine: Any = None,
-) -> int | None:
+) -> None:
     """Land the durable ``session.ended`` for an end no worker's terminal transition covers (an inline cancel, a force
-    delete): every end path lands it exactly once. Returns the event id, or None when the recorder swallowed a failure;
-    a force delete reports against that exact event before it deletes the rows.
+    delete): every end path lands it exactly once.
     """
     from primer.events.recorder import recorder_for
 
     await end_unanswered_jobs(storage_provider, session.id, claim_engine=claim_engine)
-    return await recorder_for(storage_provider, event_bus).emit(
+    await recorder_for(storage_provider, event_bus).emit(
         "session.ended",
         workspace_id=session.workspace_id,
         session_id=session.id,

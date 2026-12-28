@@ -472,8 +472,8 @@ async def fire_now(
 # Subscription CRUD
 
 
-async def _validate_report_target(deps: ServiceDeps, owner: PrincipalRef | None, config: Any) -> None:
-    """The report-back target must exist and the subscription's owner must have full on its workspace, else a 422.
+async def _validate_parent_session(deps: ServiceDeps, owner: PrincipalRef | None, config: Any) -> None:
+    """The fired sessions' parent must exist and the subscription's owner must have full on its workspace, else a 422.
 
     The config is immutable, so on update the new owner is checked. ``owner`` None checks existence only.
     """
@@ -482,22 +482,19 @@ async def _validate_report_target(deps: ServiceDeps, owner: PrincipalRef | None,
     from primer.model.except_ import ValidationError
     from primer.model.workspace_session import WorkspaceSession
 
-    target = getattr(config, "report_to_session_id", None)
+    target = getattr(config, "parent_session_id", None)
     if target is None:
         return
     row = await deps.storage_provider.get_storage(WorkspaceSession).get(target)
     if row is None:
-        raise ValidationError(
-            f"report_to_session_id names session {target!r}, which does not exist: "
-            f"the fired session would report its end to no one"
-        )
+        raise ValidationError(f"parent_session_id names session {target!r}, which does not exist")
     if owner is None:
         return
     level = await workspace_level(deps.storage_provider, person_from_ref(owner), row.workspace_id)
     if not _full(level):
         raise ValidationError(
-            f"report_to_session_id names a session in workspace {row.workspace_id!r} the subscription "
-            f"owner cannot message: messaging a session needs full access to its workspace"
+            f"parent_session_id names a session in workspace {row.workspace_id!r}, "
+            f"to which the subscription owner lacks full access"
         )
 
 
@@ -541,9 +538,9 @@ async def create_subscription(
     refusal = await refuse_target_out_of_access(deps.storage_provider, owner, config)
     if refusal is not None:
         raise SubscriptionTargetNotFound(refusal)
-    # A report-back target must exist and be one the owner can message (the fired session
-    # reports its end to it); 422 naming the field, before anything is stored.
-    await _validate_report_target(deps, owner, config)
+    # The parent of the fired sessions must exist, in a workspace the owner has full on; 422 naming the field, before
+    # anything is stored.
+    await _validate_parent_session(deps, owner, config)
     await _validate_explicit_reply_target(reply_target, deps)
     subs_storage = deps.storage_provider.get_storage(Subscription)
     sub = Subscription(
@@ -603,9 +600,9 @@ async def update_subscription(
     refusal = await refuse_target_out_of_access(deps.storage_provider, sub.owner, sub.config)
     if refusal is not None:
         raise SubscriptionTargetNotFound(refusal)
-    # The new owner must also be allowed to message the config's report-back target (the
-    # config is immutable: the check is the new owner's), before anything is written.
-    await _validate_report_target(deps, sub.owner, sub.config)
+    # The new owner must also hold full on the parent session's workspace (the config is immutable: the check is the
+    # new owner's), before anything is written.
+    await _validate_parent_session(deps, sub.owner, sub.config)
     if payload_template is not _UNSET:
         sub.payload_template = payload_template
     if parallelism is not None:

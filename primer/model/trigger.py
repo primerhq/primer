@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, SecretStr, ValidationInfo, field_validator, model_serializer
+from pydantic import AliasChoices, BaseModel, BeforeValidator, ConfigDict, Field, SecretStr, ValidationInfo, field_validator, model_serializer
 
 from primer.model.access import Owned
 from primer.model.common import Identifiable, ReferenceAwareSecret, reading_a_stored_row
@@ -199,6 +199,16 @@ class SubscriptionKind(str, Enum):
     SESSION_APPEND = "session_append"
 
 
+#: Read from the old name too: stored subscriptions hold it.
+_PARENT_ALIASES = AliasChoices("parent_session_id", "report_to_session_id")
+_PARENT_DESCRIPTION = (
+    "Each session this subscription starts is a child of this session, which can list it with list_my_sessions "
+    "child: true and subscribe to its events. Validated at save (the session must exist and the subscription's owner "
+    "must have full access to its workspace); when it is gone at fire time, the fire still creates the session, "
+    "without a parent, and logs one warning."
+)
+
+
 class AgentFreshSubConfig(BaseModel):
     kind: Literal["agent_fresh_session"] = "agent_fresh_session"
     workspace_id: str
@@ -214,30 +224,16 @@ class AgentFreshSubConfig(BaseModel):
         description="The fired session's priority (smaller is more urgent); an omitted "
                     "value keeps the agent's default.",
     )
-    report_to_session_id: str | None = Field(
-        default=None,
-        min_length=1,
-        description="The fired session reports its end to this session: it is created "
-                    "with report_back true and this session as its parent. Validated at "
-                    "save (the session must exist and the subscription's owner must be "
-                    "allowed to message it); when the target is gone or has ended at "
-                    "fire time, the fire still creates the session without the report "
-                    "and logs one warning.",
+    parent_session_id: str | None = Field(
+        default=None, min_length=1, validation_alias=_PARENT_ALIASES, description=_PARENT_DESCRIPTION,
     )
 
 class GraphFreshSubConfig(BaseModel):
     kind: Literal["graph_fresh_session"] = "graph_fresh_session"
     workspace_id: str
     graph_id: str
-    report_to_session_id: str | None = Field(
-        default=None,
-        min_length=1,
-        description="The fired session reports its end to this session: it is created "
-                    "with report_back true and this session as its parent. Validated at "
-                    "save (the session must exist and the subscription's owner must be "
-                    "allowed to message it); when the target is gone or has ended at "
-                    "fire time, the fire still creates the session without the report "
-                    "and logs one warning.",
+    parent_session_id: str | None = Field(
+        default=None, min_length=1, validation_alias=_PARENT_ALIASES, description=_PARENT_DESCRIPTION,
     )
 
 
@@ -331,8 +327,8 @@ ReplyTargetInput = Annotated[
 #: The config keys a fresh-session subscription omits from its JSON dump when unset, per kind: the shape stored before
 #: each was added stays byte for byte (primer#1124).
 _OPTIONAL_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
-    "agent_fresh_session": ("base_runbook", "priority", "report_to_session_id"),
-    "graph_fresh_session": ("report_to_session_id",),
+    "agent_fresh_session": ("base_runbook", "priority", "parent_session_id"),
+    "graph_fresh_session": ("parent_session_id",),
 }
 
 

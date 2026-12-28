@@ -1,15 +1,8 @@
-"""A fresh-session subscription can name the session its fired session reports to.
+"""A fresh-session subscription can name the parent of the sessions it starts.
 
-``AgentFreshSubConfig`` and ``GraphFreshSubConfig`` gain ``report_to_session_id``:
-when set, the fired session is created with ``report_back`` true and the target
-as its ``parent_session_id``.
-
-Save (create and update, REST and the trigger tools alike): the target session
-must exist and the subscription's owner must be allowed to message it - the
-same access check ``workspaces__message_session`` applies - otherwise a 422
-naming the field, and nothing is stored. Fire: when the target is gone or has
-ended, the fire STILL creates the session (without report-back) and logs one
-WARNING. A fire never fails on its report target.
+Save (create and update, REST and the trigger tools alike): the parent session must exist and the subscription's owner
+must have full access to its workspace, else a 422 naming the field and nothing is stored. Fire: a parent that is gone
+leaves the session without one, with one warning. A fire never fails on its parent.
 """
 
 from __future__ import annotations
@@ -86,22 +79,22 @@ async def _seed_target(sp, sid: str, workspace_id: str, status=SessionStatus.WAI
 
 
 def test_the_configs_carry_the_field():
-    """Both fresh-session kinds accept ``report_to_session_id``, default None."""
+    """Both fresh-session kinds accept ``parent_session_id``, default None."""
     agent = AgentFreshSubConfig(workspace_id="w1", agent_id="ag1")
     graph = GraphFreshSubConfig(workspace_id="w1", graph_id="g1")
-    assert agent.report_to_session_id is None
-    assert graph.report_to_session_id is None
+    assert agent.parent_session_id is None
+    assert graph.parent_session_id is None
     assert AgentFreshSubConfig(
-        workspace_id="w1", agent_id="ag1", report_to_session_id="ses-t",
-    ).report_to_session_id == "ses-t"
+        workspace_id="w1", agent_id="ag1", parent_session_id="ses-t",
+    ).parent_session_id == "ses-t"
     assert GraphFreshSubConfig(
-        workspace_id="w1", graph_id="g1", report_to_session_id="ses-t",
-    ).report_to_session_id == "ses-t"
+        workspace_id="w1", graph_id="g1", parent_session_id="ses-t",
+    ).parent_session_id == "ses-t"
 
 
 @pytest.mark.asyncio
-async def test_save_refuses_a_target_session_that_does_not_exist():
-    """422 naming the field: the target session must exist at save."""
+async def test_save_refuses_a_parent_session_that_does_not_exist():
+    """422 naming the field: the parent session must exist at save."""
     sp = _FakeStorageProvider()
     deps = ServiceDeps(storage_provider=sp)
     trigger = await create_trigger(
@@ -113,20 +106,18 @@ async def test_save_refuses_a_target_session_that_does_not_exist():
         await create_subscription(
             trigger_id=trigger.id,
             config=AgentFreshSubConfig(
-                workspace_id="w1", agent_id="ag1", report_to_session_id="ses-nope",
+                workspace_id="w1", agent_id="ag1", parent_session_id="ses-nope",
             ),
             owner=None, deps=deps,
         )
-    assert "report_to_session_id" in str(excinfo.value)
+    assert "parent_session_id" in str(excinfo.value)
     assert list(sp.get_storage(Subscription)._data.values()) == []  # noqa: SLF001
 
 
 @pytest.mark.asyncio
-async def test_save_refuses_a_target_the_owner_cannot_message():
-    """422 naming the field: messaging needs full on the target's workspace, the
-    access check workspaces__message_session applies. The config's OWN workspace
-    is seeded with the owner's access so the save's first check passes and the
-    report target's check is the one that refuses."""
+async def test_save_refuses_a_parent_the_owner_lacks_full_access_to():
+    """422 naming the field: a child is made only under a session in a workspace the owner has full on. The config's
+    OWN workspace is seeded with the owner's access, so the save's first check passes and the parent's check refuses."""
     sp = _FakeStorageProvider()
     await sp.get_storage(Workspace).create(Workspace(
         id="w1", template_id="tpl-1", provider_id="local-1", created_at=NOW,
@@ -144,20 +135,18 @@ async def test_save_refuses_a_target_the_owner_cannot_message():
         await create_subscription(
             trigger_id=trigger.id,
             config=AgentFreshSubConfig(
-                workspace_id="w1", agent_id="ag1", report_to_session_id="ses-t",
+                workspace_id="w1", agent_id="ag1", parent_session_id="ses-t",
             ),
             owner=NO_ACCESS, deps=deps,
         )
-    assert "report_to_session_id" in str(excinfo.value)
+    assert "parent_session_id" in str(excinfo.value)
     assert list(sp.get_storage(Subscription)._data.values()) == []  # noqa: SLF001
 
 
 @pytest.mark.asyncio
-async def test_update_refuses_a_target_the_new_owner_cannot_message():
-    """The config is immutable after create, so the update path's rule is the
-    new owner: taking over a subscription whose report target the new owner
-    cannot message is refused with the save's own answer (422 naming the
-    field), before anything is written."""
+async def test_update_refuses_a_parent_the_new_owner_lacks_full_access_to():
+    """The config is immutable after create, so the update path's rule is the new owner: taking over a subscription
+    whose parent the new owner lacks full on is refused with the save's own answer, before anything is written."""
     sp = _FakeStorageProvider()
     await sp.get_storage(Workspace).create(Workspace(
         id="w1", template_id="tpl-1", provider_id="local-1", created_at=NOW,
@@ -174,7 +163,7 @@ async def test_update_refuses_a_target_the_new_owner_cannot_message():
     sub = await create_subscription(
         trigger_id=trigger.id,
         config=AgentFreshSubConfig(
-            workspace_id="w1", agent_id="ag1", report_to_session_id="ses-t",
+            workspace_id="w1", agent_id="ag1", parent_session_id="ses-t",
         ),
         owner=None, deps=deps,
     )
@@ -184,13 +173,13 @@ async def test_update_refuses_a_target_the_new_owner_cannot_message():
             trigger_id=trigger.id, subscription_id=sub.id,
             owner=alice, deps=deps,
         )
-    assert "report_to_session_id" in str(excinfo.value)
+    assert "parent_session_id" in str(excinfo.value)
 
 
 @pytest.mark.asyncio
-async def test_save_keeps_a_valid_target():
-    """The positive control: a target that exists saves with the field (no owner:
-    the access check has nobody to check, as everywhere else in the service)."""
+async def test_save_keeps_a_valid_parent():
+    """The positive control: a parent that exists saves with the field (no owner: the access check has nobody to check,
+    as everywhere else in the service)."""
     sp = _FakeStorageProvider()
     await _seed_target(sp, "ses-t", "w-target")
     deps = ServiceDeps(storage_provider=sp)
@@ -202,25 +191,25 @@ async def test_save_keeps_a_valid_target():
     sub = await create_subscription(
         trigger_id=trigger.id,
         config=AgentFreshSubConfig(
-            workspace_id="w1", agent_id="ag1", report_to_session_id="ses-t",
+            workspace_id="w1", agent_id="ag1", parent_session_id="ses-t",
         ),
         owner=None, deps=deps,
     )
-    assert sub.config.report_to_session_id == "ses-t"
+    assert sub.config.parent_session_id == "ses-t"
 
 
 @pytest.mark.asyncio
-async def test_fire_reports_to_the_target(
-    fake_storage_provider, fake_claim_engine, fake_scheduler, fake_workspace_registry,
+@pytest.mark.parametrize("status", [SessionStatus.WAITING, SessionStatus.ENDED])
+async def test_a_fired_session_is_a_child_of_the_parent(
+    status, fake_storage_provider, fake_claim_engine, fake_scheduler, fake_workspace_registry,
     seeded_workspace, seeded_agent,
 ):
-    """The target exists and has not ended: the fired session carries report_back
-    (its row's parent_session_id is the target)."""
-    await _seed_target(fake_storage_provider, "ses-t", seeded_workspace.id)
+    """An ended parent still takes children: it can be messaged again and read them."""
+    await _seed_target(fake_storage_provider, "ses-t", seeded_workspace.id, status=status)
     res = await AgentFreshSessionDispatcher().dispatch(
         _sub(AgentFreshSubConfig(
             workspace_id=seeded_workspace.id, agent_id=seeded_agent.id,
-            report_to_session_id="ses-t",
+            parent_session_id="ses-t",
         )),
         rendered_payload="do the thing",
         fire_context={"trigger_id": "tr-rb", "fired_at": NOW.isoformat()},
@@ -236,49 +225,16 @@ async def test_fire_reports_to_the_target(
 
 
 @pytest.mark.asyncio
-async def test_fire_proceeds_without_the_report_when_the_target_ended(
+async def test_a_parent_that_is_gone_at_fire_time_leaves_the_session_without_one(
     fake_storage_provider, fake_claim_engine, fake_scheduler, fake_workspace_registry,
     seeded_workspace, seeded_agent, caplog,
 ):
-    """A target that ended by fire time: the session is still created (no
-    report-back), with ONE warning naming the subscription and the target."""
-    await _seed_target(
-        fake_storage_provider, "ses-t", seeded_workspace.id, status=SessionStatus.ENDED,
-    )
+    """The session is still created, with one warning naming the subscription and the parent."""
     with caplog.at_level(logging.WARNING, logger="primer.trigger.subscribers.agent_fresh_session"):
         res = await AgentFreshSessionDispatcher().dispatch(
             _sub(AgentFreshSubConfig(
                 workspace_id=seeded_workspace.id, agent_id=seeded_agent.id,
-                report_to_session_id="ses-t",
-            ), sid="sb-ended"),
-            rendered_payload="do the thing",
-            fire_context={"trigger_id": "tr-rb", "fired_at": NOW.isoformat()},
-            fire_id="fire-rb-2",
-            deps=_deps(
-                fake_storage_provider, fake_claim_engine, fake_scheduler,
-                fake_workspace_registry,
-            ),
-        )
-    assert res.ok and not res.skipped, res.error_message
-    fired = await fake_storage_provider.get_storage(WorkspaceSession).get(res.artefact_id)
-    assert fired.parent_session_id is None
-    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
-    assert len(warnings) == 1, [r.message for r in warnings]
-    assert "sb-ended" in warnings[0].message and "ses-t" in warnings[0].message
-
-
-@pytest.mark.asyncio
-async def test_fire_proceeds_without_the_report_when_the_target_is_gone(
-    fake_storage_provider, fake_claim_engine, fake_scheduler, fake_workspace_registry,
-    seeded_workspace, seeded_agent, caplog,
-):
-    """A target deleted by fire time: the same graceful path - the session is
-    created without report-back, one warning names the subscription and the target."""
-    with caplog.at_level(logging.WARNING, logger="primer.trigger.subscribers.agent_fresh_session"):
-        res = await AgentFreshSessionDispatcher().dispatch(
-            _sub(AgentFreshSubConfig(
-                workspace_id=seeded_workspace.id, agent_id=seeded_agent.id,
-                report_to_session_id="ses-gone",
+                parent_session_id="ses-gone",
             ), sid="sb-gone"),
             rendered_payload="do the thing",
             fire_context={"trigger_id": "tr-rb", "fired_at": NOW.isoformat()},
@@ -297,7 +253,7 @@ async def test_fire_proceeds_without_the_report_when_the_target_is_gone(
 
 
 @pytest.mark.asyncio
-async def test_a_graph_fire_reports_to_the_target_too(
+async def test_a_graph_fire_takes_the_parent_too(
     fake_storage_provider, fake_claim_engine, fake_scheduler, fake_workspace_registry,
     seeded_workspace, seeded_graph,
 ):
@@ -306,7 +262,7 @@ async def test_a_graph_fire_reports_to_the_target_too(
     res = await GraphFreshSessionDispatcher().dispatch(
         _sub(GraphFreshSubConfig(
             workspace_id=seeded_workspace.id, graph_id=seeded_graph.id,
-            report_to_session_id="ses-t",
+            parent_session_id="ses-t",
         )),
         rendered_payload="{}",
         fire_context={"trigger_id": "tr-rb", "fired_at": NOW.isoformat()},
