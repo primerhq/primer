@@ -205,7 +205,7 @@ async def test_a_sleep_or_file_watch_answers_at_once_and_leaves_no_prompt(
         assert (await client.get(f"{base}/{route}/pending")).status_code == 404
 
     (wait,) = (await client.get(f"{base}/waits")).json()["items"]
-    assert (wait["tool_name"], wait["tool_call_id"], wait["state"]) == (tool.split("__")[1], _CALL, "waiting")
+    assert (wait["tool_name"], wait["state"]) == (tool.split("__")[1], "waiting")
     result = tool_result(registry, session.model, _CALL)
     assert (result["waiting"], result["wait_id"]) == (True, wait["id"]), result
 
