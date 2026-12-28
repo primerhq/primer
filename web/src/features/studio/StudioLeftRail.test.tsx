@@ -1,26 +1,38 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioLeftRail } from "./StudioLeftRail";
 import { TooltipProvider } from "@/components/ui";
 import { usePreferences } from "@/stores/preferences";
-import type { AuthStatus, PendingYieldsResp, Workspace } from "@/api/types";
+import { treeRow } from "@/test/session-tree";
+import type {
+  AuthStatus,
+  PendingYieldsResp,
+  SessionTreeRow,
+  Workspace,
+} from "@/api/types";
 
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/client")>();
   return {
     ...actual,
     apiGet: vi.fn(),
-    apiPost: vi.fn(),
   };
 });
 
-import { apiGet, apiPost } from "@/api/client";
+import { apiGet } from "@/api/client";
 
 const mockedGet = vi.mocked(apiGet);
-const mockedPost = vi.mocked(apiPost);
+let sessions: SessionTreeRow[] = [];
+
+async function expandAlpha() {
+  renderRail();
+  await userEvent.click(
+    await screen.findByLabelText("Expand workspace Alpha project"),
+  );
+}
 
 const workspace: Workspace = {
   id: "ws-alpha",
@@ -60,12 +72,16 @@ function renderRail() {
 
 beforeEach(() => {
   mockedGet.mockReset();
-  mockedPost.mockReset();
+  sessions = [];
   usePreferences.setState({
     activeWorkspaceId: null,
     expandedWorkspaceIds: {},
+    openedSessionIds: {},
   });
   mockedGet.mockImplementation(async (path: string) => {
+    if (path === "/workspaces/ws-alpha/session_tree") {
+      return { items: sessions };
+    }
     if (path.startsWith("/workspaces")) {
       return { items: [workspace], total: 1 };
     }
@@ -102,96 +118,65 @@ describe("StudioLeftRail", () => {
     expect(screen.getByLabelText("New session")).toBeInTheDocument();
   });
 
-  it("does NOT paint an idle waiting session with the attention dot", async () => {
-    // Primer's real model: status "waiting" without a park is a NORMAL idle
-    // session; only parked_status means "needs attention".
-    mockedPost.mockResolvedValue({
-      items: [
-        {
-          id: "sess-idle",
-          workspace_id: "ws-alpha",
-          name: "Idle one",
-          status: "waiting",
-          turn_status: "idle",
-          created_at: "2026-01-02T00:00:00Z",
-        },
-      ],
-      total: 1,
-    });
-
-    renderRail();
-    await userEvent.click(
-      await screen.findByLabelText("Expand workspace Alpha project"),
-    );
-    const dot = await screen.findByRole("status", { name: "Idle" });
-    expect(dot.className).toContain("bg-text-muted");
-    expect(dot.className).not.toContain("bg-attention");
+  it.each<[string, Partial<SessionTreeRow>, string, string]>([
+    ["an idle session", {}, "Idle", "bg-text-muted"],
+    [
+      "one that waits for a person",
+      { needs_person: true },
+      "Needs attention",
+      "bg-attention",
+    ],
+    ["a turn in flight", { session_state: "running" }, "Running", "bg-success"],
+    [
+      "a failed one",
+      { session_state: "ended", ended_reason: "failed" },
+      "Failed",
+      "bg-danger",
+    ],
+  ])("marks %s", async (_, over, label, tone) => {
+    sessions = [treeRow("sess-1", over)];
+    await expandAlpha();
+    const dot = await screen.findByRole("img", { name: label });
+    expect(dot.className).toContain(tone);
   });
 
-  it("paints a parked session with the attention dot", async () => {
-    mockedPost.mockResolvedValue({
-      items: [
-        {
-          id: "sess-parked",
-          workspace_id: "ws-alpha",
-          name: "Parked one",
-          status: "waiting",
-          parked_status: "parked",
-          turn_status: "idle",
-          created_at: "2026-01-02T00:00:00Z",
-        },
-      ],
-      total: 1,
-    });
-
-    renderRail();
-    await userEvent.click(
-      await screen.findByLabelText("Expand workspace Alpha project"),
-    );
-    const dot = await screen.findByRole("status", {
-      name: "Needs attention",
-    });
-    expect(dot.className).toContain("bg-attention");
-  });
-
-  it("expands a workspace's sessions WITHOUT changing the active workspace", async () => {
-    mockedPost.mockResolvedValue({
-      items: [
-        {
-          id: "sess-1",
-          workspace_id: "ws-alpha",
-          name: "First run",
-          status: "running",
-          created_at: "2026-01-02T00:00:00Z",
-        },
-      ],
-      total: 1,
-    });
-
-    renderRail();
-    const chevron = await screen.findByLabelText(
-      "Expand workspace Alpha project",
-    );
-    await userEvent.click(chevron);
-
-    // The session list shows up...
-    await waitFor(() =>
-      expect(screen.getByText("First run")).toBeInTheDocument(),
-    );
-    expect(mockedPost).toHaveBeenCalledWith(
-      "/sessions/find",
-      expect.objectContaining({
-        predicate: expect.objectContaining({
-          right: { kind: "value", value: "ws-alpha" },
-        }),
+  it("draws the tree of a workspace WITHOUT changing the active one", async () => {
+    sessions = [
+      treeRow("sess-1", {
+        name: "Plan the release",
+        below: { total: 2, running: 1, needs_person: 1 },
       }),
-      expect.anything(),
-    );
-    // ...and the active workspace is untouched.
+      treeRow("sess-2", {
+        name: "Write the notes",
+        parent_session_id: "sess-1",
+        workspace_id: "ws-beta",
+        workspace_name: "Beta project",
+      }),
+    ];
+    await expandAlpha();
+
+    expect(await screen.findByText("Plan the release")).toBeInTheDocument();
+    expect(
+      screen.getByText("2 sessions, 1 working, 1 needs you"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Beta project")).toBeInTheDocument();
     expect(usePreferences.getState().activeWorkspaceId).toBeNull();
     expect(usePreferences.getState().expandedWorkspaceIds["ws-alpha"]).toBe(
       true,
     );
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])("offers to delete only where allowed (%s)", async (deletable, shown) => {
+    sessions = [treeRow("sess-1", { name: "First run", deletable })];
+    await expandAlpha();
+    fireEvent.contextMenu(await screen.findByRole("treeitem"));
+    await waitFor(() =>
+      expect(screen.getByText("Copy session ID")).toBeInTheDocument(),
+    );
+    expect(screen.queryAllByText("Delete session")).toHaveLength(shown);
   });
 
   it("never shows internal jargon for pending items", async () => {

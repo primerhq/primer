@@ -31,9 +31,18 @@ export const queryKeys = {
   capabilities: ["capabilities"] as const,
   workspaces: ["workspaces"] as const,
   workspaceAccess: (wid: string) => ["workspaces", wid, "access"] as const,
+  // The prefix of every session list of a workspace; each list has its own key,
+  // because they ask for different rows.
   sessions: (wid: string) => ["workspaces", wid, "sessions"] as const,
+  recentSessions: (wid: string) =>
+    ["workspaces", wid, "sessions", "recent"] as const,
+  auditSessions: (wid: string) =>
+    ["workspaces", wid, "sessions", "audit"] as const,
+  sessionTree: (wid: string) =>
+    ["workspaces", wid, "sessions", "tree"] as const,
   allSessions: ["sessions"] as const,
   session: (sid: string) => ["session", sid] as const,
+  sessionDescendants: (sid: string) => ["session", sid, "descendants"] as const,
   sessionGates: (wid: string, sid: string) =>
     ["workspaces", wid, "sessions", sid, "gates"] as const,
   sessionWaits: (sid: string) => ["session", sid, "waits"] as const,

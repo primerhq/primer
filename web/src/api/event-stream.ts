@@ -77,6 +77,12 @@ export function listIsAnnounced(path: string): boolean {
 // overwrite what the person has typed.
 const notHeldByForm = (query: Query) => query.meta?.heldByForm !== true;
 
+// A tree and a group's counts hold sessions of other workspaces, so a change
+// anywhere refreshes every one that is on the screen.
+const isGroupView = ({ queryKey: key }: Query) =>
+  (key[0] === "workspaces" && key[2] === "sessions" && key[3] === "tree") ||
+  (key[0] === "session" && key[2] === "descendants");
+
 // Map one event onto the query keys it invalidates. Prefix matching on the
 // dotted type; CRUD kinds derive the same way the server catalog does.
 export function invalidateQueriesForEvent(
@@ -101,6 +107,7 @@ export function invalidateQueriesForEvent(
         q.queryKey[0] === "platform" && q.queryKey[3] === "sessions",
     });
     if (wid) qc.invalidateQueries({ queryKey: queryKeys.sessions(wid) });
+    qc.invalidateQueries({ predicate: isGroupView });
     if (sid) {
       qc.invalidateQueries({ queryKey: queryKeys.session(sid) });
       qc.invalidateQueries({ queryKey: queryKeys.sessionWaits(sid) });
@@ -117,6 +124,7 @@ export function invalidateQueriesForEvent(
       qc.invalidateQueries({ queryKey: queryKeys.sessionGates(wid, sid) });
     }
     qc.invalidateQueries({ queryKey: queryKeys.allSessions });
+    qc.invalidateQueries({ predicate: isGroupView });
     return;
   }
   if (t === "workspace.file_changed") {

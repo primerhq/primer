@@ -1,5 +1,6 @@
+import { type ReactNode, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ChevronRight, Plus } from "lucide-react";
 import { apiGet } from "@/api/client";
 import { useFallbackPollMs } from "@/api/event-stream";
@@ -13,15 +14,17 @@ import {
   useToastStore,
 } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { relativeTime } from "@/lib/time";
 import { useDialogStore, useResizeStore } from "@/lib/ui-stores";
 import { usePreferences } from "@/stores/preferences";
 import { useAuth } from "@/features/auth/useAuth";
+import { DeleteSessionDialog } from "./session/DeleteSessionDialog";
+import { SessionTree } from "./SessionTree";
 import { useWorkspaces } from "./use-workspaces";
-import { useWorkspaceSessions } from "./use-workspace-sessions";
+import { useSessionTree } from "./use-workspace-sessions";
 import type {
   PendingYieldItem,
   PendingYieldsResp,
+  SessionTreeRow,
   Workspace,
 } from "@/api/types";
 
@@ -193,7 +196,7 @@ export function StudioLeftRail({
                     <WorkspaceRow
                       key={ws.id ?? ""}
                       ws={ws}
-                      onCopyId={(id) => void copy(id, "Workspace ID")}
+                      onCopyId={(id, what) => void copy(id, what)}
                     />
                   ))}
                 </ul>
@@ -247,7 +250,7 @@ function WorkspaceRow({
   onCopyId,
 }: {
   ws: Workspace;
-  onCopyId: (id: string) => void;
+  onCopyId: (id: string, what: string) => void;
 }) {
   const navigate = useNavigate();
   const expanded = usePreferences((s) =>
@@ -276,7 +279,9 @@ function WorkspaceRow({
             >
               Open workspace
             </ContextMenuItem>
-            <ContextMenuItem onSelect={() => onCopyId(ws.id ?? "")}>
+            <ContextMenuItem
+              onSelect={() => onCopyId(ws.id ?? "", "Workspace ID")}
+            >
               Copy workspace ID
             </ContextMenuItem>
           </>
@@ -312,133 +317,94 @@ function WorkspaceRow({
         </div>
       </ContextMenu>
       {expanded ? (
-        <WorkspaceSessions wsId={ws.id ?? ""} onCopyId={onCopyId} />
+        <WorkspaceSessions
+          wsId={ws.id ?? ""}
+          wsLabel={label}
+          onCopyId={(id) => onCopyId(id, "Session ID")}
+        />
       ) : null}
     </li>
   );
 }
 
-// Recent sessions of one expanded workspace. Scoped find, one page, and
-// the SSE-invalidated fallback poll only.
+// The session trees of one expanded workspace.
 function WorkspaceSessions({
   wsId,
+  wsLabel,
   onCopyId,
 }: {
   wsId: string;
+  wsLabel: string;
   onCopyId: (id: string) => void;
 }) {
   const navigate = useNavigate();
-  const query = useWorkspaceSessions(wsId);
+  const { pathname } = useLocation();
+  const query = useSessionTree(wsId);
+  const [deleting, setDeleting] = useState<SessionTreeRow | null>(null);
+  const open = /\/(?:s|canvas|graph|audit)\/([^/]+)$/.exec(pathname)?.[1];
 
-  if (query.isLoading) {
-    return (
-      <ul className="ml-7 flex flex-col gap-2 py-1">
-        <Skeleton className="h-6 w-full" />
-        <Skeleton className="h-6 w-4/5" />
-      </ul>
+  const openSession = (row: SessionTreeRow) =>
+    navigate(
+      `/studio/w/${encodeURIComponent(row.workspace_id)}/s/${encodeURIComponent(row.session_id)}`,
     );
-  }
 
   const items = query.data?.items ?? [];
-  if (items.length === 0) {
-    return (
-      <p className="ml-7 py-1 text-[12px] text-text-muted">No sessions yet.</p>
+  let body: ReactNode;
+  if (query.isLoading) {
+    body = (
+      <div className="ml-7 flex flex-col gap-2 py-1">
+        <Skeleton className="h-6 w-full" />
+        <Skeleton className="h-6 w-4/5" />
+      </div>
+    );
+  } else if (items.length === 0) {
+    body = (
+      <p className="ml-7 py-1 text-[12px] text-text-muted">
+        {query.isError ? "Could not load the sessions." : "No sessions yet."}
+      </p>
+    );
+  } else {
+    body = (
+      <div className="ml-2 py-1">
+        <SessionTree
+          items={items}
+          more={query.data?.more}
+          currentId={open ? decodeURIComponent(open) : null}
+          homeWorkspaceId={wsId}
+          label={`Sessions of ${wsLabel}`}
+          onOpen={openSession}
+          menu={(row) => (
+            <>
+              <ContextMenuItem onSelect={() => openSession(row)}>
+                Open
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => onCopyId(row.session_id)}>
+                Copy session ID
+              </ContextMenuItem>
+              {row.deletable ? (
+                <ContextMenuItem danger onSelect={() => setDeleting(row)}>
+                  Delete session
+                </ContextMenuItem>
+              ) : null}
+            </>
+          )}
+        />
+      </div>
     );
   }
 
   return (
-    <ul className="ml-7 flex flex-col gap-0.5 py-1">
-      {items.map((s) => (
-        <li key={s.id ?? ""}>
-          <ContextMenu
-            menu={
-              <>
-                <ContextMenuItem
-                  onSelect={() =>
-                    navigate(
-                      `/studio/w/${encodeURIComponent(wsId)}/s/${encodeURIComponent(s.id ?? "")}`,
-                    )
-                  }
-                >
-                  Open
-                </ContextMenuItem>
-                <ContextMenuItem onSelect={() => onCopyId(s.id ?? "")}>
-                  Copy session ID
-                </ContextMenuItem>
-              </>
-            }
-          >
-            <button
-              type="button"
-              onClick={() =>
-                navigate(
-                  `/studio/w/${encodeURIComponent(wsId)}/s/${encodeURIComponent(s.id ?? "")}`,
-                )
-              }
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-bg-hover"
-            >
-              <StatusDot
-                status={s.status}
-                endedReason={s.ended_reason ?? null}
-                parkedStatus={s.parked_status ?? null}
-                turnStatus={s.turn_status ?? null}
-              />
-              <span className="min-w-0 flex-1 truncate text-[13px] text-text-secondary">
-                {s.name ?? s.id}
-              </span>
-              <span className="shrink-0 text-[12px] tabular-nums text-text-muted">
-                {relativeTime(s.last_turn_at ?? s.created_at)}
-              </span>
-            </button>
-          </ContextMenu>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// Primer's real model: a plain idle "waiting" session is NORMAL; only a
-// park (parked_status) needs attention and only a live turn_status means
-// the session is actively running.
-function StatusDot({
-  status,
-  endedReason,
-  parkedStatus,
-  turnStatus,
-}: {
-  status: string;
-  endedReason: string | null;
-  parkedStatus: string | null;
-  turnStatus: string | null;
-}) {
-  const parked = parkedStatus === "parked" || parkedStatus === "resumable";
-  const running =
-    turnStatus === "running" ||
-    turnStatus === "claimable" ||
-    turnStatus === "arming";
-  const failed = status === "ended" && endedReason === "failed";
-  const tone = parked
-    ? "bg-attention"
-    : running
-      ? "bg-success"
-      : failed
-        ? "bg-danger"
-        : "bg-text-muted/60";
-  const label = parked
-    ? "Needs attention"
-    : running
-      ? "Running"
-      : failed
-        ? "Failed"
-        : status === "ended"
-          ? "Ended"
-          : "Idle";
-  return (
-    <span
-      role="status"
-      aria-label={label}
-      className={cn("h-2 w-2 shrink-0 rounded-full", tone)}
-    />
+    <>
+      {body}
+      {deleting ? (
+        <DeleteSessionDialog
+          wid={deleting.workspace_id}
+          sid={deleting.session_id}
+          name={deleting.name ?? deleting.session_id}
+          onClose={() => setDeleting(null)}
+        />
+      ) : null}
+    </>
   );
 }
 

@@ -2,7 +2,7 @@
 //  1. An inline click-to-rename title (semantic button -> input, Enter saves,
 //     Escape cancels; read-only workspaces cannot rename).
 //  2. Controls: a Trace drawer toggle and an overflow menu (Pause session,
-//     Compact history, End session, Open audit, Copy session ID).
+//     Compact history, End session, Open audit, Copy session ID, Delete).
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -22,6 +22,7 @@ import {
 import { apiPatch, apiPost, ApiError, readRefusal } from "@/api/client";
 import { queryKeys } from "@/api/query-client";
 import type { WorkspaceSession } from "@/api/types";
+import { DeleteSessionDialog } from "./DeleteSessionDialog";
 
 // The session-detail row shape the view reads: the extras ride on SessionDetail.
 export interface SessionRow extends WorkspaceSession {
@@ -56,6 +57,7 @@ export function SessionHeader({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
+  const [deleting, setDeleting] = useState(false);
 
   // ---- inline rename -------------------------------------------------------
   const [renaming, setRenaming] = useState(false);
@@ -306,7 +308,20 @@ export function SessionHeader({
         >
           Copy session ID
         </DropdownMenuItem>
+        {canWrite ? (
+          <DropdownMenuItem danger onSelect={() => setDeleting(true)}>
+            Delete session
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenu>
+      {deleting ? (
+        <DeleteSessionDialog
+          wid={wid}
+          sid={sid}
+          name={title}
+          onClose={() => setDeleting(false)}
+        />
+      ) : null}
     </header>
   );
 }
