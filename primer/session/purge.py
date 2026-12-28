@@ -26,6 +26,8 @@ from primer.workspace.todos import session_todo_path
 logger = logging.getLogger(__name__)
 
 _PAGE = 100
+# How often the move of the children follows a parent that is being deleted at the same time.
+_MOVE_ROUNDS = 5
 
 
 async def delete_session_rows(
@@ -155,8 +157,9 @@ async def _set_parent(sessions: Any, child: WorkspaceSession, parent_id: str | N
 async def _move_children_up(
     storage_provider: Any, session_id: str, *, row: WorkspaceSession | None = None, destroying_workspace_id: str | None = None,
 ) -> WorkspaceSession | None:
-    """Move the direct children of ``session_id`` to its own parent; its row (``row`` when it is gone already).
+    """Move the direct children of ``session_id`` to its own parent; its row as last read (``row`` when it is gone).
 
+    A parent deleted at the same time moves this row up meanwhile, so the row is read again and the children follow.
     A failure is logged: a parent id that points nowhere reads as no parent.
     """
     sessions = storage_provider.get_storage(WorkspaceSession)
@@ -164,9 +167,17 @@ async def _move_children_up(
         row = row or await sessions.get(session_id)
         if row is None:
             return None
-        for child in await _children_of(sessions, [session_id]):
-            if child.workspace_id != destroying_workspace_id:
-                await _set_parent(sessions, child, row.parent_session_id)
+        children = [c for c in await _children_of(sessions, [session_id]) if c.workspace_id != destroying_workspace_id]
+        for child in children:
+            await _set_parent(sessions, child, row.parent_session_id)
+        for _ in range(_MOVE_ROUNDS):
+            now = await sessions.get(session_id)
+            if now is None or now.parent_session_id == row.parent_session_id:
+                break
+            for child in children:
+                moved = child.model_copy(update={"parent_session_id": row.parent_session_id})
+                await _set_parent(sessions, moved, now.parent_session_id)
+            row = now
     except Exception as exc:  # noqa: BLE001
         logger.warning("delete_session: its children were not moved up", extra={"session_id": session_id, "error": str(exc)})
     return row
