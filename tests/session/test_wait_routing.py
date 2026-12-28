@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -455,7 +456,7 @@ async def test_a_wait_on_a_deleted_session_ends_with_gone(world: World, repeat: 
         )
         waits.append(await create_wait(
             world.sp, session_id=waiter, workspace_id="ws-1", tool_call_id="call-gone",
-            yielded=yielded.model_copy(update={"tool_name": "wait_for_event"}),
+            yielded=replace(yielded, tool_name="wait_for_event"),
         ))
     gone, kept = waits
     store = world.sp.get_event_store()
