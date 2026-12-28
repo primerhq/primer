@@ -4007,10 +4007,12 @@ export interface paths {
          *
          *     A session with sessions below it needs ``?children=``, else 409
          *     ``has-children``. ``cascade`` deletes the whole group: full access to
-         *     every workspace in it is checked first (403, nothing changed), running
-         *     ones are cancelled and waited for, the deepest go first. A session
-         *     cannot cascade-delete a group it is part of (409). ``keep`` moves the
-         *     direct children up to this session's parent.
+         *     every workspace in it is checked first (403, nothing changed). With a
+         *     member running it needs ``?force=true`` (else 409); running ones are
+         *     cancelled and waited for, and the deepest go first. A session that turns
+         *     up meanwhile and is out of reach stops it partway: send it again. A
+         *     session cannot cascade-delete a group it is part of (409). ``keep``
+         *     moves the direct children up to this session's parent.
          *
          *     A workspace on an offline machine answers 503 ``machine-offline`` and
          *     nothing changes: a session whose messages stay on the machine is not
