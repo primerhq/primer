@@ -58,7 +58,7 @@ SHAPES = [
         [2], [[1, 2, 3, 4]],
     ),
     (
-        "OpenResponses response.failed: the done(error) ends it, the held non-fatal error and dispatch's error and the marker are copies",
+        "a done(error) ends it, the held non-fatal error and dispatch's error and the marker are copies",
         [_user(1), _done(2, "error"), _stream_error(3, fatal=False), _dispatch_error(4), _marker(5)],
         [2], [[1, 2, 3, 4, 5]],
     ),

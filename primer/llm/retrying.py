@@ -36,6 +36,11 @@ class RetryingLLM(DetailedCountLLM):
         """The wrapped adapter. Tests and the registry reach through this."""
         return self._inner
 
+    @property
+    def retries_transport_failures(self) -> bool:
+        """Read by the agent loop, which keeps asking after a broken connection unless retries are off."""
+        return self._max_retries > 0
+
     def profile_extended(
         self, config: ModelProfileConfig, *, model: str | None = None,
     ) -> dict[str, Any]:

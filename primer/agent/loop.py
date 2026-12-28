@@ -48,6 +48,7 @@ from primer.agent.finish_check import (
 )
 from primer.agent.interrupt import Interrupted, interruptible
 from primer.agent.job_plan import plan_jobs
+from primer.agent.lost_connection import LOST_CALL_REFUSAL, LOST_REPLY_NOTICE, Lost, next_call
 from primer.agent.stoppable_call import run_stoppable
 from primer.agent.tool_listing import unavailable_toolsets_notice, with_closing_user_notice, with_system_notice
 from primer.agent.tool_manager import ToolExecutionManager
@@ -78,6 +79,7 @@ from primer.model.chat import (
     _ClientAction,
     _ExecutorToolResult,
     _LlmCall,
+    _ModelRetry,
 )
 from primer.model.except_ import AuthRequiredError, PrimerError
 from primer.model.yield_ import ToolWaitPark, YieldToWorker, asks_a_person
@@ -401,6 +403,7 @@ async def run_agent_turn(
     take_steers: "Callable[[], Awaitable[list[Message]]] | None" = None,
     initial_tool_round: int = 0,
     interrupt: "asyncio.Event | None" = None,
+    waits_for_model: bool = True,
     interrupted_out: "list[bool] | None" = None,
     capped_out: "list[bool] | None" = None,
     wall_capped_out: "list[bool] | None" = None,
@@ -452,6 +455,8 @@ async def run_agent_turn(
       (:data:`primer.model.yield_.YIELD_KIND_PREFIXES`) still parks and the Stop is dropped.
     * ``interrupted_out``: gets ``True`` when ``interrupt`` ended the turn; ``messages_out`` then holds only COMPLETED
       rounds, never the partial assistant text.
+    * ``waits_for_model``: whether a broken connection is waited out for as long as it takes; False (nobody can stop the
+      turn) makes a few calls and then fails.
     * ``stopped_park_out``, ``stopped_calls_out``: the park a Stop ended, and each call it cancelled or abandoned, so
       the dispatch can clean up what their tools had created (a pending external tool call row).
     * ``capped_out``: ``True`` when the model asked for a tool round at ``agent.max_tool_turns`` (those calls answer
@@ -507,7 +512,10 @@ async def run_agent_turn(
     check = HeldCheck()
     # A reply cut by the length limit: its text so far and the ``Done`` of its last piece, held until it is whole.
     cut_text = ""
-    cut_done: Done | None = None
+    cut_done: Done | Error | None = None
+    cut_notice = CUT_REPLY_NOTICE
+    # Set while the call before the next one broke: how long to wait, and how often it happened.
+    lost: Lost | None = None
     # The turn's wall-clock cap (Agent.max_turn_seconds), measured once at the turn's
     # start: None (the default) means no cap, so the boundary check below is a
     # no-op for every agent that does not set it.
@@ -593,12 +601,13 @@ async def run_agent_turn(
             send_prompt = with_closing_user_notice(send_prompt, AFTER_CHECK_NOTE)
         if cut_text:
             # Behind every notice, and never shown to the guard: it numbers messages, and half a reply is none yet.
-            send_prompt = [*send_prompt, so_far(cut_text), Message(role="user", parts=[TextPart(text=CUT_REPLY_NOTICE)])]
+            send_prompt = [*send_prompt, so_far(cut_text), Message(role="user", parts=[TextPart(text=cut_notice)])]
         # A reasoning-only or empty round is re-invoked on the SAME round (same prompt and tools) up to
         # ``reasoning_only_retries`` times. A retried attempt must leave no trace in the log, so the round's events are
         # buffered and delivered once its outcome is known. Hard errors and intercepted overflows never retry.
         reasoning_only_retries = max(0, int(getattr(agent, "reasoning_only_retries", 0)))
-        for retry_attempt in range(1 + reasoning_only_retries):
+        retry_attempt = 0
+        while True:
             # A fresh attempt: this call's events and terminal start clean, so a
             # retried attempt's can never leak into the attempt that follows.
             buffered: list[StreamEvent] = []
@@ -620,8 +629,18 @@ async def run_agent_turn(
                 # No ``tool_choice`` without tools: Anthropic's response_format emulation rejects an explicit one.
                 tool_choice="auto" if tools else None,
             )
+            broke: Lost | None = None
             stream_it = stream.__aiter__()
+            if lost is not None:
+                yield ExtendedEvent(
+                    extended=_ModelRetry(attempt=lost.calls, wait_seconds=lost.wait, code=lost.error.code)
+                )
             try:
+                if lost is not None:
+                    # The stream is not opened before its first ``__anext__``. A Stop ends the wait like any other.
+                    async with interruptible(interrupt):
+                        await asyncio.sleep(lost.wait)
+                    call_t0 = time.monotonic()
                 while True:
                     try:
                         # The scope wraps ONLY the await, never the yield below: it cancels the
@@ -643,6 +662,9 @@ async def run_agent_turn(
                                 await aclose()
                         break
                     buffered.append(event)
+                    if lost is not None and len(buffered) == 1 and not isinstance(event, (Done, Error)):
+                        # Reasoning is delivered at the round's end, so the live state is told here.
+                        yield ExtendedEvent(extended=_ModelRetry(attempt=lost.calls, wait_seconds=0, answered=True))
                     if isinstance(event, Usage):
                         call_usage = event
                     if isinstance(event, (Done, Error)) and held_done is None:
@@ -693,8 +715,15 @@ async def run_agent_turn(
                     interrupted_out.append(True)
                 return
             except Exception as exc:
+                if held_done is None:
+                    broke = next_call(
+                        exc, llm=llm, before=lost, received=buffered, interrupt=interrupt, deadline=turn_deadline,
+                        endless=waits_for_model,
+                    )
                 if cut_text and not buffered and is_context_overflow(exc):
                     held_done = Error(code="context_length_exceeded", message=str(exc), fatal=True)
+                elif broke is not None:
+                    held_done = broke.error
                 else:
                     err_elapsed = _observe_llm_call(
                         llm_model, call_t0, call_usage, "error",
@@ -706,6 +735,13 @@ async def run_agent_turn(
                         yield ev
                     raise
             call_status = "error" if isinstance(held_done, Error) else "ok"
+            # A broken connection does not end the turn: the call is made again after a wait, going on from what came.
+            if broke is None and isinstance(held_done, Error):
+                broke = next_call(
+                    held_done, llm=llm, before=lost, received=buffered, interrupt=interrupt, deadline=turn_deadline,
+                    endless=waits_for_model,
+                )
+            lost = broke
             # The stream is done: the soft-compaction stripper's held tail (a
             # trailing anchor the model may have been completing) is flushed
             # now, the trailing anchor stripped.
@@ -717,7 +753,7 @@ async def run_agent_turn(
                         yield TextDelta(index=index, text=tail)
             # Some adapters never finish a call the limit cut, and a call with no end is dropped without a word.
             cut_calls: set[str] = set()
-            if isinstance(held_done, Done) and held_done.stop_reason == "max_tokens":
+            if lost is not None or (isinstance(held_done, Done) and held_done.stop_reason == "max_tokens"):
                 for end in unfinished_call_ends(buffered):
                     cut_calls.add(end.id)
                     buffered.append(end)
@@ -756,7 +792,7 @@ async def run_agent_turn(
                 held_done = cut_done
             if cut_text:
                 # A call that adds nothing ends the reply with what it had, unless it was refused or cut again.
-                if assistant_msg is None and (
+                if assistant_msg is None and lost is None and (
                     out_of_room
                     or isinstance(held_done, Error)
                     or (isinstance(held_done, Done) and held_done.stop_reason not in ("content_filter", "max_tokens"))
@@ -764,6 +800,17 @@ async def run_agent_turn(
                     assistant_msg, no_content = so_far(""), None
                 if assistant_msg is not None:
                     assistant_msg = joined(cut_text, assistant_msg)
+            lost_reply = False
+            if lost is not None:
+                calls = [p for p in assistant_msg.parts if isinstance(p, ToolCallPart)] if assistant_msg is not None else []
+                if calls:
+                    # An ordinary tool round in which every call is answered as not run.
+                    cut_calls.update(call.id for call in calls)
+                    held_done = Done(stop_reason="tool_use", raw_reason="connection_lost")
+                elif piece.strip() or (piece and cut_text):
+                    lost_reply = True
+                else:
+                    assistant_msg = None
             # The model's length limit stopped a reply the agent set no cap on: it goes on, unless time is up.
             cut = (
                 agent.max_output_tokens is None
@@ -773,7 +820,9 @@ async def run_agent_turn(
                 and bool(message_text(assistant_msg))
                 and not any(isinstance(p, ToolCallPart) for p in assistant_msg.parts)
             )
-            goes_on = cut and not out_of_room and not (turn_deadline is not None and time.monotonic() >= turn_deadline)
+            goes_on = lost_reply or (
+                cut and not out_of_room and not (turn_deadline is not None and time.monotonic() >= turn_deadline)
+            )
             # An error-only overflow stream, for a caller that recovers: the Error is held back, not yielded.
             intercepted = (
                 intercept_context_overflow
@@ -803,6 +852,15 @@ async def run_agent_turn(
                     status=call_status,
                 )
             )
+            if lost is not None and assistant_msg is None:
+                # Nothing to go on from: the same call again. What it did send (reasoning) is dropped with it.
+                logger.warning(
+                    "agent loop: the model call's connection broke; asking again (agent_id=%s, attempt=%d, wait=%.1fs, "
+                    "code=%s)",
+                    getattr(agent, "id", None), lost.calls, lost.wait, lost.error.code,
+                )
+                yield ExtendedEvent(extended=llm_call_event.extended.model_copy(update={"no_done": True}))
+                continue
             if goes_on and cut_text and repeats(cut_text, piece):
                 for ev in [*check.release(), *pending, llm_call_event, held_done]:
                     yield ev
@@ -815,6 +873,7 @@ async def run_agent_turn(
                         yield ev
                 yield ExtendedEvent(extended=llm_call_event.extended.model_copy(update={"no_done": True}))
                 cut_text, cut_done = message_text(assistant_msg), held_done
+                cut_notice = LOST_REPLY_NOTICE if lost_reply else CUT_REPLY_NOTICE
                 break
             # Decided BEFORE the round's ``Done`` is delivered, so the durable record of the round that trips the cap
             # says so (``raw_reason`` keeps the model's). A Stop that landed beats the cap. The capped ``Done`` is
@@ -970,6 +1029,7 @@ async def run_agent_turn(
                         getattr(agent, "id", None), retry_attempt + 1,
                         reasoning_only_retries, exc,
                     )
+                    retry_attempt += 1
                     continue
                 # Empty stream with no error: the model produced nothing. The last attempt's events were delivered
                 # above; without this the orchestrator would treat it as a quiet success and tight-loop the LLM, so log
@@ -1093,7 +1153,13 @@ async def run_agent_turn(
                 cut_calls.add(last.id)
         invalid_by_id = {
             call.id: ToolResultPart(
-                id=call.id, output=CUT_CALL_REFUSAL if call.id in cut_calls else _INVALID_ARGS_REFUSAL, error=True
+                id=call.id,
+                output=(
+                    _INVALID_ARGS_REFUSAL if call.id not in cut_calls
+                    else CUT_CALL_REFUSAL if lost is None
+                    else LOST_CALL_REFUSAL
+                ),
+                error=True,
             )
             for call in tool_calls
             if call.id in cut_calls or _arguments_invalid(call, buffered)

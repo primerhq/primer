@@ -5,10 +5,9 @@ Network errors of httpx and of httpx2 (google-genai 3.x's transport) map to ``Ne
 
 from __future__ import annotations
 
-import httpx
-import httpx2
 from google.genai import errors as gerrors
 
+from primer.common.transport_errors import TRANSPORT_ERRORS
 from primer.model.except_ import (
     AuthenticationError,
     BadRequestError,
@@ -17,15 +16,6 @@ from primer.model.except_ import (
     ProviderError,
     RateLimitError,
     ServerError,
-)
-
-# google-genai 3.x runs over httpx2, whose exceptions share no ancestry with httpx's: match both. httpx2 is a hard
-# dependency of mcp, so a broken dependency tree fails loudly here.
-_NETWORK_ERRORS = (
-    httpx.TimeoutException,
-    httpx.NetworkError,
-    httpx2.TimeoutException,
-    httpx2.NetworkError,
 )
 
 
@@ -69,7 +59,7 @@ def classify_google_exception(exc: Exception) -> PrimerError:
             status_code=code if code else None,
             cause=exc,
         )
-    if isinstance(exc, _NETWORK_ERRORS):
+    if isinstance(exc, TRANSPORT_ERRORS):
         return NetworkError(
             f"Google network failure: {type(exc).__name__}",
             code="network_error",

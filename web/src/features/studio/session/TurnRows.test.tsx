@@ -78,6 +78,19 @@ describe("ActiveStreamingTurn live indicator", () => {
     );
   });
 
+  it("a lost connection says that it retries", () => {
+    const { wid, sid } = freshIds();
+    getSessionStore(wid, sid).store.setState({
+      turnStatus: "running",
+      sessionStatus: "running",
+      agentPhase: "retrying",
+    });
+    renderIndicator(wid, sid);
+    expect(screen.getByTestId("turn-activity-indicator")).toHaveTextContent(
+      "The model did not answer, retrying...",
+    );
+  });
+
   it("shows a Working indicator for a running turn with no phase yet", () => {
     const { wid, sid } = freshIds();
     getSessionStore(wid, sid).store.setState({

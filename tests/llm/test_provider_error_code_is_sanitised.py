@@ -73,9 +73,9 @@ def test_the_openresponses_error_event_does_not_forward_a_forged_code():
 
 
 def test_the_openresponses_error_event_keeps_a_real_code():
-    (error,) = _translate_event(SimpleNamespace(type="error", code="rate_limited", message="slow down"), _StreamState())
+    (error,) = _translate_event(SimpleNamespace(type="error", code="invalid_prompt", message="refused"), _StreamState())
 
-    assert error.code == "rate_limited"
+    assert error.code == "invalid_prompt"
 
 
 @pytest.mark.asyncio

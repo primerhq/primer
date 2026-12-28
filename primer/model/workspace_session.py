@@ -982,7 +982,7 @@ class WorkspaceSession(Identifiable):
         ),
     )
     agent_phase: Literal[
-        "thinking", "responding", "executing", "waiting",
+        "thinking", "responding", "executing", "waiting", "retrying",
     ] | None = Field(
         default=None,
         description=(
@@ -998,7 +998,9 @@ class WorkspaceSession(Identifiable):
             "'thinking' once the tool result is appended (the agent is "
             "about to re-request a completion); 'waiting' is the value "
             "between turns / on park / on turn end - the same moments "
-            "turn_status returns to 'idle'. Additive/optional, no "
+            "turn_status returns to 'idle'; 'retrying' means the model "
+            "call's connection broke and the turn is waiting to make it "
+            "again. Additive/optional, no "
             "migration: existing rows simply read None (equivalent to "
             "'waiting'). Meaningful while a turn is running; with "
             "turn_status 'idle' only 'executing' says something: the "

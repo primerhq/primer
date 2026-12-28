@@ -326,13 +326,15 @@ export function ActiveStreamingTurn() {
         ? "Running tool"
         : agentPhase === "responding"
           ? "Responding"
-          : agentPhase === "waiting"
-            ? "Waiting"
-            : turnActiveOptimistic ||
-                turnStatus === "arming" ||
-                turnStatus === "claimable"
-              ? "Queued"
-              : "Working";
+          : agentPhase === "retrying"
+            ? "The model did not answer, retrying"
+            : agentPhase === "waiting"
+              ? "Waiting"
+              : turnActiveOptimistic ||
+                  turnStatus === "arming" ||
+                  turnStatus === "claimable"
+                ? "Queued"
+                : "Working";
 
   return (
     <div className="relative my-3 pl-4" data-testid="active-streaming-turn">

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import httpx2
 import openai
 import pytest
 
@@ -117,3 +118,19 @@ class TestClassifyOpenaiException:
         assert isinstance(result, ProviderError)
         assert "totally unexpected" in str(result)
         assert result.cause is sdk_exc
+
+    @pytest.mark.parametrize(("code", "kind", "expected"), [
+        ("server_error", ServerError, "server_error"),
+        ("503", ServerError, "server_error"),
+        ("rate_limit_exceeded", RateLimitError, "rate_limit"),
+        ("429", RateLimitError, "rate_limit"),
+        ("insufficient_quota", RateLimitError, "insufficient_quota"),
+        ("context_length_exceeded", BadRequestError, "context_length_exceeded"),
+        ("invalid_api_key", AuthenticationError, "auth_error"),
+        ("invalid_request_error", BadRequestError, "bad_request"),
+        ("odd", ProviderError, None),
+    ])
+    def test_an_error_event_inside_a_stream_is_named_by_its_code(self, code, kind, expected) -> None:
+        request = httpx2.Request("POST", "http://test")
+        result = classify_openai_exception(openai.APIError("boom", request=request, body={"code": code}))
+        assert (type(result), result.code) == (kind, expected)

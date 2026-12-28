@@ -57,4 +57,4 @@ async def test_the_openresponses_error_event_reaches_the_stream_without_credenti
     message = errors[0].message
     assert "hunter2pw" not in message and "SKSECRET123456" not in message and API_KEY not in message, message
     assert "gateway.internal" in message and "try again" in message, "the rest of the message must survive"
-    assert errors[0].code == "rate_limited" and errors[0].fatal is False
+    assert errors[0].code == "rate_limit" and errors[0].fatal is False

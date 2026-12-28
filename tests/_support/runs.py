@@ -29,6 +29,7 @@ async def make_scripted_agent(
     system_prompt: list[str] | None = None,
     context_length: int = 8192,
     soft_compaction: dict | None = None,
+    max_retries: int | None = None,
 ) -> dict:
     """Register the script, create an OpenChat provider + agent; return ids.
 
@@ -48,7 +49,7 @@ async def make_scripted_agent(
             "provider": "openchat",
             "models": [{"name": scenario, "context_length": context_length}],
             "config": {"url": mock_base_url},
-            "limits": {"max_concurrency": 4},
+            "limits": {"max_concurrency": 4, **({} if max_retries is None else {"max_retries": max_retries})},
         },
     )
     assert pr.status_code in (200, 201), pr.text

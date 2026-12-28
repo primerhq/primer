@@ -609,7 +609,7 @@ class TestTranslateEvent:
 
     def test_response_failed(self) -> None:
         out = _translate_event(NS(type="response.failed"), _StreamState())
-        assert out == [Done(stop_reason="error", raw_reason="failed")]
+        assert out == [ChatError(fatal=True, code=None, message="the provider failed the response")]
 
     def test_response_incomplete_max_tokens(self) -> None:
         out = _translate_event(

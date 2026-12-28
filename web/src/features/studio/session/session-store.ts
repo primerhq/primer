@@ -369,6 +369,10 @@ export function foldTranscriptItems(
         break;
       }
       case "error": {
+        // One failure can leave several records behind it: the first says what
+        // happened, the ones right after it add nothing.
+        const before = out[out.length - 1];
+        if (before?.kind === "lifecycle" && before.divider === "error") break;
         const code = asString(payload.code);
         const words = code != null ? failureWords(code) : null;
         out.push({
@@ -501,8 +505,8 @@ const FAILURE_WORDS: Record<string, FailureWords> = {
     next: "Send a message to try again in a moment. If it keeps happening, check the provider's status.",
   },
   network_error: {
-    what: "the model provider could not be reached (a connection problem)",
-    next: "Check that the provider's address is right and reachable, then send a message to try again.",
+    what: "the connection to the model provider failed",
+    next: "Send a message to try again. If it keeps happening, check that the provider is running and its address is right.",
   },
   rate_limit: {
     what: "the model provider is rate limiting requests",
@@ -601,13 +605,15 @@ export type ConnState = "connecting" | "live" | "error";
 
 // The finer-grained sub-state of an in-flight turn, mirrored from the
 // session row's agent_phase (and the tap's phase delta frames).
-export type AgentPhase = "thinking" | "responding" | "executing" | "waiting";
+export type AgentPhase =
+  "thinking" | "responding" | "executing" | "waiting" | "retrying";
 
 const AGENT_PHASES: ReadonlySet<string> = new Set([
   "thinking",
   "responding",
   "executing",
   "waiting",
+  "retrying",
 ]);
 
 export interface SessionStoreState {

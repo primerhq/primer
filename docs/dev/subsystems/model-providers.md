@@ -121,7 +121,9 @@ registry keeps one instance per profile (so round robin persists); editing or de
   `mid_stream` mode.
 - Yielded errors often carry no code, so a code-less fatal error is eligible under either policy. That is safe because
   auth failures raise at connect.
-- When all fail, the error is a `RateLimitError` listing each member's failure. But when every member failed because
+- When all fail, the error is a `RateLimitError` listing each member's failure. Its code says whether waiting can help
+  (`llm/failure_kind.py`, which the agent loop uses too): none when a member may come back, `llm_stream_error` when
+  that is unclear, `pool_refused` when every member refused. But when every member failed because
   the prompt did not fit, the last member's `BadRequestError` is re-raised, so the agent's overflow recovery runs (it
   records the rejecting member's own window) ([agents](agents.md)).
 
@@ -219,8 +221,9 @@ unsupported part **before** taking a slot; local models run in `asyncio.to_threa
 - **Retries** (`RetryingLLM`, `llm/_retry.py`): only `NetworkError`, `ProviderTimeoutError`, `ServerError` and
   `RateLimitError`, never an explicit rejection (bad request, auth, unknown model, unsupported content), and **never
   after the first event**. Backoff is equal jitter between half the ceiling and the ceiling; the final error says
-  "(after N attempts)". Embedders, TTS and ASR run their own loop with SDK retries off and release the slot before
-  waiting. `aggregated` is not wrapped: it fails over instead.
+  "(after N attempts)". The agent loop goes on from there (see agents.md, "A lost connection"), so these are the
+  quick first attempts of a turn, and `max_retries` 0 turns both off. Embedders, TTS and ASR run their own loop with
+  SDK retries off and release the slot before waiting. `aggregated` is not wrapped: it fails over instead.
 - **Stream close.** Anthropic and OpenChat own the SDK response until iteration ends and close it, with its timeout
   iterator, on every exit (end, error, consumer close, cancellation) before releasing the slot. A guard in
   `_timeout.py` makes concurrent closes join one task, so a cancellation does not cut the transport close short. It
@@ -301,7 +304,7 @@ A worker drives the operator's locally installed, logged-in CLI (`claude`, `code
   number every parallel call alike).
 - **OpenResponses** sends `store=False`, keeps system messages as input items, ignores `stop`, and replays text-only
   assistant turns as string content (strict servers reject the list form). Its `error` event is `Error(fatal=False)`,
-  followed by `response.failed`.
+  followed by `response.failed`, which is `Error(fatal=True)`: a `Done` would let half a reply pass for a whole one.
 - **Refusals** reach the consumer as `ExtendedEvent(RefusalDelta)`.
 - **Anthropic** has no JSON mode: `response_format` becomes a `structured_output` tool, offered beside real tools with
   `tool_choice` auto or forced when there are none, and its output streams as text. Another `tool_choice` with it is a

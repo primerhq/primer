@@ -998,10 +998,15 @@ class TestStreamMapping:
         assert len(out) == 1
         assert isinstance(out[0], Done)
 
-    def test_response_failed_emits_done_with_error(self) -> None:
-        out = _translate_event(NS(type="response.failed"), _StreamState())
-        assert isinstance(out[0], Done)
-        assert out[0].stop_reason == "error"
+    @pytest.mark.parametrize(("response", "code"), [
+        (None, None),
+        (NS(error=NS(code="server_error", message="boom")), "server_error"),
+        (NS(error=NS(code="rate_limit_exceeded", message="slow down")), "rate_limit"),
+        (NS(error=NS(code="server_is_overloaded", message="busy")), "server_error"),
+    ])
+    def test_response_failed_emits_a_fatal_error(self, response, code) -> None:
+        out = _translate_event(NS(type="response.failed", response=response), _StreamState())
+        assert [(type(e), e.fatal, e.code) for e in out] == [(ChatError, True, code)]
 
     def test_response_incomplete_max_tokens(self) -> None:
         ev = NS(
@@ -1020,7 +1025,7 @@ class TestStreamMapping:
         )
         assert isinstance(out[0], ChatError)
         assert out[0].fatal is False
-        assert out[0].code == "rate_limited"
+        assert out[0].code == "rate_limit"
 
     def test_unknown_event_type_returns_empty(
         self, caplog: pytest.LogCaptureFixture

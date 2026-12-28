@@ -101,7 +101,7 @@ class TurnLogPhase(_TurnLogBase):
     WorkspaceSession.agent_phase_turn_no to ignore a stale entry."""
 
     kind: Literal[TurnLogKind.PHASE] = TurnLogKind.PHASE
-    phase: Literal["thinking", "responding", "executing", "waiting"]
+    phase: Literal["thinking", "responding", "executing", "waiting", "retrying"]
 
 
 class TurnLogSuperstepStarted(_TurnLogBase):
