@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -288,7 +288,13 @@ async def test_it_cancels_a_running_session_whose_row_says_cancel():
     [
         pytest.param(_row(cancel_requested=False), id="no-cancel-requested"),
         pytest.param(_row(cancel_requested=True, status=SessionStatus.ENDED), id="already-ended"),
-        pytest.param(None, id="row-gone"),
+        pytest.param(
+            SimpleNamespace(
+                cancel_requested=False, status=SessionStatus.ENDED,
+                ended_at=datetime.now(timezone.utc),
+            ),
+            id="just-ended",
+        ),
     ],
 )
 async def test_it_leaves_a_session_alone_unless_a_cancel_is_pending(row):
@@ -300,6 +306,32 @@ async def test_it_leaves_a_session_alone_unless_a_cancel_is_pending(row):
     assert not scope.cancelled and not task.done()
     assert pool.metrics_snapshot()["primer_worker_cancels_reconciled_total"] == 0
     await _stop(task)
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        pytest.param(None, id="deleted"),
+        pytest.param(
+            SimpleNamespace(
+                cancel_requested=False, status=SessionStatus.ENDED,
+                ended_at=datetime.now(timezone.utc) - timedelta(hours=1),
+            ),
+            id="ended-long-ago",
+        ),
+    ],
+)
+async def test_it_cancels_a_turn_that_outlived_its_session(row):
+    """A deleted workspace takes its sessions' rows with it and tells no worker; a row ended more than the grace
+    period ago is a turn the ended session no longer owns. Both are cancelled as a user cancel would be."""
+    pool = _pool({"s": row})
+    scope, task, *_ = await _turn(pool, "s")
+
+    assert await pool._reconcile_cancels() == 1
+
+    await _stop(task)
+    assert scope.cancelled and scope.cancel_reason == "user_signal"
+    assert pool.metrics_snapshot()["primer_worker_cancels_reconciled_total"] == 1
 
 
 async def test_it_only_looks_at_session_scopes():

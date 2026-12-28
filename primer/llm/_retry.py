@@ -62,6 +62,11 @@ def retry_delay(delay: float) -> float:
     return random.uniform(delay, 2 * delay)
 
 
+def longest_quick_wait(delay: float) -> float:
+    """The longest a quick retry waits for a time the provider named; a longer one is the caller's to wait out."""
+    return max(2 * delay, 10.0)
+
+
 async def stream_with_retry(
     open_stream: Callable[[], AsyncIterator[StreamEvent]],
     *,
@@ -89,13 +94,6 @@ async def stream_with_retry(
                     first = event
                     break
             except Exception as exc:  # noqa: BLE001 -- classified below
-                asked = _retry_after(exc)
-                if asked is not None and asked > 2 * delay_seconds:
-                    # A provider wait longer than 2 * delay_seconds is left
-                    # to the caller: it waits the turn out without holding
-                    # its concurrency slot, so a quick retry here would
-                    # squat on that slot.
-                    raise
                 if not is_retryable(exc) or attempt > max_retries:
                     if (
                         isinstance(exc, PrimerError)
@@ -126,10 +124,6 @@ async def stream_with_retry(
                 and getattr(first, "fatal", False)
                 and getattr(first, "code", None) in _RETRYABLE_CODES
                 and attempt <= max_retries
-                and not (
-                    (asked := _retry_after(first)) is not None
-                    and asked > 2 * delay_seconds
-                )
             ):
                 await _aclose(agen)
                 await _pause(first, attempt, provider_id, provider_kind,
@@ -213,9 +207,9 @@ async def _pause(
     delay_seconds: float,
     sleep: Callable[[float], Any],
 ) -> None:
-    # The provider's asked wait wins over the jittered quick-retry delay.
+    # The provider's asked wait wins over the jittered quick-retry delay, up to what a quick retry may wait.
     asked = _retry_after(cause)
-    delay = asked if asked is not None else retry_delay(delay_seconds)
+    delay = min(asked, longest_quick_wait(delay_seconds)) if asked is not None else retry_delay(delay_seconds)
     error_type = type(cause).__name__ if isinstance(cause, BaseException) else "Error"
     # The metric is partitioned by provider only; error_type rides on
     # the log line, where unbounded cardinality is free.

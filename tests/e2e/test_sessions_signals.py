@@ -228,3 +228,62 @@ async def test_a_second_resume_leaves_a_running_session(
     finally:
         await client.delete(f"/v1/agents/{agent_id}")
         await client.delete(f"/v1/llm_providers/{provider_id}")
+
+
+async def test_a_pause_ends_the_wait_for_a_failing_model_and_a_resume_answers(
+    client: httpx.AsyncClient, env: SessionEnv, mock_llm, unique_suffix: str,
+) -> None:
+    registry, mock_url = mock_llm
+    scenario = f"pause-retry-{unique_suffix}"
+    registry.register(scenario, [Rule(emit_status=401, emit_error_message="bad key")])
+    provider_id, agent_id = f"llm-{unique_suffix}", f"agent-{unique_suffix}"
+    r = await seed_llm_provider(client, {
+        "id": provider_id,
+        "provider": "openchat",
+        "models": [{"name": scenario, "context_length": 32_768}],
+        "config": {"url": mock_url},
+        "limits": {"max_concurrency": 1, "max_retries": 0, "retry_delay_seconds": 0, "retry_backoff_seconds": 3600},
+    })
+    assert r.status_code == 201, r.text
+    try:
+        created(await client.post("/v1/agents", json={
+            "id": agent_id, "description": "retrying", "model": agent_model(provider_id, scenario), "tools": [],
+        }))
+        async with a_workspace(client, env) as workspace_id:
+            sid = await new_session(client, workspace_id, agent_binding(agent_id))
+            url = session_url(workspace_id, sid)
+            assert (await client.post(f"{url}/steer", json={"instruction": "start now"})).status_code == 200
+            row = None
+            deadline = asyncio.get_running_loop().time() + 30.0
+            while True:
+                row = await read_session(client, sid)
+                if row["agent_phase"] == "retrying" or asyncio.get_running_loop().time() > deadline:
+                    break
+                await asyncio.sleep(0.5)
+            assert row["agent_phase"] == "retrying", row
+            pause = await client.post(f"{url}/pause")
+            assert pause.status_code == 204, pause.text
+            row = None
+            deadline = asyncio.get_running_loop().time() + 30.0
+            while True:
+                row = await read_session(client, sid)
+                if row["status"] == "paused" or asyncio.get_running_loop().time() > deadline:
+                    break
+                await asyncio.sleep(0.5)
+            assert row["status"] == "paused", row
+            registry.register(scenario, [Rule(emit_text="back again")])
+            resume = await client.post(f"{url}/resume")
+            assert resume.status_code == 200, resume.text
+            answer = ""
+            deadline = asyncio.get_running_loop().time() + 30.0
+            while True:
+                messages = await client.get(f"/v1/sessions/{sid}/messages")
+                assert messages.status_code == 200, messages.text
+                answer = messages.text
+                if "back again" in answer or asyncio.get_running_loop().time() > deadline:
+                    break
+                await asyncio.sleep(0.5)
+            assert "back again" in answer
+    finally:
+        await client.delete(f"/v1/agents/{agent_id}")
+        await client.delete(f"/v1/llm_providers/{provider_id}")

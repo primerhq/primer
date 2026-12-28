@@ -30,8 +30,18 @@ def llm_model_name() -> str:
     return "claude-sonnet-4-6"
 
 
-def llm_body(provider_id: str) -> dict:
-    """A placeholder anthropic provider, or the OpenAI-compatible one named by ``PRIMER_E2E_LLM_BASE_URL``."""
+def llm_body(provider_id: str, answers: str | None = None) -> dict:
+    """A placeholder anthropic provider, or the OpenAI-compatible one named by ``PRIMER_E2E_LLM_BASE_URL``. The placeholder never
+    answers, so a turn on it keeps retrying; ``answers`` is the base URL of a model that does.
+    """
+    if answers:
+        return {
+            "id": provider_id,
+            "provider": "openchat",
+            "models": [{"name": llm_model_name(), "context_length": 32_768}],
+            "config": {"url": answers},
+            "limits": {"max_concurrency": 4},
+        }
     base_url = os.environ.get("PRIMER_E2E_LLM_BASE_URL")
     if base_url:
         return {
@@ -61,12 +71,12 @@ def agent_body(agent_id: str, provider_id: str, **fields: Any) -> dict:
 
 
 @contextmanager
-def session_env(client: httpx.Client, root: Path) -> Iterator[SessionEnv]:
+def session_env(client: httpx.Client, root: Path, answers: str | None = None) -> Iterator[SessionEnv]:
     """:func:`made_template` under ``root`` plus one provider and one agent; all of it is removed on exit."""
     with made_template(client, root) as (_, template_id):
         tag = uuid.uuid4().hex[:12]
         provider_id, agent_id = f"llm-{tag}", f"agent-{tag}"
-        r = seed_llm_provider_with(client, llm_body(provider_id))
+        r = seed_llm_provider_with(client, llm_body(provider_id, answers=answers))
         assert r.status_code == 201, r.text
         try:
             created(client.post("/v1/agents", json=agent_body(agent_id, provider_id)))

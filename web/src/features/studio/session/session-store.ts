@@ -1202,6 +1202,16 @@ function applyDeltaFrame(
       (key) => patch[key] !== state[key],
     );
     if (changed) handle.store.setState(patch);
+    if (phase === "retrying") {
+      // A tool call the broken reply was still writing gets no record of its own, so nothing else would take it away.
+      const parts = handle.store.getState().liveParts;
+      const kept = parts.filter((p) => p.kind !== "tool_call");
+      if (kept.length < parts.length) {
+        for (const p of parts)
+          if (p.kind === "tool_call") handle.finalizedPartIds.add(p.partId);
+        handle.store.setState({ liveParts: kept });
+      }
+    }
     return;
   }
 

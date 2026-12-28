@@ -17,7 +17,7 @@ from primer.agent import lost_connection
 from primer.agent.cut_reply import so_far
 from primer.agent.lost_connection import LOST_CALL_REFUSAL, LOST_REPLY_NOTICE, lost_error, next_call
 from primer.agent.loop import run_agent_turn
-from primer.coordinator.wait_signal import rate_limit_wait_hook
+from primer.coordinator.wait_signal import retry_wait_hook
 from primer.llm.failure_kind import failure_kind
 from primer.model.agent import Agent, AgentModel
 from primer.model.chat import (
@@ -123,17 +123,45 @@ async def test_a_call_that_breaks_again_keeps_what_was_written():
     assert llm.sent[3]["messages"][-2] == so_far("one two ")
 
 
-@pytest.mark.parametrize("tail", [
-    [], [ToolCallDelta(id="tc", arguments_delta='{"a": 1}', index=1), ToolCallEnd(id="tc", arguments={"a": 1}, index=1)],
-])
-async def test_a_tool_call_of_a_broken_reply_never_runs_and_says_so(tail):
-    llm = _LLM([TextDelta(index=0, text="look."), ToolCallStart(id="tc", name="loop_tool", index=1), *tail, LOST], _end(" ok"))
+_WHOLE_CALL = [
+    ToolCallStart(id="tc", name="loop_tool", index=1), ToolCallDelta(id="tc", arguments_delta='{"a": 1}', index=1),
+    ToolCallEnd(id="tc", arguments={"a": 1}, index=1),
+]
+
+
+def _calls(events) -> tuple[list[str], list[tuple]]:
+    """The tool calls the transcript records, and their answers."""
+    answers = [e.extended for e in events if isinstance(e, ExtendedEvent) and isinstance(e.extended, _ExecutorToolResult)]
+    return [e.id for e in events if isinstance(e, ToolCallEnd)], [(a.call_id, a.output, a.error) for a in answers]
+
+
+@pytest.mark.parametrize(("call", "recorded"), [(_WHOLE_CALL[:1], False), (_WHOLE_CALL, True)], ids=["half", "whole"])
+async def test_a_tool_call_of_a_broken_reply_never_runs(call, recorded):
+    llm = _LLM([TextDelta(index=0, text="look."), *call, LOST], _end(" ok"))
     events, out, manager = await _run(llm)
     assert manager.ran == []
-    # The transcript has the call answered; the model never reads it.
-    answers = [e.extended for e in events if isinstance(e, ExtendedEvent) and isinstance(e.extended, _ExecutorToolResult)]
-    assert [(a.call_id, a.output, a.error) for a in answers] == [("tc", LOST_CALL_REFUSAL, True)]
+    # A call that was finished is on the transcript, answered; one that was not leaves nothing. The model reads neither.
+    assert _calls(events) == ((["tc"], [("tc", LOST_CALL_REFUSAL, True)]) if recorded else ([], []))
     assert [[p.text for p in m.parts] for m in out] == [["look. ok"]]
+
+
+async def test_fifty_broken_tool_calls_leave_the_transcript_of_one():
+    events, _, manager = await _run(_LLM(*[[*_WHOLE_CALL, LOST]] * 50, _end("ok")))
+    assert manager.ran == [] and _calls(events) == (["tc"], [("tc", LOST_CALL_REFUSAL, True)])
+
+
+async def test_a_tool_call_of_a_retry_that_works_runs_and_is_recorded_once():
+    llm = _LLM([LOST], [*_WHOLE_CALL, Done(stop_reason="tool_use", raw_reason="tool_calls")], _end("ok"))
+    events, _, manager = await _run(llm)
+    ended, answers = _calls(events)
+    assert len(manager.ran) == 1 and ended == ["tc"] and [a[0] for a in answers] == ["tc"]
+
+
+async def test_a_reply_that_begins_again_is_not_kept_twice():
+    long = "".join(f"line {i} of the answer. " for i in range(60))
+    llm = _LLM([TextDelta(index=0, text=long), LOST], *[[TextDelta(index=0, text=long), LOST]] * 5, _end("The end."))
+    _, out, _ = await _run(llm)
+    assert [m.parts[0].text for m in out] == [long + "The end."]
 
 
 _CUT_CALL = [ToolCallStart(id="tc", name="loop_tool", index=0), LOST]
@@ -186,11 +214,11 @@ async def test_the_wait_does_not_use_up_the_turns_time_limit(monkeypatch):
 
 async def test_the_worker_is_told_that_the_turn_only_waits():
     seen: list[bool] = []
-    token = rate_limit_wait_hook.set(seen.append)
+    token = retry_wait_hook.set(seen.append)
     try:
         await _run(_LLM([LOST], [LOST], _end("ok")))
     finally:
-        rate_limit_wait_hook.reset(token)
+        retry_wait_hook.reset(token)
     assert seen == [True, False, True, False]
 
 
@@ -280,7 +308,8 @@ def test_a_call_that_gave_nothing_goes_to_the_backoff(received):
 
 @pytest.mark.parametrize(("asked", "low", "high"), [("40", 40, 40), ("9000", 300, 300), ("0", 300, 330)])
 def test_the_time_a_provider_names_is_kept_up_to_the_backoff(asked, low, high):
-    cause = SimpleNamespace(response=SimpleNamespace(headers={"retry-after": asked}))
+    cause = Exception("429")
+    cause.response = SimpleNamespace(headers={"retry-after": asked})
     failure = RateLimitError("slow down", cause=cause)
     call = next_call(failure, llm=_tuned(), before=None, received=[], interrupt=None, endless=True)
     assert low <= call.wait <= high

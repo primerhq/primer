@@ -3,7 +3,8 @@ prompt that does not fit goes to the overflow recovery. A call that broke midway
 delay, as often as its retry count says; after that, and when asking again at once cannot help, comes its backoff.
 
 A retry adds nothing to the model's history: the text so far is continued as one message, and a tool call that was being
-written is dropped.
+written is dropped. The transcript does not grow with the retries either: only a call the FIRST broken reply had finished
+is on it, answered as not run.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from primer.common.context_overflow import is_context_overflow, is_context_overflow_error
-from primer.llm._retry import _retry_after, retry_delay
+from primer.llm._retry import _retry_after, longest_quick_wait, retry_delay
 from primer.llm.failure_kind import LOST_CODES, UNCLEAR_CODES, failure_kind
 from primer.model.chat import Done, Error, StreamEvent, TextDelta
 from primer.model.except_ import RateLimitError
@@ -25,7 +26,7 @@ LOST_REPLY_NOTICE = (
     "The connection broke while you were writing your last reply. Write the rest of it, starting exactly where it "
     "stops: no preamble, no apology and nothing you have already written. You may call tools as usual."
 )
-#: The answer to every tool call of a reply whose connection broke: none of them ran.
+#: The answer to a tool call that was finished before the connection broke: it never ran.
 LOST_CALL_REFUSAL = (
     "not run: the connection to the model broke while this tool call was being received. Send the call again if it is "
     "still needed."
@@ -90,5 +91,5 @@ def next_call(
         return None
     asked = _retry_after(failure)
     # A provider that names a time is asked again then, but never later than the backoff.
-    wait = min(asked, backoff) if asked is not None and asked > 2 * delay else random.uniform(backoff, 1.1 * backoff)
+    wait = min(asked, backoff) if asked is not None and asked > longest_quick_wait(delay) else random.uniform(backoff, 1.1 * backoff)
     return Lost(error=error, calls=calls, dry=dry, wait=max(wait, _MIN_WAIT_S))

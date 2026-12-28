@@ -220,7 +220,8 @@ unsupported part **before** taking a slot; local models run in `asyncio.to_threa
   it opened raises the classified error, and a stall or total timeout raises `ProviderTimeoutError`.
 - **Retries** (`RetryingLLM`, `llm/_retry.py`): only `NetworkError`, `ProviderTimeoutError`, `ServerError` and
   `RateLimitError`, never an explicit rejection (bad request, auth, unknown model, unsupported content), and **never
-  after the first event**. Each wait is the retry delay to twice that; a longer `retry-after` ends the retries here. The
+  after the first event**. Each wait is the retry delay to twice that, or the provider's `retry-after`, up to the
+  longer of twice the delay and 10 s (`longest_quick_wait`). The
   final error says "(after N attempts)". The agent loop goes on from there (see agents.md, "A failed model call"), so
   these are the quick first attempts of a turn. Embedders, TTS and ASR run their own loop with
   SDK retries off and release the slot before waiting. `aggregated` is not wrapped: it fails over instead.

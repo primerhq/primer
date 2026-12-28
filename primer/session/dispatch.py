@@ -3478,6 +3478,12 @@ async def _watch_bus_for_cancel(
             await sub.aclose()
 
 
+def _paused_while_retrying(row: WorkspaceSession) -> bool:
+    """Whether a pause has to end the turn: the session waits to ask a failing model again. Not for a graph, whose Stop
+    ends the whole run."""
+    return bool(row.pause_requested) and row.agent_phase == "retrying" and not isinstance(row.binding, GraphSessionBinding)
+
+
 async def _poll_row_for_interrupt(
     session_storage: Any, session_id: str, cancel_event: asyncio.Event,
 ) -> None:
@@ -3496,6 +3502,10 @@ async def _poll_row_for_interrupt(
                 session_id, exc,
             )
         else:
+            if row is not None and _paused_while_retrying(row):
+                # A turn that waits for its model has no end of its own for the pause to act at.
+                cancel_event.set()
+                return
             if row is not None and row.interrupt_requested:
                 if not cancel_event.is_set():
                     cancel_event.set()

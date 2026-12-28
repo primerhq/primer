@@ -202,6 +202,8 @@ A static test (`tests/worker/test_release_straddling_heartbeat.py`) fails on a `
 
 LLM adapters take the provider's `RateLimiter` slot inside the turn, after the claim, so a provider with a small `max_concurrency` could fill every worker slot with queued turns. The limiters bracket a blocking wait with a callback (`rate_limit_wait_hook`, `primer/coordinator/wait_signal.py`), and `_free_slots` does not count a waiting turn against the budget, though turns in flight never exceed `_OVERCOMMIT_FACTOR` (2) x the slots. A turn with several acquires (a fan-out) counts as waiting while any of them waits, and counts again once granted. Only a turn still in flight is credited.
 
+A turn that waits to ask a failing model again (`waiting_to_retry`, `retry_wait_hook`) is not counted at all, not even against the 2 x: it waits for as long as the model fails, so counting it would let an outage at one provider stop the worker from claiming anything. It counts again when the wait ends. Because such a turn never ends by itself, `_reconcile_cancels` also cancels a turn whose session row is gone (a deleted workspace) or ended more than `_ENDED_TURN_GRACE_S` ago.
+
 So the real ceiling is 2 x `concurrency` turns actively running, not 1 x, and a reported load above capacity is expected. A limiter wait pins no database connection (the ready wake, the cancel watch and the event bus hold one each per process), but running turns use the pool, so size `db.config.pool.max_size` for the ceiling. The boot check (`_validate_worker_pool_headroom`, `primer/api/config.py`) rejects a pool below `worker.concurrency + 8`.
 
 ### Drain
