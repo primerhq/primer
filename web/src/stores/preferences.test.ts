@@ -60,6 +60,15 @@ describe("theme persistence", () => {
   });
 });
 
+describe("right panel tab", () => {
+  it("persists the Subscriptions tab", () => {
+    usePreferences.getState().setRightPanelTab("subscriptions");
+    expect(
+      JSON.parse(window.localStorage.getItem("primer.next.layout") ?? "{}"),
+    ).toMatchObject({ rightPanelTab: "subscriptions" });
+  });
+});
+
 describe("focus mode", () => {
   it("collapses both sidebars and restores the prior states on exit", () => {
     usePreferences.setState({ leftRailOpen: true, rightPanelOpen: true });

@@ -107,6 +107,10 @@ export function invalidateQueriesForEvent(
     }
     return;
   }
+  if (t === "wait.changed") {
+    if (sid) qc.invalidateQueries({ queryKey: queryKeys.sessionWaits(sid) });
+    return;
+  }
   if (t.startsWith("approval.")) {
     qc.invalidateQueries({ queryKey: queryKeys.pendingYields });
     if (wid && sid) {
