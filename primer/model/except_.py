@@ -230,6 +230,10 @@ class ConflictError(PrimerError):
     """A storage conflict: ``create`` of an existing id, or an optimistic-concurrency mismatch."""
 
 
+class HasChildrenError(ConflictError):
+    """A session with sessions below it was deleted without saying what happens to them."""
+
+
 class RowDecodeError(PrimerError):
     """A stored row no longer decodes into its model (500). The message NEVER holds the stored values (credentials);
     pydantic's error is on ``cause``.
