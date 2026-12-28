@@ -47,6 +47,7 @@ class SessionTreeRow(BaseModel):
     depth: int
     status: SessionStatus
     session_state: SessionState
+    ended_reason: str | None = Field(default=None, description="Why an ended session ended; the console marks a failed one.")
     needs_person: bool
     deletable: bool = Field(description="Whether you have full access to its workspace.")
     last_activity_at: datetime
@@ -241,6 +242,7 @@ async def tree_rows(
             depth=depth + 1,
             status=row.status,
             session_state=row.session_state,
+            ended_reason=row.ended_reason,
             needs_person=bool(own[row.id].needs_person),
             deletable=levels[row.workspace_id] in (AccessLevel.FULL, AccessLevel.OWNER),
             last_activity_at=row.last_turn_at or row.created_at,
