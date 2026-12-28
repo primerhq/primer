@@ -26,6 +26,7 @@ from primer.model.workspace_session import (
     SessionStatus,
     WorkspaceSession,
 )
+from primer.storage.migrations.m050_drop_session_reports import EventSubscription as OpenSubscription
 from primer.storage.sqlite import SqliteStorageProvider
 
 # The dispatcher's delivery re-check judges the
@@ -104,6 +105,18 @@ async def test_new_subscription_starts_at_head_not_zero(sp):
     await store.append(event_type="session.steered")
     assert await d.drain_once() == 1
     assert await store.get_cursor("sub-1") == await store.max_id()
+
+
+async def test_a_subscription_of_an_unknown_kind_does_not_stop_the_others(sp):
+    """Another version of the server on the same database can write a kind this one cannot load."""
+    await sp.get_storage(OpenSubscription).create(OpenSubscription(id="sub-0", sink={"kind": "from_another_version"}))
+    await _sub(sp, sink=LogSink())
+    d = _dispatcher(sp)
+    await d.drain_once()  # pin the cursor at the head
+
+    await sp.get_event_store().append(event_type="session.steered")
+
+    assert await d.drain_once() == 1
 
 
 async def test_filter_gates_delivery_but_cursor_advances(sp):
