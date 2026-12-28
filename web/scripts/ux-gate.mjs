@@ -136,6 +136,30 @@ const SESSION_ROWS = [
   },
 ];
 
+// What the open session started: one child that works, in another workspace.
+const DESCENDANTS = {
+  total: 1,
+  running: 1,
+  needs_person: 0,
+  hidden: 0,
+  items: [
+    {
+      session_id: "sess-3",
+      name: "Inbox triage",
+      workspace_id: "ws-2",
+      workspace_name: "Beta",
+      parent_session_id: "sess-1",
+      depth: 1,
+      status: "running",
+      session_state: "running",
+      needs_person: false,
+      deletable: true,
+      last_activity_at: ISO,
+      below: { total: 0, running: 0, needs_person: 0 },
+    },
+  ],
+};
+
 // A realistic multi-turn log: a user ask, an assistant reply, a tool call
 // with its result, and the closing assistant line. The session itself sits
 // on a pending tool-approval gate (served below).
@@ -288,6 +312,7 @@ const API_ROUTES = {
   "GET /v1/workspace_providers/_choices": { items: [{ id: "p1", kind: "local", label: "Local" }] },
   "GET /v1/sessions/sess-1": SESSION_ROW,
   "GET /v1/sessions/sess-1/messages": MESSAGES,
+  "GET /v1/sessions/sess-1/descendants": DESCENDANTS,
   "GET /v1/workspaces/ws-1/sessions/sess-1/yields/pending": SESSION_OPEN_REQUESTS,
   "GET /v1/sessions/sess-1/waits": { items: [], total: 0 },
   "GET /v1/sessions/sess-1/turns": TURN_SUMMARIES,
