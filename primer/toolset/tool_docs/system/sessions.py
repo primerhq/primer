@@ -75,43 +75,34 @@ DOCS: dict[str, ToolDoc] = {
             "tool result."
         ),
         when=(
-            "Use when you need to react to something happening on the platform "
-            "instead of polling; not for a fixed pause (use sleep), a human answer "
-            "(use ask_user), or a canvas click (the canvas tools read it). "
-            "event_types takes event-type globs (e.g. [\"session.ended\"]); fields "
-            "takes matchers {path, op: eq|prefix|regex, value}; expr (admin runs "
-            "only) is a rego match rule in package primer.event_filter, limited to "
-            "the event document. A run whose principal is not an admin may wait "
-            "only on the kinds the event feed shows a non-admin (session.*, "
-            "workspace.*, canvas.*, llm.called, tool.called, trigger.fired, "
-            "turn.started, wait.changed) with eq and prefix matchers only: any other kind, glob, "
-            "expr or regex matcher answers type=forbidden; a wait on canvas.* must "
-            "also name its own workspace or session with an eq matcher on "
-            "workspace_id or session_id (and may not match a canvas.event's value, "
-            "data or whole payload). There is no time limit unless you set "
-            "timeout_seconds: it lasts until the event comes or "
-            "system__cancel_wait ends it. With repeat: true it stays and sends a "
-            "message for every match: use it for something you want to hear about "
-            "every time. Name the narrowest events then, as every match starts a "
-            "turn; your own session's events never wake it (canvas.event does), and "
-            "a graph node cannot repeat. Workspace sessions only."
+            "Use to react to something instead of polling; not for "
+            "a fixed pause (sleep), a human answer (ask_user) or a canvas click "
+            "(canvas_wait). event_types takes type globs (e.g. [\"session.ended\"]); "
+            "fields takes {path, op: eq|prefix|regex, value}; expr (admins only) is "
+            "a rego match rule in package primer.event_filter. A non-admin run may "
+            "wait only on session.*, workspace.*, canvas.*, llm.called, tool.called, "
+            "trigger.fired, turn.started and wait.changed, with eq and prefix "
+            "matchers: anything else answers type=forbidden; canvas.* also needs an "
+            "eq on its own workspace_id or session_id and no match on a canvas "
+            "value, data or whole payload. No time limit unless you set "
+            "timeout_seconds; system__cancel_wait ends it. repeat: true sends a "
+            "message for every match, for something you want to hear about every "
+            "time: name the narrowest events, as each starts a turn. Your own "
+            "session's events never wake it (canvas.event does); graph nodes cannot "
+            "repeat. Workspace sessions only."
         ),
         returns=(
-            "`{event: <the event envelope>}` when a matching event lands; "
-            "`{timed_out: true, elapsed_seconds, event_types}` when the timeout runs out; "
-            "`{cancelled: true, cancel_reason}` on a cancel; "
-            "`{already_ended: true, session_id, ended_reason}` at once for the end or "
-            "reply of an ended session (without repeat); `{gone: true, session_id}` "
-            "when a session it names with eq is deleted. A repeating wait's messages "
-            "say `still active` and name the wait to cancel."
+            "`{event: <envelope>}` on a match; `{timed_out: true, elapsed_seconds, "
+            "event_types}`; `{cancelled: true, cancel_reason}`; `{already_ended: "
+            "true, session_id, ended_reason}` at once for the end or reply of an "
+            "ended session (unless repeat); `{gone: true, session_id}` when a "
+            "session named with eq is deleted. A repeating wait's messages say "
+            "`still active` and name its id."
         ),
         errors=(
             ToolErrorDoc(
                 type="validation-error",
-                meaning=(
-                    "event_types is missing or empty, timeout_seconds is not above "
-                    "0, or an expr does not parse"
-                ),
+                meaning="an argument is invalid or expr does not parse",
             ),
             ToolErrorDoc(
                 type="not-found",
@@ -119,24 +110,11 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="unsupported-surface",
-                meaning="there is no session to park (the call came from a chat)",
+                meaning="the call is not from a session",
             ),
-            ToolErrorDoc(
-                type="forbidden",
-                meaning=(
-                    "a non-admin run waits on a kind the feed hides, passes an "
-                    "expr or regex matcher, or waits on canvas.* unscoped"
-                ),
-            ),
+            ToolErrorDoc(type="forbidden", meaning="more than a non-admin run may wait on"),
         ),
         examples=(
-            ToolExample(
-                args={
-                    "event_types": ["session.ended"],
-                },
-                returns="{event: {event_type: \"session.ended\", ...}}",
-                note="yielding; worker released",
-            ),
             ToolExample(
                 args={
                     "event_types": ["session.replied"],
@@ -144,8 +122,7 @@ DOCS: dict[str, ToolDoc] = {
                     "repeat": True,
                     "description": "Every reply of the reviewer",
                 },
-                returns="{waiting: true, wait_id: \"wait-3f9a\", ...}, then a message per reply",
-                note="stays until cancel_wait",
+                returns="{waiting: true, wait_id: \"wait-3f9a\"}, then a message per reply",
             ),
         ),
     ),
