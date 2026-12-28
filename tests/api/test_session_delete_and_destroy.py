@@ -29,7 +29,7 @@ async def test_a_steer_that_makes_the_session_running_during_the_delete_gets_409
         # What the route awaits between its read and its decision: the session turns RUNNING and a worker claims it.
         await storage.patch_if(session_id, {"status": SessionStatus.RUNNING.value}, where={"status": [SessionStatus.CREATED.value, SessionStatus.WAITING.value]})
 
-    monkeypatch.setattr("primer.session.external_tools.cancel_pending_external", a_steer_wins_the_gap)
+    monkeypatch.setattr("primer.session.delete.cancel_pending_external", a_steer_wins_the_gap)
     resp = await sessions_client.delete(f"/v1/workspaces/{seeded_workspace.id}/sessions/{sid}")
 
     assert resp.status_code == 409, resp.text
