@@ -16,15 +16,19 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from primer.events.visibility import user_safe_glob
+from primer.model.access import Access
 from primer.model.principal import PrincipalRef
 from primer.model.storage import OffsetPage
 from primer.model.trigger import ChannelTriggerConfig, DelayedTriggerConfig, Subscription, Trigger, TriggerKind
+from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
+from primer.model.workspace_session import SessionStatus, WorkspaceSession
 from primer.model.yield_ import ToolContext, Yielded
 from primer.toolset.events_wait import _WaitForEventArgs, make_wait_for_event_handler
 from primer.toolset.trigger import TOOL_FIRE_NOW, TOOL_LIST, TOOL_SUBSCRIBE, TOOL_SUBSCRIBE_CHANNEL
 from primer.toolset.workspace_ext import build_workspace_ext_toolset
 from tests._support.caller import ADMIN_CALLER
 from tests._support.clock import utc_now as _now
+from tests._support.compute_rows import session_bound_to_agent
 
 USER = PrincipalRef(type="user", id="u-1", display="user", role="user", source="local")
 
@@ -65,7 +69,15 @@ async def test_list_names_all_four_kinds_for_its_kind_filter(app):
 async def test_wait_for_event_shows_a_wait_a_run_that_is_not_an_admins_may_make(app, tmp_path):
     """The examples are real waits for a user-role run: each success example parks instead of answering ``forbidden``; the error example is refused with the error it shows."""
     tool = await _tool(app.state.system_toolset, "wait_for_event")
-    handler = make_wait_for_event_handler(app.state.storage_provider)
+    sp = app.state.storage_provider
+    handler = make_wait_for_event_handler(sp)
+    # The session the example watches: a wait on one the run cannot read is refused.
+    watched = session_bound_to_agent("sess-3f9a", "a-1", SessionStatus.RUNNING)
+    await sp.get_storage(WorkspaceSession).create(watched)
+    await sp.get_storage(Workspace).create(Workspace(
+        id=watched.workspace_id, template_id="t", provider_id="p", created_at=_now(), access=Access(owners=[USER.id]),
+        runtime_meta=WorkspaceRuntimeMeta(url="ws://127.0.0.1:5959", token="t"),
+    ))
     user_ctx = ToolContext(tool_call_id="call-1", session_id="sess-3f9a1c8d2b7e", workspace_id="ws-1", initiated_by=USER)
     for example in tool.examples:
         if (example.returns or "").startswith("error "):
