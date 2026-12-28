@@ -27,10 +27,10 @@ KNOWN_PLAINTEXT = "refresh-token-0123456789"
 
 def test_round_trip():
     box = SecretBox.from_key_material(KEY)
-    sealed = box.encrypt("tok")
-    assert box.decrypt(sealed) == "tok"
+    sealed = box.encrypt(KNOWN_PLAINTEXT)
+    assert box.decrypt(sealed) == KNOWN_PLAINTEXT
     assert sealed.startswith("v1.")
-    assert "tok" not in sealed
+    assert KNOWN_PLAINTEXT not in sealed  # long enough that random base64 never holds it by chance
 
 
 def test_two_boxes_with_one_key_interoperate():
