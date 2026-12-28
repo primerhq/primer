@@ -3,7 +3,8 @@
 A session's row is not the only thing it leaves: in its workspace the slot ``.state/sessions/<sid>/`` and its to-do
 list, then the thread mappings that point at it, and its canvas. Each
 cleanup but the row delete is best effort (a failing one is logged and the row is still removed: a leftover holds no
-session and serves nothing). ``ToolApprovalRecord`` rows are left alone (they are the audit trail).
+session and serves nothing). ``ToolApprovalRecord`` rows are left alone (they are the audit trail). The session's
+children are moved up to its own parent first: nothing here ever deletes a session that was not named.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from typing import Any
 
 from primer.model.except_ import NotFoundError
 from primer.model.workspace_refusal import MachineOfflineError
-from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
+from primer.model.storage import CursorPage, FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.tool_call_task import ToolCallTask
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
 from primer.session.end_jobs import end_unanswered_jobs
@@ -29,12 +30,13 @@ _PAGE = 100
 
 async def delete_session_rows(
     storage_provider: Any, session_id: str, *, workspace_registry: Any = None, workspace_id: str | None = None,
+    destroying_workspace_id: str | None = None,
 ) -> None:
     """Remove ``session_id`` and everything that hangs off it.
 
     With a ``workspace_registry`` and a ``workspace_id`` the session's slot in its (live) workspace is reaped too; a
     workspace that is gone has no slot. The caller has already ended the session and resolved its pending external tool
-    calls.
+    calls. With ``destroying_workspace_id`` the children that live in that workspace are not moved: they go with it.
     """
     if workspace_registry is not None and workspace_id is not None:
         # Each backend reaps its OWN slot inside remove_session (LocalWorkspace rmtrees .state/sessions/<sid>/;
@@ -89,10 +91,15 @@ async def delete_session_rows(
         await _delete_job_rows(storage_provider, session_id)
     except Exception as exc:  # noqa: BLE001
         logger.warning("delete_session: tool-call job cleanup failed (row still removed)", extra={"session_id": session_id, "error": str(exc)})
+    sessions = storage_provider.get_storage(WorkspaceSession)
+    row = await _move_children_up(storage_provider, session_id, destroying_workspace_id=destroying_workspace_id)
     try:
-        await storage_provider.get_storage(WorkspaceSession).delete(session_id)
+        await sessions.delete(session_id)
     except NotFoundError:
         pass            # already gone: a retried or racing delete is done
+    if row is not None:
+        # A neighbour on the same line, deleted at the same time, may have moved a child to this row meanwhile.
+        await _move_children_up(storage_provider, session_id, row=row, destroying_workspace_id=destroying_workspace_id)
     try:
         await _end_waits_on(storage_provider, session_id)
     except Exception as exc:  # noqa: BLE001
@@ -122,6 +129,71 @@ async def _end_waits_on(storage_provider: Any, session_id: str) -> None:
             # Named as an event's wake is: two waits of one session can hold the same key.
             wake = with_wake_entry({"gone": True, "session_id": session_id}, sub.id)
             await record_session_wake(storage_provider, None, sub.sink.event_key, wake)
+
+
+async def _children_of(sessions: Any, parent_ids: list[str]) -> list[WorkspaceSession]:
+    match = Predicate(left=FieldRef(name="parent_session_id"), op=Op.IN, right=Value(value=parent_ids))
+    found: list[WorkspaceSession] = []
+    cursor: str | None = None
+    while True:
+        page = await sessions.find(match, CursorPage(cursor=cursor, length=_PAGE))
+        found.extend(page.items)
+        cursor = page.next_cursor
+        if cursor is None:
+            return found
+
+
+async def _set_parent(sessions: Any, child: WorkspaceSession, parent_id: str | None) -> None:
+    """Move ``child`` under ``parent_id``, unless it was moved since it was read or is gone."""
+    with suppress(NotFoundError):
+        await sessions.patch_if(
+            child.id, {"parent_session_id": None if parent_id == child.id else parent_id},
+            where={"parent_session_id": [child.parent_session_id]},
+        )
+
+
+async def _move_children_up(
+    storage_provider: Any, session_id: str, *, row: WorkspaceSession | None = None, destroying_workspace_id: str | None = None,
+) -> WorkspaceSession | None:
+    """Move the direct children of ``session_id`` to its own parent; its row (``row`` when it is gone already).
+
+    A failure is logged: a parent id that points nowhere reads as no parent.
+    """
+    sessions = storage_provider.get_storage(WorkspaceSession)
+    try:
+        row = row or await sessions.get(session_id)
+        if row is None:
+            return None
+        for child in await _children_of(sessions, [session_id]):
+            if child.workspace_id != destroying_workspace_id:
+                await _set_parent(sessions, child, row.parent_session_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("delete_session: its children were not moved up", extra={"session_id": session_id, "error": str(exc)})
+    return row
+
+
+async def _keep_children_elsewhere(storage_provider: Any, workspace_id: str) -> None:
+    """Before a workspace's rows go, attach each child that lives elsewhere to the nearest session above that stays."""
+    sessions = storage_provider.get_storage(WorkspaceSession)
+    match = Predicate(left=FieldRef(name="workspace_id"), op=Op.EQ, right=Value(value=workspace_id))
+    parents: dict[str, str | None] = {}
+    cursor: str | None = None
+    while True:
+        page = await sessions.find(match, CursorPage(cursor=cursor, length=_PAGE))
+        parents.update((row.id, row.parent_session_id) for row in page.items)
+        cursor = page.next_cursor
+        if cursor is None:
+            break
+    going = list(parents)
+    for start in range(0, len(going), _PAGE):
+        for child in await _children_of(sessions, going[start : start + _PAGE]):
+            if child.id in parents:
+                continue
+            above, seen = child.parent_session_id, set()
+            while above in parents and above not in seen:
+                seen.add(above)
+                above = parents[above]
+            await _set_parent(sessions, child, None if above in parents else above)
 
 
 async def _delete_job_rows(storage_provider: Any, session_id: str) -> None:
@@ -154,6 +226,10 @@ async def purge_workspace_sessions(storage_provider: Any, workspace_id: str) -> 
     """
     storage = storage_provider.get_storage(WorkspaceSession)
     predicate = Predicate(left=FieldRef(name="workspace_id"), op=Op.EQ, right=Value(value=workspace_id))
+    try:
+        await _keep_children_elsewhere(storage_provider, workspace_id)
+    except Exception as exc:  # noqa: BLE001 - as for one delete: a parent id that points nowhere reads as no parent
+        logger.warning("purge: children elsewhere were not moved up", extra={"workspace_id": workspace_id, "error": str(exc)})
     deleted = 0
     while True:
         page = await storage.find(predicate, OffsetPage(offset=0, length=_PAGE, want_total=False))
@@ -161,7 +237,7 @@ async def purge_workspace_sessions(storage_provider: Any, workspace_id: str) -> 
             return deleted
         for row in page.items:
             await _resolve_external_calls(storage_provider, row.id, "workspace destroyed")
-            await delete_session_rows(storage_provider, row.id)
+            await delete_session_rows(storage_provider, row.id, destroying_workspace_id=workspace_id)
             deleted += 1
         if len(page.items) < _PAGE:
             return deleted
