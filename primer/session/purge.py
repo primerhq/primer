@@ -180,7 +180,8 @@ async def _keep_children_elsewhere(storage_provider: Any, workspace_id: str) -> 
     cursor: str | None = None
     while True:
         page = await sessions.find(match, CursorPage(cursor=cursor, length=_PAGE))
-        parents.update((row.id, row.parent_session_id) for row in page.items)
+        for row in page.items:
+            parents[row.id] = row.parent_session_id
         cursor = page.next_cursor
         if cursor is None:
             break
