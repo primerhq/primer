@@ -450,16 +450,15 @@ class EventDispatcher(_BackgroundTask):
             # collect the one-shot undelivered.
             from primer.session.waits import fire_waits_for_key, waits_for_key
 
-            if await waits_for_key(self._sp, sink.event_key):
-                waiter = await self._sp.get_storage(WorkspaceSession).get(sink.session_id)
-                if waiter is not None and await self._read_blocked(waiter, event):
+            # The person is judged first and always: a wait stored after a look for one would fire unchecked.
+            waiter = await self._sp.get_storage(WorkspaceSession).get(sink.session_id)
+            if waiter is not None and await self._read_blocked(waiter, event):
+                if await waits_for_key(self._sp, sink.event_key):
                     return await self._pass_over(sub, sink, event)
-            fired = await fire_waits_for_key(
+            elif await fire_waits_for_key(
                 self._wait_deps, event_key=sink.event_key, payload=_wake_envelope(event, None, sub.id),
-            )
-            if fired:
-                if sink.one_shot:
-                    await self._complete_one_shot(sub)
+            ):
+                await self._complete_one_shot(sub)
                 return True
         park, parked_at, row = await self._park_state(sink, sub.id)
         if park == "gone":

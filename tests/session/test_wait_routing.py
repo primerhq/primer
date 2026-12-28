@@ -40,6 +40,7 @@ from primer.model.workspace_session import (
 )
 from primer.model.yield_ import ToolContext, Yielded
 from primer.scheduler.in_memory import InMemoryScheduler
+from primer.session import waits as waits_module
 from primer.session.purge import delete_session_rows
 from primer.session.waits import (
     WaitDeps,
@@ -323,7 +324,10 @@ async def test_a_session_wake_sink_event_fires_it_and_completes_the_subscription
 
 
 @pytest.mark.asyncio
-async def test_an_event_the_sessions_person_may_not_read_leaves_the_wait_waiting(world: World) -> None:
+@pytest.mark.parametrize("stored_late", [False, True], ids=["wait stored", "wait stored while the event is judged"])
+async def test_an_event_the_sessions_person_may_not_read_leaves_the_wait_waiting(
+    world: World, monkeypatch: pytest.MonkeyPatch, stored_late: bool,
+) -> None:
     """Access is judged when the event comes, not only when the wait was made. The event is consumed and the
     subscription stays for the next one."""
     sid = await _seed(world)
@@ -344,6 +348,15 @@ async def test_an_event_the_sessions_person_may_not_read_leaves_the_wait_waiting
     await store.append(event_type="thing.happened", workspace_id="ws-not-readable", payload={"x": 1})
     event = await _appended_event(store, after_id, "thing.happened")
     d = EventDispatcher(storage_provider=world.sp, wait_deps=_deps(world))
+    if stored_late:
+        look, looks = waits_module.waits_for_key, []
+
+        async def none_at_first(*args: Any) -> list[SessionWait]:
+            looks.append(args)
+            return [] if len(looks) == 1 else await look(*args)
+
+        monkeypatch.setattr(waits_module, "waits_for_key", none_at_first)
+        assert await d._deliver_session_wake(sub, sub.sink, event) is not True, "the event is held for the wait"
     assert await d._deliver_session_wake(sub, sub.sink, event) is True
     assert (await _wait_row(world, wait.id)).state == "waiting"
     assert _instructions(world, sid) == []
