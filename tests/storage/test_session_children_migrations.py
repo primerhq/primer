@@ -26,6 +26,11 @@ _WHAT = "the child-session migration tests"
 #: What migration 51 changes, as (the current text, the text 1.0 seeded).
 _CHANGED = (
     (
+        "It knows your session id and messages you when it needs a decision. ",
+        "In its brief, give it your session id and ask it to message you with workspaces__message_session when it needs a "
+        "decision or finishes a milestone. ",
+    ),
+    (
         "wait results and child session events arrive as messages",
         "the results of sessions and waits arrive as messages",
     ),

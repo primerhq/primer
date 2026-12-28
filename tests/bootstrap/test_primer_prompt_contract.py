@@ -306,6 +306,7 @@ def test_the_session_part_delegates_to_a_child_session() -> None:
     text = _primer_text()
     for phrase in (
         "autonomous true: it becomes your child session",
+        "it knows your session id and messages you when it needs a decision",
         "subscribe to your child sessions' events with system__wait_for_event",
         "the wiki page sessions/parent-and-child-sessions has the call",
         "look at them once with workspaces__list_my_sessions and child true",
@@ -420,8 +421,8 @@ async def test_a_user_may_call_get_datetime_through_call_tool(fake_storage_provi
 
 
 def test_primer_prompt_within_budget() -> None:
-    """The largest rendered branch (the admin identity in prime) is 4032 tokens
-    by the code's char-fallback estimate (the branches range 3708 to 4032); the
+    """The largest rendered branch (the admin identity in prime) is 4013 tokens
+    by the code's char-fallback estimate (the branches range 3689 to 4013); the
     budget pins it plus ten percent, rounded up to a multiple of ten.
 
     Measured with, from the repo root:
@@ -466,4 +467,4 @@ def test_primer_prompt_within_budget() -> None:
             counts.append(count_tokens_char_fallback(
                 messages=[Message(role="system", parts=[TextPart(text=rendered)])],
             ))
-    assert max(counts) <= 4440, f"the largest rendered branch grew past the budget: {counts}"
+    assert max(counts) <= 4420, f"the largest rendered branch grew past the budget: {counts}"
