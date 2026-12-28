@@ -346,7 +346,8 @@ The token is the webhook's only credential, and a POST body becomes the first me
 - A non-admin wait is refused (`type=forbidden`, nothing stored) if it names another kind, passes an `expr` or a
   `regex` matcher (both run inside the shared dispatcher), or can match `canvas.*` without an `eq` matcher on its own
   workspace or session.
-- A non-admin wait is pinned to one workspace the person can read, and the pin is checked again at delivery.
+- A non-admin wait is pinned to one workspace the person can read, unless an `eq` matcher names a session or a parent
+  session. Every delivery checks the person on the event's workspace.
 - An admin `expr` may not use the `opa` package or template strings, has 0.5 s on its own thread and counts as no match
   past it. A field regex has at most 1000 characters and 10 ms per search.
 - A woken wait gets a redacted envelope, since it becomes the agent's transcript.

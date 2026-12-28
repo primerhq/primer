@@ -116,7 +116,7 @@ An approval lends nothing: it permits one call, not the admin's role or private 
 
 ### Events and waits
 
-A non-admin's `GET /v1/events` must name a readable `workspace_id` and sees only user-safe kinds, with canvas input removed (`primer/events/visibility.py`). A non-admin `wait_for_event` is pinned to a workspace the person can read (else the run's own). At delivery the dispatcher re-checks the parked run's person: a revoked grant consumes the event without waking it, and a storage error holds the cursor.
+A non-admin's `GET /v1/events` must name a readable `workspace_id` and sees only user-safe kinds, with canvas input removed (`primer/events/visibility.py`). A non-admin `wait_for_event` is pinned to a workspace the person can read (else the run's own), unless an `eq` matcher names a session or a parent session: children may live in any workspace. At delivery the dispatcher checks the waiting run's person on the event's workspace: a revoked grant consumes the event without waking it, and a storage error holds the cursor.
 
 ### The per-user default workspace
 

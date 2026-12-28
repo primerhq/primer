@@ -51,6 +51,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: The paths whose ``eq`` match names one session, or the children of one.
+_SESSION_PATHS = ("session_id", "parent_session_id", "payload.parent_session_id")
+
 
 class _WaitForEventArgs(BaseModel):
     """Filter for the event to wait on (three tiers, all optional)."""
@@ -227,8 +230,8 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
                     )
 
         # A non-admin's subscription is pinned to a workspace the run's person can read: its own ``eq`` matcher on
-        # ``workspace_id``, else the run's workspace. Events with no workspace then never match, and the dispatcher
-        # re-checks the level at delivery, so a revoked grant stops the wake.
+        # ``workspace_id``, else the run's workspace. One that names a session or a parent is not: children may live in
+        # any workspace. The dispatcher judges the person on the workspace of every event before it wakes the session.
         fields = list(args.fields or [])
         if not _role_allows(run_principal(ctx), "admin"):
             pin = next(
@@ -238,7 +241,7 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
                 ),
                 None,
             )
-            if pin is None:
+            if pin is None and not any(m.op == "eq" and m.path in _SESSION_PATHS and m.value for m in fields):
                 if not ctx.workspace_id:
                     return _err(
                         _NOT_ADMIN + "it may only wait on events from workspaces it can read, "
@@ -248,7 +251,7 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
                 fields.append(
                     FieldMatcher(path="workspace_id", op="eq", value=ctx.workspace_id)
                 )
-            elif await workspace_level(storage_provider, person_for_tool(ctx), pin.value) is None:
+            elif pin is not None and await workspace_level(storage_provider, person_for_tool(ctx), pin.value) is None:
                 # A missing workspace and an unreadable one answer alike: the refusal reveals no existence.
                 return _err(
                     _NOT_ADMIN + "it may only wait on events from workspaces it can read; "
