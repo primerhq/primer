@@ -51,9 +51,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: The paths whose ``eq`` match names one session, or the children of one.
-_SESSION_PATHS = ("session_id", "parent_session_id", "payload.parent_session_id")
-
 
 class _WaitForEventArgs(BaseModel):
     """Filter for the event to wait on (three tiers, all optional)."""
@@ -159,6 +156,22 @@ def _non_admin_refusal(ctx: ToolContext, args: _WaitForEventArgs) -> str | None:
     return None
 
 
+async def _names_own_or_readable(storage_provider: "StorageProvider", ctx: ToolContext, fields: list[FieldMatcher]) -> bool:
+    """Whether an ``eq`` match names the run's own children, or a session its person can read now."""
+    for matcher in fields:
+        if matcher.op != "eq":
+            continue
+        if matcher.path in ("parent_session_id", "payload.parent_session_id") and matcher.value == ctx.session_id:
+            return True
+        if matcher.path == "session_id":
+            try:
+                await require_session(storage_provider, person_for_tool(ctx), matcher.value, AccessLevel.READ)
+                return True
+            except (NotFoundError, AccessDeniedError):
+                continue
+    return False
+
+
 def make_wait_for_event_handler(storage_provider: "StorageProvider"):
     # Here, not in the handler: a cancel can reach a process (after a restart) that has not run it.
     _remember_storage(storage_provider)
@@ -230,8 +243,8 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
                     )
 
         # A non-admin's subscription is pinned to a workspace the run's person can read: its own ``eq`` matcher on
-        # ``workspace_id``, else the run's workspace. One that names a session or a parent is not: children may live in
-        # any workspace. The dispatcher judges the person on the workspace of every event before it wakes the session.
+        # ``workspace_id``, else the run's workspace. One on its own children, or on a session it can read now, is not:
+        # they may live in any workspace. The dispatcher judges the person again on the workspace of every event.
         fields = list(args.fields or [])
         if not _role_allows(run_principal(ctx), "admin"):
             pin = next(
@@ -241,7 +254,7 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
                 ),
                 None,
             )
-            if pin is None and not any(m.op == "eq" and m.path in _SESSION_PATHS and m.value for m in fields):
+            if pin is None and not await _names_own_or_readable(storage_provider, ctx, fields):
                 if not ctx.workspace_id:
                     return _err(
                         _NOT_ADMIN + "it may only wait on events from workspaces it can read, "

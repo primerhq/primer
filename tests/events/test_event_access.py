@@ -247,6 +247,7 @@ async def test_a_wait_that_names_a_session_hears_it_in_any_workspace_the_person_
     await _seed_workspace(sp, "w-child", owners=["u-admin"], grants=grants)
     key = "evwait:sess-1:call-1"
     await _park(sp, "sess-1", "w-own", USER, key)
+    await _park(sp, "sess-child", "w-child", ADMIN, "evwait:sess-child:call-1")
     value = "sess-child" if path == "session_id" else "sess-1"
     result = await make_wait_for_event_handler(sp)(
         {"event_types": ["session.turn_failed"], "fields": [{"path": path, "op": "eq", "value": value}]}, ctx=_ctx(USER),
@@ -261,6 +262,24 @@ async def test_a_wait_that_names_a_session_hears_it_in_any_workspace_the_person_
     await EventDispatcher(storage_provider=sp, event_bus=bus).drain_once()
 
     assert [published for published, _ in bus.published] == ([key] if wakes else [])
+
+
+@pytest.mark.parametrize(("path", "value"), [
+    ("session_id", "sess-hidden"), ("session_id", "sess-missing"),
+    ("parent_session_id", "sess-hidden"), ("payload.parent_session_id", "sess-hidden"),
+])
+async def test_a_wait_on_a_session_the_person_cannot_read_stays_in_the_runs_workspace(sp, path, value):  # noqa: F811
+    await _seed_workspace(sp, "w-own", owners=["u-1"])
+    await _seed_workspace(sp, "w-other", owners=["u-admin"])
+    await _park(sp, "sess-hidden", "w-other", ADMIN, "evwait:sess-hidden:call-1")
+
+    result = await make_wait_for_event_handler(sp)(
+        {"event_types": ["session.turn_failed"], "fields": [{"path": path, "op": "eq", "value": value}]}, ctx=_ctx(USER),
+    )
+
+    assert isinstance(result, Yielded), result
+    [stored] = await _subs(sp)
+    assert ("workspace_id", "eq", "w-own") in [(m.path, m.op, m.value) for m in stored.filter.fields]
 
 
 async def _clear_subs(sp: SqliteStorageProvider) -> None:
