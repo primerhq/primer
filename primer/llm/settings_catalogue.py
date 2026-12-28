@@ -586,17 +586,18 @@ def _validate_value(setting: Setting, value: Any, path: str, problems: list[Sett
                 )
 
 
-def _validate_body(catalogue: Catalogue, body: Any, problems: list[SettingProblem]) -> None:
+def _validate_body(catalogue: Catalogue, body: Any, extended: Mapping[str, Any], problems: list[SettingProblem]) -> None:
+    """A listed setting may travel in ``body``, unless it is also set at the top level or the reasoning level sets it."""
     if not isinstance(body, dict):
         problems.append(SettingProblem("body", "extended.body: expected an object"))
         return
-    keys = catalogue.keys()
+    by_reasoning = {setting.key for setting in catalogue.settings if setting.set_by_reasoning}
     for inner, _inner_value in body.items():
         if inner in RESERVED_BODY_FIELDS:
             problems.append(
                 SettingProblem(f"body.{inner}", f"extended.body.{inner}: reserved field, primer sets it itself")
             )
-        elif inner in keys:
+        elif inner in by_reasoning or (inner in extended and inner in catalogue.keys()):
             problems.append(
                 SettingProblem(f"body.{inner}", f"extended.body.{inner}: repeats the {inner} setting; set it at the top level instead")
             )
@@ -612,7 +613,7 @@ def validate_extended(wire: str, extended: Mapping[str, Any]) -> list[SettingPro
         if key in settings:
             _validate_value(settings[key], value, key, problems)
         elif key == "body" and catalogue.body_passthrough:
-            _validate_body(catalogue, value, problems)
+            _validate_body(catalogue, value, extended, problems)
         else:
             accepted = sorted(catalogue.keys() | ({"body"} if catalogue.body_passthrough else frozenset()))
             problems.append(
