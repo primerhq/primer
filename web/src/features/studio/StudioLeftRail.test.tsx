@@ -165,10 +165,31 @@ describe("StudioLeftRail", () => {
     expect(
       screen.getByText("2 sessions, 1 working, 1 needs you"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Beta project")).toBeInTheDocument();
+    // The session in the other workspace is a link, not a second row of it.
+    const link = screen.getByTestId("tree-link");
+    expect(link).toHaveTextContent("Write the notes");
+    expect(link).toHaveTextContent("Beta project");
+    expect(link).toHaveAttribute("aria-selected", "false");
+    expect(link).not.toHaveAttribute("aria-expanded");
     expect(usePreferences.getState().activeWorkspaceId).toBeNull();
     expect(usePreferences.getState().expandedWorkspaceIds["ws-alpha"]).toBe(
       true,
+    );
+  });
+
+  it("a session started from another workspace says so", async () => {
+    sessions = [
+      treeRow("sess-3", {
+        name: "Check the build",
+        parent_session_id: "far",
+        parent_name: "Default",
+        parent_workspace_id: "ws-beta",
+        parent_workspace_name: "Beta project",
+      }),
+    ];
+    await expandAlpha();
+    expect(await screen.findByTestId("tree-starter")).toHaveTextContent(
+      "from Default in Beta project",
     );
   });
 

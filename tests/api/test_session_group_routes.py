@@ -374,6 +374,8 @@ async def test_the_workspace_tree_reaches_an_old_root_from_a_new_session(world, 
     assert body["more"] == {}
     top = other.json()["items"][0]
     assert (top["session_id"], top["depth"], top["parent_session_id"]) == ("child", 0, "old-root"), other.text
+    assert (top["parent_workspace_id"], top["parent_workspace_name"]) == (WS, WS), "its parent runs elsewhere"
+    assert body["items"][1]["parent_workspace_id"] is None, "only a top row says where its parent runs"
 
 
 async def test_the_workspace_tree_says_how_many_children_it_left_out(world, app, client, cast, monkeypatch):  # noqa: F811
@@ -402,3 +404,4 @@ async def test_the_workspace_tree_hides_a_parent_you_cannot_read(world, app, cli
 
     assert body["items"][0]["session_id"] == "kid", body
     assert (body["items"][0]["parent_session_id"], body["items"][0]["parent_name"]) == (None, None)
+    assert (body["items"][0]["parent_workspace_id"], body["items"][0]["parent_workspace_name"]) == (None, None)

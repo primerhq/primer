@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -83,4 +83,30 @@ it("keeps the group controls from someone who may only read", async () => {
   for (const name of ["Stop all", "Pause all", "Resume all"]) {
     expect(screen.getByRole("button", { name })).toBeDisabled();
   }
+});
+
+it("heads each workspace the family runs in, this one first", async () => {
+  const elsewhere = {
+    workspace_id: "ws-beta",
+    workspace_name: "Reading room",
+  };
+  vi.mocked(apiGet).mockResolvedValue({
+    ...BELOW,
+    items: [
+      treeRow("Reader", { parent_session_id: "root", ...elsewhere }),
+      treeRow("Import", { parent_session_id: "root" }),
+    ],
+  });
+  renderPanel();
+  await userEvent.click(
+    await screen.findByRole("button", { name: /sessions below/ }),
+  );
+  const headings = screen.getAllByRole("heading", { level: 3 });
+  expect(headings).toHaveLength(2);
+  expect(headings[1]).toHaveTextContent("Reading room");
+  const other = screen.getByRole("region", { name: "Reading room" });
+  expect(
+    within(other).getByRole("treeitem", { name: /Reader/ }),
+  ).toBeInTheDocument();
+  expect(within(other).queryByRole("treeitem", { name: /Import/ })).toBeNull();
 });

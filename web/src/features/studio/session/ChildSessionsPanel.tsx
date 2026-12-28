@@ -4,10 +4,11 @@ import { useNavigate } from "react-router-dom";
 import { apiGet, apiPost, readRefusal } from "@/api/client";
 import { useFallbackPollMs } from "@/api/event-stream";
 import { queryKeys } from "@/api/query-client";
-import type { SessionDescendants } from "@/api/types";
+import type { SessionDescendants, SessionTreeRow } from "@/api/types";
 import { Button, Sheet, useToastStore } from "@/components/ui";
 import { countsText } from "../session-tree";
 import { SessionTree } from "../SessionTree";
+import { ofWorkspace } from "../workspace-links";
 
 const ACTIONS = [
   { route: "interrupt", label: "Stop all", done: "Stopped" },
@@ -42,6 +43,16 @@ export function ChildSessionsPanel({
   });
   const data = below.data;
   if (!data?.total) return null;
+
+  const workspaces = [
+    ...new Map(data.items.map((row) => [row.workspace_id, row.workspace_name])),
+  ].sort(([a], [b]) => Number(b === wid) - Number(a === wid));
+  const openRow = (row: SessionTreeRow) => {
+    setOpen(false);
+    navigate(
+      `/studio/w/${encodeURIComponent(row.workspace_id)}/s/${encodeURIComponent(row.session_id)}`,
+    );
+  };
 
   const run = async (action: (typeof ACTIONS)[number]) => {
     setBusy(action.route);
@@ -94,17 +105,26 @@ export function ChildSessionsPanel({
           </div>
         }
       >
-        <SessionTree
-          items={data.items}
-          homeWorkspaceId={wid}
-          label="Sessions below"
-          onOpen={(row) => {
-            setOpen(false);
-            navigate(
-              `/studio/w/${encodeURIComponent(row.workspace_id)}/s/${encodeURIComponent(row.session_id)}`,
-            );
-          }}
-        />
+        {workspaces.map(([id, name]) => (
+          <section key={id} aria-label={name} className="mb-3">
+            {workspaces.length > 1 || id !== wid ? (
+              <h3 className="mb-1 text-[12px] font-semibold text-text-muted">
+                {name}
+              </h3>
+            ) : null}
+            <SessionTree
+              items={ofWorkspace(data.items, id)}
+              label={`Sessions below in ${name}`}
+              onOpen={openRow}
+              onOpenStarter={(row) => {
+                const starter = data.items.find(
+                  (other) => other.session_id === row.parent_session_id,
+                );
+                if (starter) openRow(starter);
+              }}
+            />
+          </section>
+        ))}
         {data.hidden ? (
           <p className="mt-2 text-[12px] text-text-muted">
             {data.hidden === 1

@@ -1,4 +1,5 @@
 import type { SessionCounts, SessionTreeRow } from "@/api/types";
+import type { TreeLink } from "./workspace-links";
 
 export type TreeLine =
   | {
@@ -13,6 +14,15 @@ export type TreeLine =
       /** On the way to the session on the screen, so it cannot be closed. */
       pinned: boolean;
       parentId: string | null;
+    }
+  | {
+      kind: "link";
+      id: string;
+      link: TreeLink;
+      level: number;
+      setsize: number;
+      posinset: number;
+      parentId: string;
     }
   | {
       kind: "more";
@@ -30,6 +40,7 @@ export function visibleRows(
   opened: Readonly<Record<string, boolean>>,
   currentId: string | null,
   more: Readonly<Record<string, number>> = {},
+  links: Readonly<Record<string, readonly TreeLink[]>> = {},
 ): TreeLine[] {
   const byId = new Map(items.map((row) => [row.session_id, row]));
   const parentOf = (row: SessionTreeRow): string | null => {
@@ -93,8 +104,9 @@ export function visibleRows(
     rows: SessionTreeRow[],
     level: number,
     parentId: string | null,
+    extra = 0,
   ) => {
-    const size = rows.length;
+    const size = rows.length + extra;
     const next = rows.map((row, i) => ({
       row,
       level,
@@ -115,7 +127,8 @@ export function visibleRows(
     const id = row.session_id;
     const children = kids.get(id) ?? [];
     const left = more[id] ?? 0;
-    const hasChildren = children.length > 0 || left > 0;
+    const away = links[id] ?? [];
+    const hasChildren = children.length > 0 || away.length > 0 || left > 0;
     const pinned = hasChildren && path.has(id);
     const open = hasChildren && (pinned || (opened[id] ?? level === 1));
     lines.push({
@@ -141,7 +154,20 @@ export function visibleRows(
         parentId: id,
       });
     }
-    push(children, level + 1, id);
+    stack.push(
+      ...away
+        .map((link, i) => ({
+          kind: "link" as const,
+          id: link.id,
+          link,
+          level: level + 1,
+          setsize: children.length + away.length,
+          posinset: children.length + i + 1,
+          parentId: id,
+        }))
+        .reverse(),
+    );
+    push(children, level + 1, id, away.length);
   }
   return lines;
 }
