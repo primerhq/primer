@@ -25,6 +25,7 @@ from primer.claim.adapters.triggers import TriggerClaimAdapter
 from primer.claim.postgres import PostgresClaimEngine
 from primer.claim.sql import build_claim_query
 from primer.model.provider import PoolConfig, PostgresConfig
+from primer.model.workspace_session import WorkspaceSession
 from primer.storage.postgres import PostgresStorageProvider
 from tests.claim._entity_seed import EntitySeeder
 from tests.pg_gate import CANONICAL_ENV, explicit_port, needs_postgres, require_postgres_url
@@ -680,7 +681,7 @@ async def test_postgres_pool_same_worker_reclaim_neither_preempts_nor_redispatch
     from primer.model.scheduler import WorkerConfig
     from primer.scheduler.in_memory import InMemoryScheduler
     from primer.worker.pool import WorkerPool
-    from tests.worker._duplicate_claim_scenario import run_reclaim_scenario
+    from tests.worker._duplicate_claim_scenario import run_reclaim_scenario, seed_session_rows
 
     released: list[str] = []
 
@@ -699,6 +700,8 @@ async def test_postgres_pool_same_worker_reclaim_neither_preempts_nor_redispatch
     adapter = _SpyAdapter(kind)
     engine = PostgresClaimEngine(storage_provider=pg_storage, adapters={kind: adapter})
     await entity_seeder.seed(adapter.entity_table, ["dup", "other"])
+    if kind is ClaimKind.SESSION:
+        await seed_session_rows(pg_storage, ("dup", "other"))
     scheduler = InMemoryScheduler()
     await scheduler.initialize()
     pool = WorkerPool(
@@ -735,6 +738,9 @@ async def test_postgres_pool_same_worker_reclaim_neither_preempts_nor_redispatch
             ids=("dup", "other"), force_expired=_force_expired, lease_state=_lease_state,
         )
     finally:
+        if kind is ClaimKind.SESSION:
+            for sid in ("dup", "other"):
+                await pg_storage.get_storage(WorkspaceSession).delete(sid)
         await scheduler.aclose()
 
 

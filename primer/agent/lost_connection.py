@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from primer.agent.cut_reply import adds_nothing
 from primer.common.context_overflow import is_context_overflow, is_context_overflow_error
 from primer.llm._retry import _retry_after, longest_quick_wait, retry_delay
 from primer.llm.failure_kind import LOST_CODES, UNCLEAR_CODES, failure_kind
@@ -66,10 +67,11 @@ def lost_error(failure: BaseException | Error) -> Error | None:
 
 def next_call(
     failure: BaseException | Error, *, llm: Any, before: Lost | None, received: Sequence[StreamEvent],
-    interrupt: asyncio.Event | None, endless: bool,
+    interrupt: asyncio.Event | None, endless: bool, so_far: str = "",
 ) -> Lost | None:
     """What to wait for before the call is made again, or None when ``failure`` ends the turn. ``before`` is the failed
     call right before this one. Without ``endless`` (nobody can stop the run) only the quick retries are made.
+    Text that is already in ``so_far``, the reply up to this call, is no progress.
     """
     if getattr(llm, "retries_transport_failures", False) is not True:
         return None
@@ -80,7 +82,7 @@ def next_call(
     delay = getattr(llm, "retry_delay_seconds", 5.0)
     backoff = getattr(llm, "retry_backoff_seconds", 300.0)
     calls = 1 if before is None else before.calls + 1
-    text = any(isinstance(e, TextDelta) and e.text.strip() for e in received)
+    text = not adds_nothing(so_far, "".join(e.text for e in received if isinstance(e, TextDelta)))
     dry = 1 if before is None or text else before.dry + 1
     # The provider's own wrapper makes the quick retries until a call sends its first event: one that sent none, not
     # even reasoning, has spent them.

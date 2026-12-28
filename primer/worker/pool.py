@@ -942,7 +942,7 @@ class WorkerPool:
         try:
             while not self._stopping.is_set():
                 tool_call_in_flight = sum(
-                    1 for kind, _ in self._in_flight if kind == ClaimKind.TOOL_CALL
+                    key[0] == ClaimKind.TOOL_CALL and key not in self._retry_waiting for key in self._in_flight
                 )
                 general_free = self._budget(key for key in self._in_flight if key[0] != ClaimKind.TOOL_CALL)
                 tool_call_free = reserve - tool_call_in_flight

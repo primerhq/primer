@@ -1737,7 +1737,7 @@ class _FlakyStorage:
         self.reads += 1
         if self.reads == 1:
             raise RuntimeError("db blip")
-        return type("Row", (), {"id": "s1", "interrupt_requested": True})()
+        return type("Row", (), {"id": "s1", "interrupt_requested": True, "pause_requested": False})()
 
     async def get(self, _sid):
         return self._read()

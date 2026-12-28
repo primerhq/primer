@@ -60,6 +60,11 @@ def repeats(before: str, piece: str) -> bool:
     return whole[-_REPEAT_WINDOW:] in whole[:-_REPEAT_WINDOW]
 
 
+def adds_nothing(before: str, piece: str) -> bool:
+    """Whether ``piece`` is blank or only text the reply already has: the model began again instead of going on."""
+    return not piece.strip() or piece in before or (bool(before) and repeats(before, piece))
+
+
 def repeated_reply(message: Message, rounds: int) -> TurnStreamFailure:
     error = Error(
         code="repeated_reply",
