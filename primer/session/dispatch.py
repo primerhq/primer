@@ -669,7 +669,7 @@ async def run_one_session_turn(
             payload={
                 "code": failure_code,
                 "ended": written.status == SessionStatus.ENDED,
-                "parent_session_id": session.parent_session_id,
+                "parent_session_id": await _parent_now(deps.storage_provider, session),
             },
         )
         # What the ROW says: if the session was ended by something else while the turn failed, that is
@@ -1374,7 +1374,7 @@ async def run_one_session_turn(
             payload={
                 "turn_no": session.turn_no,
                 "finish_reason": last_done_reason,
-                "parent_session_id": session.parent_session_id,
+                "parent_session_id": await _parent_now(deps.storage_provider, session),
             },
         )
     await _publish_terminal(
@@ -1389,7 +1389,8 @@ async def run_one_session_turn(
             workspace_id=session.workspace_id,
             session_id=session_id,
             payload={
-                "code": last_done_reason or "turn_failed", "ended": True, "parent_session_id": session.parent_session_id,
+                "code": last_done_reason or "turn_failed", "ended": True,
+                "parent_session_id": await _parent_now(deps.storage_provider, session),
             },
         )
 
@@ -2785,6 +2786,16 @@ async def _emit_graph_transition(
         )
 
 
+async def _parent_now(storage_provider: Any, session: "WorkspaceSession") -> str | None:
+    """The row's parent at the moment an event is sent: a delete with keep can move a child up while its turn runs."""
+    try:
+        row = await storage_provider.get_storage(WorkspaceSession).get(session.id)
+    except Exception:  # noqa: BLE001 - the event matters more than the newest parent
+        logger.warning("session %s: could not re-read the parent; using the one read earlier", session.id, exc_info=True)
+        row = None
+    return (row or session).parent_session_id
+
+
 async def _publish_terminal(
     deps: SessionDispatchDeps,
     session: "WorkspaceSession",
@@ -2802,7 +2813,7 @@ async def _publish_terminal(
             "session.ended",
             workspace_id=session.workspace_id,
             session_id=session_id,
-            payload={"ended_reason": ended_reason, "parent_session_id": session.parent_session_id},
+            payload={"ended_reason": ended_reason, "parent_session_id": await _parent_now(deps.storage_provider, session)},
         )
     if deps.event_bus is None:
         return
@@ -2831,7 +2842,7 @@ async def publish_session_ended(
         "session.ended",
         workspace_id=session.workspace_id,
         session_id=session.id,
-        payload={"ended_reason": ended_reason, "parent_session_id": session.parent_session_id},
+        payload={"ended_reason": ended_reason, "parent_session_id": await _parent_now(storage_provider, session)},
     )
 
 
