@@ -10,13 +10,13 @@ from typing import Any, Literal
 
 from primer.access.person import Person
 from primer.int.claim import ClaimKind
-from primer.model.except_ import ConflictError, HasChildrenError, NotFoundError
+from primer.model.except_ import AccessDeniedError, ConflictError, HasChildrenError, NotFoundError
 from primer.model.external_tool import ExternalToolCall
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
 from primer.session.children import descendants
 from primer.session.dispatch import publish_session_ended
 from primer.session.external_tools import cancel_pending_external
-from primer.session.groups import SessionActionDeps, require_full_on_group, walk_group
+from primer.session.groups import SessionActionDeps, require_full_on_group, walk_group, without_full_access
 from primer.session.mutation_lock import session_lifecycle_lock
 from primer.session.purge import delete_session_rows
 from primer.workspace.session_factory import SessionCancelDeps, cancel_session, close_waits_and_calls
@@ -128,19 +128,18 @@ async def delete_with_children(
     person: Person, caller_session_id: str | None, deps: SessionActionDeps,
 ) -> None:
     """The DELETE of a session: with sessions below it, the caller says what happens to them."""
-    if children == "cascade":
-        await delete_group(
-            storage_provider, row, force=force, person=person, caller_session_id=caller_session_id, deps=deps,
-        )
-        return
-    if children is None:
-        below = await descendants(storage_provider, row.id)
-        if below:
+    below = [] if children == "keep" else await descendants(storage_provider, row.id)
+    if below:
+        if children is None:
             working = sum(r.session_state == "running" for r in below)
             raise HasChildrenError(
                 f"Session {row.id!r} has {len(below)} session{'s' if len(below) > 1 else ''} below it, {working} of them "
                 "working; pass children=cascade to delete them too or children=keep to move them up"
             )
+        await delete_group(
+            storage_provider, row, force=force, person=person, caller_session_id=caller_session_id, deps=deps,
+        )
+        return
     await delete_session(storage_provider, workspace_id=row.workspace_id, session_id=row.id, force=force, deps=deps)
 
 
@@ -149,6 +148,23 @@ async def _may_delete(
 ) -> None:
     """403 for a session the person may not delete, 503 for one on an offline machine; nothing is changed."""
     await require_full_on_group(storage_provider, person, rows)
+    await _check_reachable(rows, deps=deps)
+
+
+async def _may_still_delete(
+    storage_provider: Any, rows: list[WorkspaceSession], *, person: Person, deps: SessionActionDeps,
+) -> None:
+    """As :func:`_may_delete`, once members have been stopped or deleted: the refusal must not say nothing changed."""
+    denied = len(await without_full_access(storage_provider, person, rows))
+    if denied:
+        raise AccessDeniedError(
+            f"{denied} of the sessions still in this group are in workspaces you lack full access to (a session may have "
+            "turned up meanwhile); the delete stopped partway, send it again when you have full access"
+        )
+    await _check_reachable(rows, deps=deps)
+
+
+async def _check_reachable(rows: list[WorkspaceSession], *, deps: SessionActionDeps) -> None:
     for workspace_id in {row.workspace_id for row in rows}:
         await deps.workspace_registry.check_reachable(workspace_id)
 
@@ -178,7 +194,8 @@ async def delete_group(
     )
     stopped: list[str] = []
     async for new in walk_group(storage_provider, root):
-        await _may_delete(storage_provider, new, person=person, deps=deps)
+        check = _may_still_delete if stopped else _may_delete
+        await check(storage_provider, new, person=person, deps=deps)
         for row in new:
             # The waits go first: a member that waits on another must not be woken because that one is deleted.
             await close_waits_and_calls(
@@ -192,7 +209,7 @@ async def delete_group(
 
     # Deepest first, the named one last. A child started meanwhile was moved up and the next read finds it.
     while below := await descendants(storage_provider, root.id):
-        await _may_delete(storage_provider, below, person=person, deps=deps)
+        await _may_still_delete(storage_provider, below, person=person, deps=deps)
         for row in reversed(below):
             with suppress(NotFoundError):
                 await delete_session(
