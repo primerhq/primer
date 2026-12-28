@@ -592,7 +592,8 @@ async def test_a_named_parent_needs_full_access_to_its_workspace(app, client, ca
         _workspace(owners=[cast.carol_id], grants={cast.dave_id: "read"}).model_copy(update={"id": "ws-2"}),
     )
     await sp.get_storage(WorkspaceSession).create(WorkspaceSession(
-        id="ses-read", workspace_id="ws-2", binding=AgentSessionBinding(agent_id="operator"), created_at=NOW,
+        id="ses-read", workspace_id="ws-2", binding=AgentSessionBinding(agent_id="operator"),
+        status=SessionStatus.RUNNING, created_at=NOW,
     ))
     await sp.get_storage(Agent).create(Agent(
         id="operator", description="d", model=AgentModel(profile_id="p--m"),
