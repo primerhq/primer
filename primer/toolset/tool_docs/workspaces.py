@@ -562,7 +562,7 @@ DOCS: dict[str, ToolDoc] = {
     "pause_workspace_session": ToolDoc(
         purpose="Pause a session: a running one finishes its current turn and starts no other until resumed; an idle or not yet started one is paused at once.",
         when=(
-            "Use to halt a session without ending it; to resume it use "
+            "Use when you want to halt a session without ending it; to resume it use "
             "``resume_workspace_session``, to stop the turn it is running "
             "``interrupt_workspace_session``. The answer is the session row: "
             "``status: \"paused\"`` when it paused at once; ``pause_requested: true`` "
