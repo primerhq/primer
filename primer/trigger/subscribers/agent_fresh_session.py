@@ -12,7 +12,6 @@ from primer.model.storage import Op, OffsetPage
 from primer.model.trigger import Subscription
 from primer.model.workspace_session import (
     AgentSessionBinding,
-    SessionStatus,
     WorkspaceSession,
 )
 from primer.storage.q import Q
@@ -82,21 +81,13 @@ class AgentFreshSessionDispatcher:
             scheduler=deps.scheduler,
             workspace_registry=deps.workspace_registry,
         )
-        # Report-back target: if it is gone or ended by fire time the session is still created without the report, with one warning.
-        report_back = False
-        report_parent = None
-        if sub.config.report_to_session_id:
-            target_row = await deps.storage_provider.get_storage(WorkspaceSession).get(
-                sub.config.report_to_session_id,
+        # A parent that is gone by fire time leaves the session without one, with one warning.
+        parent_id = sub.config.parent_session_id
+        if parent_id and await deps.storage_provider.get_storage(WorkspaceSession).get(parent_id) is None:
+            logger.warning(
+                "trigger subscription %s: parent session %s is gone; the fired session starts without a parent", sub.id, parent_id,
             )
-            if target_row is not None and target_row.status is not SessionStatus.ENDED:
-                report_back = True
-                report_parent = sub.config.report_to_session_id
-            else:
-                logger.warning(
-                    "trigger subscription %s: report target %s is gone or ended; the fired "
-                    "session starts without report-back", sub.id, sub.config.report_to_session_id,
-                )
+            parent_id = None
         # A chat's conversation is marked with the row, not only by the router after the fire: the first turn can be
         # claimed in between, and the mark is what says a person reads the answer.
         in_chat = deps.posts_answers is not None and deps.posts_answers(sub)
@@ -121,8 +112,7 @@ class AgentFreshSessionDispatcher:
                     "fired_at": fire_context.get("fired_at"),
                     **({RELAY_EVERY_TURN_KEY: True} if in_chat else {}),
                 },
-                parent_session_id=report_parent,
-                report_back=report_back,
+                parent_session_id=parent_id,
                 # The run is the owners', ranked by their current roles, never an internal actor.
                 initiated_by=await principal_for_fire(
                     sub, deps.storage_provider,

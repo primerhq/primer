@@ -99,7 +99,6 @@ export function CreateSessionDialog() {
           name: values.title.trim() || null,
           initial_instructions: initialInstructions,
           auto_start: Boolean(initialInstructions) && !values.startPaused,
-          report_back: false,
         },
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.allSessions });

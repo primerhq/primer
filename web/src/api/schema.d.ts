@@ -6428,10 +6428,10 @@ export interface components {
              */
             priority?: number | null;
             /**
-             * Report To Session Id
-             * @description The fired session reports its end to this session: it is created with report_back true and this session as its parent. Validated at save (the session must exist and the subscription's owner must be allowed to message it); when the target is gone or has ended at fire time, the fire still creates the session without the report and logs one warning.
+             * Parent Session Id
+             * @description Each session this subscription starts is a child of this session, which can list it with list_my_sessions child: true and subscribe to its events. Validated at save (the session must exist and the subscription's owner must have full access to its workspace); when it is gone at fire time, the fire still creates the session, without a parent, and logs one warning.
              */
-            report_to_session_id?: string | null;
+            parent_session_id?: string | null;
         };
         /**
          * AgentModel
@@ -8390,7 +8390,7 @@ export interface components {
             description: string;
             filter?: components["schemas"]["EventFilter"];
             /** Sink */
-            sink: components["schemas"]["ConvergeSink"] | components["schemas"]["LogSink"] | components["schemas"]["SessionWakeSink"] | components["schemas"]["FlipSink"] | components["schemas"]["SessionReportSink"];
+            sink: components["schemas"]["ConvergeSink"] | components["schemas"]["LogSink"] | components["schemas"]["SessionWakeSink"] | components["schemas"]["FlipSink"];
             /**
              * Paused
              * @default false
@@ -8900,10 +8900,10 @@ export interface components {
             /** Graph Id */
             graph_id: string;
             /**
-             * Report To Session Id
-             * @description The fired session reports its end to this session: it is created with report_back true and this session as its parent. Validated at save (the session must exist and the subscription's owner must be allowed to message it); when the target is gone or has ended at fire time, the fire still creates the session without the report and logs one warning.
+             * Parent Session Id
+             * @description Each session this subscription starts is a child of this session, which can list it with list_my_sessions child: true and subscribe to its events. Validated at save (the session must exist and the subscription's owner must have full access to its workspace); when it is gone at fire time, the fire still creates the session, without a parent, and logs one warning.
              */
-            report_to_session_id?: string | null;
+            parent_session_id?: string | null;
         };
         /**
          * GraphSessionBinding
@@ -12268,35 +12268,6 @@ export interface components {
              * @description New friendly name for the session. Pass null or an empty / whitespace-only string to clear it and fall back to the id in the console. Leading and trailing whitespace is stripped, as before. A name holding a control character INSIDE it (a newline, a tab, NUL, DEL, a Unicode line separator) is refused with 422: the name is written into the subject of the session's rename commit, which the history parsers split on those characters.
              */
             name?: string | null;
-        };
-        /**
-         * SessionReportSink
-         * @description Report the source session's end to the target session (report-back).
-         *
-         *     The one-shot subscription it serves is written by the child's create: on the
-         *     child's ``session.ended`` the dispatcher sends a peer message from the child
-         *     to the target naming the end reason and the final answer, then completes.
-         *     ``delivered_for_event_id`` is the at-most-once record: the id of the event
-         *     whose report already went out, so a redelivery of the same event after a
-         *     crash finds it and sends nothing.
-         */
-        SessionReportSink: {
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            kind: "session_report";
-            /** Source Session Id */
-            source_session_id: string;
-            /** Target Session Id */
-            target_session_id: string;
-            /**
-             * One Shot
-             * @default true
-             */
-            one_shot: boolean;
-            /** Delivered For Event Id */
-            delivered_for_event_id?: number | null;
         };
         /**
          * SessionStatus

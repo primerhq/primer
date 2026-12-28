@@ -126,7 +126,6 @@ describe("CreateSessionDialog binding picker", () => {
         name: null,
         initial_instructions: null,
         auto_start: false,
-        report_back: false,
       }),
     );
   });
@@ -142,7 +141,6 @@ describe("CreateSessionDialog binding picker", () => {
         name: null,
         initial_instructions: null,
         auto_start: false,
-        report_back: false,
       }),
     );
   });
@@ -166,7 +164,6 @@ describe("CreateSessionDialog binding picker", () => {
         name: null,
         initial_instructions: "Review the current change",
         auto_start: true,
-        report_back: false,
       }),
     );
   });
@@ -187,7 +184,6 @@ describe("CreateSessionDialog binding picker", () => {
         name: null,
         initial_instructions: "Review the current change",
         auto_start: false,
-        report_back: false,
       }),
     );
   });

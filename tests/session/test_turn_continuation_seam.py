@@ -19,7 +19,6 @@ import pytest
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.agent.workspace_executor import WorkspaceAgentExecutor
 from primer.channel.session_relay import read_session_final_text
-from primer.events.dispatcher import _session_final_answer
 from primer.model.agent import Agent, AgentModel
 from primer.model.chat import Done, TextDelta
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus
@@ -143,7 +142,7 @@ async def test_an_interactive_turn_with_budget_is_never_gated(tmp_path, fake_eve
 
 
 async def test_the_readers_get_the_answer_not_the_reply_to_the_check(tmp_path, fake_event_bus):
-    """The relay and the report-back both read the log the real writer left."""
+    """The relay reads the log the real writer left."""
     stop = Done(stop_reason="stop", raw_reason="stop")
     llm = _FakeLLM(scripts=[
         [TextDelta(text="the answer", index=0), stop], [TextDelta(text="Yes, it is complete.", index=0), stop],
@@ -157,11 +156,9 @@ async def test_the_readers_get_the_answer_not_the_reply_to_the_check(tmp_path, f
             await run_one_session_turn(
                 _make_lease(row.id), _deps(worker, llm, fake_event_bus, TurnLogs(), 1, workspace_io=shim),
             )
-            after = await api.sessions.get(row.id)
             relayed = await read_session_final_text(worker.workspace, row.id)
-            reported = await _session_final_answer(registry, after, "completed")
         finally:
             await _close(closers)
 
     assert len(llm.calls) == 2
-    assert (relayed, reported) == ("the answer", "the answer")
+    assert relayed == "the answer"
