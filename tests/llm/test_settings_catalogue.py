@@ -239,6 +239,9 @@ def test_body():
     assert [p.path for p in problems] == ["body.previous_response_id"]
     problems = validate_extended("openchat", {"body": {"top_k": 5}, "top_k": 5})
     assert any(p.path == "body.top_k" for p in problems)
+    # Only in the body it is one answer, not two; the reasoning level's own keys stay out of it.
+    assert validate_extended("openresponses", {"body": {"top_k": 5}}) == []
+    assert [p.path for p in validate_extended("openresponses", {"body": {"reasoning_effort": "low"}})] == ["body.reasoning_effort"]
     # body on a wire without body passthrough is an unknown key
     problems = validate_extended("anthropic", {"body": {}})
     assert [p.path for p in problems] == ["body"]

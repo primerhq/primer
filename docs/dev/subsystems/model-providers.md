@@ -171,7 +171,7 @@ vLLM's Responses endpoint ignores the level: use `openchat` to control reasoning
 Request shaping beyond the profile:
 
 - A knob the OpenAI SDK does not know travels in `extra_body`. A forced `tool_choice` is sent as the caller chose it.
-- **OpenAI reasoning models** (known by name, on `openchat` and on `openresponses` with `openai`) get
+- **OpenAI reasoning models** (known by name, on `openchat` and `openresponses`) get
   `max_completion_tokens` on Chat Completions and lose `temperature` and `top_p`, unless the effort is `none` on a model
   that has a true `none` (gpt-5.1 to 5.x); primer does not rely on a default it did not send
   (`fit_openai_reasoning_request`).
