@@ -68,10 +68,8 @@ KNOWN_ERROR_TYPES = frozenset({
 })
 
 # The tools whose pinned facts are what an agent needs to call them correctly, so the 2000 default bends rather than the
-# facts: the workspace tools carry their provider notes, the toolset tool the ``${secret:NAME}`` rules, the wait tool
-# who may wait on what and what ``repeat`` does.
+# facts: the workspace tools carry their provider notes, the toolset tool the ``${secret:NAME}`` rules.
 _LONG_DOC_CAPS = {
-    "system__wait_for_event": 2800,
     "workspaces__create_workspace": 3000,
     "workspaces__create_workspace_template": 3000,
     "workspaces__update_workspace_template": 3000,
