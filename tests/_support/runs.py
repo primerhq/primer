@@ -263,6 +263,24 @@ async def wait_completed(
     return last
 
 
+async def wait_for_records(
+    client: httpx.AsyncClient, session_id: str, kind: str, parts: tuple[str, ...],
+    *, at_least: int = 1, timeout_s: float = 90.0,
+) -> list[str]:
+    """Poll the transcript until ``at_least`` records of ``kind`` hold every one of ``parts``; return their texts."""
+    deadline = asyncio.get_event_loop().time() + timeout_s
+    found: list[str] = []
+    while asyncio.get_event_loop().time() < deadline:
+        response = await client.get(f"/v1/sessions/{session_id}/messages", params={"limit": 500})
+        assert response.status_code == 200, response.text
+        texts = [str((r.get("payload") or {}).get("text", "")) for r in response.json()["items"] if r.get("kind") == kind]
+        found = [text for text in texts if all(part in text for part in parts)]
+        if len(found) >= at_least:
+            return found
+        await asyncio.sleep(0.5)
+    raise AssertionError(f"session {session_id}: {len(found)} of {at_least} {kind!r} records hold {parts}")
+
+
 async def wait_completed_approving(
     client: httpx.AsyncClient,
     session_id: str,
