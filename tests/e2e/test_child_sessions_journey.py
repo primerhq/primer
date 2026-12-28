@@ -11,6 +11,7 @@ import pytest
 
 from tests._support.mock_llm import AfterTool, Rule
 from tests._support.runs import (
+    MESSAGE_KINDS,
     make_local_workspace,
     make_scripted_agent,
     start_agent_session,
@@ -79,7 +80,7 @@ async def test_a_lead_hears_from_its_children_in_two_workspaces(
     registry.register(scenario, [
         _start_worker("call_a", wid_a, worker["agent_id"], after="call_wait"),
         _start_worker("call_b", wid_b, worker["agent_id"], after="call_a"),
-        Rule(when_last_user_contains=FIRED, emit_text="Noted."),
+        # Also what it answers to each event after the start.
         AfterTool("call_b", emit_text="Two workers started."),
         _subscribe(lead_sid),
     ])
@@ -93,7 +94,7 @@ async def test_a_lead_hears_from_its_children_in_two_workspaces(
     children = {row["workspace_id"]: row["id"] for row in r.json()["items"]}
     assert set(children) == {wid_a, wid_b}, children
     for child_sid in children.values():
-        await wait_for_records(client, lead_sid, "user_input", (FIRED, child_sid, "session.ended"))
+        await wait_for_records(client, lead_sid, MESSAGE_KINDS, (FIRED, child_sid, "session.ended"))
     await wait_completed(client, lead_sid)
 
     # 2. The lead messages one child again, and the same subscription tells it when that child ends again.
@@ -110,5 +111,5 @@ async def test_a_lead_hears_from_its_children_in_two_workspaces(
     ])
     r = await client.post(f"/v1/workspaces/{wid_a}/sessions/{lead_sid}/steer", json={"instruction": ASK_AGAIN})
     assert r.status_code == 200, r.text
-    await wait_for_records(client, lead_sid, "user_input", (FIRED, first, "session.ended"), at_least=2)
+    await wait_for_records(client, lead_sid, MESSAGE_KINDS, (FIRED, first, "session.ended"), at_least=2)
     await wait_for_records(client, first, "assistant_token", (EXTRA_DONE,))
