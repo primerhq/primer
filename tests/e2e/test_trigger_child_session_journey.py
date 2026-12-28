@@ -10,6 +10,7 @@ import pytest
 
 from tests._support.mock_llm import AfterTool, Rule
 from tests._support.runs import (
+    MESSAGE_KINDS,
     make_local_workspace,
     make_scripted_agent,
     start_agent_session,
@@ -78,6 +79,6 @@ async def test_a_fired_session_is_heard_by_its_parent(
         r = await client.get("/v1/sessions", params={"parent_session_id": parent_sid, "limit": 50})
         assert r.status_code == 200, r.text
         [fired_session] = [row["id"] for row in r.json()["items"]]
-        await wait_for_records(client, parent_sid, "user_input", (fired_session, "session.ended"))
+        await wait_for_records(client, parent_sid, MESSAGE_KINDS, (fired_session, "session.ended"))
     finally:
         await client.delete(f"/v1/triggers/{tid}")
