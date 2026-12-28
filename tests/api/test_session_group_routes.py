@@ -11,9 +11,11 @@ from typing import Any
 
 import pytest
 
+from primer.access.person import Person
+from primer.model.except_ import AccessDeniedError, ConflictError
 from primer.model.storage import OffsetPage
 from primer.model.workspace import Workspace
-from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
+from primer.model.workspace_session import AgentSessionBinding, PendingSessionMessage, SessionStatus, WorkspaceSession
 from tests.api.test_session_access_routes import NOW, WS, _workspace, cast, world  # noqa: F401 (fixtures)
 
 WS2 = "ws-2"
@@ -21,13 +23,17 @@ WS2 = "ws-2"
 TREE = {"root": None, "a": "root", "a1": "a", "a2": "a1", "b": "root"}
 
 
-async def _seed(sp, cast: SimpleNamespace, *, running: str | None = None, **rows: Any) -> None:
+async def _workspaces(sp, cast: SimpleNamespace) -> None:
     await sp.get_storage(Workspace).create(
         _workspace(owners=[cast.carol_id], grants={cast.dave_id: "full", cast.erin_id: "read"}),
     )
     await sp.get_storage(Workspace).create(
         _workspace(owners=[cast.carol_id], grants={}).model_copy(update={"id": WS2, "name": "Reading room"}),
     )
+
+
+async def _seed(sp, cast: SimpleNamespace, *, running: str | None = None, **rows: Any) -> None:
+    await _workspaces(sp, cast)
     for index, (sid, parent) in enumerate(TREE.items()):
         await _row(
             sp, sid, parent, workspace=WS2 if sid == "a1" else WS, age=len(TREE) - index,
@@ -89,6 +95,14 @@ async def test_a_cascade_with_a_running_child_needs_force(world, app, client, ca
 
     # Nothing runs the fake session, so there is no worker to wait for.
     monkeypatch.setattr(session_delete, "CANCEL_WAIT_SECONDS", 0)
+    real = session_delete.cancel_session
+    cancelled: list[str] = []
+
+    async def and_note_it(**kwargs):
+        cancelled.append(kwargs["session_id"])
+        return await real(**kwargs)
+
+    monkeypatch.setattr(session_delete, "cancel_session", and_note_it)
     sp = app.state.storage_provider
     await _seed(sp, cast, running="a2")
 
@@ -98,11 +112,11 @@ async def test_a_cascade_with_a_running_child_needs_force(world, app, client, ca
 
     assert answered.status_code == (204 if force else 409), answered.text
     assert await _tree(sp) == ({} if force else TREE)
+    assert cancelled == (["a2"] if force else [])
 
 
 async def test_an_interrupted_cascade_is_finished_by_sending_it_again(world, app, client, cast, monkeypatch):  # noqa: F811
     import primer.session.delete as session_delete
-    from primer.model.except_ import ConflictError
 
     sp = app.state.storage_provider
     await _seed(sp, cast)
@@ -126,22 +140,19 @@ async def test_an_interrupted_cascade_is_finished_by_sending_it_again(world, app
     assert await _tree(sp) == {}
 
 
-async def test_a_session_cannot_cascade_delete_a_group_it_is_part_of(world, app, client, cast):  # noqa: F811
-    from primer.access.person import Person
-    from primer.model.except_ import ConflictError
-    from primer.session.delete import delete_with_children
-    from primer.session.groups import SessionActionDeps
+async def test_a_session_cannot_cascade_delete_a_group_it_is_part_of(world, app, client, cast, monkeypatch):  # noqa: F811
+    import primer.api.route_tools as route_tools
 
     sp = app.state.storage_provider
     await _seed(sp, cast)
-    root = await sp.get_storage(WorkspaceSession).get("root")
+    # What the route tool adapter says when the call comes from a session's own tool.
+    monkeypatch.setattr(route_tools, "calling_session_id", lambda request: "a2")
 
-    with pytest.raises(ConflictError, match="part of"):
-        await delete_with_children(
-            sp, root, children="cascade", force=True, person=Person(None, "admin"), caller_session_id="a2",
-            deps=SessionActionDeps(),
-        )
+    answered = await cast.carol.delete(
+        f"/v1/workspaces/{WS}/sessions/root", params={"children": "cascade", "force": True},
+    )
 
+    assert answered.status_code == 409 and "part of" in answered.text, answered.text
     assert await _tree(sp) == TREE
 
 
@@ -166,6 +177,33 @@ async def test_a_child_started_during_a_cascade_is_deleted_too(world, app, clien
     assert await _tree(sp) == {}
 
 
+async def test_a_delete_that_stops_partway_does_not_say_nothing_changed(world, app, client, cast, monkeypatch):  # noqa: F811
+    import primer.session.delete as session_delete
+    from primer.session.groups import SessionActionDeps
+
+    sp = app.state.storage_provider
+    await _workspaces(sp, cast)
+    await _row(sp, "root", None)
+    await _row(sp, "a", "root")
+    real = session_delete.close_waits_and_calls
+
+    async def and_a_child_out_of_reach_appears(storage_provider, session_id, **kwargs):
+        await real(storage_provider, session_id, **kwargs)
+        if session_id == "a":
+            await _row(storage_provider, "late", "a", workspace=WS2)
+
+    monkeypatch.setattr(session_delete, "close_waits_and_calls", and_a_child_out_of_reach_appears)
+    root = await sp.get_storage(WorkspaceSession).get("root")
+
+    with pytest.raises(AccessDeniedError, match="stopped partway"):
+        await session_delete.delete_group(
+            sp, root, force=False, person=Person(cast.dave_id, "user"), caller_session_id=None,
+            deps=SessionActionDeps(workspace_registry=app.state.workspace_registry),
+        )
+
+    assert await _tree(sp) == {"root": None, "a": "root", "late": "a"}
+
+
 async def _sessions(sp) -> list[WorkspaceSession]:
     return (await sp.get_storage(WorkspaceSession).list(OffsetPage(offset=0, length=200))).items
 
@@ -174,31 +212,99 @@ async def _act(who, verb: str):
     return await who.post(f"/v1/workspaces/{WS}/sessions/root/{verb}", params={"with_children": True})
 
 
-@pytest.mark.parametrize(("verb", "after"), [("pause", SessionStatus.PAUSED), ("cancel", SessionStatus.ENDED)])
-async def test_a_verb_with_children_takes_every_level(world, app, client, cast, verb, after):  # noqa: F811
+async def _states(sp) -> dict[str, tuple]:
+    return {row.id: (row.status, row.interrupt_requested) for row in await _sessions(sp)}
+
+
+@pytest.mark.parametrize(
+    ("verb", "running", "after"),
+    [
+        pytest.param("pause", None, SessionStatus.PAUSED, id="pause"),
+        pytest.param("cancel", None, SessionStatus.ENDED, id="cancel"),
+        pytest.param("interrupt", "a2", SessionStatus.WAITING, id="stop flags the member that runs"),
+    ],
+)
+async def test_a_verb_with_children_takes_every_level(world, app, client, cast, verb, running, after):  # noqa: F811
     sp = app.state.storage_provider
-    await _seed(sp, cast)
+    await _seed(sp, cast, running=running)
+    before = await _states(sp)
 
     refused = await _act(cast.dave, verb)
     assert refused.status_code == 403 and "1 of the 5 sessions" in refused.text, refused.text
-    assert {row.status for row in await _sessions(sp)} == {SessionStatus.WAITING}
+    assert await _states(sp) == before
 
     answered = await _act(cast.carol, verb)
 
     assert answered.status_code in (200, 204), answered.text
-    assert {row.status for row in await _sessions(sp)} == {after}
+    # A stopped turn is only flagged here: the worker that runs it rests the session.
+    assert await _states(sp) == {
+        sid: (SessionStatus.RUNNING, True) if sid == running else (after, False) for sid in TREE
+    }
 
 
-async def test_resume_with_children_starts_no_turn_in_an_idle_session(world, app, client, cast):  # noqa: F811
+async def test_stop_with_children_tries_a_row_that_moved_once_more(world, app, client, cast, monkeypatch):  # noqa: F811
+    import primer.session.groups as groups
+
+    sp = app.state.storage_provider
+    await _seed(sp, cast, running="a2")
+    real = groups.interrupt_session
+    refused: list[str] = []
+
+    async def moves_under_the_first_write(**kwargs):
+        if kwargs["session_id"] == "a2" and not refused:
+            refused.append("a2")
+            raise ConflictError("changed while it was being interrupted")
+        return await real(**kwargs)
+
+    monkeypatch.setattr(groups, "interrupt_session", moves_under_the_first_write)
+
+    answered = await _act(cast.carol, "interrupt")
+
+    assert answered.status_code == 200 and refused, answered.text
+    assert (await sp.get_storage(WorkspaceSession).get("a2")).interrupt_requested
+
+
+async def test_a_member_that_turns_up_late_and_out_of_reach_is_reported_skipped(world, app, client, cast, monkeypatch):  # noqa: F811
+    import primer.session.groups as groups
+
+    sp = app.state.storage_provider
+    await _workspaces(sp, cast)
+    await _row(sp, "root", None)
+    real = groups.pause_session
+
+    async def and_a_child_appears(**kwargs):
+        paused = await real(**kwargs)
+        await _row(sp, "late", "root", workspace=WS2)
+        return paused
+
+    monkeypatch.setattr(groups, "pause_session", and_a_child_appears)
+    root = await sp.get_storage(WorkspaceSession).get("root")
+
+    results = await groups.pause_group(sp, root, person=Person(cast.dave_id, "user"), deps=groups.SessionActionDeps())
+
+    assert [(row.session_id, row.result) for row in results] == [("root", "done"), ("late", "skipped")]
+    assert (await sp.get_storage(WorkspaceSession).get("late")).status == SessionStatus.WAITING
+
+
+async def test_resume_with_children_starts_a_turn_only_where_a_message_waits(world, app, client, cast):  # noqa: F811
     sp = app.state.storage_provider
     await _seed(sp, cast)
     assert (await _act(cast.carol, "pause")).status_code == 204
+    # "b" got a message while paused; "a2" runs a turn and only has the pause requested.
+    await sp.get_storage(PendingSessionMessage).create(PendingSessionMessage(
+        id="queued", session_id="b", parts=[{"type": "text", "text": "go on"}], enqueued_at=NOW, created_at=NOW,
+    ))
+    await sp.get_storage(WorkspaceSession).patch_if(
+        "a2", {"status": SessionStatus.RUNNING.value, "pause_requested": True},
+        where={"status": [SessionStatus.PAUSED.value]},
+    )
 
     answered = await _act(cast.carol, "resume")
 
     assert answered.status_code == 200, answered.text
-    rows = await _sessions(sp)
-    assert {(row.status, row.pause_requested, row.turn_status) for row in rows} == {(SessionStatus.CREATED, False, "idle")}
+    assert {row.id: (row.status, row.pause_requested) for row in await _sessions(sp)} == {
+        sid: (SessionStatus.RUNNING if sid in ("a2", "b") else SessionStatus.CREATED, False) for sid in TREE
+    }
 
 
 def _rows(body: dict) -> dict[str, tuple]:

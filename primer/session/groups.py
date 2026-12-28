@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Literal
 
 from pydantic_core import to_jsonable_python
@@ -103,8 +104,12 @@ async def stop_group(
     )
 
     async def act(row: WorkspaceSession) -> bool:
-        after = await interrupt_session(workspace_id=row.workspace_id, session_id=row.id, deps=interrupt)
-        return after.interrupt_requested
+        stop = partial(interrupt_session, workspace_id=row.workspace_id, session_id=row.id, deps=interrupt)
+        try:
+            return (await stop()).interrupt_requested
+        except ConflictError:
+            # The row may only have moved under the write (a turn began or ended): once more.
+            return (await stop()).interrupt_requested
 
     return await _each(storage_provider, root, person, act)
 

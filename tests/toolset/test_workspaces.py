@@ -1685,6 +1685,7 @@ def _seed_session(
     ended_reason=None,
     ended_detail=None,
     ended_at=None,
+    parent=None,
 ):
     from datetime import datetime, timezone
 
@@ -1703,6 +1704,7 @@ def _seed_session(
         ended_detail=ended_detail,
         ended_at=ended_at,
         created_at=datetime.now(timezone.utc),
+        parent_session_id=parent,
     )
 
 
@@ -1788,6 +1790,21 @@ class TestPauseAndResumeWorkspaceSession:
         assert not resume.is_error, resume.output
         assert json.loads(resume.output)["status"] == "running"
         assert (await sp.get_storage(WorkspaceSession).get("sess-c1")).status == SessionStatus.RUNNING
+
+    @pytest.mark.asyncio
+    async def test_with_children_acts_below_too_and_says_what_happened_there(self, session_toolset, seeded, sp) -> None:
+        from primer.model.workspace_session import SessionStatus, WorkspaceSession
+
+        _seed_session(sp, status=SessionStatus.WAITING)
+        _seed_session(sp, status=SessionStatus.WAITING, sid="sess-c2", parent="sess-c1")
+        result = await session_toolset.call(
+            tool_name="pause_workspace_session",
+            arguments={"workspace_id": seeded, "session_id": "sess-c1", "with_children": True},
+        )
+        assert not result.is_error, result.output
+        assert json.loads(result.output)["children"] == [{"session_id": "sess-c2", "workspace_id": seeded, "result": "done"}]
+        rows = sp.get_storage(WorkspaceSession)
+        assert [(await rows.get(sid)).status for sid in ("sess-c1", "sess-c2")] == [SessionStatus.PAUSED] * 2
 
     @pytest.mark.asyncio
     async def test_pause_of_a_running_session_sets_the_flag_on_the_row(self, session_toolset, seeded, sp) -> None:
