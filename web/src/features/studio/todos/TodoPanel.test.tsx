@@ -103,6 +103,10 @@ describe("TodoPanel", () => {
     expect(
       await card("workspace").findByText("Research 2026-12-23"),
     ).toBeInTheDocument();
+    // Not the green of a finished item.
+    expect(
+      card("workspace").getByText("In progress").parentElement,
+    ).toHaveClass("text-info");
     await userEvent.click(card("workspace").getByTestId("todo-finished"));
     expect(card("workspace").getAllByTestId("todo-row")).toHaveLength(4);
   });
