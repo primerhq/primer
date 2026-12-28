@@ -75,7 +75,7 @@ DOCS: dict[str, ToolDoc] = {
             "tool result."
         ),
         when=(
-            "Use to react to something instead of polling; not for "
+            "Use when you would otherwise poll; not for "
             "a fixed pause (sleep), a human answer (ask_user) or a canvas click "
             "(canvas_wait). event_types takes type globs (e.g. [\"session.ended\"]); "
             "fields takes {path, op: eq|prefix|regex, value}; expr (admins only) is "
