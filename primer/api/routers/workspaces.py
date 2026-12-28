@@ -35,7 +35,7 @@ import re
 import uuid
 from collections import Counter
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -75,6 +75,7 @@ from primer.api.registries import WorkspaceRegistry
 from primer.api.registries.provider_registry import RESERVED_WORKSPACE_PROVIDER_IDS
 from primer.api.routers._crud import make_crud_router
 from primer.api.routers.access import make_access_router
+from primer.api.routers.sessions import WITH_CHILDREN
 from primer.common.log import REDACTED
 from primer.common.preview_allowlist import (
     _HIDDEN,
@@ -2975,6 +2976,7 @@ async def interrupt_session(
     request: Request,
     workspace_id: str = Path(...),
     session_id: str = Path(...),
+    with_children: Annotated[bool, WITH_CHILDREN] = False,
     storage_provider=Depends(get_storage_provider),
     event_bus=Depends(get_event_bus),
     engine=Depends(get_claim_engine),
@@ -3001,7 +3003,17 @@ async def interrupt_session(
         interrupt_session as _interrupt_session_helper,
     )
 
-    await _require_session(request, session_id, AccessLevel.FULL)
+    row = await _require_session(request, session_id, AccessLevel.FULL)
+    if with_children:
+        from primer.session.groups import SessionActionDeps, stop_group
+
+        if row.workspace_id != workspace_id:
+            raise NotFoundError(f"Session {session_id!r} does not exist on workspace {workspace_id!r}")
+        await stop_group(
+            storage_provider, row, person=person_from_request(request),
+            deps=SessionActionDeps(event_bus=event_bus, claim_engine=engine),
+        )
+        return await _require_session(request, session_id, AccessLevel.FULL)
     return await _interrupt_session_helper(
         workspace_id=workspace_id,
         session_id=session_id,

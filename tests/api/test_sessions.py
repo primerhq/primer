@@ -1079,7 +1079,7 @@ async def _spied_force_delete(sessions_client, seeded_workspace, seeded_agent, a
     cancel publish. ``reread(row)`` may return a different row for the SECOND read (what a worker's concurrent
     write would produce: the fake storage hands back one shared object, so a stale snapshot cannot otherwise be
     told from a fresh one)."""
-    import primer.api.routers.sessions as sessions_router
+    import primer.session.delete as session_delete
     from primer.model.workspace_session import WorkspaceSession
     from primer.session.mutation_lock import session_lifecycle_lock
 
@@ -1090,7 +1090,7 @@ async def _spied_force_delete(sessions_client, seeded_workspace, seeded_agent, a
     sid = create.json()["id"]
     storage = app.state.storage_provider.get_storage(WorkspaceSession)
     lock = _HeldLock(session_lifecycle_lock())
-    monkeypatch.setattr(sessions_router, "session_lifecycle_lock", lambda: lock)
+    monkeypatch.setattr(session_delete, "session_lifecycle_lock", lambda: lock)
     events: list[tuple[str, bool, Any]] = []
     update, get, publish = storage.update, storage.get, app.state.event_bus.publish
     reads = {"n": 0}

@@ -33,6 +33,9 @@ _ACCESS = (
 
 #: What ``child`` means on every session tool that takes it.
 _CHILD = " ``child`` true takes a session below yours, at any depth, and needs no ``workspace_id``."
+#: What ``with_children`` means on the four tools that take it.
+_GROUP = " ``with_children`` true also acts on everything below it, at any depth; full access to all of it is needed."
+_GROUP_REFUSED = ToolErrorDoc(type="forbidden", meaning="a session of the group is one you lack full access to: nothing changed")
 _NOT_A_CHILD = ToolErrorDoc(type="not-a-child", meaning="child true and the session is not below yours")
 _NOT_A_CHILD_EXAMPLE = ToolExample(
     args={"session_id": "ses-9", "child": True}, returns="error not-a-child: ses-9 is not below your session",
@@ -378,11 +381,12 @@ DOCS: dict[str, ToolDoc] = {
             "Use when you need to stop a run; a created or paused session ends "
             "immediately, a running one is preempted at the next safe point. Not for "
             "a temporary halt (use ``pause_workspace_session``). Needs full access on "
-            "the workspace." + _ACCESS + _CHILD
+            "the workspace." + _ACCESS + _CHILD + _GROUP
         ),
         returns='the session, now {status: "ended", ended_reason: "cancelled"}.',
         errors=(
             _NOT_A_CHILD,
+            _GROUP_REFUSED,
             ToolErrorDoc(type="conflict", meaning="the session cannot be cancelled in its current state"),
         ),
         examples=(
@@ -394,29 +398,36 @@ DOCS: dict[str, ToolDoc] = {
                 args={"session_id": "ses-2", "child": True},
                 returns='your child, now {status: "ended"}',
             ),
+            ToolExample(
+                args={"session_id": "ses-2", "child": True, "with_children": True},
+                returns=(
+                    "{session: ..., children: [{session_id: \"ses-3\", result: \"done\", ...}]}, "
+                    "ses-3 being your grandchild"
+                ),
+            ),
             _NOT_A_CHILD_EXAMPLE,
         ),
     ),
     "interrupt_workspace_session": ToolDoc(
         purpose="Stop (interrupt) the turn a session is running without ending the session.",
         when=(
-            "Use when a running turn should stop but the session should stay alive; "
-            "not for ending a session (use ``cancel_workspace_session``: a parent "
-            "waiting for a stopped child to END waits on, because the child is still "
-            "alive). The answer is the session row, and a success answer alone is NOT "
-            "a Stop: ``interrupt_requested: true`` means a Stop was recorded, "
-            "``interrupt_requested: false`` means nothing was running and nothing was "
-            "recorded (the session was idle, paused or not started). "
-            "``type=conflict`` when the session has ended or is parked waiting on an "
-            "approval, an answer or a timer (cancel it instead); a session waiting on "
-            "tool calls that run as jobs takes the Stop, also when paused, and its "
-            "jobs are ended. A session may stop "
-            "itself; an autonomous session that does waits until something wakes it. "
-            "Needs full access on the workspace." + _ACCESS + _CHILD
+            "Use when a running turn should stop but the session should stay; not for "
+            "ending it (use ``cancel_workspace_session``: a parent waiting for a stopped "
+            "child to END waits on). A success answer alone is NOT a Stop: "
+            "``interrupt_requested: true`` means one was recorded, false that nothing was "
+            "running (idle, paused or not started). ``type=conflict`` when the session has "
+            "ended or is parked waiting on an approval, an answer or a timer (cancel it "
+            "instead); one waiting on tool calls that run as jobs takes the Stop, also "
+            "when paused, and its jobs are ended. A session may stop itself; an "
+            "autonomous one that does waits until woken. Stop ends the "
+            "turn that runs now; a message can wake a stopped session, so Pause is what "
+            "keeps a group still. "
+            "Needs full access on the workspace." + _ACCESS + _CHILD + _GROUP
         ),
         returns="the session row, with ``interrupt_requested`` set to whether a Stop was recorded.",
         errors=(
             _NOT_A_CHILD,
+            _GROUP_REFUSED,
             ToolErrorDoc(type="conflict", meaning="the session has ended or is parked waiting on a gate"),
         ),
         examples=(
@@ -427,6 +438,10 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"session_id": "ses-2", "child": True},
                 returns="your child, with {interrupt_requested: true}",
+            ),
+            ToolExample(
+                args={"session_id": "ses-2", "child": True, "with_children": True},
+                returns="{session: ..., children: [{session_id: \"ses-3\", result: \"skipped\", ...}]}",
             ),
             _NOT_A_CHILD_EXAMPLE,
         ),
@@ -547,24 +562,23 @@ DOCS: dict[str, ToolDoc] = {
     "pause_workspace_session": ToolDoc(
         purpose="Pause a session: a running one finishes its current turn and starts no other until resumed; an idle or not yet started one is paused at once.",
         when=(
-            "Use when you want to halt a session without ending it; not to resume it "
-            "(use ``resume_workspace_session``) and not to stop the turn it is running "
-            "(use ``interrupt_workspace_session``). The pause is recorded on the "
-            "session row, so the worker running the session sees it whichever process "
-            "it is in. The answer is the session row: ``status: \"paused\"`` when it "
-            "paused at once; ``pause_requested: true`` on a running one, which then "
-            "never runs a turn that has not started and lets a turn in flight finish "
-            "(or a Stop cut it short), after which it rests ``paused`` with "
-            "``pause_requested: true`` (an autonomous session whose turn ends it still "
-            "ends), its messages from triggers, agents and other sessions held until "
-            "it is resumed or a person messages it. ``type=conflict`` when the session "
-            "has ended, or when its status changed under the call twice (try again). "
-            "Needs full access on the workspace." + _ACCESS + _CHILD
+            "Use to halt a session without ending it; to resume it use "
+            "``resume_workspace_session``, to stop the turn it is running "
+            "``interrupt_workspace_session``. The answer is the session row: "
+            "``status: \"paused\"`` when it paused at once; ``pause_requested: true`` "
+            "on a running one, which then never runs a turn that has not started and "
+            "lets a turn in flight finish (or a Stop cut it short), after which it rests "
+            "``paused`` with ``pause_requested: true`` (an autonomous session whose turn "
+            "ends it still ends), its messages from triggers, agents and other sessions "
+            "held until it is resumed or a person messages it. Pause, not Stop, keeps a "
+            "group still: a message can wake a stopped session, not a paused one. "
+            "Needs full access on the workspace." + _ACCESS + _CHILD + _GROUP
         ),
         returns="the session row.",
         errors=(
             _NOT_A_CHILD,
-            ToolErrorDoc(type="conflict", meaning="the session has ended, or its status changed under the call twice"),
+            _GROUP_REFUSED,
+            ToolErrorDoc(type="conflict", meaning="the session has ended, or its status changed under the call twice (try again)"),
         ),
         examples=(
             ToolExample(
@@ -574,6 +588,10 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"session_id": "ses-2", "child": True},
                 returns='your child, {status: "paused"}',
+            ),
+            ToolExample(
+                args={"session_id": "ses-2", "child": True, "with_children": True},
+                returns="{session: ..., children: [{session_id: \"ses-3\", result: \"done\", ...}]}",
             ),
             _NOT_A_CHILD_EXAMPLE,
         ),
@@ -587,11 +605,13 @@ DOCS: dict[str, ToolDoc] = {
             "answer is the session row; a session already running is answered as it "
             "is, with nothing changed. ``type=conflict`` when the session has ended, "
             "or when its status changed under the call twice (try again). Needs full "
-            "access on the workspace." + _ACCESS + _CHILD
+            "access on the workspace." + _ACCESS + _CHILD + _GROUP
+            + " With it, only paused sessions go on; an idle one stays idle."
         ),
         returns="the session row.",
         errors=(
             _NOT_A_CHILD,
+            _GROUP_REFUSED,
             ToolErrorDoc(type="conflict", meaning="the session has ended, or its status changed under the call twice"),
         ),
         examples=(
@@ -602,6 +622,10 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"session_id": "ses-2", "child": True},
                 returns='your child, now {status: "running"}',
+            ),
+            ToolExample(
+                args={"session_id": "ses-2", "child": True, "with_children": True},
+                returns="{session: ..., children: [{session_id: \"ses-3\", result: \"skipped\", ...}]}",
             ),
             _NOT_A_CHILD_EXAMPLE,
         ),
