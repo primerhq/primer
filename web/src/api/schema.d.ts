@@ -4747,6 +4747,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/session_tree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The session trees a workspace takes part in
+         * @description The trees that the newest sessions of a workspace belong to.
+         *
+         *     A top row is the highest session above them that is in this workspace; everything below a top follows, in any
+         *     workspace you can read. A top whose parent is elsewhere names it. At most 1,000 rows, the newest with everything
+         *     above them; ``more`` says how many children of a parent are left out, and the counts are of all of them.
+         */
+        get: operations["session_tree_v1_workspaces__workspace_id__session_tree_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions": {
         parameters: {
             query?: never;
@@ -4818,6 +4842,29 @@ export interface paths {
          *     moved server-side where the workspace join can happen too.
          */
         get: operations["recent_sessions_v1_sessions_recent_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{session_id}/descendants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every session below one, with counts
+         * @description The sessions below one, at any depth, parents before children.
+         *
+         *     Sessions in workspaces you cannot read are counted and not named: ``hidden`` is how many they are, and what is
+         *     below one of them is listed under the next session above it.
+         */
+        get: operations["session_descendants_v1_sessions__session_id__descendants_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -11897,6 +11944,27 @@ export interface components {
             client_id: string;
         };
         /**
+         * SessionCounts
+         * @description How many sessions there are, how many have a turn in flight and how many wait for a person.
+         */
+        SessionCounts: {
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Running
+             * @default 0
+             */
+            running: number;
+            /**
+             * Needs Person
+             * @default 0
+             */
+            needs_person: number;
+        };
+        /**
          * SessionCreateBody
          * @description Body of ``POST /v1/workspaces/{workspace_id}/sessions``.
          *
@@ -11962,6 +12030,34 @@ export interface components {
              * @description Input value for graph bindings. Validated against the graph's Begin.input_schema when set. For graphs without a schema, accepted shapes are str, list[Message], or dict. Persisted to ``session.metadata['graph_input']`` so the workspace graph executor can pick it up as the initial input.
              */
             graph_input?: unknown | null;
+        };
+        /**
+         * SessionDescendantsResponse
+         * @description Every session below one, with totals that count the ones you cannot read, without naming them.
+         */
+        SessionDescendantsResponse: {
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Running
+             * @default 0
+             */
+            running: number;
+            /**
+             * Needs Person
+             * @default 0
+             */
+            needs_person: number;
+            /** Items */
+            items: components["schemas"]["SessionTreeRow"][];
+            /**
+             * Hidden
+             * @default 0
+             */
+            hidden: number;
         };
         /**
          * SessionDetail
@@ -12303,6 +12399,69 @@ export interface components {
          * @enum {string}
          */
         SessionStatus: "created" | "running" | "waiting" | "paused" | "ended";
+        /**
+         * SessionTreeResponse
+         * @description The trees of a workspace, as rows. ``more`` says how many children of a parent the answer leaves out.
+         */
+        SessionTreeResponse: {
+            /** Items */
+            items: components["schemas"]["SessionTreeRow"][];
+            /** More */
+            more?: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * SessionTreeRow
+         * @description One session of a tree, as the console draws it.
+         */
+        SessionTreeRow: {
+            /** Session Id */
+            session_id: string;
+            /** Name */
+            name?: string | null;
+            /** Workspace Id */
+            workspace_id: string;
+            /** Workspace Name */
+            workspace_name: string;
+            /**
+             * Parent Session Id
+             * @description The next session above it in the answer; on a top row, its parent in another workspace.
+             */
+            parent_session_id?: string | null;
+            /**
+             * Parent Name
+             * @description Set only on a top row whose parent is elsewhere.
+             */
+            parent_name?: string | null;
+            /** Depth */
+            depth: number;
+            status: components["schemas"]["SessionStatus"];
+            /**
+             * Session State
+             * @enum {string}
+             */
+            session_state: "waiting" | "running" | "parked" | "ended";
+            /**
+             * Ended Reason
+             * @description Why an ended session ended; the console marks a failed one.
+             */
+            ended_reason?: string | null;
+            /** Needs Person */
+            needs_person: boolean;
+            /**
+             * Deletable
+             * @description Whether you have full access to its workspace.
+             */
+            deletable: boolean;
+            /**
+             * Last Activity At
+             * Format: date-time
+             */
+            last_activity_at: string;
+            /** @description Everything below this row, sessions you cannot read included. */
+            below: components["schemas"]["SessionCounts"];
+        };
         /**
          * SessionWakeSink
          * @description Resume a parked session, delivering the event as the payload.
@@ -30622,6 +30781,8 @@ export interface operations {
     delete_session_v1_workspaces__workspace_id__sessions__session_id__delete: {
         parameters: {
             query?: {
+                /** @description What happens to the sessions below this one: 'cascade' deletes them too, 'keep' moves them up to this session's parent. Needed when it has any (409 has-children). */
+                children?: ("cascade" | "keep") | null;
                 /** @description Force-delete a RUNNING session - bypass the 409 gate that normally protects against a worker writing back to a deleted row. Use only to evict orphaned / stuck rows where no worker is actually executing (e.g. after the previous API process died mid-turn). */
                 force?: boolean;
             };
@@ -31205,7 +31366,10 @@ export interface operations {
     };
     interrupt_session_v1_workspaces__workspace_id__sessions__session_id__interrupt_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Act on the session and everything below it, at any depth. Full access to every workspace in the group is needed (else 403, nothing changed); a session with nothing to do is skipped. */
+                with_children?: boolean;
+            };
             header?: never;
             path: {
                 workspace_id: string;
@@ -32386,7 +32550,10 @@ export interface operations {
     };
     resume_session_v1_workspaces__workspace_id__sessions__session_id__resume_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Act on the session and everything below it, at any depth. Full access to every workspace in the group is needed (else 403, nothing changed); a session with nothing to do is skipped. */
+                with_children?: boolean;
+            };
             header?: never;
             path: {
                 workspace_id: string;
@@ -32535,7 +32702,10 @@ export interface operations {
     };
     pause_session_v1_workspaces__workspace_id__sessions__session_id__pause_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Act on the session and everything below it, at any depth. Full access to every workspace in the group is needed (else 403, nothing changed); a session with nothing to do is skipped. */
+                with_children?: boolean;
+            };
             header?: never;
             path: {
                 workspace_id: string;
@@ -32605,7 +32775,10 @@ export interface operations {
     };
     cancel_session_v1_workspaces__workspace_id__sessions__session_id__cancel_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Act on the session and everything below it, at any depth. Full access to every workspace in the group is needed (else 403, nothing changed); a session with nothing to do is skipped. */
+                with_children?: boolean;
+            };
             header?: never;
             path: {
                 workspace_id: string;
@@ -32661,6 +32834,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    session_tree_v1_workspaces__workspace_id__session_tree_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionTreeResponse"];
+                };
+            };
+            /** @description Model Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Dimension Mismatch */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Internal Error */
@@ -32824,6 +33049,58 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Dimension Mismatch */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    session_descendants_v1_sessions__session_id__descendants_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionDescendantsResponse"];
+                };
+            };
+            /** @description Model Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
