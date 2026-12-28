@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 export type ThemeChoice = "light" | "dark" | "system";
-export type RightPanelTab = "files" | "audit";
+export type RightPanelTab = "files" | "audit" | "subscriptions";
 export type TodoListKind = "workspace" | "session";
 
 // Layout bounds: every clamp lives here so no caller can invent a width.
@@ -135,7 +135,10 @@ export const usePreferences = create<PreferencesState>((set, get) => ({
     RIGHT_PANEL_MIN,
     RIGHT_PANEL_MAX,
   ),
-  rightPanelTab: stored.rightPanelTab === "audit" ? "audit" : "files",
+  rightPanelTab:
+    stored.rightPanelTab === "audit" || stored.rightPanelTab === "subscriptions"
+      ? stored.rightPanelTab
+      : "files",
   terminalOpen: stored.terminalOpen ?? false,
   terminalHeight: clamp(
     stored.terminalHeight ?? fallback.terminalHeight,

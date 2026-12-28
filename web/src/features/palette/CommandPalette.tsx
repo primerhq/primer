@@ -6,7 +6,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueries } from "@tanstack/react-query";
 import { apiGet, apiPost } from "@/api/client";
 import { queryKeys } from "@/api/query-client";
@@ -15,6 +15,7 @@ import { cn } from "@/lib/cn";
 import { useDialogStore, usePaletteStore } from "@/lib/ui-stores";
 import { usePreferences } from "@/stores/preferences";
 import { useAuth } from "@/features/auth/useAuth";
+import { showSubscriptions } from "@/features/studio/subscriptions";
 import type {
   CatalogRow,
   PageResp,
@@ -76,6 +77,7 @@ export function CommandPalette() {
   const open = usePaletteStore((s) => s.open);
   const setOpen = usePaletteStore((s) => s.setOpen);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { isAdmin } = useAuth();
   const activeWorkspaceId = usePreferences((s) => s.activeWorkspaceId);
 
@@ -188,6 +190,15 @@ export function CommandPalette() {
         run: () => prefs.setTerminalOpen(!prefs.terminalOpen),
       },
       {
+        key: "action-subscriptions",
+        group: "Actions",
+        label: "Show subscriptions",
+        run: () => {
+          showSubscriptions();
+          if (!pathname.startsWith("/studio")) navigate("/studio");
+        },
+      },
+      {
         key: "action-studio",
         group: "Actions",
         label: "Switch to Studio",
@@ -294,6 +305,7 @@ export function CommandPalette() {
     activeWorkspaceId,
     isAdmin,
     navigate,
+    pathname,
     catalogQueries,
     wiki.data,
   ]);

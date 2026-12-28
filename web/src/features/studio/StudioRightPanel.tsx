@@ -4,9 +4,11 @@ import { useResizeStore } from "@/lib/ui-stores";
 import { usePreferences, type RightPanelTab } from "@/stores/preferences";
 import { FilesPanel } from "./FilesPanel";
 import { AuditPanel } from "./AuditPanel";
+import { SubscriptionsPanel } from "./SubscriptionsPanel";
+import { useActiveSessionId, useSubscriptions } from "./subscriptions";
 
-// The right panel: Files and Audit tabs, bound to the persisted tab
-// choice. Accessible Radix Tabs; arrow keys and Home/End are Radix's.
+// The right panel: Files, Audit and Subscriptions tabs, bound to the persisted
+// tab choice. Accessible Radix Tabs; arrow keys and Home/End are Radix's.
 // `embedded` drops the fixed width and border for use inside a mobile
 // Sheet.
 export function StudioRightPanel({
@@ -20,6 +22,8 @@ export function StudioRightPanel({
   const setTab = usePreferences((s) => s.setRightPanelTab);
   const resizing = useResizeStore((s) => s.resizing);
   const panelWidth = usePreferences((s) => s.rightPanelWidth);
+  const sid = useActiveSessionId(workspaceId);
+  const count = useSubscriptions(sid).items.length;
 
   return (
     <aside
@@ -36,9 +40,12 @@ export function StudioRightPanel({
       style={embedded ? undefined : { width: panelWidth }}
     >
       <Tabs value={tab} onValueChange={(v) => setTab(v as RightPanelTab)}>
-        <TabsList>
+        <TabsList className="flex-wrap">
           <Tab value="files">Files</Tab>
           <Tab value="audit">Audit</Tab>
+          <Tab value="subscriptions">
+            {count > 0 ? `Subscriptions ${count}` : "Subscriptions"}
+          </Tab>
         </TabsList>
         <div className="min-h-0 flex-1 overflow-y-auto">
           <TabPanel value="files">
@@ -46,6 +53,9 @@ export function StudioRightPanel({
           </TabPanel>
           <TabPanel value="audit">
             <AuditPanel workspaceId={workspaceId} />
+          </TabPanel>
+          <TabPanel value="subscriptions">
+            <SubscriptionsPanel sid={sid} />
           </TabPanel>
         </div>
       </Tabs>

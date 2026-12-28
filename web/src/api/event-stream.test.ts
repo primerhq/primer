@@ -41,6 +41,7 @@ describe("invalidateQueriesForEvent", () => {
         ["platform", "/toolsets", "t1", "sessions"],
       ],
     ],
+    ["wait.changed", ids, [queryKeys.sessionWaits("s1")]],
     [
       "approval.requested",
       ids,

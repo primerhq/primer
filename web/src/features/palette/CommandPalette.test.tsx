@@ -94,6 +94,23 @@ describe("CommandPalette", () => {
     expect(usePaletteStore.getState().open).toBe(false);
   });
 
+  it("shows the subscriptions tab from its command", async () => {
+    usePreferences.setState({
+      rightPanelTab: "files",
+      rightPanelOpen: false,
+      focusMode: false,
+    });
+    renderPalette();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await userEvent.click(
+      await screen.findByRole("option", { name: "Show subscriptions" }),
+    );
+    expect(usePreferences.getState()).toMatchObject({
+      rightPanelTab: "subscriptions",
+      rightPanelOpen: true,
+    });
+  });
+
   it("closes cleanly on Escape", async () => {
     renderPalette();
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });

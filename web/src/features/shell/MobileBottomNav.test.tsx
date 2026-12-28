@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MobileBottomNav } from "./MobileBottomNav";
 import { TooltipProvider } from "@/components/ui";
 import { apiGet } from "@/api/client";
+import { usePreferences } from "@/stores/preferences";
 
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/client")>();
@@ -136,5 +137,19 @@ describe("MobileBottomNav", () => {
     expect(dialog).toBeInTheDocument();
     expect(screen.getByText("Smoke session")).toBeInTheDocument();
     expect(screen.getByText("Approval")).toBeInTheDocument();
+  });
+
+  it("has the Subscriptions tab in the sheet with Files and Audit", async () => {
+    const user = userEvent.setup();
+    usePreferences.setState({ rightPanelTab: "subscriptions" });
+    renderNav();
+    await user.click(await screen.findByRole("button", { name: "Files" }));
+    expect(
+      await screen.findByRole("tab", { name: "Subscriptions" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Audit" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Open a session to see what it is subscribed to."),
+    ).toBeInTheDocument();
   });
 });

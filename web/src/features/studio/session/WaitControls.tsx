@@ -1,26 +1,15 @@
-// Non-blocking waits + the "Stop waiting" bar. Renders the session's waiting
-// waits (GET /sessions/{sid}/waits?state=waiting, polled via the SSE-aware
-// fallback interval) and, when the session is parked on a timed/event yield,
-// a bar with an isolated countdown and a Stop button that posts the
+// The line above the message box: how many subscriptions can wake the session,
+// which opens their tab, and, when the session is parked on a timed or event
+// yield, a bar with an isolated countdown and a Stop button that posts the
 // tool-agnostic cancel with expected_tool_name (a 409 approval_stale is a calm
-// "Already resumed" toast, not an error). Polling stops cleanly once the
-// session has ended.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiGet, apiPost, ApiError } from "@/api/client";
-import { useFallbackPollMs } from "@/api/event-stream";
+// "Already resumed" toast, not an error).
+import { useQueryClient } from "@tanstack/react-query";
+import { apiPost, ApiError } from "@/api/client";
 import { queryKeys } from "@/api/query-client";
 import { useToastStore } from "@/components/ui";
+import { showSubscriptions, useSubscriptions } from "../subscriptions";
 import { CountdownTimer } from "./ElapsedTimer";
 import type { SessionRow } from "./SessionHeader";
-
-interface WaitRow {
-  id?: string;
-  tool_name: string;
-  tool_call_id: string;
-  on: string;
-  deadline: string | null;
-  state: string;
-}
 
 // The gate tools never earn the wait bar (they have their own cards).
 const GATES = ["_approval", "ask_user"];
@@ -99,33 +88,9 @@ export function WaitControls({ sid, session, canDecide }: WaitControlsProps) {
   const pushToast = useToastStore((s) => s.push);
   const queryClient = useQueryClient();
   const ended = session.status === "ended";
-  const pollMs = useFallbackPollMs(15_000);
-
-  // The waiting waits: polled only while the stream is degraded, and stopped
-  // entirely once the session has ended (its waits are dropped on end).
-  const waitsQuery = useQuery({
-    queryKey: queryKeys.sessionWaits(sid),
-    queryFn: ({ signal }) =>
-      apiGet<{ items: WaitRow[] }>(
-        `/sessions/${encodeURIComponent(sid)}/waits?state=waiting`,
-        { signal },
-      ),
-    refetchInterval: ended ? false : pollMs,
-    enabled: !ended,
-  });
+  const count = useSubscriptions(sid).items.length;
 
   const park = waitParkOf(session);
-
-  const cancelWait = (waitId: string): void => {
-    void apiPost(
-      `/sessions/${encodeURIComponent(sid)}/waits/${encodeURIComponent(waitId)}/cancel`,
-      {
-        reason: null,
-      },
-    ).catch(() => {
-      pushToast({ tone: "info", message: "Could not stop waiting" });
-    });
-  };
 
   const cancelYield = (): void => {
     if (park == null) return;
@@ -151,10 +116,7 @@ export function WaitControls({ sid, session, canDecide }: WaitControlsProps) {
       });
   };
 
-  const waits = Array.isArray(waitsQuery.data?.items)
-    ? (waitsQuery.data as { items: WaitRow[] }).items
-    : [];
-  if (waits.length === 0 && park == null) return null;
+  if (count === 0 && park == null) return null;
 
   return (
     <div
@@ -186,30 +148,16 @@ export function WaitControls({ sid, session, canDecide }: WaitControlsProps) {
           )}
         </div>
       ) : null}
-      {waits.map((w) => (
-        <div
-          key={w.id}
-          className="flex items-center gap-3 py-1"
-          data-testid={`wait-row:${w.id}`}
+      {count > 0 ? (
+        <button
+          type="button"
+          onClick={showSubscriptions}
+          data-testid="subscriptions-line"
+          className="min-h-[44px] rounded-sm text-[13px] text-text-secondary hover:text-text hover:underline sm:min-h-0"
         >
-          <span className="text-[13px] text-text-secondary">{w.on}</span>
-          {w.deadline != null ? (
-            <span className="text-[12px] text-text-muted" title={w.deadline}>
-              {w.deadline.slice(11, 19)}
-            </span>
-          ) : null}
-          <span className="flex-1" />
-          <button
-            type="button"
-            onClick={() => {
-              if (w.id != null) cancelWait(w.id);
-            }}
-            className="min-h-[44px] rounded-md border border-border-control bg-bg-2 px-3 py-1 text-[13px] text-text hover:bg-bg-hover sm:min-h-0"
-          >
-            Stop waiting
-          </button>
-        </div>
-      ))}
+          {count === 1 ? "1 subscription" : `${count} subscriptions`}
+        </button>
+      ) : null}
     </div>
   );
 }
