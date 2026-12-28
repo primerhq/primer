@@ -348,6 +348,56 @@ describe("dynamic _types and _test provider forms", () => {
     );
   });
 
+  it("sends the retry delay it was given", async () => {
+    renderPage();
+    const newButtons = await screen.findAllByRole("button", {
+      name: /new llm/i,
+    });
+    await userEvent.click(newButtons[newButtons.length - 1] as HTMLElement);
+    await waitFor(() =>
+      expect(screen.getByLabelText("Base URL")).toBeInTheDocument(),
+    );
+    const delay = screen.getByLabelText("Retry delay");
+    expect(
+      screen.getByText("Wait before each retry: between this and twice this."),
+    ).toHaveAttribute("id", delay.getAttribute("aria-describedby") ?? "");
+    await userEvent.type(delay, "7");
+    await userEvent.click(screen.getByRole("button", { name: /^register$/i }));
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(
+        "/llm_providers",
+        expect.objectContaining({
+          limits: expect.objectContaining({ retry_delay_seconds: 7 }),
+        }),
+      ),
+    );
+  });
+
+  it("sends the backoff-after-all-retries the LLM form was given", async () => {
+    renderPage();
+    const newButtons = await screen.findAllByRole("button", {
+      name: /new llm/i,
+    });
+    await userEvent.click(newButtons[newButtons.length - 1] as HTMLElement);
+    await waitFor(() =>
+      expect(screen.getByLabelText("Base URL")).toBeInTheDocument(),
+    );
+    const backoff = screen.getByLabelText("Backoff after all retries");
+    expect(
+      screen.getByText("When every retry failed, wait this long and start again."),
+    ).toHaveAttribute("id", backoff.getAttribute("aria-describedby") ?? "");
+    await userEvent.type(backoff, "300");
+    await userEvent.click(screen.getByRole("button", { name: /^register$/i }));
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(
+        "/llm_providers",
+        expect.objectContaining({
+          limits: expect.objectContaining({ retry_backoff_seconds: 300 }),
+        }),
+      ),
+    );
+  });
+
   it("shows the Web Fetch tab reading /web_fetch_providers", async () => {
     renderPage();
     await userEvent.click(screen.getByRole("tab", { name: "Web Fetch" }));

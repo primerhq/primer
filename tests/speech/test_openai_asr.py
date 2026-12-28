@@ -26,6 +26,7 @@ def _row(**overrides) -> SpeechToTextProvider:
             max_concurrency=2,
             connect_timeout_seconds=5.0,
             request_timeout_seconds=120.0,
+            retry_delay_seconds=0.0,
         ),
     }
     body.update(overrides)

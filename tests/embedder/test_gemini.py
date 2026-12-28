@@ -379,14 +379,14 @@ class TestConcurrency:
 
 class TestRetryPolicy:
     """The row's ``max_retries`` is the ONLY retry policy: ``embed`` replays
-    a transport failure with the row's backoff, and the concurrency slot is
-    held ONLY for the attempt itself, so a ``max_concurrency=1`` provider
-    can retry on its own slot."""
+    a transport failure with the row's quick-retry wait, and the
+    concurrency slot is held ONLY for the attempt itself, so a
+    ``max_concurrency=1`` provider can retry on its own slot."""
 
     @staticmethod
     def _record_sleeps(monkeypatch: pytest.MonkeyPatch) -> list:
         """Swap the module's asyncio for a sleep recorder (the module uses
-        asyncio for the backoff sleep only)."""
+        asyncio for the retry wait only)."""
         delays: list[float] = []
 
         class _Sleep:
@@ -480,14 +480,14 @@ class TestRetryPolicy:
             assert instance.aio.models.embed_content.call_count == 1
             assert sleeps == []
 
-    async def test_the_backoff_follows_the_rows_limits(
+    async def test_the_retry_wait_follows_the_rows_limits(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The sleeps are the shared equal-jitter draw [0.5 * ceiling,
-        ceiling] with ceiling = min(base * 2^(n-1), cap)."""
+        """Every sleep is the shared draw uniform over
+        [retry_delay_seconds, 2 * retry_delay_seconds]."""
         provider = _make_provider(
             models=["m1"], max_concurrency=1, max_retries=2,
-            retry_backoff_seconds=1.0, retry_backoff_max_seconds=4.0,
+            retry_delay_seconds=1.0,
         )
         embedder = GeminiEmbedder(provider)
         _, instance = _patched_client(monkeypatch)
@@ -502,8 +502,7 @@ class TestRetryPolicy:
 
         assert len(sleeps) == 2
         for n, delay in enumerate(sleeps, start=1):
-            ceiling = min(1.0 * 2 ** (n - 1), 4.0)
-            assert 0.5 * ceiling <= delay <= ceiling, (n, delay)
+            assert 1.0 <= delay <= 2.0, (n, delay)
 
 
 class TestPackageReexport:

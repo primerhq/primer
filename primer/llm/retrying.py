@@ -28,8 +28,8 @@ class RetryingLLM(DetailedCountLLM):
         self._provider = provider
         limits = provider.limits
         self._max_retries = getattr(limits, "max_retries", 0)
-        self._base = getattr(limits, "retry_backoff_seconds", 0.5)
-        self._cap = getattr(limits, "retry_backoff_max_seconds", 8.0)
+        self._delay = getattr(limits, "retry_delay_seconds", 5.0)
+        self._backoff = getattr(limits, "retry_backoff_seconds", 300.0)
 
     @property
     def inner(self) -> LLM:
@@ -40,6 +40,16 @@ class RetryingLLM(DetailedCountLLM):
     def retries_transport_failures(self) -> bool:
         """Read by the agent loop, which keeps asking after a broken connection unless retries are off."""
         return self._max_retries > 0
+
+    @property
+    def retry_delay_seconds(self) -> float:
+        """Wait before each quick retry, drawn uniformly from [delay, 2 * delay]."""
+        return self._delay
+
+    @property
+    def retry_backoff_seconds(self) -> float:
+        """The wait after all quick retries failed, before a new round starts."""
+        return self._backoff
 
     def profile_extended(
         self, config: ModelProfileConfig, *, model: str | None = None,
@@ -95,8 +105,7 @@ class RetryingLLM(DetailedCountLLM):
             provider_id=self._provider.id,
             provider_kind=self._provider.provider.value,
             max_retries=self._max_retries,
-            base_backoff_seconds=self._base,
-            max_backoff_seconds=self._cap,
+            delay_seconds=self._delay,
         )) as retried:
             async for event in retried:
                 yield event

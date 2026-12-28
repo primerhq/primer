@@ -18,6 +18,7 @@ from primer.int.storage_provider import StorageProvider
 from primer.model.except_ import ConfigError
 from primer.storage.migrations.m050_drop_session_reports import M050DropSessionReports
 from primer.storage.migrations.m051_primer_child_sessions import M051PrimerChildSessions
+from primer.storage.migrations.m052_retry_delay import M052RetryDelay
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +49,7 @@ class Migration(Protocol):
 
 
 #: Ordered registry, from ``BASELINE + 1`` on. Index position is not significant; ``version`` is.
-MIGRATIONS: tuple[Migration, ...] = (M050DropSessionReports(), M051PrimerChildSessions())
+MIGRATIONS: tuple[Migration, ...] = (M050DropSessionReports(), M051PrimerChildSessions(), M052RetryDelay())
 
 #: Highest version this build knows how to apply: the last migration's, or the baseline when there is none (never ``len``).
 LATEST_VERSION: int = max((m.version for m in MIGRATIONS), default=BASELINE)

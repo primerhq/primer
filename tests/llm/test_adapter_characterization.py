@@ -295,14 +295,14 @@ class TestOpenChat:
 
     async def test_retrying_llm_recovers_a_5xx_in_two_attempts(self, monkeypatch) -> None:
         wire = _route(monkeypatch, "openchat", [(500, b'{"error": {"message": "boom"}}', _FAST), (200, CHAT_SSE, _OK)])
-        prov = _provider("openchat", retry_backoff_seconds=0.0, retry_backoff_max_seconds=0.0)
+        prov = _provider("openchat", retry_delay_seconds=0.0, retry_backoff_seconds=0.0)
         events = await _collect(RetryingLLM(openchat_mod.OpenChatLLM(prov), prov), "openchat")
         assert events == CHAT_EVENTS
         assert len(wire.requests) == 2
 
     async def test_retrying_llm_never_replays_a_rejection(self, monkeypatch) -> None:
         wire = _route(monkeypatch, "openchat", [(400, b'{"error": {"message": "bad"}}', {})])
-        prov = _provider("openchat", retry_backoff_seconds=0.0, retry_backoff_max_seconds=0.0)
+        prov = _provider("openchat", retry_delay_seconds=0.0, retry_backoff_seconds=0.0)
         with pytest.raises(BadRequestError):
             await _collect(RetryingLLM(openchat_mod.OpenChatLLM(prov), prov), "openchat")
         assert len(wire.requests) == 1
@@ -330,7 +330,7 @@ class TestOpenRouter:
 
     async def test_retrying_llm_recovers_a_5xx_in_two_attempts(self, monkeypatch) -> None:
         wire = _route(monkeypatch, "openrouter", [(502, b'{"error": {"message": "boom"}}', _FAST), (200, CHAT_SSE, _OK)])
-        prov = _provider("openrouter", retry_backoff_seconds=0.0, retry_backoff_max_seconds=0.0)
+        prov = _provider("openrouter", retry_delay_seconds=0.0, retry_backoff_seconds=0.0)
         assert await _collect(RetryingLLM(openrouter_mod.OpenRouterLLM(prov), prov), "openrouter") == CHAT_EVENTS
         assert len(wire.requests) == 2
 
@@ -378,7 +378,7 @@ class TestAnthropic:
             (500, b'{"type": "error", "error": {"type": "api_error", "message": "boom"}}', _FAST),
             (200, ANTHROPIC_SSE, _OK),
         ])
-        prov = _provider("anthropic", retry_backoff_seconds=0.0, retry_backoff_max_seconds=0.0)
+        prov = _provider("anthropic", retry_delay_seconds=0.0, retry_backoff_seconds=0.0)
         assert await _collect(RetryingLLM(anthropic_mod.AnthropicLLM(prov), prov), "anthropic") == self.EVENTS
         assert len(wire.requests) == 2
 
@@ -423,7 +423,7 @@ class TestOpenResponses:
 
     async def test_retrying_llm_recovers_a_5xx_in_two_attempts(self, monkeypatch) -> None:
         wire = _route(monkeypatch, "openresponses", [(500, b'{"error": {"message": "boom"}}', _FAST), (200, RESPONSES_SSE, _OK)])
-        prov = _provider("openresponses", retry_backoff_seconds=0.0, retry_backoff_max_seconds=0.0)
+        prov = _provider("openresponses", retry_delay_seconds=0.0, retry_backoff_seconds=0.0)
         assert await _collect(RetryingLLM(openresponses_mod.OpenResponsesLLM(prov), prov), "openresponses") == self.EVENTS
         assert len(wire.requests) == 2
 

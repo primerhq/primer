@@ -16,7 +16,7 @@ from openai import AsyncOpenAI
 from primer.common.openai_errors import classify_openai_exception
 from primer.int.coordinator import RateLimiter
 from primer.int.embedder import Embedder
-from primer.llm._retry import _with_attempts_suffix, backoff_delay, is_retryable
+from primer.llm._retry import _with_attempts_suffix, is_retryable, retry_delay
 from primer.model.chat import (
     AudioPart,
     DocumentPart,
@@ -261,6 +261,7 @@ class OpenAIEmbedder(Embedder):
         # slot.
         limits = self._provider.limits
         max_retries = limits.max_retries
+        delay = limits.retry_delay_seconds
         attempt = 0
         while True:
             attempt += 1
@@ -314,10 +315,4 @@ class OpenAIEmbedder(Embedder):
                     # No exception: the slot releases on the `async with`
                     # exit while the response is translated.
                     return _translate_response(resp)
-            await asyncio.sleep(
-                backoff_delay(
-                    attempt,
-                    base=limits.retry_backoff_seconds,
-                    cap=limits.retry_backoff_max_seconds,
-                )
-            )
+            await asyncio.sleep(retry_delay(delay))

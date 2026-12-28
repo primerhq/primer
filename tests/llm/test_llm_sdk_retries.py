@@ -25,7 +25,7 @@ class TestTheSdkDoesNotRetry:
     @pytest.mark.parametrize(("max_retries", "hits"), [(0, 1), (2, 3)])
     async def test_a_429_is_sent_max_retries_plus_one_times(self, monkeypatch, kind, max_retries, hits) -> None:
         wire = _route(monkeypatch, kind, [_429])
-        prov = _provider(kind, max_retries=max_retries, retry_backoff_seconds=0.0, retry_backoff_max_seconds=0.0)
+        prov = _provider(kind, max_retries=max_retries, retry_delay_seconds=0.0, retry_backoff_seconds=0.0)
         with pytest.raises(RateLimitError):
             await _collect(RetryingLLM(_ADAPTERS[kind](prov), prov), kind)
         assert len(wire.requests) == hits

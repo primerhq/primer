@@ -19,7 +19,7 @@ from primer.model.provider import (
     SpeechToTextProviderType,
 )
 from primer.model.speech import SpeechError, Transcription
-from primer.llm._retry import backoff_delay
+from primer.llm._retry import retry_delay
 from primer.speech._errors import is_replayable, speech_error_from_exception
 
 
@@ -93,6 +93,7 @@ class OpenAIASR(ASR):
             extra["language"] = language
         limits = self._provider.limits
         attempts = limits.max_retries + 1
+        delay = limits.retry_delay_seconds
         async with await self._rate_limiter.acquire(
             self._rate_limit_key, max_concurrency=self._max_concurrency,
         ):
@@ -118,11 +119,7 @@ class OpenAIASR(ASR):
                     )
                     if not replayable:
                         return speech_error_from_exception(exc, self._provider)
-                    await asyncio.sleep(backoff_delay(
-                        attempt + 1,
-                        base=limits.retry_backoff_seconds,
-                        cap=limits.retry_backoff_max_seconds,
-                    ))
+                    await asyncio.sleep(retry_delay(delay))
                     continue
                 return Transcription(text=getattr(response, "text", "") or "")
 

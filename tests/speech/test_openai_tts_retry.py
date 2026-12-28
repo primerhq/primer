@@ -25,8 +25,7 @@ def _row(max_retries: int) -> TextToSpeechProvider:
         limits=Limits(
             max_concurrency=2,
             max_retries=max_retries,
-            retry_backoff_seconds=0.0,
-            retry_backoff_max_seconds=0.0,
+            retry_delay_seconds=0.0,
         ),
     )
 
