@@ -340,7 +340,7 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"workspace_id": "ws-1", "session_id": "sess-lead"},
                 returns=(
-                    "error has-children: Session 'sess-lead' has 2 session(s) below it, 1 of them working; "
+                    "error has-children: Session 'sess-lead' has 2 sessions below it, 1 of them working; "
                     "pass children=cascade to delete them too or children=keep to move them up"
                 ),
             ),

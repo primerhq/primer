@@ -54,6 +54,7 @@ KNOWN_ERROR_TYPES = frozenset({
     "tool-error",
     "unsupported-surface",
     "not-a-child",
+    "has-children",
     "sign-in-required",
     "search-error",
     "not-implemented",
