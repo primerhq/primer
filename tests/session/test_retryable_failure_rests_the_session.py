@@ -464,3 +464,29 @@ async def test_every_event_of_a_childs_turn_names_its_parent(
     named = [(n, p["parent_session_id"]) for n, p in emitted.events if n in announced]
     assert sorted(named) == [(n, "s-lead") for n in announced], emitted.events
 
+
+@pytest.mark.asyncio
+async def test_the_events_name_the_parent_a_child_has_when_they_are_sent(
+    fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
+):
+    """A delete with ``keep`` moves a child up while its turn runs; the new parent's waits must get the events."""
+    seeded = await _seed_session(fake_storage_provider, "s-moved", autonomous=True)
+    sessions = fake_storage_provider.get_storage(WorkspaceSession)
+    session = await sessions.update(seeded.model_copy(update={"parent_session_id": "s-lead"}))
+    invoke = FakeExecutor.invoke
+
+    async def moving(self, messages, **kwargs):
+        await sessions.patch_if("s-moved", {"parent_session_id": "s-grand"}, where={"parent_session_id": ["s-lead"]})
+        async for event in invoke(self, messages, **kwargs):
+            yield event
+
+    monkeypatch.setattr(FakeExecutor, "invoke", moving)
+
+    _, emitted = await _run(
+        fake_storage_provider, fake_workspace_io, fake_event_bus, monkeypatch, session,
+        [Done(stop_reason="stop", raw_reason="stop")],
+    )
+
+    named = {n: p["parent_session_id"] for n, p in emitted.events if n in ("session.replied", "session.ended")}
+    assert named == {"session.replied": "s-grand", "session.ended": "s-grand"}, emitted.events
+
