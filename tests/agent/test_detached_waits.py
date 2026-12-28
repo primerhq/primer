@@ -187,6 +187,13 @@ async def test_subscribe_to_channel_event_detaches(sp: _FakeStorageProvider) -> 
     assert len(waits) == 1 and waits[0].tool_name == "subscribe_to_channel_event"
 
 
+def _wait_for_event_provider(sp: _FakeStorageProvider) -> InternalToolsetProvider:
+    from primer.toolset._describe import make_tool
+
+    row = make_tool(id="wait_for_event", toolset_id="system", yields=True, args_schema=_WaitForEventArgs.model_json_schema())
+    return InternalToolsetProvider("system", {"wait_for_event": (row, make_wait_for_event_handler(sp))})
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tool", ["wait_for_event", "subscribe_to_trigger", "subscribe_to_channel_event"])
 async def test_a_cancelled_wait_leaves_no_subscription_behind(sp: _FakeStorageProvider, tool: str) -> None:
@@ -201,10 +208,7 @@ async def test_a_cancelled_wait_leaves_no_subscription_behind(sp: _FakeStoragePr
     config = ChannelTriggerConfig(provider_id="cp-1") if tool == "subscribe_to_channel_event" else DelayedTriggerConfig(fire_at=now)
     await sp.get_storage(Trigger).create(Trigger(id="tr-cancel", slug="cancel", name="Cancel", config=config, created_at=now))
     if tool == "wait_for_event":
-        from primer.toolset._describe import make_tool
-
-        row = make_tool(id=tool, toolset_id="system", yields=True, args_schema=_WaitForEventArgs.model_json_schema())
-        provider = InternalToolsetProvider("system", {tool: (row, make_wait_for_event_handler(sp))})
+        provider = _wait_for_event_provider(sp)
         name, arguments, written = "system__wait_for_event", {"event_types": ["probe.kind"]}, EventSubscription
     else:
         provider = build_workspace_ext_toolset(storage_provider=sp)
@@ -216,6 +220,28 @@ async def test_a_cancelled_wait_leaves_no_subscription_behind(sp: _FakeStoragePr
     await cancel_wait(sp, session_id=SESSION_ID, wait_id=wait_id)
 
     assert (await sp.get_storage(written).list(OffsetPage(length=10))).items == []
+
+
+@pytest.mark.asyncio
+async def test_a_process_that_only_built_the_wait_tool_still_removes_a_cancelled_waits_subscription(
+    sp: _FakeStorageProvider, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from primer.model.event import EventSubscription
+    from primer.model.storage import OffsetPage
+    from primer.session.waits import cancel_wait
+    from primer.toolset import events_wait
+
+    await _seed_session_row(sp)
+    provider = _wait_for_event_provider(sp)
+    call = _call("system__wait_for_event", {"event_types": ["probe.kind"]})
+    wait_id = _detached(await _manager({provider._toolset_id: provider}, sp).execute(call))["wait_id"]
+
+    # A restart: the new process builds the toolset, and the cancel arrives before any call to the tool.
+    monkeypatch.setattr(events_wait, "_storage_provider", None)
+    _wait_for_event_provider(sp)
+    await cancel_wait(sp, session_id=SESSION_ID, wait_id=wait_id)
+
+    assert (await sp.get_storage(EventSubscription).list(OffsetPage(length=10))).items == []
 
 
 @pytest.mark.asyncio

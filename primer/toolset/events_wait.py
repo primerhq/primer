@@ -157,6 +157,9 @@ def _non_admin_refusal(ctx: ToolContext, args: _WaitForEventArgs) -> str | None:
 
 
 def make_wait_for_event_handler(storage_provider: "StorageProvider"):
+    # Here, not in the handler: a cancel can reach a process (after a restart) that has not run it.
+    _remember_storage(storage_provider)
+
     async def _wait_for_event_handler(
         arguments: dict[str, Any],
         *,
@@ -269,7 +272,6 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
         if args.repeat:
             # A provider reuses call ids across turns, and two standing waits on one key would fire on each other's events.
             event_key = f"{event_key}:{uuid4().hex}"
-        _remember_storage(storage_provider)
         subscription = EventSubscription(
             description=(
                 f"wait_for_event park for session {ctx.session_id}"
