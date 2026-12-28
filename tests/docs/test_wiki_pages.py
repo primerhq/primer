@@ -105,8 +105,8 @@ def test_planned_paths_are_slugs_and_cover_every_spec():
     assert all(re.fullmatch(r"[a-z0-9-]+(/[a-z0-9-]+)*", p) for p in PLANNED_PATHS)
     # 117: 114 on main after the two start-here pages landed with the rename,
     # 115 after the git-backed collections page, 116 after the secrets page,
-    # 117 after the working-principles page.
-    assert set(all_specs()) <= PLANNED_PATHS and len(PLANNED_PATHS) == 117
+    # 117 after the working-principles page, 118 after the parent and child sessions page.
+    assert set(all_specs()) <= PLANNED_PATHS and len(PLANNED_PATHS) == 118
 
 
 # ---- every page against its spec ----------------------------------------------------------------------------------
