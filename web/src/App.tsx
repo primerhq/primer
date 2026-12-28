@@ -82,8 +82,10 @@ function ConsoleShell() {
   const platform = location.pathname.startsWith("/platform");
   useGlobalShortcuts(studio);
 
+  // `relative` keeps absolutely placed content (the screen-reader labels of a
+  // long list) inside the frame: without it Firefox scrolls the page past it.
   return (
-    <div className="flex h-dvh overflow-hidden bg-bg text-text">
+    <div className="relative flex h-dvh overflow-hidden bg-bg text-text">
       <ActivityBar isAdmin={isAdmin} />
       {/* The bottom padding reserves the fixed mobile nav's thumb-zone
           height (plus the safe area) so content never hides under it;
