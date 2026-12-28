@@ -82,7 +82,7 @@ def _hermetic(monkeypatch, port):
 def _llm_cases(port: int, key: str) -> dict[str, dict]:
     return {
         "openchat": {"url": f"http://127.0.0.1:{port}/v1", "api_key": key},
-        "openresponses": {"url": f"http://127.0.0.1:{port}/v1", "flavor": "other", "api_key": key},
+        "openresponses": {"url": f"http://127.0.0.1:{port}/v1", "api_key": key},
         "ollama": {"url": f"http://127.0.0.1:{port}", "api_key": key},
         "openrouter": {"api_key": key},
         "anthropic": {"api_key": key},
@@ -129,7 +129,7 @@ class TestLlmDiscovery:
     @pytest.mark.asyncio
     async def test_the_embedding_probe_does_not_echo_the_key(self, client, port) -> None:
         r = await client.post("/v1/embedding_providers/_discover_models", json={
-            "provider": "openai", "config": {"url": f"http://127.0.0.1:{port}/v1", "flavor": "lmstudio", "api_key": KEY + "\n"},
+            "provider": "openai", "config": {"url": f"http://127.0.0.1:{port}/v1", "api_key": KEY + "\n"},
         })
 
         assert r.status_code == 400, r.text
@@ -183,7 +183,7 @@ class TestDraftTestRoutes:
     async def test_the_openai_embedding_test_route_does_not_echo_the_key(self, client, port, padding) -> None:
         """``POST /v1/embedding_providers/_test`` sends the padded key to the server it was given and the real h11 refuses it (``LocalProtocolError``)."""
         r = await client.post("/v1/embedding_providers/_test", json={
-            "provider": "openai", "config": {"url": f"http://127.0.0.1:{port}/v1", "flavor": "lmstudio", "api_key": KEY + padding},
+            "provider": "openai", "config": {"url": f"http://127.0.0.1:{port}/v1", "api_key": KEY + padding},
         })
 
         assert r.status_code == 200, r.text
@@ -352,7 +352,7 @@ class TestMessagesWithoutACredentialAreUnchanged:
     @pytest.mark.asyncio
     async def test_the_embedding_probe(self, client) -> None:
         r = await client.post("/v1/embedding_providers/_discover_models", json={
-            "provider": "openai", "config": {"url": "http://127.0.0.1:9/v1", "flavor": "lmstudio", "api_key": KEY},
+            "provider": "openai", "config": {"url": "http://127.0.0.1:9/v1", "api_key": KEY},
         })
 
         assert r.status_code == 400, r.text

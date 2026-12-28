@@ -45,7 +45,6 @@ from primer.model.providers.embedding import (  # noqa: F401
     EmbeddingProviderType,
     HuggingFaceConfig,
     OpenAIConfig,
-    OpenAIEmbeddingFlavor,
 )
 from primer.model.providers.llm import (  # noqa: F401
     AGENT_RUNTIME_TYPES,
@@ -59,7 +58,6 @@ from primer.model.providers.llm import (  # noqa: F401
     OllamaConfig,
     OpenChatConfig,
     OpenResponsesConfig,
-    OpenResponsesFlavor,
     OpenRouterConfig,
 )
 from primer.model.providers.secret import (  # noqa: F401
@@ -135,10 +133,8 @@ __all__ = [
     "OAuthConfig",
     "OllamaConfig",
     "OpenAIConfig",
-    "OpenAIEmbeddingFlavor",
     "OpenChatConfig",
     "OpenResponsesConfig",
-    "OpenResponsesFlavor",
     "OpenRouterConfig",
     "PgVectorConfig",
     "PgVectorScaleConfig",

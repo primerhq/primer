@@ -46,10 +46,7 @@ from tests.llm.codex.fake_codex import fake_codex  # noqa: F401  (fixture)
 # instead and is covered by test_claude_code_warns_on_unknown.
 EXTRACTABLE_WIRES = [
     "openchat",
-    "openresponses/openai",
-    "openresponses/lmstudio",
-    "openresponses/vllm",
-    "openresponses/other",
+    "openresponses",
     "openrouter",
     "anthropic",
     "gemini",
@@ -77,7 +74,7 @@ def _extract(wire: str, extended: dict, provider_id: str):
     cat = catalogue_for(wire)
     if wire == "openchat":
         return _openchat_extract(extended, provider_id=provider_id)
-    if wire.startswith("openresponses/"):
+    if wire == "openresponses":
         return _openresponses_extract(extended, catalogue=cat, provider_id=provider_id)
     if wire == "openrouter":
         return _openrouter_extract(extended, catalogue=cat, provider_id=provider_id)
@@ -148,7 +145,7 @@ def test_openchat_sdk_keywords() -> None:
 def test_openresponses_verbosity_context_and_mode_placements() -> None:
     out = _openresponses_extract(
         {"verbosity": "high", "reasoning_context": "all_turns", "reasoning_mode": "pro"},
-        catalogue=catalogue_for("openresponses/openai"),
+        catalogue=catalogue_for("openresponses"),
         provider_id=f"t2-{uuid4().hex}",
     )
     assert out["text"] == {"verbosity": "high"}
@@ -225,7 +222,7 @@ def test_body_merges_into_extra_body() -> None:
     assert out["extra_body"] == {"return_progress": True, "top_k": 5}
     out = _openresponses_extract(
         {"body": {"return_progress": True}},
-        catalogue=catalogue_for("openresponses/vllm"),
+        catalogue=catalogue_for("openresponses"),
         provider_id=f"t2-{uuid4().hex}",
     )
     assert out["extra_body"] == {"return_progress": True}
@@ -246,9 +243,9 @@ def test_body_on_a_non_passthrough_wire_is_dropped(
 ) -> None:
     caplog.set_level(logging.WARNING)
     provider_id = f"t2-body-nopassthrough-{uuid4().hex}"
-    out = _openresponses_extract(
+    out = _anthropic_extract(
         {"body": {"return_progress": True}},
-        catalogue=catalogue_for("openresponses/openai"),
+        catalogue=catalogue_for("anthropic"),
         provider_id=provider_id,
     )
     assert out == {}

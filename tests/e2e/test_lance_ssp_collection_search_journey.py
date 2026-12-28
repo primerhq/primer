@@ -52,7 +52,6 @@ async def test_lance_ssp_collection_search_journey(
             "config": {
                 "url": cfg["base_url"],
                 "api_key": cfg["api_key"],
-                "flavor": "lmstudio",
             },
             "limits": {"max_concurrency": 2},
         })

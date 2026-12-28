@@ -37,7 +37,7 @@ async def _create_saved(client, provider_id: str, userinfo: str) -> None:
         json={
             "id": provider_id,
             "provider": "openresponses",
-            "config": {"url": _url(userinfo), "flavor": "other", "api_key": "sk-x"},
+            "config": {"url": _url(userinfo), "api_key": "sk-x"},
             "limits": {"max_concurrency": 1},
         },
     )
@@ -76,7 +76,7 @@ class TestDraftProbe:
             "/v1/embedding_providers/_discover_models",
             json={
                 "provider": "openai",
-                "config": {"url": _url("svc:s3cr3t-pw"), "flavor": "lmstudio"},
+                "config": {"url": _url("svc:s3cr3t-pw")},
             },
         )
         assert r.status_code == 400, r.text

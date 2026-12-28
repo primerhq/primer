@@ -30,49 +30,11 @@ class EmbeddingProviderType(str, Enum):
     GEMINI = "gemini"
 
 
-class OpenAIEmbeddingFlavor(str, Enum):
-    """Which OpenAI-compatible embedding server is on the other end of the wire.
-
-    The wire protocol is the same across these flavors (the official
-    ``openai`` SDK speaks to all of them) but server-side expectations
-    differ enough that the adapter benefits from knowing which one it
-    is talking to. Examples of flavor-specific behavior:
-
-    * Real OpenAI rejects empty ``api_key`` with 401.
-    * LM Studio tolerates empty ``api_key`` (unauthenticated by default)
-      but accepts non-empty keys (e.g. for a reverse proxy that enforces
-      its own auth).
-
-    Use :attr:`OTHER` for any OpenAI-compatible embedding endpoint that
-    is not explicitly modelled — the adapter will treat it conservatively
-    and require an api_key.
-    """
-
-    OPENAI = "openai"
-    LMSTUDIO = "lmstudio"
-    VLLM = "vllm"
-    OTHER = "other"
-
-
 class OpenAIConfig(_HttpApiKeyConfig):
-    """Connection settings for the OpenAI embedding provider.
+    """Connection settings for the OpenAI embedding provider, or any server with the same API.
 
-    Carries a :attr:`flavor` discriminator so the adapter can apply
-    server-specific quirk handling (e.g. tolerate empty ``api_key``
-    for LM Studio) without proliferating enum variants on
-    :class:`EmbeddingProviderType` for every OpenAI-compatible endpoint.
+    Unknown fields are ignored, so a stored row or a request that still carries ``flavor`` loads.
     """
-
-    flavor: OpenAIEmbeddingFlavor = Field(
-        default=OpenAIEmbeddingFlavor.OTHER,
-        description=(
-            "Identifies which OpenAI-compatible server is on the other "
-            "end so the adapter can apply flavor-specific behavior. "
-            "Defaults to OTHER, which applies no server-specific "
-            "optimisations and does not require an api_key (self-hosted "
-            "OpenAI-compatible servers are commonly unauthenticated)."
-        ),
-    )
 
 
 class HuggingFaceConfig(BaseModel):

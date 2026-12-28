@@ -18,7 +18,7 @@ def _body(provider_id: str, limits: dict) -> dict:
         "id": provider_id,
         "description": "deadline probe",
         "provider": "openresponses",
-        "config": {"url": "http://example.invalid", "flavor": "other", "api_key": "sk-x"},
+        "config": {"url": "http://example.invalid", "api_key": "sk-x"},
         "limits": limits,
     }
 

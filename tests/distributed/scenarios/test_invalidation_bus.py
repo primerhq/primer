@@ -95,7 +95,6 @@ async def test_provider_patch_invalidates_other_api_cache(
         "config": {
             "url": "http://localhost:11434/v1",
             "api_key": None,
-            "flavor": "other",
         },
         "limits": {"max_concurrency": original_concurrency},
     }

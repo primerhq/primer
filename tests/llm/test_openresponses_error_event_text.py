@@ -15,7 +15,7 @@ from pydantic import HttpUrl, SecretStr
 
 from primer.llm.openresponses import OpenResponsesLLM
 from primer.model.chat import Error, Message, TextPart
-from primer.model.provider import Limits, LLMProvider, LLMProviderType, OpenResponsesConfig, OpenResponsesFlavor
+from primer.model.provider import Limits, LLMProvider, LLMProviderType, OpenResponsesConfig
 
 LEAKY = "upstream refused https://svc-user:hunter2pw@gateway.internal/v1/chat?api_key=SKSECRET123456&x=1 (try again)"
 API_KEY = "sk-live-Q7xZ9pL2mN4vB8kR1tY6wE3"
@@ -42,7 +42,7 @@ async def test_the_openresponses_error_event_reaches_the_stream_without_credenti
     """The adapter itself masks what it can see: URL credentials AND the provider's configured key, which the record writer does not know."""
     provider = LLMProvider(
         id="or-box", provider=LLMProviderType.OPENRESPONSES, limits=Limits(max_concurrency=1),
-        config=OpenResponsesConfig(url=HttpUrl("http://lmstudio.local:1234/v1"), api_key=SecretStr(API_KEY), flavor=OpenResponsesFlavor.LMSTUDIO),
+        config=OpenResponsesConfig(url=HttpUrl("http://lmstudio.local:1234/v1"), api_key=SecretStr(API_KEY)),
     )
     event = SimpleNamespace(type="error", code="rate_limited", message=f"{LEAKY} key={API_KEY}")
     sdk = MagicMock()

@@ -23,7 +23,6 @@ from primer.model.provider import (
     EmbeddingProviderType,
     Limits,
     OpenAIConfig,
-    OpenAIEmbeddingFlavor,
 )
 
 # LM Studio host comes from the environment so no machine-specific address is
@@ -63,7 +62,6 @@ async def test_real_openai_smoke() -> None:
         config=OpenAIConfig(
             url=HttpUrl("https://api.openai.com/v1/"),
             api_key=SecretStr(os.environ["OPENAI_API_KEY"]),
-            flavor=OpenAIEmbeddingFlavor.OPENAI,
         ),
         limits=Limits(max_concurrency=2),
     )
@@ -97,7 +95,6 @@ async def test_lmstudio_smoke() -> None:
         config=OpenAIConfig(
             url=HttpUrl(f"{_LMSTUDIO_URL}/v1/"),
             api_key=SecretStr(os.environ["PRIMER_E2E_LMSTUDIO_TOKEN"]),
-            flavor=OpenAIEmbeddingFlavor.LMSTUDIO,
         ),
         limits=Limits(max_concurrency=1),
     )

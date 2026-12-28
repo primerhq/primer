@@ -193,12 +193,6 @@ describe("dynamic _types and _test provider forms", () => {
       config_fields: [
         { key: "url", label: "Base URL", type: "url", required: true },
         { key: "api_key", label: "API key (optional)", type: "password" },
-        {
-          key: "flavor",
-          label: "Flavor",
-          type: "enum",
-          options: ["openai", "lmstudio", "other"],
-        },
       ],
       row_fields: [],
       discoverable: true,
@@ -242,7 +236,6 @@ describe("dynamic _types and _test provider forms", () => {
       expect(screen.getByLabelText("Base URL")).toBeInTheDocument(),
     );
     expect(screen.getByLabelText("API key (optional)")).toBeInTheDocument();
-    expect(screen.getByLabelText("Flavor")).toBeInTheDocument();
   });
 
   it("emits a numeric max_concurrency on create so the POST never 422s", async () => {

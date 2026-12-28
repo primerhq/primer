@@ -28,12 +28,9 @@ from primer.llm._reasoning import (
     profile_extended,
     profile_stream,
 )
-from primer.llm.openresponses import _extract_extended_kwargs
-from primer.llm.settings_catalogue import catalogue_for
 from primer.model.chat import Done, Error, TextDelta
 from primer.model.except_ import BadRequestError
 from primer.model.model_profile import CustomReasoning, ModelProfileConfig, ReasoningLevel
-from primer.model.providers.llm import OpenResponsesFlavor
 
 
 @pytest.fixture(autouse=True)
@@ -65,7 +62,7 @@ class TestNoLevelIsInert:
 
 class TestOpenResponses:
     @pytest.mark.parametrize("level, effort", [
-        (ReasoningLevel.OFF, "minimal"),   # no true off; minimal is the floor
+        (ReasoningLevel.OFF, "none"),
         (ReasoningLevel.MINIMAL, "minimal"),
         (ReasoningLevel.LOW, "low"),
         (ReasoningLevel.MEDIUM, "medium"),
@@ -73,27 +70,6 @@ class TestOpenResponses:
     ])
     def test_maps_to_reasoning_effort(self, level, effort) -> None:
         assert openresponses_extended(_cfg(level)) == {"reasoning_effort": effort}
-
-    def test_vllm_emits_nothing_and_says_so_once_at_debug(self, caplog) -> None:
-        """VERIFIED against a live vLLM server: its Responses endpoint
-        accepts every reasoning knob and honours none of them. The notice is
-        logged once per process at DEBUG; it used to be a WARNING on every
-        call."""
-        caplog.set_level(logging.DEBUG, logger="primer.llm._reasoning")
-        for _ in range(3):
-            out = openresponses_extended(_cfg(ReasoningLevel.OFF), flavor="vllm")
-            assert out == {}, "must not emit a knob the server ignores"
-        notices = [r for r in caplog.records if "not supported on vLLM" in r.getMessage()]
-        assert len(notices) == 1
-        assert notices[0].levelno == logging.DEBUG
-        assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
-
-    def test_vllm_still_forwards_the_passthrough(self, caplog) -> None:
-        with caplog.at_level(logging.WARNING):
-            out = openresponses_extended(
-                _cfg(ReasoningLevel.OFF, seed=3), flavor="vllm",
-            )
-        assert out == {"seed": 3}
 
 
 class TestOpenChat:
@@ -228,14 +204,9 @@ class TestExhaustiveMapping:
 
     @pytest.mark.parametrize("level", list(ReasoningLevel))
     @pytest.mark.parametrize("model", _EFFORT_MODELS)
-    @pytest.mark.parametrize("fn, flavor", [
-        (openresponses_extended, "openai"), (openresponses_extended, "lmstudio"),
-        (openresponses_extended, "other"), (openresponses_extended, "strata"),
-        (openchat_extended, None),
-    ])
-    def test_the_openai_wires(self, level, model, fn, flavor) -> None:
-        extra = {} if flavor is None else {"flavor": flavor}
-        assert isinstance(fn(_cfg(level), model=model, **extra), dict)
+    @pytest.mark.parametrize("fn", [openresponses_extended, openchat_extended])
+    def test_the_openai_wires(self, level, model, fn) -> None:
+        assert isinstance(fn(_cfg(level), model=model), dict)
 
     @pytest.mark.parametrize("level", list(ReasoningLevel))
     @pytest.mark.parametrize("model", _CLAUDE_MODELS)
@@ -370,7 +341,7 @@ class TestCustom:
 
     def test_an_openai_family_gets_the_value_verbatim(self) -> None:
         """A family a preset would clamp for still gets the value as written."""
-        assert openresponses_extended(_custom("xhigh"), flavor="openai", model="o3") == {"reasoning_effort": "xhigh"}
+        assert openresponses_extended(_custom("xhigh"), model="o3") == {"reasoning_effort": "xhigh"}
         assert openchat_extended(_custom("ultra"), model="gpt-5.1") == {
             "reasoning_effort": "ultra",
         }
@@ -405,55 +376,6 @@ class TestCustom:
 
     def test_antigravity_gets_the_effort(self) -> None:
         assert antigravity_extended(_custom("ultra")) == {"effort": "ultra"}
-
-
-class TestStrata:
-    """Strata, a flavor of the Responses wire: its own levels, none a true off.
-    xhigh and max are not verified there: both send what
-    high sends."""
-
-    @pytest.mark.parametrize("level, expected", [
-        (ReasoningLevel.OFF, "none"),
-        (ReasoningLevel.MINIMAL, "low"),
-        (ReasoningLevel.LOW, "low"),
-        (ReasoningLevel.MEDIUM, "medium"),
-        (ReasoningLevel.HIGH, "high"),
-        (ReasoningLevel.XHIGH, "high"),
-        (ReasoningLevel.MAX, "high"),
-    ])
-    def test_presets_send_the_models_own_level(self, level, expected) -> None:
-        assert openresponses_extended(_cfg(level), flavor="strata") == {
-            "reasoning_effort": expected,
-        }
-
-    @pytest.mark.parametrize("level, expected", [
-        (ReasoningLevel.OFF, "none"),
-        (ReasoningLevel.MINIMAL, "low"),
-        (ReasoningLevel.LOW, "low"),
-        (ReasoningLevel.MEDIUM, "medium"),
-        (ReasoningLevel.HIGH, "high"),
-        (ReasoningLevel.XHIGH, "high"),
-        (ReasoningLevel.MAX, "high"),
-    ])
-    def test_presets_survive_the_responses_extractor(self, caplog, level, expected) -> None:
-        """The mapping and the adapter's extractor agree (the layer boundary the nested shape broke): for
-        every preset the mapped dict, folded by the strata wire, is ``reasoning.effort`` with nothing
-        dropped and no warning. A unique provider id per preset keeps the once-per-provider dedupe from
-        hiding a later warning."""
-        with caplog.at_level(logging.WARNING, logger="primer.llm.settings_catalogue"):
-            out = _extract_extended_kwargs(
-                openresponses_extended(_cfg(level), flavor="strata"),
-                catalogue=catalogue_for("openresponses/strata"),
-                flavor=OpenResponsesFlavor.STRATA,
-                provider_id=f"t6-strata-{level.value}",
-            )
-        assert out == {"reasoning": {"effort": expected}}
-        assert not [r for r in caplog.records if r.levelno >= logging.WARNING], [r.message for r in caplog.records]
-
-    def test_a_custom_value_goes_to_the_same_field_verbatim(self) -> None:
-        assert openresponses_extended(_custom("max"), flavor="strata") == {
-            "reasoning_effort": "max",
-        }
 
 
 class TestDeepMerge:

@@ -276,7 +276,7 @@ DOCS: dict[str, ToolDoc] = {
         ),
         returns=(
             "the stored row: id, provider, models (the permitted model "
-            "names), config (openai: url, api_key and flavor; gemini: "
+            "names), config (openai: url and api_key; gemini: "
             "api_key; huggingface: token; secrets masked), limits."
         ),
         errors=(

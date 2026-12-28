@@ -1,6 +1,6 @@
 """GET /v1/llm_providers/{provider_id}/model_settings: publish a provider's settings catalogue.
 
-The route returns the wire's catalogue plus the provider type, its flavor and the universal
+The route returns the wire's catalogue plus the provider type and the universal
 reasoning levels; the ``@route_tool`` twin answers the same object through the application, so the
 console's "Provider settings" form and an agent writing a profile read the identical surface.
 """
@@ -56,7 +56,6 @@ class TestRestModelSettings:
         assert r.status_code == 200, r.text
         body = r.json()
         assert body["provider_type"] == "openchat"
-        assert body["flavor"] is None
         assert body["wire"] == "openchat"
         assert body["body_passthrough"] is True
         top_k = next(s for s in body["settings"] if s["key"] == "top_k")
@@ -70,7 +69,6 @@ class TestRestModelSettings:
         assert r.status_code == 200, r.text
         body = r.json()
         assert body["provider_type"] == "anthropic"
-        assert body["flavor"] is None
         assert body["wire"] == "anthropic"
         assert body["body_passthrough"] is False
         thinking = next(s for s in body["settings"] if s["key"] == "thinking")

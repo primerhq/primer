@@ -37,7 +37,7 @@ async def test_the_model_settings_of_a_profile_reach_the_wire(authed_client, moc
     r = await authed_client.get(f"/v1/llm_providers/{pid}/model_settings")
     assert r.status_code == 200, r.text
     cat = r.json()
-    assert cat["provider_type"] == "openchat" and cat["flavor"] is None
+    assert cat["provider_type"] == "openchat"
     assert cat["wire"] == "openchat"
     assert "top_k" in {s["key"] for s in cat["settings"]}
 

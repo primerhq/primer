@@ -73,13 +73,8 @@ _WHAT: tuple[tuple[type[PrimerError], str], ...] = (
 
 
 def provider_label(provider: Any) -> str:
-    """``Model provider 'lm-studio-box' (openresponses/lmstudio)``: the configured id,
-    the backend kind, and the flavor of an OpenAI-compatible one."""
-    kind = provider.provider.value
-    flavor = getattr(provider.config, "flavor", None)
-    if flavor is not None:
-        kind = f"{kind}/{flavor.value}"
-    return f"Model provider {provider.id!r} ({kind})"
+    """``Model provider 'lm-studio-box' (openresponses)``: the configured id and the backend kind."""
+    return f"Model provider {provider.id!r} ({provider.provider.value})"
 
 
 def _normalised(value: str) -> str:

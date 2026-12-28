@@ -140,7 +140,7 @@ async def test_an_unusable_provider_holds_semantic_back(sp):
     from primer.model.provider import EmbeddingProvider
 
     await sp.get_storage(EmbeddingProvider).create(EmbeddingProvider(
-        id="emb", provider="openai", models=[{"name": "m"}], config={"url": "http://e.internal/v1", "api_key": "k", "flavor": "other"},
+        id="emb", provider="openai", models=[{"name": "m"}], config={"url": "http://e.internal/v1", "api_key": "k"},
         limits={"max_concurrency": 1}, access=Access(owners=["someone-else"]),
     ))
     registry = _Registry(_Store([_hit("active/retry-429", 0.9)]))

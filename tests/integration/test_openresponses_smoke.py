@@ -31,7 +31,6 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenResponsesConfig,
-    OpenResponsesFlavor,
 )
 
 
@@ -115,7 +114,6 @@ async def test_real_openai_smoke() -> None:
         config=OpenResponsesConfig(
             url=HttpUrl("https://api.openai.com/v1/"),
             api_key=SecretStr(os.environ["OPENAI_API_KEY"]),
-            flavor=OpenResponsesFlavor.OPENAI,
         ),
         limits=Limits(max_concurrency=2),
     )
@@ -151,7 +149,6 @@ async def test_lmstudio_smoke() -> None:
         config=OpenResponsesConfig(
             url=HttpUrl(f"{_LMSTUDIO_URL}/v1/"),
             api_key=SecretStr(_LMSTUDIO_API_KEY),
-            flavor=OpenResponsesFlavor.LMSTUDIO,
         ),
         limits=Limits(max_concurrency=1),
     )

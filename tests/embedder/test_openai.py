@@ -13,8 +13,6 @@ from pydantic import HttpUrl, SecretStr
 
 from primer.embedder.openai import (
     OpenAIEmbedder,
-    _FlavorPolicy,
-    _POLICY_BY_FLAVOR,
     _inputs_to_openai_list,
     _part_to_openai_input,
     _translate_response,
@@ -52,7 +50,6 @@ from primer.model.provider import (
     EmbeddingProviderType,
     Limits,
     OpenAIConfig,
-    OpenAIEmbeddingFlavor,
 )
 
 
@@ -63,7 +60,6 @@ from primer.model.provider import (
 
 def _make_provider(
     *,
-    flavor: OpenAIEmbeddingFlavor = OpenAIEmbeddingFlavor.OPENAI,
     api_key: str = "sk-test",
     models: list[str] | None = None,
     max_concurrency: int = 4,
@@ -85,38 +81,9 @@ def _make_provider(
         config=OpenAIConfig(
             url=HttpUrl("https://api.openai.com/v1/"),
             api_key=SecretStr(api_key),
-            flavor=flavor,
         ),
         limits=Limits(**limits),
     )
-
-
-# ------------------------------------------------------------------------- #
-# TestFlavorPolicy                                                           #
-# ------------------------------------------------------------------------- #
-
-
-class TestFlavorPolicy:
-    def test_openai_policy_requires_api_key(self) -> None:
-        policy = _POLICY_BY_FLAVOR[OpenAIEmbeddingFlavor.OPENAI]
-        assert policy.require_api_key is True
-
-    def test_lmstudio_policy_does_not_require_api_key(self) -> None:
-        policy = _POLICY_BY_FLAVOR[OpenAIEmbeddingFlavor.LMSTUDIO]
-        assert policy.require_api_key is False
-
-    def test_other_policy_tolerates_no_key(self) -> None:
-        """OTHER is the catch-all for self-hosted OpenAI-compatible embedding
-        servers, which are commonly unauthenticated."""
-        policy = _POLICY_BY_FLAVOR[OpenAIEmbeddingFlavor.OTHER]
-        assert policy.require_api_key is False
-
-    def test_policy_dataclass_is_frozen(self) -> None:
-        from dataclasses import FrozenInstanceError
-
-        policy = _POLICY_BY_FLAVOR[OpenAIEmbeddingFlavor.OPENAI]
-        with pytest.raises(FrozenInstanceError):
-            policy.require_api_key = False  # type: ignore[misc]
 
 
 # ------------------------------------------------------------------------- #
@@ -125,33 +92,10 @@ class TestFlavorPolicy:
 
 
 class TestConstructor:
-    def test_accepts_valid_openai_config(self) -> None:
-        provider = _make_provider(flavor=OpenAIEmbeddingFlavor.OPENAI)
-        embedder = OpenAIEmbedder(provider)
-        assert embedder._policy is _POLICY_BY_FLAVOR[OpenAIEmbeddingFlavor.OPENAI]
+    @pytest.mark.parametrize("api_key", ["sk-test", ""])
+    def test_the_key_is_optional(self, api_key: str) -> None:
+        embedder = OpenAIEmbedder(_make_provider(api_key=api_key))
         assert embedder._client is None  # lazy
-
-    def test_accepts_lmstudio_with_empty_key(self) -> None:
-        provider = _make_provider(
-            flavor=OpenAIEmbeddingFlavor.LMSTUDIO, api_key=""
-        )
-        embedder = OpenAIEmbedder(provider)
-        assert embedder._policy.require_api_key is False
-
-    def test_accepts_lmstudio_with_non_empty_key_for_proxied_auth(self) -> None:
-        # Reverse-proxy use case: LM Studio behind a proxy that enforces
-        # its own auth. The flavor doesn't require a key but if one is
-        # supplied it must be passed through (verified in TestEmbed).
-        provider = _make_provider(
-            flavor=OpenAIEmbeddingFlavor.LMSTUDIO, api_key="proxy-secret"
-        )
-        embedder = OpenAIEmbedder(provider)
-        assert embedder._config.api_key.get_secret_value() == "proxy-secret"
-
-    def test_rejects_empty_api_key_for_openai_flavor(self) -> None:
-        provider = _make_provider(flavor=OpenAIEmbeddingFlavor.OPENAI, api_key="")
-        with pytest.raises(ConfigError, match="api_key is required"):
-            OpenAIEmbedder(provider)
 
     def test_rejects_wrong_provider_type(self) -> None:
         provider = _make_provider()
@@ -182,7 +126,6 @@ class TestConstructor:
         assert len(records) == 1
         record = records[0]
         assert record.provider_id == "openai-default"  # type: ignore[attr-defined]
-        assert record.flavor == "openai"  # type: ignore[attr-defined]
         assert record.models == [  # type: ignore[attr-defined]
             "text-embedding-3-small",
             "text-embedding-3-large",

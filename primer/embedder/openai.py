@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterable
-from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -44,7 +43,6 @@ from primer.model.provider import (
     EmbeddingProvider,
     EmbeddingProviderType,
     OpenAIConfig,
-    OpenAIEmbeddingFlavor,
 )
 
 
@@ -52,30 +50,6 @@ logger = logging.getLogger(__name__)
 
 #: The TCP connect bound when the row sets none, as the speech adapters use.
 _DEFAULT_CONNECT_SECONDS = 5.0
-
-
-# Flavor policy
-
-
-@dataclass(frozen=True)
-class _FlavorPolicy:
-    """Per-flavor behavioural knobs for the OpenAI embedder, resolved once at construction time from
-    :class:`OpenAIConfig.flavor`. ``require_api_key``: when True, an empty ``api_key`` raises :class:`ConfigError` in
-    ``__init__``.
-    """
-
-    require_api_key: bool
-
-
-_POLICY_BY_FLAVOR: dict[OpenAIEmbeddingFlavor, _FlavorPolicy] = {
-    OpenAIEmbeddingFlavor.OPENAI: _FlavorPolicy(require_api_key=True),
-    OpenAIEmbeddingFlavor.LMSTUDIO: _FlavorPolicy(require_api_key=False),
-    # vLLM serves embeddings unauthenticated by default.
-    OpenAIEmbeddingFlavor.VLLM: _FlavorPolicy(require_api_key=False),
-    # OTHER is the catch-all for self-hosted OpenAI-compatible embedding servers, which are commonly unauthenticated; a
-    # missing key surfaces as an upstream 401 at call time.
-    OpenAIEmbeddingFlavor.OTHER: _FlavorPolicy(require_api_key=False),
-}
 
 
 # Input mapping: EmbeddingPart -> OpenAI input element
@@ -190,16 +164,6 @@ class OpenAIEmbedder(Embedder):
 
         self._provider = provider
         self._config: OpenAIConfig = provider.config
-        self._policy = _POLICY_BY_FLAVOR[provider.config.flavor]
-
-        key_present = (
-            provider.config.api_key is not None
-            and bool(provider.config.api_key.get_secret_value())
-        )
-        if self._policy.require_api_key and not key_present:
-            raise ConfigError(
-                f"api_key is required for flavor={provider.config.flavor.value}"
-            )
 
         self._client: AsyncOpenAI | None = None
         if rate_limiter is None:
@@ -214,7 +178,6 @@ class OpenAIEmbedder(Embedder):
             "OpenAI embedder initialized",
             extra={
                 "provider_id": provider.id,
-                "flavor": provider.config.flavor.value,
                 "models": [m.name for m in provider.models],
                 "max_concurrency": provider.limits.max_concurrency,
             },

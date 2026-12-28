@@ -27,8 +27,6 @@ from pydantic import HttpUrl, SecretStr
 
 from primer.llm.openresponses import (
     OpenResponsesLLM,
-    _FlavorPolicy,
-    _POLICY_BY_FLAVOR,
     _StreamState,
     _annotation_to_citation,
     _build_sampling_params,
@@ -83,7 +81,6 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenResponsesConfig,
-    OpenResponsesFlavor,
 )
 from tests._support.async_waits import aiter_items as _aiter
 from tests._support.fake_llms import _Schema, slow_forever as _slow_forever
@@ -91,7 +88,6 @@ from tests._support.fake_llms import _Schema, slow_forever as _slow_forever
 
 def _make_provider(
     *,
-    flavor: OpenResponsesFlavor = OpenResponsesFlavor.OPENAI,
     api_key: str = "sk-test",
     models: list[str] | None = None,
     max_concurrency: int = 4,
@@ -106,7 +102,6 @@ def _make_provider(
         config=OpenResponsesConfig(
             url=HttpUrl("https://api.openai.com/v1/"),
             api_key=SecretStr(api_key),
-            flavor=flavor,
         ),
         limits=Limits(max_concurrency=max_concurrency),
     )
@@ -344,7 +339,7 @@ class TestSamplingAndExtended:
                 "parallel_tool_calls": True,
                 "bogus": 1,
             },
-            catalogue=catalogue_for("openresponses/openai"),
+            catalogue=catalogue_for("openresponses"),
             provider_id=provider_id,
         )
         assert out["reasoning"] == {"effort": "high", "summary": "auto"}
@@ -356,12 +351,12 @@ class TestSamplingAndExtended:
     def test_extended_empty(self) -> None:
         assert _extract_extended_kwargs(
             None,
-            catalogue=catalogue_for("openresponses/openai"),
+            catalogue=catalogue_for("openresponses"),
             provider_id="obs-openresponses-empty",
         ) == {}
         assert _extract_extended_kwargs(
             {},
-            catalogue=catalogue_for("openresponses/openai"),
+            catalogue=catalogue_for("openresponses"),
             provider_id="obs-openresponses-empty",
         ) == {}
 
@@ -413,26 +408,6 @@ class TestStopAndUsage:
         )
         assert cit.source_url == "https://x"
         assert cit.index == 2
-
-
-class TestFlavorPolicy:
-    def test_openai_requires_key(self) -> None:
-        assert _POLICY_BY_FLAVOR[OpenResponsesFlavor.OPENAI].require_api_key is True
-
-    def test_lmstudio_tolerates_no_key(self) -> None:
-        p = _POLICY_BY_FLAVOR[OpenResponsesFlavor.LMSTUDIO]
-        assert p.require_api_key is False
-        assert p.drop_encrypted_reasoning is True
-
-    def test_other_tolerates_no_key(self) -> None:
-        """OTHER is the catch-all for self-hosted OpenAI-compatible servers
-        (vLLM, SGLang, llama.cpp, TGI), which are commonly unauthenticated.
-        A genuinely-missing key surfaces as an upstream 401 at call time."""
-        assert _POLICY_BY_FLAVOR[OpenResponsesFlavor.OTHER].require_api_key is False
-
-    def test_policy_frozen(self) -> None:
-        with pytest.raises(Exception):
-            _POLICY_BY_FLAVOR[OpenResponsesFlavor.OPENAI].require_api_key = False  # type: ignore[misc]
 
 
 # --------------------------------------------------------------------------- #
@@ -904,21 +879,6 @@ class TestAdapterLifecycle:
         with pytest.raises(ConfigError, match="OpenResponsesConfig"):
             OpenResponsesLLM(provider)
 
-    def test_openai_flavor_requires_key(self) -> None:
-        with pytest.raises(ConfigError, match="api_key is required"):
-            OpenResponsesLLM(_make_provider(flavor=OpenResponsesFlavor.OPENAI, api_key=""))
-
-    def test_lmstudio_flavor_allows_empty_key(self) -> None:
-        llm = OpenResponsesLLM(_make_provider(flavor=OpenResponsesFlavor.LMSTUDIO, api_key=""))
-        assert llm._policy.require_api_key is False
-
-    def test_other_flavor_allows_empty_key(self) -> None:
-        """A keyless self-hosted server must be registrable under OTHER;
-        before this, OTHER was the only flavor available for a non-LM-Studio
-        server on the Responses API and it hard-failed at construction."""
-        llm = OpenResponsesLLM(_make_provider(flavor=OpenResponsesFlavor.OTHER, api_key=""))
-        assert llm._policy.require_api_key is False
-
     def test_get_client_lazy_and_cached(self, monkeypatch: pytest.MonkeyPatch) -> None:
         inst = _patched_client(monkeypatch)
         llm = OpenResponsesLLM(_make_provider())
@@ -929,7 +889,7 @@ class TestAdapterLifecycle:
     def test_get_client_empty_key_uses_sentinel(self, monkeypatch: pytest.MonkeyPatch) -> None:
         cls_mock = MagicMock(return_value=MagicMock())
         monkeypatch.setattr("primer.llm.openresponses.AsyncOpenAI", cls_mock)
-        llm = OpenResponsesLLM(_make_provider(flavor=OpenResponsesFlavor.LMSTUDIO, api_key=""))
+        llm = OpenResponsesLLM(_make_provider(api_key=""))
         llm._get_client()
         assert cls_mock.call_args.kwargs["api_key"] == "no-key-required"
 

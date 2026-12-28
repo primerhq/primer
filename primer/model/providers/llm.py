@@ -50,46 +50,12 @@ AGENT_RUNTIME_TYPES: frozenset[LLMProviderType] = frozenset(
 )
 
 
-class OpenResponsesFlavor(str, Enum):
-    """Which OpenAI-compatible server is on the other end of the wire.
-
-    The wire protocol is the same across these flavors (the official
-    ``openai`` SDK speaks to all of them) but server-side quirks differ
-    enough that the adapter benefits from knowing which one it is talking
-    to. Examples of flavor-specific behavior observed in the project's
-    research probes:
-
-    * LM Studio suppresses reasoning events when ``store=True``.
-    * LM Studio leaves ``encrypted_content`` absent on reasoning items.
-    * Real OpenAI requires a non-empty ``api_key``; LM Studio tolerates one.
-
-    Use :attr:`OTHER` for any OpenAI-compatible endpoint that is not
-    explicitly modelled (Ollama, vLLM, llama.cpp, Together, OpenRouter,
-    etc.) -- the adapter will treat it conservatively and apply no
-    flavor-specific optimisations.
-    """
-
-    OPENAI = "openai"
-    LMSTUDIO = "lmstudio"
-    VLLM = "vllm"
-    # Strata (Niko1221/Strata), a local inference server that serves both
-    # OpenAI wires from one server; its API key is optional.
-    STRATA = "strata"
-    OTHER = "other"
-
-
 class OpenResponsesConfig(_HttpApiKeyConfig):
     """Connection settings for the ``openresponses`` LLM provider.
 
-    Carries a :attr:`flavor` discriminator so the adapter can apply
-    server-specific quirk handling without proliferating provider
-    enum values for every OpenAI-compatible endpoint variant.
+    Targets the OpenAI Responses format (``/v1/responses``). Unknown fields are
+    ignored, so a stored row or a request that still carries ``flavor`` loads.
     """
-
-    flavor: OpenResponsesFlavor = Field(
-        default=OpenResponsesFlavor.OTHER,
-        description="Identifies which OpenAI-compatible server is on the other end so the adapter can apply flavor-specific behavior. Defaults to OTHER (conservative; no quirk handling applied).",
-    )
 
 
 class OpenChatConfig(_HttpApiKeyConfig):
@@ -182,8 +148,8 @@ class OpenRouterConfig(BaseModel):
     provider (e.g. one carrying a ``url`` field) is rejected by the
     LLMProvider validator instead of silently coercing into an
     OpenRouter config with the extra field dropped. Sibling LLM
-    configs do not need this because their ``url``/``flavor`` fields
-    already distinguish them; ``OpenRouterConfig``'s only field that
+    configs do not need this because their ``url`` field
+    already distinguishes them; ``OpenRouterConfig``'s only field that
     overlaps with another arm is ``api_key``, which is present on
     every config.
     """

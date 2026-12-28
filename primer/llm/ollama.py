@@ -29,7 +29,7 @@ from primer.llm._sdk_client import ClosesSdkClient
 from primer.llm._timeout import GenerationBudgetExceeded, _iter_with_timeout, _open_lazy_with_connect_timeout
 from primer.llm._tokenizer._executor import run_counter
 from primer.llm._tokenizer.hf import count_tokens_hf_detailed
-from primer.llm.settings_catalogue import Catalogue, catalogue_for, warn_dropped, wire_of
+from primer.llm.settings_catalogue import Catalogue, catalogue_for, warn_dropped
 from primer.model.chat import (
     AudioPart,
     DocumentPart,
@@ -437,7 +437,7 @@ class OllamaLLM(ClosesSdkClient, DetailedCountLLM):
 
         self._provider = provider
         self._config: OllamaConfig = provider.config
-        self._catalogue = catalogue_for(wire_of(provider.provider.value, None))
+        self._catalogue = catalogue_for(provider.provider.value)
         self._client: ollama.AsyncClient | None = None
         if rate_limiter is None:
             from primer.coordinator.in_memory import InMemoryRateLimiter

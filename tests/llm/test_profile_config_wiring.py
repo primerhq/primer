@@ -4,7 +4,7 @@ A profile carries ``config: {reasoning, extended}``. Every call made under it
 passes that config to the adapter as ``stream(extended=...)``, translated for
 the adapter's own wire by :mod:`primer.llm._reasoning`
 (:meth:`primer.int.llm.LLM.profile_extended`). These tests pin, per provider
-kind, that the adapter picks its own translation (and flavor). The call sites
+kind, that the adapter picks its own translation. The call sites
 are pinned in ``tests/agent/test_profile_config_call_sites.py`` and
 ``tests/graph/test_agent_node_profile_config.py``.
 """
@@ -35,7 +35,6 @@ from primer.model.provider import (
     OllamaConfig,
     OpenChatConfig,
     OpenResponsesConfig,
-    OpenResponsesFlavor,
     OpenRouterConfig,
 )
 
@@ -67,9 +66,9 @@ def _openchat() -> LLMProvider:
     ))
 
 
-def _openresponses(flavor: OpenResponsesFlavor = OpenResponsesFlavor.OPENAI) -> LLMProvider:
+def _openresponses() -> LLMProvider:
     return _provider(LLMProviderType.OPENRESPONSES, OpenResponsesConfig(
-        url=HttpUrl("http://localhost:8000/v1/"), flavor=flavor,
+        url=HttpUrl("http://localhost:8000/v1/"),
         api_key=SecretStr("sk-test"),
     ))
 
@@ -97,8 +96,8 @@ class TestEachAdapterTranslatesForItsOwnWire:
         llm = OpenChatLLM(_openchat())
         assert llm.profile_extended(_cfg(ReasoningLevel.OFF, seed=3), model="qwen3:8b") == {"seed": 3, "reasoning_effort": "none"}
 
-    def test_openresponses_openai_takes_reasoning_effort(self) -> None:
-        llm = OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OPENAI))
+    def test_openresponses_takes_reasoning_effort(self) -> None:
+        llm = OpenResponsesLLM(_openresponses())
         assert llm.profile_extended(_cfg(ReasoningLevel.HIGH)) == {"reasoning_effort": "high"}
 
     @pytest.mark.parametrize("model, level, expected", [
@@ -136,9 +135,10 @@ class TestEachAdapterTranslatesForItsOwnWire:
         ("o3-mini", ReasoningLevel.OFF, {"reasoning_effort": "low"}),
         ("gpt-5.2", ReasoningLevel.OFF, {"reasoning_effort": "none"}),
         ("gpt-6.1-sol", ReasoningLevel.OFF, {"reasoning_effort": "low"}),
+        ("my-deployment", ReasoningLevel.OFF, {"reasoning_effort": "none"}),
     ])
     def test_openresponses_effort_is_the_models(self, model, level, expected) -> None:
-        llm = OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OPENAI))
+        llm = OpenResponsesLLM(_openresponses())
         assert llm.profile_extended(_cfg(level), model=model) == expected
 
     def test_a_model_that_does_not_reason_drops_a_passthrough_effort_too(self, caplog) -> None:
@@ -148,12 +148,6 @@ class TestEachAdapterTranslatesForItsOwnWire:
         cfg = _cfg(ReasoningLevel.LOW, reasoning_effort="high", seed=1)
         assert llm.profile_extended(cfg, model="gpt-4o") == {"seed": 1}
         assert any("does not reason" in r.getMessage() for r in caplog.records)
-
-    def test_openresponses_vllm_maps_nothing_but_keeps_the_passthrough(self) -> None:
-        """Verified against a live vLLM: its Responses endpoint honours no
-        reasoning knob, so the mapping emits none (and warns)."""
-        llm = OpenResponsesLLM(_openresponses(OpenResponsesFlavor.VLLM))
-        assert llm.profile_extended(_cfg(ReasoningLevel.OFF, seed=4)) == {"seed": 4}
 
     @pytest.mark.parametrize("model, level, expected", [
         # Claude 4.5 and earlier: a thinking budget, never effort.
@@ -620,7 +614,7 @@ class TestEveryKindAcceptsItsTranslation:
     def test_openresponses_sends_reasoning_effort_as_reasoning(self, model, level, effort) -> None:
         from primer.llm.openresponses import _extract_extended_kwargs
 
-        llm = OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OPENAI))
+        llm = OpenResponsesLLM(_openresponses())
         assert _extract_extended_kwargs(
             llm.profile_extended(_cfg(level), model=model),
             catalogue=llm._catalogue,
@@ -1077,7 +1071,7 @@ class TestOpenAIReasoningModelsGetTheRequestOpenAIAccepts:
     """Captured at the HTTP transport, whole. OpenAI's reasoning models refuse ``max_tokens`` on Chat Completions (they take
     ``max_completion_tokens``) and refuse ``temperature`` and ``top_p`` unless the effort is ``none`` on a model that has one
     (gpt-5.1 to 5.x), with or without an effort sent (they reason by default). The fit is decided from whether the model
-    reasons, not from whether it takes an effort; on the Responses wire only for the ``openai`` flavor."""
+    reasons, not from whether it takes an effort."""
 
     @pytest.mark.parametrize("model", ["o3", "gpt-5", "o4-mini"])
     @pytest.mark.parametrize("level, effort", [(ReasoningLevel.LOW, {"reasoning_effort": "low"}), (None, {})])
@@ -1102,17 +1096,13 @@ class TestOpenAIReasoningModelsGetTheRequestOpenAIAccepts:
     @pytest.mark.parametrize("level, reasoning", [(ReasoningLevel.LOW, {"reasoning": {"effort": "low"}}), (None, {})])
     async def test_responses_a_reasoning_family_takes_no_sampling(self, monkeypatch, model, level, reasoning) -> None:
         cfg = None if level is None else _cfg(level)
-        body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OPENAI)), cfg, model, monkeypatch)
+        body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses()), cfg, model, monkeypatch)
         assert body == _responses_body(model, max_output_tokens=4096, **reasoning)
 
     @pytest.mark.parametrize("model", ["gpt-4o", "my-deployment"])
     async def test_responses_a_model_that_does_not_reason_or_is_unknown_is_unchanged(self, monkeypatch, model) -> None:
-        body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OPENAI)), None, model, monkeypatch)
+        body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses()), None, model, monkeypatch)
         assert body == _responses_body(model, max_output_tokens=4096, **_SAMPLING)
-
-    async def test_responses_on_another_flavor_is_unchanged(self, monkeypatch) -> None:
-        body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OTHER)), None, "o3", monkeypatch)
-        assert body == _responses_body("o3", max_output_tokens=4096, **_SAMPLING)
 
     async def test_the_change_is_logged_once(self, monkeypatch, caplog) -> None:
         caplog.set_level(logging.DEBUG, logger="primer.llm.openchat")
@@ -1135,7 +1125,7 @@ class TestOpenAIReasoningModelsGetTheRequestOpenAIAccepts:
     @pytest.mark.parametrize("level", [ReasoningLevel.HIGH, None])
     async def test_responses_o1_mini_and_preview_take_no_effort_and_no_sampling(self, monkeypatch, model, level) -> None:
         cfg = None if level is None else _cfg(level)
-        body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OPENAI)), cfg, model, monkeypatch)
+        body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses()), cfg, model, monkeypatch)
         assert body == _responses_body(model, max_output_tokens=4096)
 
     # gpt-5.1 to 5.x default to the effort ``none``, the one effort at which
@@ -1148,7 +1138,7 @@ class TestOpenAIReasoningModelsGetTheRequestOpenAIAccepts:
 
     @pytest.mark.parametrize("model", ["gpt-5.1", "gpt-5.2"])
     async def test_responses_gpt_5_1_with_no_effort_sent_drops_the_sampling_knobs_on_purpose(self, monkeypatch, model) -> None:
-        body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OPENAI)), None, model, monkeypatch)
+        body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses()), None, model, monkeypatch)
         assert body == _responses_body(model, max_output_tokens=4096)
 
     # The sampling knobs are kept at the effort ``none`` only on the models that HAVE a true ``none`` (gpt-5.1 to
@@ -1167,13 +1157,13 @@ class TestOpenAIReasoningModelsGetTheRequestOpenAIAccepts:
         assert body == _chat_body(model, max_completion_tokens=4096, reasoning_effort="none")
 
     async def test_responses_effort_none_keeps_the_sampling_knobs_where_the_model_has_a_true_none(self, monkeypatch) -> None:
-        body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OPENAI)), _cfg(ReasoningLevel.OFF), "gpt-5.1", monkeypatch)
+        body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses()), _cfg(ReasoningLevel.OFF), "gpt-5.1", monkeypatch)
         assert body == _responses_body("gpt-5.1", max_output_tokens=4096, reasoning={"effort": "none"}, **_SAMPLING)
 
     @pytest.mark.parametrize("model", ["o3", "gpt-5", "gpt-5-codex", "gpt-6-astra"])
     async def test_responses_effort_none_on_a_family_without_none_drops_the_sampling_knobs(self, monkeypatch, model) -> None:
         cfg = _cfg(None, reasoning_effort="none")
-        body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OPENAI)), cfg, model, monkeypatch)
+        body = await _whole_body("openresponses", OpenResponsesLLM(_openresponses()), cfg, model, monkeypatch)
         assert body == _responses_body(model, max_output_tokens=4096, reasoning={"effort": "none"})
 
 
@@ -1208,7 +1198,7 @@ class TestXHighMaxAndCustomThroughTheAdapters:
         ) == {"reasoning_effort": "high"}
 
     def test_openresponses_xhigh_clamps_to_high(self) -> None:
-        llm = OpenResponsesLLM(_openresponses(OpenResponsesFlavor.OPENAI))
+        llm = OpenResponsesLLM(_openresponses())
         assert llm.profile_extended(_cfg(ReasoningLevel.XHIGH), model="gpt-5.1") == {
             "reasoning_effort": "high",
         }

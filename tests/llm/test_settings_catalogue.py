@@ -11,9 +11,8 @@ from primer.llm.settings_catalogue import (
     catalogue_for,
     validate_extended,
     warn_dropped,
-    wire_of,
 )
-from primer.model.providers.llm import LLMProviderType, OpenResponsesFlavor
+from primer.model.providers.llm import LLMProviderType
 
 MODULE_PATH = Path(__file__).resolve().parents[2] / "primer" / "llm" / "settings_catalogue.py"
 
@@ -45,6 +44,11 @@ OPENRESPONSES_SET = frozenset(
         "parallel_tool_calls",
         "truncation",
         "safety_identifier",
+        "reasoning_budget_tokens",
+        "top_k",
+        "min_p",
+        "repetition_penalty",
+        "penalty_last_n",
     }
 )
 
@@ -75,23 +79,7 @@ WIRE_KEYS: dict[str, frozenset[str]] = {
         }
         | SHARED_CHAT_COMPLETIONS
     ),
-    "openresponses/openai": OPENRESPONSES_SET,
-    "openresponses/lmstudio": OPENRESPONSES_SET,
-    "openresponses/vllm": OPENRESPONSES_SET,
-    "openresponses/other": OPENRESPONSES_SET,
-    "openresponses/strata": frozenset(
-        {
-            "reasoning_effort",
-            "reasoning_budget_tokens",
-            "top_k",
-            "min_p",
-            "repetition_penalty",
-            "penalty_last_n",
-            "parallel_tool_calls",
-            "max_tool_calls",
-            "top_logprobs",
-        }
-    ),
+    "openresponses": OPENRESPONSES_SET,
     "anthropic": frozenset(
         {
             "thinking",
@@ -152,11 +140,7 @@ WIRE_KEYS: dict[str, frozenset[str]] = {
 
 CUSTOM_KEYS: dict[str, str] = {
     "openchat": "reasoning_effort",
-    "openresponses/openai": "reasoning_effort",
-    "openresponses/lmstudio": "reasoning_effort",
-    "openresponses/vllm": "reasoning_effort",
-    "openresponses/other": "reasoning_effort",
-    "openresponses/strata": "reasoning_effort",
+    "openresponses": "reasoning_effort",
     "anthropic": "output_config.effort",
     "gemini": "thinking_level",
     "ollama": "think",
@@ -167,25 +151,11 @@ CUSTOM_KEYS: dict[str, str] = {
 }
 
 
-def test_wire_of():
-    assert wire_of("openchat", None) == "openchat"
-    assert wire_of("anthropic", None) == "anthropic"
-    assert wire_of("openresponses", "openai") == "openresponses/openai"
-    assert wire_of("claude_code", None) == "claude_code"
-    assert wire_of("codex", None) == "codex"
-    assert wire_of("antigravity", None) == "antigravity"
-
-
 def test_every_wire_has_a_catalogue():
     for provider in LLMProviderType:
-        if provider is LLMProviderType.OPENRESPONSES:
-            flavours = [f.value for f in OpenResponsesFlavor]
-        else:
-            flavours = [None]
-        for flavour in flavours:
-            catalogue = catalogue_for(wire_of(provider.value, flavour))
-            assert catalogue.settings, f"{provider.value}/{flavour} has no settings"
-            assert catalogue.wire == wire_of(provider.value, flavour)
+        catalogue = catalogue_for(provider.value)
+        assert catalogue.settings, f"{provider.value} has no settings"
+        assert catalogue.wire == provider.value
 
 
 def test_catalogue_keys():
@@ -236,32 +206,6 @@ def test_range():
     assert validate_extended("openchat", {"penalty_last_n": 0}) == []
 
 
-class TestStrataCatalogue:
-    """The strata wire of the Responses API."""
-
-    WIRE = "openresponses/strata"
-
-    def test_the_wire_allows_body_passthrough(self) -> None:
-        assert catalogue_for(self.WIRE).body_passthrough is True
-
-    def test_top_k_is_bounded_one_to_sixty_four(self) -> None:
-        assert validate_extended(self.WIRE, {"top_k": 65})
-        assert validate_extended(self.WIRE, {"top_k": 0})
-        assert validate_extended(self.WIRE, {"top_k": 64}) == []
-
-    def test_penalty_last_n_has_a_floor(self) -> None:
-        assert validate_extended(self.WIRE, {"penalty_last_n": -1})
-        assert validate_extended(self.WIRE, {"penalty_last_n": 0}) == []
-
-    def test_min_p_is_bounded_zero_to_one(self) -> None:
-        assert validate_extended(self.WIRE, {"min_p": 1.5})
-        assert validate_extended(self.WIRE, {"min_p": 0.5}) == []
-
-    def test_reasoning_effort_is_an_open_enum(self) -> None:
-        """The levels the model was trained with are suggestions; any value passes."""
-        assert validate_extended(self.WIRE, {"reasoning_effort": "ultra"}) == []
-
-
 def test_closed_object_inner_key():
     assert (
         validate_extended("anthropic", {"thinking": {"type": "adaptive", "display": "omitted"}}) == []
@@ -291,14 +235,14 @@ def test_body():
     assert validate_extended("openchat", {"body": {"vendor_field": True}}) == []
     problems = validate_extended("openchat", {"body": {"model": "x"}})
     assert [p.path for p in problems] == ["body.model"]
-    problems = validate_extended("openresponses/vllm", {"body": {"previous_response_id": "r"}})
+    problems = validate_extended("openresponses", {"body": {"previous_response_id": "r"}})
     assert [p.path for p in problems] == ["body.previous_response_id"]
     problems = validate_extended("openchat", {"body": {"top_k": 5}, "top_k": 5})
     assert any(p.path == "body.top_k" for p in problems)
     # body on a wire without body passthrough is an unknown key
-    problems = validate_extended("openresponses/openai", {"body": {}})
+    problems = validate_extended("anthropic", {"body": {}})
     assert [p.path for p in problems] == ["body"]
-    assert "is not a setting for openresponses/openai" in problems[0].message
+    assert "is not a setting for anthropic" in problems[0].message
 
 
 def test_openrouter_effort_or_max_tokens():

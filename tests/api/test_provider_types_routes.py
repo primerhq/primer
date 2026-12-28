@@ -1,10 +1,6 @@
 """Form metadata for the three model-family provider classes.
 
-The console used to own this table (ui/components/providers.jsx:53-239,
-"single source of truth mirroring the backend's provider enums"), and it
-had drifted: it offered openresponses flavors ["openai", "lmstudio",
-"other"] while OpenResponsesFlavor has carried VLLM all along. The enums
-live in the backend, so the field shape is served from the backend.
+The field shape is served from the backend, so the console cannot drift from it.
 """
 
 from __future__ import annotations
@@ -17,8 +13,6 @@ from primer.model.provider import (
     CrossEncoderProviderType,
     EmbeddingProviderType,
     LLMProviderType,
-    OpenAIEmbeddingFlavor,
-    OpenResponsesFlavor,
 )
 
 
@@ -38,26 +32,16 @@ async def test_llm_types_cover_every_enum_member(client) -> None:
 
 
 @pytest.mark.asyncio
-async def test_openchat_describes_its_connection_fields(client) -> None:
+@pytest.mark.parametrize("kind", [LLMProviderType.OPENCHAT, LLMProviderType.OPENRESPONSES])
+async def test_the_openai_types_describe_their_connection_fields(client, kind) -> None:
     body = (await client.get("/v1/llm_providers/_types")).json()
-    fields = body[LLMProviderType.OPENCHAT.value]["config_fields"]
+    fields = body[kind.value]["config_fields"]
     assert _keys(fields) == ["url", "api_key"]
     assert _field(fields, "url")["type"] == "url"
     assert _field(fields, "url")["required"] is True
     # A key box that echoes the secret back is a leak waiting to happen.
     assert _field(fields, "api_key")["type"] == "password"
     assert _field(fields, "api_key")["required"] is False
-
-
-@pytest.mark.asyncio
-async def test_flavor_options_come_from_the_enums(client) -> None:
-    body = (await client.get("/v1/llm_providers/_types")).json()
-    resp = body[LLMProviderType.OPENRESPONSES.value]["config_fields"]
-    assert _field(resp, "flavor")["options"] == [
-        f.value for f in OpenResponsesFlavor
-    ]
-    # The drift this endpoint exists to end.
-    assert "vllm" in _field(resp, "flavor")["options"]
 
 
 @pytest.mark.asyncio
@@ -186,9 +170,7 @@ async def test_embedding_types_require_at_least_one_model(client) -> None:
     assert token["label"] == "API token (optional)"
     assert token["type"] == "password", "a token box that echoes the secret back is a leak"
     openai = body[EmbeddingProviderType.OPENAI.value]["config_fields"]
-    assert _field(openai, "flavor")["options"] == [
-        f.value for f in OpenAIEmbeddingFlavor
-    ]
+    assert _keys(openai) == ["url", "api_key"]
 
 
 @pytest.mark.asyncio

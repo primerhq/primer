@@ -17,7 +17,7 @@ from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
 _ROW = (
     '{"id":"embedding-provider-f7a8b9","provider":"openai",'
     '"models":[{"name":"text-embedding-3-small"}],'
-    '"config":{"url":"http://embed.local:8080/v1","api_key":"**********","flavor":"other"},'
+    '"config":{"url":"http://embed.local:8080/v1","api_key":"**********"},'
     '"limits":{"max_concurrency":2,"request_timeout_seconds":300.0}}'
 )
 

@@ -1,8 +1,8 @@
 """OpenResponses LLM adapter - wraps the OpenAI Responses API.
 
 Subclasses :class:`primer.int.LLM` and translates the universal chat
-interface onto the OpenAI Responses wire format. Supports real OpenAI and
-OpenAI-compatible servers via the :class:`OpenResponsesFlavor` discriminator."""
+interface onto the OpenAI Responses wire format. Every server that
+speaks it gets the same request; the API key is optional."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from primer.llm._openai_common import fit_openai_reasoning_request, parse_tool_a
 from primer.llm._openai_compat import _merge_body_passthrough
 from primer.llm._sdk_client import ClosesSdkClient
 from primer.llm._timeout import GenerationBudgetExceeded, _iter_with_timeout
-from primer.llm.settings_catalogue import Catalogue, catalogue_for, warn_dropped, wire_of
+from primer.llm.settings_catalogue import Catalogue, catalogue_for, warn_dropped
 from primer.model.except_ import (
     ConfigError,
     UnsupportedContentError,
@@ -70,7 +70,6 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenResponsesConfig,
-    OpenResponsesFlavor,
 )
 from primer.model.token_count import TokenCount
 from primer.observability import tracing as _tracing
@@ -331,26 +330,18 @@ def _build_sampling_params(
     )
 
 
-# Keys the openai SDK's responses ``create()`` does not know on one wire:
-# they travel in the request body through ``extra_body`` (the SDK refuses a
-# keyword it does not know). The shared Responses keys and the folded
-# reasoning keys are SDK parameters; the self-hosted extras are body fields,
-# per flavor.
-_BODY_KEYS_BY_FLAVOR: dict[OpenResponsesFlavor, frozenset[str]] = {
-    OpenResponsesFlavor.OPENAI: frozenset(),
-    OpenResponsesFlavor.VLLM: frozenset(),
-    OpenResponsesFlavor.LMSTUDIO: frozenset(),
-    OpenResponsesFlavor.OTHER: frozenset(),
-    OpenResponsesFlavor.STRATA: frozenset(
-        {
-            "reasoning_budget_tokens",
-            "top_k",
-            "min_p",
-            "repetition_penalty",
-            "penalty_last_n",
-        }
-    ),
-}
+# Keys the openai SDK's responses ``create()`` does not know: they travel in the
+# request body through ``extra_body`` (the SDK refuses a keyword it does not know).
+# Every other catalogue key is an SDK parameter or folds into one.
+_BODY_KEYS: frozenset[str] = frozenset(
+    {
+        "reasoning_budget_tokens",
+        "top_k",
+        "min_p",
+        "repetition_penalty",
+        "penalty_last_n",
+    }
+)
 
 
 def _extract_extended_kwargs(
@@ -358,7 +349,6 @@ def _extract_extended_kwargs(
     *,
     catalogue: Catalogue,
     provider_id: str,
-    flavor: OpenResponsesFlavor | None = None,
 ) -> dict[str, Any]:
     """Project the universal ``extended`` dict onto OpenAI Responses kwargs.
 
@@ -378,7 +368,6 @@ def _extract_extended_kwargs(
         dropped=dropped,
     )
     keys = catalogue.keys()
-    body_keys = _BODY_KEYS_BY_FLAVOR[flavor] if flavor is not None else frozenset()
 
     for key, value in extended.items():
         if key == "body":
@@ -393,7 +382,7 @@ def _extract_extended_kwargs(
             reasoning["mode"] = value
         elif key == "verbosity":
             out["text"] = {"verbosity": value}
-        elif key in body_keys:
+        elif key in _BODY_KEYS:
             body[key] = value
         elif key in keys:
             out[key] = value
@@ -745,70 +734,6 @@ def _translate_event(  # noqa: C901  (intentional dispatch table)
 
 
 # --------------------------------------------------------------------------- #
-# Flavor policy                                                                #
-# --------------------------------------------------------------------------- #
-
-
-@dataclass(frozen=True)
-class _FlavorPolicy:
-    """Per-flavor behavioural knobs for the OpenResponses adapter.
-
-    Resolved once at construction time from
-    :class:`OpenResponsesConfig.flavor`; new flavors land as entries in
-    :data:`_POLICY_BY_FLAVOR`. ``require_api_key``: an empty ``api_key`` raises
-    :class:`ConfigError` in ``__init__``. ``drop_encrypted_reasoning``: strip
-    ``encrypted_content`` from input reasoning items before sending."""
-
-    require_api_key: bool
-    drop_encrypted_reasoning: bool
-    expect_reasoning_under_store_true: bool
-
-
-_POLICY_BY_FLAVOR: dict[OpenResponsesFlavor, _FlavorPolicy] = {
-    OpenResponsesFlavor.OPENAI: _FlavorPolicy(
-        require_api_key=True,
-        drop_encrypted_reasoning=False,
-        expect_reasoning_under_store_true=True,
-    ),
-    # vLLM's Responses endpoint is unauthenticated by default. VERIFIED
-    # against a live server: it accepts chat_template_kwargs,
-    # extra_body.chat_template_kwargs, a top-level enable_thinking, and a
-    # native reasoning.effort -- and IGNORES all four, emitting reasoning
-    # regardless. There is therefore no reasoning mapping for this flavor;
-    # see primer.llm._reasoning.openresponses_extended, which says so (once,
-    # at DEBUG) rather than pretending.
-    OpenResponsesFlavor.VLLM: _FlavorPolicy(
-        require_api_key=False,
-        drop_encrypted_reasoning=False,
-        expect_reasoning_under_store_true=False,
-    ),
-    OpenResponsesFlavor.LMSTUDIO: _FlavorPolicy(
-        require_api_key=False,
-        drop_encrypted_reasoning=True,
-        expect_reasoning_under_store_true=False,
-    ),
-    # Strata's server key is optional. It asks for reasoning items to be sent
-    # back so its prompt cache matches, so encrypted reasoning is kept; its
-    # Responses endpoint is stateless.
-    OpenResponsesFlavor.STRATA: _FlavorPolicy(
-        require_api_key=False,
-        drop_encrypted_reasoning=False,
-        expect_reasoning_under_store_true=False,
-    ),
-    # OTHER is the catch-all for "an OpenAI-compatible server we have no
-    # named flavor for". That population is dominated by self-hosted
-    # servers (vLLM, SGLang, llama.cpp, TGI, LiteLLM) which are commonly
-    # unauthenticated, so "unknown server" cannot imply "authenticated".
-    # A genuinely-missing key surfaces as an upstream 401 at call time.
-    OpenResponsesFlavor.OTHER: _FlavorPolicy(
-        require_api_key=False,
-        drop_encrypted_reasoning=False,
-        expect_reasoning_under_store_true=True,
-    ),
-}
-
-
-# --------------------------------------------------------------------------- #
 # Adapter                                                                      #
 # --------------------------------------------------------------------------- #
 
@@ -838,25 +763,7 @@ class OpenResponsesLLM(ClosesSdkClient, DetailedCountLLM):
 
         self._provider = provider
         self._config: OpenResponsesConfig = provider.config
-        self._policy = _POLICY_BY_FLAVOR[provider.config.flavor]
-        self._catalogue = catalogue_for(
-            wire_of(provider.provider.value, provider.config.flavor.value)
-        )
-
-        # The flavor policy decides whether a key is required up-front;
-        # the Pydantic config allows api_key=None so unauthenticated
-        # endpoints can be registered. Only OPENAI names an endpoint that
-        # definitely authenticates, so it is the only flavor that fails
-        # fast here; every other flavor lets the upstream 401 surface at
-        # call time (see _POLICY_BY_FLAVOR).
-        key_present = (
-            provider.config.api_key is not None
-            and bool(provider.config.api_key.get_secret_value())
-        )
-        if self._policy.require_api_key and not key_present:
-            raise ConfigError(
-                f"api_key is required for flavor={provider.config.flavor.value}"
-            )
+        self._catalogue = catalogue_for(provider.provider.value)
 
         self._client: AsyncOpenAI | None = None
         if rate_limiter is None:
@@ -874,7 +781,6 @@ class OpenResponsesLLM(ClosesSdkClient, DetailedCountLLM):
             "OpenResponses adapter initialized",
             extra={
                 "provider_id": provider.id,
-                "flavor": provider.config.flavor.value,
                 "max_concurrency": provider.limits.max_concurrency,
                 "request_timeout_seconds": provider.limits.request_timeout_seconds,
             },
@@ -916,9 +822,8 @@ class OpenResponsesLLM(ClosesSdkClient, DetailedCountLLM):
     def profile_extended(
         self, config: ModelProfileConfig, *, model: str | None = None,
     ) -> dict[str, Any]:
-        """``reasoning_effort`` (sent as ``reasoning.effort``); vLLM's Responses
-        endpoint honours no reasoning knob, so that flavor maps none."""
-        return openresponses_extended(config, flavor=self._config.flavor.value, model=model)
+        """``reasoning_effort`` (sent as ``reasoning.effort``)."""
+        return openresponses_extended(config, model=model)
 
     async def stream(  # type: ignore[override]
         self,
@@ -961,7 +866,6 @@ class OpenResponsesLLM(ClosesSdkClient, DetailedCountLLM):
             extended,
             catalogue=self._catalogue,
             provider_id=self._provider.id,
-            flavor=self._config.flavor,
         )
         extra_text = ext_kwargs.pop("text", None)
         request.update(ext_kwargs)
@@ -969,16 +873,14 @@ class OpenResponsesLLM(ClosesSdkClient, DetailedCountLLM):
             # Merge into the text dict primer already builds; never replace it
             # (the structured-output ``format`` stays, ``verbosity`` is added).
             request["text"] = {**(request.get("text") or {}), **extra_text}
-        # Only real OpenAI: another server takes the call's own sampling knobs at any effort.
-        if self._config.flavor is OpenResponsesFlavor.OPENAI:
-            fit_openai_reasoning_request(
-                request,
-                target="responses",
-                adapter="OpenResponses",
-                provider_id=self._provider.id,
-                model=model,
-                log=logger,
-            )
+        fit_openai_reasoning_request(
+            request,
+            target="responses",
+            adapter="OpenResponses",
+            provider_id=self._provider.id,
+            model=model,
+            log=logger,
+        )
 
         logger.info(
             "OpenResponses stream starting",

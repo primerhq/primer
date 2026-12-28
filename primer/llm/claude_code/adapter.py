@@ -31,7 +31,7 @@ from primer.llm.claude_code.history import plan_replay
 from primer.llm.claude_code.process import child_env, child_process, read_stderr_tail
 from primer.llm.claude_code.translate import StreamTranslator
 from primer.llm.claude_code.wire import build_argv, tail_lines
-from primer.llm.settings_catalogue import Catalogue, catalogue_for, warn_dropped, wire_of
+from primer.llm.settings_catalogue import Catalogue, catalogue_for, warn_dropped
 from primer.model.chat import (
     Done,
     Error as ChatError,
@@ -112,7 +112,7 @@ class ClaudeCodeLLM(LLM):
 
         self._provider = provider
         self._config: ClaudeCodeConfig = provider.config
-        self._catalogue: Catalogue = catalogue_for(wire_of(provider.provider.value, None))
+        self._catalogue: Catalogue = catalogue_for(provider.provider.value)
         if rate_limiter is None:
             from primer.coordinator.in_memory import InMemoryRateLimiter
             rate_limiter = InMemoryRateLimiter()

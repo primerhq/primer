@@ -28,7 +28,7 @@ from primer.llm._timeout import (
     _open_with_connect_timeout, _protect_sdk_response_close,
 )
 from primer.llm._tokenizer.anthropic import count_tokens_anthropic_detailed
-from primer.llm.settings_catalogue import Catalogue, catalogue_for, warn_dropped, wire_of
+from primer.llm.settings_catalogue import Catalogue, catalogue_for, warn_dropped
 from primer.model.chat import (
     AudioPart,
     Citation,
@@ -730,7 +730,7 @@ class AnthropicLLM(ClosesSdkClient, DetailedCountLLM):
 
         self._provider = provider
         self._config: AnthropicConfig = provider.config
-        self._catalogue = catalogue_for(wire_of(provider.provider.value, None))
+        self._catalogue = catalogue_for(provider.provider.value)
         self._client: AsyncAnthropic | None = None
         self._max_tokens: dict[str, int] = {}
         if rate_limiter is None:

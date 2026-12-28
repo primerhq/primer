@@ -41,10 +41,7 @@ const PASS_ENV = { key: "pass_env", label: "Pass-through variables" };
 const TYPES: Record<string, Record<string, object>> = {
   "/llm_providers": {
     openresponses: {
-      config_fields: [
-        ...URL_KEY,
-        { key: "flavor", type: "enum", options: ["openai", "vllm"] },
-      ],
+      config_fields: URL_KEY,
       limits: true,
     },
     openrouter: {
@@ -66,7 +63,7 @@ const TYPES: Record<string, Record<string, object>> = {
   },
   "/embedding_providers": {
     openai: {
-      config_fields: [...URL_KEY, text("flavor")],
+      config_fields: URL_KEY,
       row_fields: [models],
       limits: true,
     },
@@ -88,7 +85,11 @@ const TYPES: Record<string, Record<string, object>> = {
         text("prefix"),
         text("endpoint_url", "url"),
         text("region"),
-        text("addressing_style"),
+        {
+          key: "addressing_style",
+          type: "enum",
+          options: ["auto", "path", "virtual"],
+        },
         text("access_key", "password"),
         text("secret_key", "password"),
       ],
@@ -143,7 +144,7 @@ const RESPONSES: Full<Schemas["LLMProvider"]> = {
   ...OPENROUTER,
   id: "llm-resp",
   provider: "openresponses",
-  config: { url: "https://llm.example/v1", api_key: MASK, flavor: "vllm" },
+  config: { url: "https://llm.example/v1", api_key: MASK },
 };
 
 const CODEX: Full<Schemas["LLMProvider"]> = {
@@ -162,7 +163,7 @@ const EMBEDDING: Full<Schemas["EmbeddingProvider"]> = {
   access: ACCESS,
   provider: "openai",
   models: [{ name: "embed-a" }, { name: "embed-b" }],
-  config: { url: "https://e.example/v1", api_key: MASK, flavor: "other" },
+  config: { url: "https://e.example/v1", api_key: MASK },
   limits: LIMITS,
   secret_referrer: "user-1",
 };

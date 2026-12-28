@@ -16,15 +16,15 @@ import json
 import re
 
 import pytest
-from pydantic import HttpUrl, SecretStr, ValidationError
+from pydantic import SecretStr, ValidationError
 
 from primer.model.common import Identifiable, dump_for_storage
 from primer.model.provider import (
+    EmbeddingProvider,
     GoogleConfig,
     HttpConfig,
     McpConfig,
     OpenAIConfig,
-    OpenAIEmbeddingFlavor,
     PgVectorConfig,
     PgVectorScaleConfig,
     PoolConfig,
@@ -582,39 +582,14 @@ class TestToolsetTransportSecrets:
         }
 
 
-# ============================================================================
-# OpenAIEmbeddingFlavor — flavor discriminator for OpenAIConfig
-# ============================================================================
-
-
-class TestOpenAIEmbeddingFlavor:
-    def test_default_flavor_is_other(self) -> None:
-        cfg = OpenAIConfig(
-            url=HttpUrl("https://api.openai.com/v1/"),
-            api_key=SecretStr("sk-test"),
-        )
-        assert cfg.flavor is OpenAIEmbeddingFlavor.OTHER
-
-    def test_explicit_openai_flavor(self) -> None:
-        cfg = OpenAIConfig(
-            url=HttpUrl("https://api.openai.com/v1/"),
-            api_key=SecretStr("sk-test"),
-            flavor=OpenAIEmbeddingFlavor.OPENAI,
-        )
-        assert cfg.flavor is OpenAIEmbeddingFlavor.OPENAI
-
-    def test_explicit_lmstudio_flavor(self) -> None:
-        cfg = OpenAIConfig(
-            url=HttpUrl("http://localhost:1234/v1/"),
-            api_key=SecretStr(""),
-            flavor=OpenAIEmbeddingFlavor.LMSTUDIO,
-        )
-        assert cfg.flavor is OpenAIEmbeddingFlavor.LMSTUDIO
-
-    def test_flavor_serializes_as_string(self) -> None:
-        assert OpenAIEmbeddingFlavor.OPENAI.value == "openai"
-        assert OpenAIEmbeddingFlavor.LMSTUDIO.value == "lmstudio"
-        assert OpenAIEmbeddingFlavor.OTHER.value == "other"
+def test_a_stored_embedding_row_with_a_flavor_loads_and_does_not_serve_it() -> None:
+    row = EmbeddingProvider.model_validate({
+        "id": "old-row", "provider": "openai", "models": [{"name": "m"}],
+        "config": {"url": "http://localhost:1234/v1/", "flavor": "lmstudio"},
+        "limits": {"max_concurrency": 1},
+    })
+    assert isinstance(row.config, OpenAIConfig)
+    assert "flavor" not in row.model_dump(mode="json")["config"]
 
 
 class TestGeminiProviderType:
