@@ -159,10 +159,11 @@ async def test_a_tool_call_of_a_retry_that_works_runs_and_is_recorded_once():
 
 async def test_a_reply_that_begins_again_is_not_kept_twice():
     long = "".join(f"line {i} of the answer. " for i in range(60))
-    llm = _LLM([TextDelta(index=0, text=long), LOST], *[[TextDelta(index=0, text=long), LOST]] * 5, _end("The end."))
+    llm = _LLM([TextDelta(index=0, text=long), LOST], *[[ReasoningDelta(index=0, text="hm"), TextDelta(index=0, text=long), LOST]] * 5, _end("The end."))
     events, out, _ = await _run(llm)
     assert [m.parts[0].text for m in out] == [long + "The end."]
     assert _text(events) == long + "The end."       # nor on the transcript
+    assert not [e for e in events if isinstance(e, ReasoningDelta)]
 
 
 async def test_a_retry_that_goes_on_with_a_word_the_reply_has_is_kept():
@@ -171,11 +172,12 @@ async def test_a_retry_that_goes_on_with_a_word_the_reply_has_is_kept():
     assert _text(events) == "no, no" and [m.parts[0].text for m in out] == ["no, no"]
 
 
-def test_a_model_that_only_begins_again_gets_the_backoff():
+@pytest.mark.parametrize("text", ["Hello", "[#12] Hello"], ids=["plain", "with-an-anchor"])
+def test_a_model_that_only_begins_again_gets_the_backoff(text):
     call = None
     for _ in range(5):
         call = next_call(
-            LOST, llm=_tuned(), before=call, received=[TextDelta(index=0, text="Hello")], interrupt=None, endless=True,
+            LOST, llm=_tuned(), before=call, received=[TextDelta(index=0, text=text)], interrupt=None, endless=True,
             so_far="Hello world",
         )
     assert call.dry == 5 and call.wait >= 300

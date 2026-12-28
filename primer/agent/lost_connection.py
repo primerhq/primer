@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from primer.agent.context_edits import strip_anchor
 from primer.agent.cut_reply import adds_nothing
 from primer.common.context_overflow import is_context_overflow, is_context_overflow_error
 from primer.llm._retry import _retry_after, longest_quick_wait, retry_delay
@@ -82,7 +83,8 @@ def next_call(
     delay = getattr(llm, "retry_delay_seconds", 5.0)
     backoff = getattr(llm, "retry_backoff_seconds", 300.0)
     calls = 1 if before is None else before.calls + 1
-    text = not adds_nothing(so_far, "".join(e.text for e in received if isinstance(e, TextDelta)))
+    # The reply so far has no echoed anchors, so neither has the text it is compared with.
+    text = not adds_nothing(so_far, strip_anchor("".join(e.text for e in received if isinstance(e, TextDelta))))
     dry = 1 if before is None or text else before.dry + 1
     # The provider's own wrapper makes the quick retries until a call sends its first event: one that sent none, not
     # even reasoning, has spent them.
