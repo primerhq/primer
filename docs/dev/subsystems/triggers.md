@@ -342,7 +342,7 @@ The token is the webhook's only credential, and a POST body becomes the first me
 `system__wait_for_event`.
 
 - Visible kinds are the `session.`, `workspace.` and `canvas.` prefixes plus `tool.called`, `turn.started`,
-  `trigger.fired` and `llm.called`. `session.wake` is never visible.
+  `trigger.fired`, `llm.called` and `wait.changed`. `session.wake` is never visible.
 - A non-admin wait is refused (`type=forbidden`, nothing stored) if it names another kind, passes an `expr` or a
   `regex` matcher (both run inside the shared dispatcher), or can match `canvas.*` without an `eq` matcher on its own
   workspace or session.
