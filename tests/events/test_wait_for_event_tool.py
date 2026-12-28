@@ -1,24 +1,27 @@
 """wait_for_event: park bookkeeping, resume formatting, full wake loop."""
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
 import pytest_asyncio
 
 from tests.events._users import seed_account_of
 from primer.events.dispatcher import EventDispatcher
 from primer.model.event import EventSubscription
 from primer.model.provider import SqliteConfig
+from primer.model.storage import OffsetPage
 from primer.model.workspace_session import (
     AgentSessionBinding,
     SessionStatus,
     WorkspaceSession,
 )
 from primer.model.yield_ import ToolContext, Yielded, YieldTimeout
-from primer.session.waits import WaitDeps
+from primer.session.waits import WaitDeps, create_wait
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset.events_wait import (
     make_wait_for_event_handler,
@@ -121,7 +124,6 @@ async def test_a_wait_on_everything_is_not_woken_by_its_own_wait_change(sp):
 
 async def test_a_graph_node_cannot_repeat(sp):
     from primer.graph._node_identity import reset_current_graph_node_id, set_current_graph_node_id
-    from primer.model.storage import OffsetPage
 
     entered = set_current_graph_node_id("worker[0]")
     try:
@@ -130,6 +132,60 @@ async def test_a_graph_node_cannot_repeat(sp):
         reset_current_graph_node_id(entered)
     assert result.is_error and "graph node" in json.loads(result.output)["message"]
     assert (await sp.get_storage(EventSubscription).list(OffsetPage(length=10))).items == []
+
+
+def _on(session_id: str, path: str = "session_id") -> list[dict]:
+    return [{"path": path, "op": "eq", "value": session_id}]
+
+
+_LEAD_ON_WORKER = ("lead", _on("worker"))
+_WORKER_ON_LEAD = ("worker", _on("lead"))
+_LEAD_ON_CHILDREN = ("lead", _on("lead", "payload.parent_session_id"))
+
+
+@pytest.mark.parametrize(
+    ("first", "first_repeats", "second", "second_repeats", "refused"),
+    [
+        (_LEAD_ON_WORKER, True, _WORKER_ON_LEAD, True, True),
+        (_WORKER_ON_LEAD, True, _LEAD_ON_WORKER, True, True),
+        (_LEAD_ON_CHILDREN, True, _WORKER_ON_LEAD, True, True),
+        (_WORKER_ON_LEAD, True, _LEAD_ON_CHILDREN, True, True),
+        (_LEAD_ON_WORKER, True, _WORKER_ON_LEAD, False, False),
+        (_LEAD_ON_WORKER, False, _WORKER_ON_LEAD, True, False),
+        (_LEAD_ON_WORKER, True, ("worker", _on("other")), True, False),
+    ],
+    ids=["pair", "pair-reversed", "children-first", "children-second", "answer-once", "standing-once", "one-sided"],
+)
+async def test_two_sessions_may_not_each_hold_a_repeating_wait_on_the_other(
+    sp, first, first_repeats, second, second_repeats, refused,
+):
+    for session_id, parent in (("lead", None), ("worker", "lead"), ("other", None)):
+        await sp.get_storage(WorkspaceSession).create(WorkspaceSession(
+            id=session_id, workspace_id="w", parent_session_id=parent,
+            binding=AgentSessionBinding(agent_id="agent-a"),
+            status=SessionStatus.WAITING, created_at=datetime.now(timezone.utc),
+        ))
+    handler = make_wait_for_event_handler(sp)
+
+    async def _wait(session_id: str, fields: list[dict], repeat: bool):
+        arguments = {"event_types": ["session.replied"], "fields": fields, "repeat": repeat}
+        return await handler(arguments, ctx=_ctx(session_id))
+
+    made = await _wait(*first, first_repeats)
+    await create_wait(
+        sp, session_id=first[0], workspace_id="w", tool_call_id="call-1",
+        yielded=dataclasses.replace(made, tool_name="wait_for_event"),
+    )
+
+    result = await _wait(*second, second_repeats)
+
+    if refused:
+        assert result.is_error and json.loads(result.output)["type"] == "conflict", result
+        assert first[0] in json.loads(result.output)["message"]
+    else:
+        assert isinstance(result, Yielded), result
+    subscriptions = (await sp.get_storage(EventSubscription).list(OffsetPage(length=10))).items
+    assert len(subscriptions) == (1 if refused else 2), "a refused wait stores nothing"
 
 
 async def test_handler_rejects_chat_surface_and_bad_regex(sp):
@@ -150,8 +206,6 @@ async def test_handler_rejects_chat_surface_and_bad_regex(sp):
     assert bad_regex.is_error
     assert json.loads(bad_regex.output)["type"] == "validation-error"
     # Nothing half-created.
-    from primer.model.storage import OffsetPage
-
     page = await sp.get_storage(EventSubscription).list(OffsetPage(length=10))
     assert page.items == []
 

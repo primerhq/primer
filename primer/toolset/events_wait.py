@@ -42,6 +42,7 @@ from primer.model.except_ import AccessDeniedError, NotFoundError
 from primer.model.workspace_session import SessionStatus
 from primer.model.yield_ import ToolContext, Yielded, scoped_event_key
 from primer.session.autonomy import session_is_autonomous
+from primer.session.waits import answering_repeat
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.toolset._system_common import _err_from_validation
 
@@ -250,6 +251,17 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
                     _NOT_ADMIN + "it may only wait on events from workspaces it can read; "
                     "the workspace this wait names is not readable by this run",
                     error_type="forbidden",
+                )
+
+        if args.repeat:
+            # Before anything is stored, like every refusal here.
+            written = [matcher.model_dump(mode="json") for matcher in args.fields or []]
+            other = await answering_repeat(storage_provider, ctx.session_id, written)
+            if other is not None:
+                return _err(
+                    f"{other} already has a repeating subscription on this session: the two would wake each other "
+                    "for ever. Wait once each round (without repeat), or have it cancel its subscription first.",
+                    error_type="conflict",
                 )
 
         # fan-out siblings may share a raw tool_call_id
