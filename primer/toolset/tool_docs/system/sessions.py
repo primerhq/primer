@@ -70,49 +70,41 @@ DOCS: dict[str, ToolDoc] = {
     ),
     "wait_for_event": ToolDoc(
         purpose=(
-            "Wait for a platform event matching the filter; the call returns "
-            "at once, and the matching event arrives later as a message as the "
-            "tool result."
+            "Wait for a platform event matching the filter: the call returns at "
+            "once and the event arrives later as a message."
         ),
         when=(
-            "Use when you would otherwise poll; not for "
-            "a fixed pause (sleep), a human answer (ask_user) or a canvas click "
-            "(canvas_wait). event_types takes type globs (e.g. [\"session.ended\"]); "
-            "fields takes {path, op: eq|prefix|regex, value}; expr (admins only) is "
-            "a rego match rule in package primer.event_filter. A non-admin run may "
-            "wait only on session.*, workspace.*, canvas.*, llm.called, tool.called, "
-            "trigger.fired, turn.started and wait.changed, with eq and prefix "
-            "matchers: anything else answers type=forbidden; canvas.* also needs an "
-            "eq on its own workspace_id or session_id and no match on a canvas "
-            "value, data or whole payload. No time limit unless you set "
-            "timeout_seconds; system__cancel_wait ends it. repeat: true sends a "
-            "message for every match, for something you want to hear about every "
-            "time: name the narrowest events, as each starts a turn. Your own "
-            "session's events never wake it (canvas.event does); graph nodes cannot "
-            "repeat. Workspace sessions only."
+            "Use when you would otherwise poll; not for a pause (sleep), a human "
+            "answer (ask_user) or a canvas click (canvas_wait). event_types takes "
+            "type globs; fields takes {path, op: eq|prefix|regex, value}; expr "
+            "(admins only) is a rego match rule in package primer.event_filter. A "
+            "non-admin run may wait only on session.*, workspace.*, canvas.*, "
+            "llm.called, tool.called, trigger.fired, turn.started and wait.changed, "
+            "with eq and prefix matchers; canvas.* also needs an eq on its own "
+            "workspace_id or session_id and no match on a canvas value, data or "
+            "whole payload. No time limit unless you set timeout_seconds; "
+            "system__cancel_wait ends it. repeat: true sends a message for every "
+            "match: name narrow events, as each starts a turn. Your session's "
+            "events never wake it (canvas.event does), but file, command and record "
+            "events name no session, so your own writes wake it: match a path or "
+            "workspace you do not write to. Graph nodes cannot repeat."
         ),
         returns=(
             "`{event: <envelope>}` on a match; `{timed_out: true, elapsed_seconds, "
             "event_types}`; `{cancelled: true, cancel_reason}`; `{already_ended: "
             "true, session_id, ended_reason}` at once for the end or reply of an "
             "ended session (unless repeat); `{gone: true, session_id}` when a "
-            "session named with eq is deleted. A repeating wait's messages say "
-            "`still active` and name its id."
+            "session named with eq is deleted. A repeating wait's messages name "
+            "the id to cancel."
         ),
         errors=(
-            ToolErrorDoc(
-                type="validation-error",
-                meaning="an argument is invalid or expr does not parse",
-            ),
-            ToolErrorDoc(
-                type="not-found",
-                meaning="the session to end or reply is unknown or unreadable",
-            ),
+            ToolErrorDoc(type="validation-error", meaning="a bad argument or expr"),
+            ToolErrorDoc(type="not-found", meaning="no readable session to wait on"),
             ToolErrorDoc(
                 type="unsupported-surface",
                 meaning="the call is not from a session",
             ),
-            ToolErrorDoc(type="forbidden", meaning="more than a non-admin run may wait on"),
+            ToolErrorDoc(type="forbidden", meaning="more than a non-admin may wait on"),
         ),
         examples=(
             ToolExample(
