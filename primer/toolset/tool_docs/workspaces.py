@@ -411,7 +411,7 @@ DOCS: dict[str, ToolDoc] = {
     "interrupt_workspace_session": ToolDoc(
         purpose="Stop (interrupt) the turn a session is running without ending the session.",
         when=(
-            "Use when a running turn should stop but the session should stay; not for "
+            "Use when a running turn should stop but the session should stay alive; not for "
             "ending it (use ``cancel_workspace_session``: a parent waiting for a stopped "
             "child to END waits on). A success answer alone is NOT a Stop: "
             "``interrupt_requested: true`` means one was recorded, false that nothing was "
