@@ -23,7 +23,8 @@ states and hands over the shell only when the install is ready. The shell
 the workspace switcher, the section switcher, the account corner, and the
 mobile bottom navigation. The three areas are route groups:
 
-- `/studio/*` - session workspaces: the session list, the session document
+- `/studio/*` - session workspaces: the tree of each workspace's sessions (a
+  session started by another sits under it, to any depth), the session document
   (transcript, composer, approvals), tabs, panels, canvas, terminal, viewers.
 - `/platform/*` - the management area: providers, agents, graphs, profiles,
   channels, triggers, web settings, approvals, secrets, and the capability
