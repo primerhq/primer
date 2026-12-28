@@ -91,7 +91,7 @@ FastAPI server spans are not created today: `tracing.setup` runs after the app i
 
 Every declared family has a writer: a test fails for one with none, unless it is in the (empty) `KNOWN_UNWRITTEN` list.
 
-**Failed turns on the event log.** Every failed turn emits `session.turn_failed` with `{code, ended}` (the failure's code, or the stop reason), including an interactive session that only rests after a transport failure. `session.ended` fires only for an ended session, so automation that watches for failures watches `turn_failed`.
+**Failed turns on the event log.** Every failed turn emits `session.turn_failed` with `{code, ended, parent_session_id}` (the failure's code, or the stop reason), including an interactive session that only rests after a transport failure. `session.ended` fires only for an ended session, so automation that watches for failures watches `turn_failed`.
 
 **Prompt-estimate ratio.** The estimate is the figure the compaction trigger computes (system prompt, history and tool schemas) on the prompt as sent. Above 1 the heuristic undercounts and the trigger fires late. A call with no usage, or zero input tokens, records nothing. Only a completed call is observed: one whose stream raises at any point, or that a Stop interrupts before its end, records no ratio. The label is the provider only. The same estimate is on the `llm_call` record as `estimated_input_tokens`.
 

@@ -336,8 +336,9 @@ DOCS: dict[str, ToolDoc] = {
             "stop it with ``cancel_workspace_session``. Give the session a ``name`` that "
             "says its task in a few words, never an id. An agent binding's ``profile_id`` "
             "runs it on another model. Called from a session, the new session is your "
-            "child (``child`` false starts an independent one). Needs full access on "
-            "the workspace." + _ACCESS
+            "child (``child`` false starts an independent one). The wiki page "
+            "sessions/parent-and-child-sessions says how to hear from it. Needs full "
+            "access on the workspace." + _ACCESS
         ),
         returns=(
             "the created session, e.g. {id, status: \"running\"}. ``binding`` is the "

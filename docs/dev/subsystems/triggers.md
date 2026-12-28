@@ -20,8 +20,8 @@ template, so one trigger can fan out to many destinations with different text.
 
 | Subscription kind | Config | Effect |
 |---|---|---|
-| `agent_fresh_session` | `workspace_id`, `agent_id`, `base_runbook`, `priority`, `report_to_session_id` | starts an agent session |
-| `graph_fresh_session` | `workspace_id`, `graph_id`, `report_to_session_id` | starts a graph session; the payload must be a JSON object |
+| `agent_fresh_session` | `workspace_id`, `agent_id`, `base_runbook`, `priority`, `parent_session_id` | starts an agent session |
+| `graph_fresh_session` | `workspace_id`, `graph_id`, `parent_session_id` | starts a graph session; the payload must be a JSON object |
 | `session_append` | `session_id` | the rendered payload becomes a user message on that session |
 | `parked_session` | `session_id`, `tool_call_id`, `parked_at` | wakes a wait or a park; only the subscribe tools write it |
 
@@ -275,9 +275,9 @@ grants no authorization. An interactive fire starts its session at priority 0, a
 
 **Fresh sessions.** The agent or graph is read at fire time, so an edit takes effect on the next fire. A
 `base_runbook` must be a page under `runbooks/` of the system wiki; it is checked at save and read again at each fire,
-so a removed page fails the fire with its name. `report_to_session_id` makes the fired session report its end to that
-session; the save refuses a target the owner cannot message, and a target gone at fire time still fires, without the
-report.
+so a removed page fails the fire with its name. `parent_session_id` makes each fired session a child of that session;
+the save refuses a session that does not exist or whose workspace the owner lacks full on, and one gone at fire time
+still fires, without a parent. A stored `report_to_session_id` is read as `parent_session_id`.
 
 **Steering.** `deliver_steer` (`primer/session/steer_delivery.py`) is the one path that puts text on a session, for
 `session_append` and channel replies alike: text that arrives during a turn is queued, never a second user input. It
