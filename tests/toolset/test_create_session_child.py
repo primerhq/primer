@@ -126,3 +126,15 @@ async def test_the_new_session_is_the_callers_child_unless_told_not(
     assert not result.is_error, result.output
     row = await sp.get_storage(WorkspaceSession).get(json.loads(result.output)["id"])
     assert row.parent_session_id == parent
+
+
+@pytest.mark.asyncio
+async def test_report_back_is_refused_and_not_ignored(session_toolset) -> None:
+    """An agent with old instructions would otherwise wait for ever for a report nothing sends."""
+    result = await session_toolset.call(
+        tool_name="create_workspace_session",
+        arguments={"workspace_id": WORKSPACE, "binding": {"kind": "agent", "agent_id": "code-reviewer"}, "report_back": True},
+        ctx=_ctx(CALLER),
+    )
+
+    assert result.is_error and "report_back no longer exists" in result.output

@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError, ValidationInfo, field_validator
+from pydantic import BaseModel, Field, ValidationError, ValidationInfo, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 from primer.access.person import person_for_tool
@@ -455,6 +455,18 @@ class _CreateSessionArgs(SessionPriorityRequest):
         ),
     )
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_report_back(cls, data: Any) -> Any:
+        # Ignored like other unknown arguments, it would leave an agent with old instructions waiting for a report for ever.
+        if isinstance(data, dict) and data.get("report_back"):
+            raise PydanticCustomError(
+                "report_back_removed",
+                "report_back no longer exists: nothing reports by itself. Leave it out, and subscribe to your children's "
+                "events with system__wait_for_event (wiki page sessions/parent-and-child-sessions)",
+            )
+        return data
 
     @field_validator("name", mode="before")
     @classmethod
