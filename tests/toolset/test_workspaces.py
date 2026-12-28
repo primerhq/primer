@@ -1966,8 +1966,8 @@ async def test_session_tools_are_mcp_exposable(sp, workspace_registry):
 
 @pytest.mark.asyncio
 async def test_interrupt_workspace_session_declarations(sp, workspace_registry):
-    """Stop as a tool: the same floor as the console's Stop button and the cancel tool, MCP-exposable, interruptible
-    (one guarded row write, see tests/toolset/test_interruptible_declarations.py), and its description carries the two traps."""
+    """Stop as a tool: the same floor as the console's Stop button and the cancel tool, MCP-exposable, not interruptible
+    (with_children writes row after row), and its description carries the two traps."""
     from primer.mcp.safety import is_exposable
 
     ts = build_workspaces_toolset(
@@ -1978,10 +1978,10 @@ async def test_interrupt_workspace_session_declarations(sp, workspace_registry):
 
     assert ts.required_role("interrupt_workspace_session") == ts.required_role("cancel_workspace_session") == "user"
     assert tool.toolset_id == WORKSPACES_TOOLSET_ID
-    assert tool.interruptible is True
+    assert tool.interruptible is False
     assert not ts.is_yielding("interrupt_workspace_session") and tool.requires_workspace is False
     assert is_exposable(tool, provider=ts) == (True, None)
-    assert set(tool.args_schema["properties"]) == {"child", "workspace_id", "session_id"}
+    assert set(tool.args_schema["properties"]) == {"child", "workspace_id", "session_id", "with_children"}
     assert set(tool.args_schema["required"]) == {"session_id"}
     description = tool.description
     # A 200 is not a Stop: the answer is the session row and says in the flag whether anything was recorded.
