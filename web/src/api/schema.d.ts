@@ -4005,6 +4005,13 @@ export interface paths {
          *     wait for the worker to land in ENDED first. Pass ``?force=true``
          *     to override (e.g. when the worker is provably dead).
          *
+         *     A session with sessions below it needs ``?children=``, else 409
+         *     ``has-children``. ``cascade`` deletes the whole group: full access to
+         *     every workspace in it is checked first (403, nothing changed), running
+         *     ones are cancelled and waited for, the deepest go first. A session
+         *     cannot cascade-delete a group it is part of (409). ``keep`` moves the
+         *     direct children up to this session's parent.
+         *
          *     A workspace on an offline machine answers 503 ``machine-offline`` and
          *     nothing changes: a session whose messages stay on the machine is not
          *     deleted. Otherwise the on-disk slot cleanup is best-effort: if the

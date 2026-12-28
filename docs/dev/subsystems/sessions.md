@@ -23,7 +23,9 @@ Related pages: [agents](agents.md) (the turn loop, approvals), [compaction](comp
 - A session started by the `create_workspace_session` tool is the caller's child unless `child` is false; a fresh-session trigger names a `parent_session_id`. The REST body's `parent_session_id` must name a session in a workspace the person holds full on, else 422.
 - The session tools' `child: true` reaches only a session below the caller (`primer/session/children.py`: `resolve_child` walks up, `descendants` down) and grants no access of its own. The list tools with it return the direct children.
 - A child's prompt names its parent. The lines are left out once that row is gone.
-- Nothing reports a child's end by itself. `session.replied`, `session.turn_failed` and `session.ended` carry `parent_session_id`, and a parent subscribes with `wait_for_event`.
+- Nothing reports a child's end by itself. `session.replied`, `session.turn_failed` and `session.ended` carry `parent_session_id`, read from the row when each is sent, and a parent subscribes with `wait_for_event`.
+- **The group** is a session and everything below it, at any depth, in any workspace. `with_children` on Stop, Pause, Resume and Cancel (`primer/session/groups.py`) checks full access on the whole group before the first write, runs parent first and reads the group again until nothing new turns up; a session that cannot take the verb is `skipped`. Resume acts only on paused or pause-requested rows, and a row paused while idle goes back to waiting without a turn. Pause, not Stop, keeps a group still, because a message can wake a stopped session.
+- **Deleting** a session with sessions below it needs `children=cascade` or `children=keep`, else `has-children` (409). Cascade (`primer/session/delete.py`) checks access and offline machines for all of them first, refuses a running one without `force`, refuses a caller inside the group, drops every member's waits, cancels the running ones and waits up to `CANCEL_WAIT_SECONDS`, then deletes the deepest first, so that an interrupted delete leaves a smaller correct tree which the same request finishes. `delete_session_rows` always moves direct children to the deleted row's parent, so no clean-up leaves one hanging or takes one with it.
 
 ### The workstream model
 
@@ -59,7 +61,8 @@ The row carries a storage-only ledger (`turn_person`, an epoch, a sequence high-
 | `primer/session/enqueue.py`, `pending_messages.py`, `mid_turn_steer.py` | `wake_session`, the queue, mid-turn steering. |
 | `primer/session/yields.py`, `pending_gates.py`, `waits.py` | Park wakes, pending gates, stored waits. |
 | `primer/session/terminals.py`, `replay.py`, `timeline.py`, `usage.py` | Turn windows, folding, the trace, token totals. |
-| `primer/session/peer_messages.py`, `end_jobs.py`, `purge.py`, `slot_view.py` | Peer messaging, ending tool jobs, deletion, slot overlay. |
+| `primer/session/peer_messages.py`, `end_jobs.py`, `purge.py`, `delete.py`, `slot_view.py` | Peer messaging, ending tool jobs, deletion, slot overlay. |
+| `primer/session/children.py`, `groups.py` | The tree (walks, rows for the console) and the verbs on a group. |
 | `primer/workspace/session_factory.py` | Canonical create, pause, resume, cancel, interrupt. |
 | `primer/tap/` | The workspace tap. |
 | `primer/api/routers/sessions.py` | Nested and top-level routes. |
@@ -192,7 +195,7 @@ REST create, the create tool and fresh-session triggers use `start_workspace_ses
 
 The turn log is written by `WorkspaceTurnLogWriter` (graph runs: under `.state/graphs/`; storage runs: rows), which resumes its seq from the file on restart.
 
-**Deleting.** `delete_session_rows` (`primer/session/purge.py`) removes the slot, thread mappings, canvas, waits and row (approval audit rows stay). The route decides under the lifecycle lock on a fresh row, so a steer that restarted the session gets 409. A workspace destroy deletes its sessions through it, and `session_retention_days` (unset: never) starts a sweeper deleting old ENDED sessions, 100 per tick.
+**Deleting.** `delete_session_rows` (`primer/session/purge.py`) removes the slot, thread mappings, canvas, waits and row (approval audit rows stay) and moves the children up. The route decides under the lifecycle lock on a fresh row, so a steer that restarted the session gets 409. A workspace destroy deletes its sessions through it, and `session_retention_days` (unset: never) starts a sweeper deleting old ENDED sessions, 100 per tick.
 
 ## 8. Public surfaces
 
@@ -201,11 +204,13 @@ Nested under `/v1/workspaces/{wid}/sessions`:
 | Route | Notes |
 | --- | --- |
 | `POST` | Create; 422 for an unresolved binding or a `graph_input` that fails the Begin schema (checked off the event loop, bounded). |
-| `POST .../resume`, `pause`, `cancel`, `interrupt`; `DELETE .../{sid}` | Need full. Delete of a RUNNING session needs `?force=true`, which flags it cancelled. |
+| `POST .../resume`, `pause`, `cancel`, `interrupt`; `DELETE .../{sid}` | Need full. `?with_children=true` acts on the group. Delete of a RUNNING session needs `?force=true`, which flags it cancelled; of one with sessions below it, `?children=cascade` or `keep`. |
 | `POST .../steer`, `restart` | A person's (`human_intent`); the turn runs as them. |
 | `PATCH .../{sid}`, `PUT .../response_format` | Field-scoped writes. |
 | `POST .../binding`, `rewind`, `compact` | See sections 2 and [compaction](compaction.md). |
 | `.../canvas`, `.../canvas/ops`, `.../canvas/events` | [canvas](canvas.md). |
+
+`GET /v1/sessions/{sid}/descendants` (the rows below one, with `total`, `running`, `needs_person` and `hidden`) and `GET /v1/workspaces/{wid}/session_tree` (the trees of the 50 newest sessions of the workspace, at most 1,000 rows with `more` per parent) serve the console only; an agent has `list_my_sessions`. Counts include sessions the person cannot read, which are never named.
 
 Pause and resume are one implementation shared with the tools, and both write the row. A pause on a CREATED or WAITING row is immediate; otherwise `pause_requested` is set, the running turn finishes and rests PAUSED instead of WAITING (a turn that ends the session still ends it). `PAUSED` holds machine wakes and the sweeper; a person's message resumes it. Resume starts a CREATED session, is a no-op on RUNNING and 409 on ENDED.
 
