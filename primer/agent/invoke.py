@@ -345,6 +345,7 @@ async def run_subagent(
             agent=agent, llm=llm, llm_model=llm_model, tool_manager=tool_manager,
             prompt=prompt_msgs, principal=principal, messages_out=produced,
             turn_no=turn_no, interrupt=stop, interrupted_out=interrupted, capped_out=capped,
+            waits_for_model=stop is not None,
             wall_capped_out=wall_capped,
             # The agent's own structured-output schema (AG-M3, ruling D14), on the first run and on every resume.
             response_format=agent.response_format,

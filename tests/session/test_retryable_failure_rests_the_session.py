@@ -26,7 +26,10 @@ from tests._support.fake_engines import SilentEngine as _Engine, SilentScheduler
 from tests._support.fake_workspaces import OneWorkspaceRegistry as _Registry
 from tests._support.slot_workspace import SlotWorkspace as _Workspace
 
-REST_CODES = ["server_error", "rate_limit", "network_error", "connect_timeout", "stream_timeout", "generation_timeout"]
+REST_CODES = [
+    "server_error", "rate_limit", "network_error", "connect_timeout", "stream_timeout", "generation_timeout",
+    "pool_refused", "insufficient_quota",
+]
 #: A stream that died WITHOUT a code is most often a broken connection: it rests like the transport set. A code that IS
 #: set but that nobody classified ends the session.
 NO_CODE = "llm_stream_error"

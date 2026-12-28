@@ -120,7 +120,8 @@ class _NamesWhyItEndedTheTurn(Protocol):
 #: and a failed turn leaves ``idle``); it keeps the session open so the next send continues the same invocation.
 #: Everything else ends the session.
 _RESTING_FAILURE_CODES: frozenset[str] = frozenset({
-    "server_error", "rate_limit", "network_error", "connect_timeout", "stream_timeout", "generation_timeout", "llm_stream_error",
+    "server_error", "rate_limit", "network_error", "connect_timeout", "stream_timeout", "generation_timeout",
+    "llm_stream_error", "pool_refused", "insufficient_quota",
 })
 
 #: The code of a RAISED transport error that carries none (``AggregatedLLM``'s exhausted-pool ``RateLimitError`` is

@@ -205,6 +205,27 @@ describe("foldTranscriptItems", () => {
       expect(items[0].title).toContain("rate limiting");
     }
   });
+
+  it("one failure is one row", () => {
+    const items = foldTranscriptItems([
+      rec(1, "error", { code: "network_error", message: "a" }),
+      rec(2, "error", { code: null, message: "b" }),
+    ]);
+    expect(items).toHaveLength(1);
+    expect(items[0]?.kind).toBe("lifecycle");
+    if (items[0]?.kind === "lifecycle") {
+      expect(items[0].divider).toBe("error");
+      expect(items[0].detail).toBe("a");
+    }
+    const spaced = foldTranscriptItems([
+      rec(1, "error", { code: "network_error", message: "a" }),
+      rec(2, "user_input", { text: "hi" }),
+      rec(3, "error", { code: "network_error", message: "b" }),
+    ]);
+    expect(
+      spaced.filter((i) => i.kind === "lifecycle" && i.divider === "error"),
+    ).toHaveLength(2);
+  });
 });
 
 describe("streaming deltas are isolated from completedItems", () => {

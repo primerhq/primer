@@ -123,7 +123,7 @@ class PhaseFrame(BaseModel):
 
     class_: Literal[DeltaClass.PHASE] = Field(default=DeltaClass.PHASE, alias="class")
     session_id: str
-    phase: Literal["thinking", "responding", "executing", "waiting"]
+    phase: Literal["thinking", "responding", "executing", "waiting", "retrying"]
     turn_no: int
 
 

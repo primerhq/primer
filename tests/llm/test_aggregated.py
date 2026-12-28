@@ -33,9 +33,11 @@ from primer.model.except_ import (
     BadRequestError,
     ConfigError,
     NotFoundError,
+    ProviderError,
     ProviderTimeoutError,
     RateLimitError,
     ServerError,
+    TransientError,
 )
 from primer.model.model_profile import (
     FailoverClasses,
@@ -148,6 +150,24 @@ async def test_connect_raise_fails_over_to_next_member():
     good = _FakeLLM(events=[StreamStart(model="m2"), TextDelta(text="hi", index=0),
                             Done(stop_reason="stop", raw_reason="stop")])
     bad = _FakeLLM(connect_exc=RateLimitError("429"))
+    profile = _profile(members=["bad", "good"])
+    agg = AggregatedLLM(profile, resolve_member=_resolver(
+        {"bad": (bad, "m1"), "good": (good, "m2")}
+    ))
+    events = await _drain(agg.stream(model="virtual-1", messages=_MSG))
+    assert any(isinstance(e, TextDelta) for e in events)
+    assert isinstance(events[-1], Done)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [
+    TransientError("overloaded", code="codex_transient_error"),
+    ProviderError("the CLI died", code="claude_code_cli_failed"),
+])
+async def test_a_member_that_is_down_fails_over_to_the_next_one(failure):
+    bad = _FakeLLM(connect_exc=failure)
+    good = _FakeLLM(events=[StreamStart(model="m2"), TextDelta(text="hi", index=0),
+                            Done(stop_reason="stop", raw_reason="stop")])
     profile = _profile(members=["bad", "good"])
     agg = AggregatedLLM(profile, resolve_member=_resolver(
         {"bad": (bad, "m1"), "good": (good, "m2")}
@@ -827,6 +847,45 @@ async def test_a_mixed_failure_is_still_the_aggregated_rate_limit():
         await _drain(agg.stream(model="virtual-1", messages=_MSG))
 
 
+def _quota() -> Exception:
+    error = Exception("quota")
+    error.code = "insufficient_quota"
+    return error
+
+
+_KEY = {"connect_exc": AuthenticationError("bad key")}
+_KEY_EVENT = {"events": [ChatError(code="auth_error", message="bad key", fatal=True)]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("first", "second", "code"), [
+    (_KEY, None, "pool_refused"),
+    (_KEY, {"connect_exc": BadRequestError("no")}, "pool_refused"),
+    (_KEY_EVENT, _KEY_EVENT, "pool_refused"),
+    (_KEY, {"connect_exc": RateLimitError("429")}, None),
+    ({"connect_exc": ServerError("500")}, None, None),
+    (_KEY_EVENT, {"events": [ChatError(code="network_error", message="gone", fatal=True)]}, None),
+    (_KEY, {"events": []}, "llm_stream_error"),
+    (_KEY, {"connect_exc": RateLimitError("quota", code="rate_limit", cause=_quota())}, "pool_refused"),
+    (_KEY, {"events": [ChatError(code="insufficient_quota", message="quota", fatal=True)]}, "pool_refused"),
+    (_KEY, {"connect_exc": TransientError("overloaded", code="codex_transient_error")}, None),
+    (_KEY, {"events": [ChatError(code=None, message="gone", fatal=True)]}, "llm_stream_error"),
+    (_KEY_EVENT, {"events": [ChatError(code="codex_transient_error", message="flaky", fatal=True)]}, None),
+])
+async def test_a_pool_says_whether_waiting_can_help(first, second, code):
+    """``None`` is a member that does not exist. ``code`` is what the exhausted pool raises; None, when a member may
+    come back, is what the agent loop waits for."""
+    from primer.llm.failure_kind import failure_kind
+
+    members = {name: (_FakeLLM(**kw), "m") for name, kw in (("a", first), ("b", second)) if kw is not None}
+    agg = AggregatedLLM(_profile(members=["a", "b"]), resolve_member=_resolver(members))
+    with pytest.raises(RateLimitError) as failure:
+        await _drain(agg.stream(model="virtual-1", messages=_MSG))
+    assert failure.value.code == code
+    kind = {"pool_refused": "refused", None: "lost", "llm_stream_error": "unclear"}[code]
+    assert failure_kind(failure.value) == kind
+
+
 @pytest.mark.asyncio
 async def test_a_missing_member_among_overflowing_ones_is_still_the_aggregated_rate_limit():
     agg = AggregatedLLM(_profile(members=["gone", "a"]), resolve_member=_resolver({
@@ -860,3 +919,23 @@ async def test_every_member_yielding_the_output_cap_stays_the_aggregated_rate_li
 
     with pytest.raises(RateLimitError, match="all 2 aggregated members failed"):
         await _drain(agg.stream(model="virtual-1", messages=_MSG))
+
+
+@pytest.mark.asyncio
+async def test_a_member_that_hits_its_own_time_limit_with_a_member_that_refused_is_pool_refused():
+    """The time limit is one member's own, but asking again fails it the same way: the auth member refused too, so
+    no member may come back and the pool does not wait."""
+    bad = _FakeLLM(
+        events=[TextDelta(text="partial", index=0)],
+        mid_exc=ProviderTimeoutError("too long", code="generation_timeout"),
+    )
+    refuses = _FakeLLM(connect_exc=AuthenticationError("bad key"))
+    agg = AggregatedLLM(
+        _profile(members=["a", "b"], failover_point=FailoverPoint.MID_STREAM),
+        resolve_member=_resolver({"a": (bad, "m1"), "b": (refuses, "m2")}),
+    )
+
+    with pytest.raises(RateLimitError) as failure:
+        await _drain(agg.stream(model="virtual-1", messages=_MSG))
+
+    assert failure.value.code == "pool_refused"

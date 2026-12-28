@@ -34,6 +34,7 @@ from primer.model.chat import (
     _ExecutorToolResult,
     _GraphNodeEvent,
     _LlmCall,
+    _ModelRetry,
 )
 from primer.model.except_ import NotFoundError, WorkspaceUnreachableError
 from primer.model.principal import PrincipalRef
@@ -1389,6 +1390,8 @@ def infer_agent_phase(event: StreamEvent) -> str | None:
         return "thinking"
     if isinstance(event, (Done, Error)):
         return "waiting"
+    if isinstance(event, ExtendedEvent) and isinstance(event.extended, _ModelRetry):
+        return "thinking" if event.extended.answered else "retrying"
     return None
 
 

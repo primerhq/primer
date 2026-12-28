@@ -17,7 +17,7 @@ from typing import Any
 from openai import AsyncOpenAI
 from pydantic import BaseModel
 
-from primer.common.openai_errors import classify_openai_exception
+from primer.common.openai_errors import classify_openai_exception, stream_error_code
 from primer.int.llm import DetailedCountLLM
 from primer.llm._failure import describe_failure, scrubbed_event_text
 from primer.llm._reasoning import openresponses_extended
@@ -681,7 +681,15 @@ def _translate_event(  # noqa: C901  (intentional dispatch table)
         return out
 
     if etype == "response.failed":
-        return [Done(stop_reason="error", raw_reason="failed")]
+        # Not a ``Done``: half a reply would pass for a whole one.
+        error = getattr(getattr(event, "response", None), "error", None)
+        return [
+            ChatError(
+                fatal=True,
+                code=stream_error_code(getattr(error, "code", None)),
+                message=getattr(error, "message", None) or "the provider failed the response",
+            )
+        ]
 
     if etype == "response.incomplete":
         response = getattr(event, "response", None)
@@ -695,13 +703,12 @@ def _translate_event(  # noqa: C901  (intentional dispatch table)
         ]
 
     if etype == "error":
-        # Not fatal: per the Open Responses spec an error "will be followed by a ``response.failed`` event" (the failed ``Done`` above), so one
-        # more event follows, which is what ``Error.fatal=False`` says. Per the spec, not observed against a real provider.
-        # The agent loop still fails the turn on the first Done/Error it holds, so this never recovers a turn.
+        # Not fatal: per the Open Responses spec a ``response.failed`` event (the fatal ``Error`` above) follows it.
+        # The agent loop acts on the first Done or Error it holds, so it is this one.
         return [
             ChatError(
                 fatal=False,
-                code=getattr(event, "code", None),
+                code=stream_error_code(getattr(event, "code", None)),
                 message=getattr(event, "message", "") or "unknown error",
             )
         ]

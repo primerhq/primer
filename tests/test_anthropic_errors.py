@@ -98,3 +98,17 @@ class TestClassifyAnthropicException:
         result = classify_anthropic_exception(sdk_exc)
         assert isinstance(result, NetworkError)
         assert result.code == "network_error"
+
+    @pytest.mark.parametrize(("body", "kind", "code"), [
+        ({"type": "error", "error": {"type": "overloaded_error"}}, ServerError, "server_error"),
+        ({"type": "error", "error": {"type": "rate_limit_error"}}, RateLimitError, "rate_limit"),
+        ({"type": "error", "error": {"type": "invalid_request_error"}}, BadRequestError, "bad_request"),
+        ({"type": "error", "error": {"type": "authentication_error"}}, AuthenticationError, "auth_error"),
+        ({"type": "error", "error": {"type": "odd"}}, ProviderError, None),
+        (None, ProviderError, None),
+    ])
+    def test_an_error_event_inside_a_stream_is_named_by_its_body(self, body, kind, code) -> None:
+        sdk_exc = _make_anthropic_error(anthropic.APIStatusError, status_code=200)
+        sdk_exc.body = body
+        result = classify_anthropic_exception(sdk_exc)
+        assert (type(result), result.code) == (kind, code)

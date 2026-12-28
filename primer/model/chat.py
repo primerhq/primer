@@ -1835,6 +1835,24 @@ class _LlmCall(BaseModel):
         ),
     )
 
+
+class _ModelRetry(BaseModel):
+    """Synthetic event: the connection of a model call broke, and the call is made again after a wait.
+
+    Reachable only through :class:`ExtendedEvent`. Live state only: it sets the session's ``agent_phase`` and is not
+    stored (the failed call has its own ``llm_call`` record). Not produced by any LLM adapter.
+    """
+
+    type: Literal["model_retry"] = Field(
+        default="model_retry",
+        description="Discriminator tag identifying this as a model-retry event.",
+    )
+    attempt: int = Field(..., ge=1, description="Calls in a row that broke.")
+    wait_seconds: float = Field(..., ge=0, description="The wait before the next call.")
+    code: str | None = Field(default=None, description="The error code of the broken call.")
+    answered: bool = Field(default=False, description="True once the repeated call sent something: the wait is over.")
+
+
 class _CompactionNote(BaseModel):
     """Synthetic event: a compaction ran and could not bring the prompt under the trigger, or deliberately did nothing.
 
@@ -1877,6 +1895,7 @@ ExtendedStreamContent = Annotated[
     | _ClientAction
     | _LlmCall
     | _CompactionNote
+    | _ModelRetry
     | _GraphNodeEvent,
     Field(discriminator="type"),
 ]

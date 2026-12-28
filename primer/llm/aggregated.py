@@ -20,6 +20,7 @@ from primer.common.context_overflow import is_context_overflow, is_context_overf
 from primer.int.llm import LLM, DetailedCountLLM
 from primer.llm._reasoning import profile_extended, profile_stream
 from primer.llm.counting import REJECTED_ERRORS, TRANSIENT_ERRORS
+from primer.llm.failure_kind import LOST_CODES, UNCLEAR_CODES, FailureKind, failure_kind
 from primer.model.chat import Error as ChatError
 from primer.model.chat import Message, StreamEvent, Tool, ToolChoice
 from primer.model.except_ import (
@@ -33,6 +34,7 @@ from primer.model.except_ import (
     RateLimitError,
     ServerError,
     TokenCounterUnavailable,
+    TransientError,
 )
 from primer.model.model_profile import (
     FailoverClasses,
@@ -61,28 +63,20 @@ _TRANSIENT_EXC: tuple[type[BaseException], ...] = (
     ServerError,
     ProviderTimeoutError,
     NetworkError,
+    TransientError,
 )
 _CONFIG_EXC: tuple[type[BaseException], ...] = (
     AuthenticationError,
     BadRequestError,
 )
 
-# YIELDED-error eligibility. The timeout codes are DEFENSIVE ONLY: every
-# adapter raises timeouts today, so they never arrive on a yielded Error;
-# kept so the policy stays correct if one ever yields them. Auth and
-# bad-request are deliberately absent - see _yielded_eligible.
-_TRANSIENT_CODES: frozenset[str] = frozenset({
-    "stream_timeout",
-    "generation_timeout",
-    "connect_timeout",
-    "network_error",
-    "rate_limit",
-    "server_error",
-})
+# The same codes as the agent loop, plus a member's own time limit and quota, which another member may not run into.
+_TRANSIENT_CODES: frozenset[str] = LOST_CODES | {"generation_timeout", "insufficient_quota"}
 
 
 def _exc_eligible(exc: BaseException, failover_on: FailoverClasses) -> bool:
-    if isinstance(exc, _TRANSIENT_EXC):
+    # A crashed CLI, say, tells nothing about the next member.
+    if isinstance(exc, _TRANSIENT_EXC) or failure_kind(exc) == "unclear":
         return True
     if failover_on == FailoverClasses.TRANSIENT_AND_CONFIG and isinstance(exc, _CONFIG_EXC):
         return True
@@ -92,12 +86,12 @@ def _exc_eligible(exc: BaseException, failover_on: FailoverClasses) -> bool:
 def _yielded_eligible(code: str | None, failover_on: FailoverClasses) -> bool:
     """Best-effort eligibility for a YIELDED fatal Error, keyed on ``code``.
 
-    - a known transient code, or ``None`` (an unclassified ProviderError
-      catch-all): eligible under either policy.
+    - a known transient or unclear code, or ``None`` (an unclassified
+      ProviderError catch-all): eligible under either policy.
     - "auth_error", "bad_request", and any other non-null non-transient code:
       config-eligible only. ollama and google-genai build streams LAZILY, so a
       401/403/400 arrives as a YIELDED terminal Error on first iteration."""
-    if code in _TRANSIENT_CODES or code is None:
+    if code in _TRANSIENT_CODES or code in UNCLEAR_CODES or code is None:
         return True
     return failover_on == FailoverClasses.TRANSIENT_AND_CONFIG
 
@@ -143,6 +137,11 @@ class AggregatedLLM(DetailedCountLLM):
             return None
         return recorded[1]
 
+    @property
+    def retries_transport_failures(self) -> bool:
+        """Read by the agent loop: with every member failing, it waits and asks the pool again."""
+        return True
+
     async def _member_order(self) -> list[str]:
         members = self._members
         if self._strategy == RoutingStrategy.SEQUENTIAL:
@@ -182,6 +181,8 @@ class AggregatedLLM(DetailedCountLLM):
         # One BadRequestError per member that failed because the PROMPT did not fit (see the
         # exhaustion branch at the end). A member that failed any other way adds to ``errors`` only.
         overflows: list[tuple[BadRequestError, int]] = []
+        # What each failure was, for the error at the end.
+        kinds: set[FailureKind] = set()
         for member_id in await self._member_order():
             try:
                 llm, resolved = await self._resolve(member_id)
@@ -222,10 +223,11 @@ class AggregatedLLM(DetailedCountLLM):
                 try:
                     first = await agen.__anext__()
                 except StopAsyncIteration:
+                    kinds.add("unclear")
                     errors.append(f"{member_id}: empty stream")
                     self._log_failover(member_id, "empty stream")
                     continue
-                except (ProviderError, NetworkError) as exc:
+                except (ProviderError, NetworkError, TransientError) as exc:
                     if isinstance(exc, BadRequestError) and is_context_overflow(exc):
                         # Recovery needs this call's exact rejecting member (the
                         # aggregate's window is the minimum across members);
@@ -233,6 +235,7 @@ class AggregatedLLM(DetailedCountLLM):
                         rejection = (exc, resolved.context_length)
                         self._rejecting_context.set(rejection)
                     if _exc_eligible(exc, failover_on):
+                        kinds.add(failure_kind(exc))
                         errors.append(f"{member_id}: {type(exc).__name__}")
                         if isinstance(exc, BadRequestError) and is_context_overflow(exc):
                             overflows.append(rejection)
@@ -247,6 +250,7 @@ class AggregatedLLM(DetailedCountLLM):
                         # as a BadRequestError and needs the exact window.
                         self._rejecting_context.set((first, resolved.context_length))
                     if _yielded_eligible(first.code, failover_on):
+                        kinds.add(failure_kind(first))
                         errors.append(f"{member_id}: first-event Error code={first.code}")
                         if first_is_overflow:
                             # An eligible lazily-opened member (Ollama, Gemini) YIELDS
@@ -272,6 +276,7 @@ class AggregatedLLM(DetailedCountLLM):
                             and ev.fatal
                             and _yielded_eligible(ev.code, failover_on)
                         ):
+                            kinds.add(failure_kind(ev))
                             errors.append(f"{member_id}: mid-stream Error code={ev.code}")
                             self._log_failover(
                                 member_id,
@@ -280,7 +285,7 @@ class AggregatedLLM(DetailedCountLLM):
                             failed_over = True
                             break
                         yield ev
-                except (ProviderError, NetworkError) as exc:
+                except (ProviderError, NetworkError, TransientError) as exc:
                     # Mid-stream RAISED failure (e.g. ProviderTimeoutError,
                     # openchat.py:284 / anthropic.py:760). We already committed
                     # tokens, so only MID_STREAM may restart on the next member;
@@ -291,6 +296,7 @@ class AggregatedLLM(DetailedCountLLM):
                         failover_point == FailoverPoint.MID_STREAM
                         and _exc_eligible(exc, failover_on)
                     ):
+                        kinds.add(failure_kind(exc))
                         errors.append(f"{member_id}: mid-stream {type(exc).__name__}")
                         self._log_failover(
                             member_id,
@@ -312,8 +318,11 @@ class AggregatedLLM(DetailedCountLLM):
             rejection = overflows[-1]
             self._rejecting_context.set(rejection)
             raise rejection[0]
+        # One member that may come back is worth waiting for.
+        code = None if "lost" in kinds else "llm_stream_error" if "unclear" in kinds else "pool_refused"
         raise RateLimitError(
             f"all {len(errors)} aggregated members failed: {'; '.join(errors)}",
+            code=code,
         )
 
     async def count_tokens_detailed(
