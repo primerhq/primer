@@ -1635,6 +1635,9 @@ def build_workspaces_toolset(
             row = await resolve_child(storage_provider, caller_id=ctx.session_id, session_id=args.session_id)
         except NotAChildError as exc:
             return args, _err(exc.message, error_type="not-a-child")
+        if not await _workspace_visible(ctx, row.workspace_id):
+            # Without naming the workspace: the caller did not, and may not know it.
+            return args, _err(f"Session {args.session_id!r} does not exist", error_type="not-found")
         if "workspace_id" in type(args).model_fields:
             args = args.model_copy(update={"workspace_id": row.workspace_id})
         return args, None

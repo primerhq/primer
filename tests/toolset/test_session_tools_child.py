@@ -64,6 +64,15 @@ async def test_child_true_refuses_a_session_that_is_not_below_the_caller(tool: s
     assert world.scheduler.enqueued == []
 
 
+@pytest.mark.parametrize("tool", sorted(ONE_SESSION))
+async def test_child_true_does_not_name_a_workspace_the_person_cannot_read(tool: str) -> None:
+    world = await _world()
+
+    result, body = await _call(world, tool, {"session_id": "ses-h", "child": True, **ONE_SESSION[tool]})
+
+    assert result.is_error and body == {"type": "not-found", "message": "Session 'ses-h' does not exist"}
+
+
 async def test_child_true_reaches_a_grandchild_without_its_workspace_id() -> None:
     world = await _world()
 
