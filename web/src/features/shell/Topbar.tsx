@@ -114,11 +114,14 @@ export function Topbar({ studio }: { studio: boolean }) {
               <Terminal aria-hidden="true" size={16} />
             </Button>
           </Tooltip>
-          <Tooltip content="Toggle files and audit panel" side="bottom">
+          <Tooltip
+            content="Toggle files, subscriptions and audit panel"
+            side="bottom"
+          >
             <Button
               variant="ghost"
               size="icon"
-              aria-label="Toggle files and audit panel"
+              aria-label="Toggle files, subscriptions and audit panel"
               aria-pressed={rightPanelOpen}
               onClick={() => prefs.setRightPanelOpen(!rightPanelOpen)}
             >

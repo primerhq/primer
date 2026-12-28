@@ -27,7 +27,7 @@ export function StudioRightPanel({
 
   return (
     <aside
-      aria-label="Files and audit panel"
+      aria-label="Files, subscriptions and audit panel"
       className={cn(
         "flex flex-col overflow-hidden",
         embedded

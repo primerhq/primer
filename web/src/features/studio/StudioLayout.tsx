@@ -188,7 +188,7 @@ export function StudioLayout() {
             onOpenChange={(open) =>
               usePreferences.getState().setRightPanelOpen(open)
             }
-            title="Files and audit"
+            title="Files, subscriptions and audit"
           >
             {panelWid != null ? (
               <Suspense fallback={<Skeleton className="h-40 w-full" />}>
@@ -220,7 +220,7 @@ function Splitter({
   return (
     <hr
       aria-orientation="vertical"
-      aria-label={`Resize ${side === "left" ? "workspace sidebar" : "files and audit panel"}`}
+      aria-label={`Resize ${side === "left" ? "workspace sidebar" : "files, subscriptions and audit panel"}`}
       className={cn(
         "w-1 shrink-0 cursor-col-resize border-0 bg-transparent hover:bg-accent-dim",
         !resizing && "transition-colors duration-150",
