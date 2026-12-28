@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import {
   connectEventStream,
@@ -59,9 +59,22 @@ describe("invalidateQueriesForEvent", () => {
       ],
     ],
     [
+      "turn.started",
+      ids,
+      [
+        queryKeys.session("s1"),
+        queryKeys.sessionTree("w2"),
+        queryKeys.sessionDescendants("s2"),
+      ],
+    ],
+    [
       "workspace.updated",
       ids,
-      [queryKeys.workspaces, queryKeys.workspaceAccess("w1")],
+      [
+        queryKeys.workspaces,
+        queryKeys.workspaceAccess("w1"),
+        queryKeys.sessionTree("w1"),
+      ],
     ],
     ["agent.created", {}, [queryKeys.agents, list("/agents")]],
     ["graph.updated", {}, [queryKeys.graphs, list("/graphs")]],
@@ -100,11 +113,16 @@ describe("invalidateQueriesForEvent", () => {
     ],
     ["canvas.event", ids, [["canvas", "s1"]]],
   ])("%s refreshes its keys", (eventType, extra, keys) => {
+    vi.useFakeTimers();
     const qc = freshClient();
     for (const key of keys) qc.setQueryData(key, {});
     invalidateQueriesForEvent(qc, { id: 1, event_type: eventType, ...extra });
+    // Trees and group counts follow up to a second later.
+    vi.advanceTimersByTime(1000);
     expect(keys.filter((key) => !invalidated(qc, key))).toEqual([]);
   });
+
+  afterEach(() => vi.useRealTimers());
 
   test("workspace.file_changed invalidates only the files tree", () => {
     const qc = freshClient();
@@ -145,6 +163,52 @@ describe("invalidateQueriesForEvent", () => {
     qc.setQueryData(queryKeys.agents, []);
     invalidateQueriesForEvent(qc, { id: 11, event_type: "llm.called" });
     expect(invalidated(qc, queryKeys.agents)).toBe(false);
+  });
+});
+
+describe("the session trees and group counts", () => {
+  const tree = queryKeys.sessionTree("w1");
+  const steered = (qc: QueryClient) =>
+    invalidateQueriesForEvent(qc, {
+      id: 1,
+      event_type: "session.steered",
+      workspace_id: "w1",
+      session_id: "s1",
+    });
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  test("refresh once a second however many events arrive", () => {
+    const qc = freshClient();
+    qc.setQueryData(tree, {});
+    steered(qc);
+    vi.advanceTimersByTime(900);
+    expect(invalidated(qc, tree)).toBe(false);
+    steered(qc);
+    vi.advanceTimersByTime(100);
+    expect(invalidated(qc, tree)).toBe(true);
+  });
+
+  test("wait for a read still running, then read again", async () => {
+    const qc = freshClient();
+    const answers: ((rows: object) => void)[] = [];
+    const signals: AbortSignal[] = [];
+    const stop = new QueryObserver(qc, {
+      queryKey: tree,
+      queryFn: ({ signal }) => {
+        signals.push(signal);
+        return new Promise<object>((resolve) => answers.push(resolve));
+      },
+    }).subscribe(() => undefined);
+
+    steered(qc);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(signals.map((signal) => signal.aborted)).toEqual([false]);
+    answers[0]?.({});
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(answers).toHaveLength(2);
+    stop();
   });
 });
 
@@ -217,6 +281,16 @@ describe("a hidden tab", () => {
     stream(1).emit("ready");
     expect(invalidated(qc, queryKeys.agents)).toBe(true);
     expect(status()).toBe("live");
+  });
+
+  test("takes a tree refresh that is still due with it", () => {
+    const tree = queryKeys.sessionTree("w1");
+    qc.setQueryData(tree, {});
+    disconnect = connectEventStream(qc);
+    stream(0).emit("event", { id: 1, event_type: "session.steered" });
+    disconnect();
+    vi.advanceTimersByTime(1000);
+    expect(invalidated(qc, tree)).toBe(false);
   });
 
   test("keeps its stream through a quick look elsewhere", () => {
