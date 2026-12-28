@@ -200,7 +200,7 @@ class _Store:
         self._row = SimpleNamespace(
             id="sess-1", workspace_id="ws-1", parked_status=None, cancel_requested=True,
             status=SessionStatus.RUNNING, last_seq=0, next_unprocessed_seq=0,
-            ended_reason=None, ended_at=None, pending_binding_switch=None,
+            ended_reason=None, ended_at=None, pending_binding_switch=None, parent_session_id=None,
         )
 
     async def get(self, sid):
