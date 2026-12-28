@@ -11,7 +11,7 @@ import asyncio
 import logging
 import time
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 
 from primer.access.workspaces import workspace_level
 from primer.bus.scheduler_tasks import _BackgroundTask
@@ -22,6 +22,7 @@ from primer.events.visibility import without_input
 from primer.int.coordinator import ROLE_EVENT_DISPATCHER, ROLE_EVENT_RETENTION
 from primer.model.event import (
     Event,
+    EventSink,
     EventSubscription,
     FlipSink,
     LogSink,
@@ -29,6 +30,7 @@ from primer.model.event import (
 )
 from primer.model.storage import OffsetPage
 from primer.model.yield_ import with_wake_entry, with_wake_park
+from primer.storage.q import Q
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +40,9 @@ PARK_PENDING = object()
 
 #: A repeating subscription was collected instead of fed: stop reading for it, or the pass would write its cursor back.
 COLLECTED = object()
+
+#: The sink kinds this version can load.
+_SINK_KINDS = [get_args(sink.model_fields["kind"].annotation)[0] for sink in get_args(get_args(EventSink)[0])]
 
 #: How long a gap in the event ids must have been seen before it can be treated as permanent (a rolled-back insert), on top of the transactions that
 #: were running when it was first seen having finished.
@@ -236,11 +241,16 @@ class EventDispatcher(_BackgroundTask):
 
     @staticmethod
     async def _all_subscriptions(subs_storage: Any) -> list[EventSubscription]:
-        """Every subscription, paged: reading only the first page left subscription 201 and later without events for good."""
+        """Every subscription of a sink kind this version knows, paged.
+
+        An older or newer server on the same database can write another kind: that row cannot be decoded, and one of them would
+        stop the delivery of every event.
+        """
+        known = Q(EventSubscription).where_in("sink.kind", _SINK_KINDS).build()
         out: list[EventSubscription] = []
         offset = 0
         while True:
-            page = await subs_storage.list(OffsetPage(offset=offset, length=200))
+            page = await subs_storage.find(known, OffsetPage(offset=offset, length=200))
             out.extend(page.items)
             if len(page.items) < 200:
                 return out
