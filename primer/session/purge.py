@@ -105,6 +105,7 @@ async def _end_waits_on(storage_provider: Any, session_id: str) -> None:
     """
     from primer.events.wake import record_session_wake
     from primer.model.event import EventSubscription
+    from primer.model.yield_ import with_wake_entry
 
     subscriptions = storage_provider.get_storage(EventSubscription)
     query = Q(EventSubscription).where("sink.kind", "session_wake").build()
@@ -118,7 +119,9 @@ async def _end_waits_on(storage_provider: Any, session_id: str) -> None:
         if sub.sink.session_id == session_id:
             continue  # its own waits went with its rows
         if any(m.path == "session_id" and m.op == "eq" and m.value == session_id for m in sub.filter.fields):
-            await record_session_wake(storage_provider, None, sub.sink.event_key, {"gone": True, "session_id": session_id})
+            # Named as an event's wake is: two waits of one session can hold the same key.
+            wake = with_wake_entry({"gone": True, "session_id": session_id}, sub.id)
+            await record_session_wake(storage_provider, None, sub.sink.event_key, wake)
 
 
 async def _delete_job_rows(storage_provider: Any, session_id: str) -> None:

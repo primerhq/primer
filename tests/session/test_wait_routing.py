@@ -444,7 +444,8 @@ async def test_a_refused_delivery_ends_the_whole_repeating_wait(world: World) ->
 @pytest.mark.asyncio
 @pytest.mark.parametrize("repeat", [False, True], ids=["once", "repeating"])
 async def test_a_wait_on_a_deleted_session_ends_with_gone(world: World, repeat: bool) -> None:
-    """The session an ``eq`` match names is deleted: its waiter gets ``gone`` once; a wait on another session stays."""
+    """The session an ``eq`` match names is deleted: its waiter gets ``gone`` once; a wait on another session stays,
+    also when both came from one call id (a provider repeats ``call_0``) and so share a key."""
     waiter = await _seed(world, initiated_by=PrincipalRef.system())
     target, other = await _seed(world), await _seed(world)
     ctx = ToolContext(tool_call_id="call-gone", session_id=waiter, workspace_id="ws-1", initiated_by=PrincipalRef.system())
