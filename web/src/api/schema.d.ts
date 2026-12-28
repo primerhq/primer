@@ -12378,6 +12378,13 @@ export interface components {
              * @description Set only on a top row whose parent is elsewhere.
              */
             parent_name?: string | null;
+            /**
+             * Parent Workspace Id
+             * @description The workspace of that parent, on such a top row.
+             */
+            parent_workspace_id?: string | null;
+            /** Parent Workspace Name */
+            parent_workspace_name?: string | null;
             /** Depth */
             depth: number;
             status: components["schemas"]["SessionStatus"];

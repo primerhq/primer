@@ -21,6 +21,7 @@ import { DeleteSessionDialog } from "./session/DeleteSessionDialog";
 import { SessionTree } from "./SessionTree";
 import { useWorkspaces } from "./use-workspaces";
 import { useSessionTree } from "./use-workspace-sessions";
+import { linksFrom, ofWorkspace, type TreeLink } from "./workspace-links";
 import type {
   PendingYieldItem,
   PendingYieldsResp,
@@ -348,6 +349,30 @@ function WorkspaceSessions({
       `/studio/w/${encodeURIComponent(row.workspace_id)}/s/${encodeURIComponent(row.session_id)}`,
     );
 
+  // The other workspace's list opens too, so that the real row is on screen.
+  const goTo = (workspaceId: string, sessionId: string | null) => {
+    const preferences = usePreferences.getState();
+    if (!preferences.expandedWorkspaceIds[workspaceId]) {
+      preferences.toggleWorkspaceExpanded(workspaceId);
+    }
+    const workspace = `/studio/w/${encodeURIComponent(workspaceId)}`;
+    navigate(
+      sessionId === null
+        ? workspace
+        : `${workspace}/s/${encodeURIComponent(sessionId)}`,
+    );
+  };
+  const openLink = (link: TreeLink) =>
+    goTo(
+      link.workspaceId,
+      link.rows.length === 1 ? (link.rows[0]?.session_id ?? null) : null,
+    );
+  const openStarter = (row: SessionTreeRow) => {
+    if (row.parent_workspace_id && row.parent_session_id) {
+      goTo(row.parent_workspace_id, row.parent_session_id);
+    }
+  };
+
   const items = query.data?.items ?? [];
   let body: ReactNode;
   if (query.isLoading) {
@@ -367,17 +392,24 @@ function WorkspaceSessions({
     body = (
       <div className="ml-2 py-1">
         <SessionTree
-          items={items}
+          items={ofWorkspace(items, wsId)}
           more={query.data?.more}
+          links={linksFrom(items, wsId)}
           currentId={open ? decodeURIComponent(open) : null}
-          homeWorkspaceId={wsId}
           label={`Sessions of ${wsLabel}`}
           onOpen={openSession}
+          onOpenLink={openLink}
+          onOpenStarter={openStarter}
           menu={(row) => (
             <>
               <ContextMenuItem onSelect={() => openSession(row)}>
                 Open
               </ContextMenuItem>
+              {row.parent_workspace_id ? (
+                <ContextMenuItem onSelect={() => openStarter(row)}>
+                  Open the session that started it
+                </ContextMenuItem>
+              ) : null}
               <ContextMenuItem onSelect={() => onCopyId(row.session_id)}>
                 Copy session ID
               </ContextMenuItem>

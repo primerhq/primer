@@ -19,14 +19,7 @@ const item = (name: string) =>
 
 it("is a tree the keyboard walks, opens and closes", async () => {
   const onOpen = vi.fn();
-  render(
-    <SessionTree
-      items={ROWS}
-      homeWorkspaceId="ws-alpha"
-      label="Sessions"
-      onOpen={onOpen}
-    />,
-  );
+  render(<SessionTree items={ROWS} label="Sessions" onOpen={onOpen} />);
   const keys = async (keys: string) => userEvent.keyboard(keys);
 
   expect(item("alpha")).toHaveAttribute("aria-level", "1");
@@ -54,14 +47,7 @@ it("is a tree the keyboard walks, opens and closes", async () => {
 
 it("opens with the arrow without opening the session", async () => {
   const onOpen = vi.fn();
-  render(
-    <SessionTree
-      items={ROWS}
-      homeWorkspaceId="ws-alpha"
-      label="Sessions"
-      onOpen={onOpen}
-    />,
-  );
+  render(<SessionTree items={ROWS} label="Sessions" onOpen={onOpen} />);
   const toggle = item("bravo").querySelector('[data-testid="tree-toggle"]');
   await userEvent.click(toggle as Element);
   expect(item("charlie")).toBeInTheDocument();

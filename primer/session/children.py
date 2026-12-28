@@ -44,6 +44,8 @@ class SessionTreeRow(BaseModel):
         description="The next session above it in the answer; on a top row, its parent in another workspace.",
     )
     parent_name: str | None = Field(default=None, description="Set only on a top row whose parent is elsewhere.")
+    parent_workspace_id: str | None = Field(default=None, description="The workspace of that parent, on such a top row.")
+    parent_workspace_name: str | None = None
     depth: int
     status: SessionStatus
     session_state: SessionState
@@ -239,6 +241,8 @@ async def tree_rows(
             workspace_name=_name(workspaces, row.workspace_id),
             parent_session_id=parent or (away.id if away else None),
             parent_name=away.name if away else None,
+            parent_workspace_id=away.workspace_id if away else None,
+            parent_workspace_name=_name(workspaces, away.workspace_id) if away else None,
             depth=depth + 1,
             status=row.status,
             session_state=row.session_state,
