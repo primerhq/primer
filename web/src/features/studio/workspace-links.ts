@@ -69,18 +69,17 @@ export function linksFrom(
   return links;
 }
 
-// "Reading room · 5 working", counting the linked sessions and all below them.
+// "Reading room · 5 working". A fold also says how many sessions it links to;
+// working and needs-you count everything below them too.
 export function linkText(link: TreeLink): string {
   let working = 0;
   let waiting = 0;
-  let total = 0;
   for (const row of link.rows) {
     working += row.below.running + (row.session_state === "running" ? 1 : 0);
     waiting += row.below.needs_person + (row.needs_person ? 1 : 0);
-    total += row.below.total + 1;
   }
   const counts = [
-    link.rows.length > 1 ? `${total} sessions` : "",
+    link.rows.length > 1 ? `${link.rows.length} sessions` : "",
     working > 0 ? `${working} working` : "",
     waiting > 0 ? `${waiting} ${waiting === 1 ? "needs" : "need"} you` : "",
   ]

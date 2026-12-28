@@ -229,7 +229,7 @@ export function SessionTree({
                     onOpenStarter?.(row);
                   }}
                   data-testid="tree-starter"
-                  className="flex min-w-0 items-center gap-1 pl-4 text-[12px] text-text-muted hover:text-text hover:underline"
+                  className="flex min-w-0 items-center gap-1 pl-4 text-[12px] text-text-muted hover:text-text hover:underline max-sm:min-h-[44px]"
                 >
                   <ArrowUpLeft
                     aria-hidden="true"

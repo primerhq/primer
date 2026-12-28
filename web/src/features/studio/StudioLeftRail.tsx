@@ -18,6 +18,7 @@ import { useDialogStore, useResizeStore } from "@/lib/ui-stores";
 import { usePreferences } from "@/stores/preferences";
 import { useAuth } from "@/features/auth/useAuth";
 import { DeleteSessionDialog } from "./session/DeleteSessionDialog";
+import { olderText } from "./session-tree";
 import { SessionTree } from "./SessionTree";
 import { useWorkspaces } from "./use-workspaces";
 import { useSessionTree } from "./use-workspace-sessions";
@@ -356,11 +357,12 @@ function WorkspaceSessions({
       preferences.toggleWorkspaceExpanded(workspaceId);
     }
     const workspace = `/studio/w/${encodeURIComponent(workspaceId)}`;
-    navigate(
-      sessionId === null
-        ? workspace
-        : `${workspace}/s/${encodeURIComponent(sessionId)}`,
-    );
+    if (sessionId === null) {
+      preferences.setActiveWorkspace(workspaceId);
+      navigate(workspace);
+      return;
+    }
+    navigate(`${workspace}/s/${encodeURIComponent(sessionId)}`);
   };
   const openLink = (link: TreeLink) =>
     goTo(
@@ -421,6 +423,11 @@ function WorkspaceSessions({
             </>
           )}
         />
+        {query.data && query.data.older > 0 ? (
+          <p className="py-1 pl-5 pr-2 text-[12px] text-text-muted">
+            {olderText(query.data.older)}
+          </p>
+        ) : null}
       </div>
     );
   }

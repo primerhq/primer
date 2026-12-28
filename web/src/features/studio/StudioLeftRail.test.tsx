@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioLeftRail } from "./StudioLeftRail";
 import { TooltipProvider } from "@/components/ui";
@@ -26,6 +26,13 @@ import { apiGet } from "@/api/client";
 
 const mockedGet = vi.mocked(apiGet);
 let sessions: SessionTreeRow[] = [];
+let older = 0;
+
+// What the rail is routed to, so a test can read where a click went.
+function CurrentPath() {
+  const { pathname } = useLocation();
+  return <p data-testid="path">{pathname}</p>;
+}
 
 async function expandAlpha() {
   renderRail();
@@ -64,6 +71,7 @@ function renderRail() {
       <MemoryRouter>
         <TooltipProvider>
           <StudioLeftRail />
+          <CurrentPath />
         </TooltipProvider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -73,6 +81,7 @@ function renderRail() {
 beforeEach(() => {
   mockedGet.mockReset();
   sessions = [];
+  older = 0;
   usePreferences.setState({
     activeWorkspaceId: null,
     expandedWorkspaceIds: {},
@@ -80,7 +89,7 @@ beforeEach(() => {
   });
   mockedGet.mockImplementation(async (path: string) => {
     if (path === "/workspaces/ws-alpha/session_tree") {
-      return { items: sessions };
+      return { items: sessions, older };
     }
     if (path.startsWith("/workspaces")) {
       return { items: [workspace], total: 1 };
@@ -191,6 +200,82 @@ describe("StudioLeftRail", () => {
     expect(await screen.findByTestId("tree-starter")).toHaveTextContent(
       "from Default in Beta project",
     );
+  });
+
+  it("opening a link opens the session in the other workspace and expands it", async () => {
+    sessions = [
+      treeRow("sess-1"),
+      treeRow("sess-2", {
+        name: "Write the notes",
+        parent_session_id: "sess-1",
+        workspace_id: "ws-beta",
+        workspace_name: "Beta project",
+      }),
+    ];
+    await expandAlpha();
+
+    await userEvent.click(await screen.findByTestId("tree-link"));
+
+    expect(await screen.findByTestId("path")).toHaveTextContent(
+      "/studio/w/ws-beta/s/sess-2",
+    );
+    expect(usePreferences.getState().expandedWorkspaceIds["ws-beta"]).toBe(
+      true,
+    );
+  });
+
+  it("a fold of four opens the workspace, expands it and makes it active", async () => {
+    sessions = [
+      treeRow("sess-1"),
+      ...["sess-2", "sess-3", "sess-4", "sess-5"].map((id) =>
+        treeRow(id, {
+          parent_session_id: "sess-1",
+          workspace_id: "ws-beta",
+          workspace_name: "Beta project",
+        }),
+      ),
+    ];
+    await expandAlpha();
+
+    const link = await screen.findByTestId("tree-link");
+    expect(link).toHaveTextContent("4 sessions");
+    await userEvent.click(link);
+
+    expect(await screen.findByTestId("path")).toHaveTextContent(
+      /^\/studio\/w\/ws-beta$/,
+    );
+    expect(usePreferences.getState().expandedWorkspaceIds["ws-beta"]).toBe(
+      true,
+    );
+    expect(usePreferences.getState().activeWorkspaceId).toBe("ws-beta");
+  });
+
+  it("a starter opens the session that started it", async () => {
+    sessions = [
+      treeRow("sess-3", {
+        name: "Check the build",
+        parent_session_id: "far",
+        parent_name: "Default",
+        parent_workspace_id: "ws-beta",
+        parent_workspace_name: "Beta project",
+      }),
+    ];
+    await expandAlpha();
+
+    await userEvent.click(await screen.findByTestId("tree-starter"));
+
+    expect(await screen.findByTestId("path")).toHaveTextContent(
+      "/studio/w/ws-beta/s/far",
+    );
+  });
+
+  it("says how many sessions of the workspace are not shown", async () => {
+    sessions = [treeRow("sess-1")];
+    older = 10;
+    await expandAlpha();
+    expect(
+      await screen.findByText("10 older sessions are not shown"),
+    ).toBeInTheDocument();
   });
 
   it.each([

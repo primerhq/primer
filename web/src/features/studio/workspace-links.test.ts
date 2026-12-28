@@ -121,7 +121,7 @@ describe("linksFrom", () => {
 });
 
 describe("linkText", () => {
-  it("counts the linked sessions and all below them", () => {
+  it("counts working and needs you of the linked sessions and all below them", () => {
     const running = treeRow("b", {
       workspace_id: "ws-beta",
       workspace_name: "Beta project",
@@ -136,6 +136,25 @@ describe("linkText", () => {
         rows: [running],
       }),
     ).toBe("Beta project · 6 working, 1 needs you");
+  });
+
+  it("counts the fold's own sessions, never what is below one", () => {
+    const first = treeRow("b", {
+      workspace_id: "ws-beta",
+      workspace_name: "Beta project",
+      below: { total: 6, running: 0, needs_person: 0 },
+    });
+    const rest = ["c", "d", "e"].map((id) =>
+      treeRow(id, { workspace_id: "ws-beta" }),
+    );
+    expect(
+      linkText({
+        id: "link:fold",
+        workspaceId: "ws-beta",
+        workspaceName: "Beta project",
+        rows: [first, ...rest],
+      }),
+    ).toBe("4 sessions");
   });
 
   it("names the workspace alone when nothing runs and no one waits", () => {
