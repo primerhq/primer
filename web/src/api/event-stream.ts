@@ -82,6 +82,29 @@ const notHeldByForm = (query: Query) => query.meta?.heldByForm !== true;
 const isGroupView = ({ queryKey: key }: Query) =>
   (key[0] === "workspaces" && key[2] === "sessions" && key[3] === "tree") ||
   (key[0] === "session" && key[2] === "descendants");
+const notGroupView = (query: Query) => !isGroupView(query);
+
+// Those reads are large and many sessions announce at once: the first
+// announcement starts a timer and the later ones ride along, so they refresh
+// about once a second. A read still running is waited for, not aborted.
+const GROUP_REFRESH_MS = 1000;
+const groupTimers = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
+
+function refreshGroupViews(qc: QueryClient): void {
+  if (groupTimers.has(qc)) return;
+  const due = setTimeout(() => {
+    groupTimers.delete(qc);
+    if (qc.isFetching({ predicate: isGroupView })) refreshGroupViews(qc);
+    else void qc.invalidateQueries({ predicate: isGroupView });
+  }, GROUP_REFRESH_MS);
+  groupTimers.set(qc, due);
+}
+
+function dropGroupRefresh(qc: QueryClient): void {
+  const due = groupTimers.get(qc);
+  if (due) clearTimeout(due);
+  groupTimers.delete(qc);
+}
 
 // Map one event onto the query keys it invalidates. Prefix matching on the
 // dotted type; CRUD kinds derive the same way the server catalog does.
@@ -106,11 +129,30 @@ export function invalidateQueriesForEvent(
       predicate: (q) =>
         q.queryKey[0] === "platform" && q.queryKey[3] === "sessions",
     });
-    if (wid) qc.invalidateQueries({ queryKey: queryKeys.sessions(wid) });
-    qc.invalidateQueries({ predicate: isGroupView });
+    if (wid) {
+      qc.invalidateQueries({
+        queryKey: queryKeys.sessions(wid),
+        predicate: notGroupView,
+      });
+    }
+    refreshGroupViews(qc);
     if (sid) {
-      qc.invalidateQueries({ queryKey: queryKeys.session(sid) });
+      qc.invalidateQueries({
+        queryKey: queryKeys.session(sid),
+        predicate: notGroupView,
+      });
       qc.invalidateQueries({ queryKey: queryKeys.sessionWaits(sid) });
+    }
+    return;
+  }
+  // Only this says that a turn has begun, which turns a row to running.
+  if (t === "turn.started") {
+    refreshGroupViews(qc);
+    if (sid) {
+      qc.invalidateQueries({
+        queryKey: queryKeys.session(sid),
+        predicate: notGroupView,
+      });
     }
     return;
   }
@@ -124,7 +166,7 @@ export function invalidateQueriesForEvent(
       qc.invalidateQueries({ queryKey: queryKeys.sessionGates(wid, sid) });
     }
     qc.invalidateQueries({ queryKey: queryKeys.allSessions });
-    qc.invalidateQueries({ predicate: isGroupView });
+    refreshGroupViews(qc);
     return;
   }
   if (t === "workspace.file_changed") {
@@ -132,7 +174,12 @@ export function invalidateQueriesForEvent(
     return;
   }
   if (t.startsWith("workspace.")) {
-    qc.invalidateQueries({ queryKey: queryKeys.workspaces });
+    qc.invalidateQueries({
+      queryKey: queryKeys.workspaces,
+      predicate: notGroupView,
+    });
+    // A tree shows workspace names and rights; a command run changes neither.
+    if (!t.startsWith("workspace.exec_")) refreshGroupViews(qc);
     if (wid) qc.invalidateQueries({ queryKey: queryKeys.workspaceAccess(wid) });
     return;
   }
@@ -143,7 +190,10 @@ export function invalidateQueriesForEvent(
   if (t.startsWith("graph.")) {
     qc.invalidateQueries({ queryKey: queryKeys.graphs });
     if (t.startsWith("graph.node_") && sid) {
-      qc.invalidateQueries({ queryKey: queryKeys.session(sid) });
+      qc.invalidateQueries({
+        queryKey: queryKeys.session(sid),
+        predicate: notGroupView,
+      });
     }
     return;
   }
@@ -257,6 +307,7 @@ export function connectEventStream(
     closed = true;
     unwatch();
     if (timer) clearTimeout(timer);
+    dropGroupRefresh(qc);
     es?.close();
     es = null;
     store().setStatus("idle");
