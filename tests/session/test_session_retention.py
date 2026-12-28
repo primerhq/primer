@@ -27,10 +27,12 @@ async def sp(tmp_path):
     await provider.aclose()
 
 
-async def _session(sp, sid: str, *, status=SessionStatus.ENDED, ended_days_ago: float | None = 40, workspace="ws-1"):
+async def _session(
+    sp, sid: str, *, status=SessionStatus.ENDED, ended_days_ago: float | None = 40, workspace="ws-1", parent=None,
+):
     row = WorkspaceSession(
         id=sid, workspace_id=workspace, binding=AgentSessionBinding(agent_id="agent-a"), status=status, created_at=NOW - timedelta(days=60),
-        ended_at=None if ended_days_ago is None else NOW - timedelta(days=ended_days_ago),
+        ended_at=None if ended_days_ago is None else NOW - timedelta(days=ended_days_ago), parent_session_id=parent,
     )
     await sp.get_storage(WorkspaceSession).create(row)
     await sp.get_storage(SessionCanvas).create(SessionCanvas(id=sid, workspace_id=workspace))
@@ -127,6 +129,25 @@ async def test_destroying_a_workspace_deletes_its_sessions_after_ending_them(sp,
     assert await purge_workspace_sessions(sp, "ws-gone") == 2
     assert await _ids(sp) == {"other"}
     assert await sp.get_storage(SessionCanvas).get("a") is None and await sp.get_storage(SessionCanvas).get("other") is not None
+
+
+@pytest.mark.parametrize("how", ["sweep", "workspace destroy"])
+async def test_a_clean_up_moves_the_children_up_and_deletes_none_in_use(sp, how):
+    """lead -> a -> b -> kid, with ``a`` and ``b`` removed by the clean-up: ``kid`` stays and hangs under ``lead``."""
+    from primer.session.purge import purge_workspace_sessions, sweep_ended_sessions
+
+    await _session(sp, "lead", status=SessionStatus.WAITING, ended_days_ago=None, workspace="ws-keep")
+    await _session(sp, "a", workspace="ws-gone", parent="lead")
+    await _session(sp, "b", workspace="ws-gone", parent="a")
+    await _session(sp, "kid", status=SessionStatus.WAITING, ended_days_ago=None, workspace="ws-keep", parent="b")
+
+    if how == "sweep":
+        assert await sweep_ended_sessions(sp, retention_days=30, batch=50, now=NOW) == 2
+    else:
+        assert await purge_workspace_sessions(sp, "ws-gone") == 2
+
+    assert await _ids(sp) == {"lead", "kid"}
+    assert (await sp.get_storage(WorkspaceSession).get("kid")).parent_session_id == "lead"
 
 
 async def test_destroy_ends_the_sessions_then_deletes_them_and_the_row(sp, monkeypatch):
