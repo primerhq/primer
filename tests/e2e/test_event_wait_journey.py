@@ -2,6 +2,7 @@
 
 A person's message gets a reply turn while the wait is open; the event then wakes a new turn with ``[wait <id> fired]``.
 The wait state is read from the transcript's tool results (as JSON) and ``GET /v1/sessions/{id}/waits``.
+A ``repeat`` wait fires once per event until the agent cancels it.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import re
 import httpx
 import pytest
 
-from tests._support.mock_llm import Rule
+from tests._support.mock_llm import AfterTool, Rule
 from tests._support.e2e_bodies import make_wait_agent as _make_agent
 from tests._support.e2e_sessions import start_session as _start_session
 from tests._support.yield_journeys import _wait_for_wait_shape
@@ -128,5 +129,93 @@ async def test_wait_for_event_returns_at_once_and_the_event_wakes_the_agent(
         assert collection_id in fired_text, (
             f"the fired message does not carry the event's data: {fired_text[:400]}"
         )
+    finally:
+        await client.delete(f"/v1/agents/{agent_id}")
+
+
+@pytest.mark.asyncio
+async def test_a_repeating_wait_wakes_twice_is_listed_and_once_cancelled_wakes_nobody(
+    client: httpx.AsyncClient, mock_llm, unique_suffix: str,
+) -> None:
+    registry, _mock_url = mock_llm
+    model = f"nbw-rep-{unique_suffix}"
+    agent_id = await _make_agent(
+        client, mock_llm, unique_suffix, tag="nbw-rep", model=model,
+        tools=["system__wait_for_event", "system__list_waits", "system__cancel_wait"],
+        prompt="Subscribe as asked and keep the subscription until told to stop.",
+    )
+    collection_id = f"nbwrep-{unique_suffix}"
+    ask, stop = "what are you subscribed to?", "please unsubscribe"
+    subscribe = Rule(
+        when_tool_offered="system__wait_for_event",
+        when_tool_result=False,
+        emit_tool="system__wait_for_event",
+        emit_args={
+            "event_types": ["collection.document_pushed"],
+            "fields": [{"path": "payload.collection_id", "op": "eq", "value": collection_id}],
+            "repeat": True,
+        },
+        emit_tool_call_id="call_wait",
+    )
+    report = Rule(when_tool_result=True, emit_text="noted, carrying on")
+    registry.register(model, [subscribe, report])
+    coll = await client.post("/v1/collections", json={"id": collection_id, "description": "repeating wait target"})
+    assert coll.status_code in (200, 201), coll.text
+
+    async def push(name: str) -> None:
+        put = await client.put(
+            f"/v1/collections/{collection_id}/documents", params={"path": f"notes/{name}"}, json={"content": name},
+        )
+        assert put.status_code in (200, 201), put.text
+
+    async def steer(wid: str, sid: str, instruction: str) -> None:
+        sent = await client.post(f"/v1/workspaces/{wid}/sessions/{sid}/steer", json={"instruction": instruction})
+        assert sent.status_code in (200, 201, 202), sent.text
+
+    try:
+        wid, sid = await _start_session(client, agent_id, f"Tell me about every document in {collection_id}")
+        wait_id = (await _wait_for_wait_shape(client, sid))["wait_id"]
+        # The cancel needs the id the call answered with, so the script is completed now.
+        registry.register(
+            model,
+            [
+                AfterTool("call_list", when_last_user_contains=ask, emit_text="listed them"),
+                AfterTool("call_cancel", when_last_user_contains=stop, emit_text="unsubscribed"),
+                Rule(when_last_user_contains=ask, emit_tool="system__list_waits", emit_args={}, emit_tool_call_id="call_list"),
+                Rule(
+                    when_last_user_contains=stop, emit_tool="system__cancel_wait", emit_args={"wait_id": wait_id},
+                    emit_tool_call_id="call_cancel",
+                ),
+                subscribe,
+                report,
+            ],
+        )
+
+        fired = f"[wait {wait_id} fired, still active]"
+        for name in ("first", "second"):
+            await push(name)
+            log = await _wait_for(client, sid, f"notes/{name}")
+            assert fired in json.dumps(log), "the message does not name the standing wait"
+
+        await steer(wid, sid, ask)
+        log = await _wait_for(client, sid, "listed them")
+        answers = [
+            json.loads(item["payload"]["output"])
+            for item in log["items"]
+            if item.get("kind") == "tool_result" and '"items"' in str(item["payload"].get("output"))
+        ]
+        [mine] = [row for row in answers[-1]["items"] if row["id"] == wait_id]
+        assert mine["repeat"] is True and mine["state"] == "waiting" and mine["fired_count"] == 2, mine
+
+        await steer(wid, sid, stop)
+        await _wait_for(client, sid, "unsubscribed")
+        waits = await client.get(f"/v1/sessions/{sid}/waits")
+        assert waits.status_code == 200, waits.text
+        assert wait_id not in [row["id"] for row in waits.json()["items"]], waits.text
+
+        await push("third")
+        await asyncio.sleep(5)  # nothing to poll for: several dispatcher ticks, then the transcript is read once
+        log = await client.get(f"/v1/sessions/{sid}/messages", params={"limit": 500})
+        assert "notes/third" not in log.text, "a cancelled subscription woke the session"
     finally:
         await client.delete(f"/v1/agents/{agent_id}")
