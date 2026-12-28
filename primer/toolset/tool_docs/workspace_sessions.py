@@ -300,7 +300,7 @@ DOCS: dict[str, ToolDoc] = {
             "(use restart). A non-running session is ended inline and removed; a "
             "RUNNING one answers conflict unless force=true (evicting a provably "
             "dead worker). Its pending external calls are cancelled before the "
-            "row goes. A session with sessions below it (your children and theirs, "
+            "row goes. A session with sessions below it (its children and theirs, "
             "at any depth) needs children=cascade, which deletes them all, deepest "
             "first, or children=keep, which moves its direct children up to its "
             "parent; a session cannot cascade-delete a group it is part of." + _FULL
@@ -310,7 +310,10 @@ DOCS: dict[str, ToolDoc] = {
         errors=(
             ToolErrorDoc(
                 type="forbidden",
-                meaning="you hold below full access on it, or (with cascade) on a session below it: nothing changed",
+                meaning=(
+                    "you hold below full access on it, or (with cascade) on a session below it: nothing changed "
+                    "(a session that turns up during a cascade can stop it partway: send it again)"
+                ),
             ),
             ToolErrorDoc(
                 type="has-children",
@@ -325,7 +328,10 @@ DOCS: dict[str, ToolDoc] = {
             ),
             ToolErrorDoc(
                 type="machine-offline",
-                meaning="the workspace's machine is offline: nothing changed; delete it once the machine is back",
+                meaning=(
+                    "the workspace's machine is offline: delete once the machine is back; nothing changed, "
+                    "unless a session turned up during a cascade"
+                ),
             ),
         ),
         examples=(

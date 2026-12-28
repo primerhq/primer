@@ -606,7 +606,7 @@ DOCS: dict[str, ToolDoc] = {
             "is, with nothing changed. ``type=conflict`` when the session has ended, "
             "or when its status changed under the call twice (try again). Needs full "
             "access on the workspace." + _ACCESS + _CHILD + _GROUP
-            + " With it, only paused sessions go on; an idle one stays idle."
+            + " With it, only paused sessions go on; an idle one stays idle, and a paused one whose last turn failed tries again."
         ),
         returns="the session row.",
         errors=(
