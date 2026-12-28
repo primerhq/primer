@@ -128,6 +128,12 @@ describe("StudioLeftRail", () => {
     ],
     ["a turn in flight", { session_state: "running" }, "Running", "bg-success"],
     [
+      "a paused one",
+      { status: "paused", session_state: "parked" },
+      "Paused",
+      "bg-info",
+    ],
+    [
       "a failed one",
       { session_state: "ended", ended_reason: "failed" },
       "Failed",
