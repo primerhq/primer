@@ -39,7 +39,13 @@ export function StudioRightPanel({
       )}
       style={embedded ? undefined : { width: panelWidth }}
     >
-      <Tabs value={tab} onValueChange={(v) => setTab(v as RightPanelTab)}>
+      {/* min-h-0 flex-1: the tabs box stays as tall as the panel, so a long
+          list scrolls inside it instead of being cut off. */}
+      <Tabs
+        value={tab}
+        onValueChange={(v) => setTab(v as RightPanelTab)}
+        className="min-h-0 flex-1"
+      >
         <TabsList className="flex-wrap">
           <Tab value="files">Files</Tab>
           <Tab value="audit">Audit</Tab>

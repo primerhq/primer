@@ -154,7 +154,7 @@ export function StudioLeftRail({
       {/* Section 2: the workspace tree. */}
       <section
         aria-label="Workspaces"
-        className="flex min-h-0 flex-1 flex-col p-3"
+        className="flex shrink-0 grow flex-col p-3"
       >
         <div className="mb-2 flex items-center gap-2">
           <p className="text-[12px] font-semibold uppercase tracking-wide text-text-muted">
