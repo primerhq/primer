@@ -74,6 +74,8 @@ interface PreferencesState extends LayoutSnapshot {
   // activeWorkspaceId: expanding a tree row never hijacks the active one.
   activeWorkspaceId: string | null;
   expandedWorkspaceIds: Record<string, boolean>;
+  // The tree rows a person opened or closed; the rest keep the default.
+  openedSessionIds: Record<string, boolean>;
   // Transient memory of the pre-focus open states (never persisted).
   preFocus: { leftRailOpen: boolean; rightPanelOpen: boolean } | null;
 
@@ -90,6 +92,7 @@ interface PreferencesState extends LayoutSnapshot {
   setTodoFolded: (list: TodoListKind, folded: boolean) => void;
   setActiveWorkspace: (id: string | null) => void;
   toggleWorkspaceExpanded: (id: string) => void;
+  setSessionOpened: (id: string, open: boolean) => void;
 }
 
 function readStoredLayout(): Partial<LayoutSnapshot> {
@@ -152,6 +155,7 @@ export const usePreferences = create<PreferencesState>((set, get) => ({
   },
   activeWorkspaceId: null,
   expandedWorkspaceIds: {},
+  openedSessionIds: {},
   preFocus: null,
 
   setThemeChoice: (choice, username) => {
@@ -234,6 +238,8 @@ export const usePreferences = create<PreferencesState>((set, get) => ({
         [id]: !s.expandedWorkspaceIds[id],
       },
     })),
+  setSessionOpened: (id, open) =>
+    set((s) => ({ openedSessionIds: { ...s.openedSessionIds, [id]: open } })),
 }));
 
 // One subscriber persists the layout slice on every change.

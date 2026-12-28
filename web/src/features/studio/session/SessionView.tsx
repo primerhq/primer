@@ -30,6 +30,7 @@ import {
 import { SessionContext } from "./session-store";
 import { retainWorkspaceTap, hubConnState } from "./tap-hub";
 import { SessionHeader, type SessionRow } from "./SessionHeader";
+import { SessionLineage } from "./SessionLineage";
 import { TranscriptList } from "./TranscriptList";
 import { WaitControls } from "./WaitControls";
 import { TodoPanel } from "../todos/TodoPanel";
@@ -263,6 +264,12 @@ export function SessionView({
             setTraceTurnNo(null);
             setTraceOpen((v) => !v);
           }}
+        />
+        <SessionLineage
+          wid={wid}
+          sid={sid}
+          parentId={session.parent_session_id ?? ""}
+          canWrite={canWrite}
         />
 
         {ended ? <EndedBanner session={session} /> : null}

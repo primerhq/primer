@@ -1,5 +1,6 @@
 import * as ContextMenuPrimitive from "@radix-ui/react-context-menu";
 import type { ReactNode } from "react";
+import { cn } from "@/lib/cn";
 
 export interface ContextMenuProps {
   children: ReactNode;
@@ -25,14 +26,19 @@ export function ContextMenu({ children, menu }: ContextMenuProps) {
 export function ContextMenuItem({
   children,
   onSelect,
+  danger,
 }: {
   children: ReactNode;
   onSelect?: () => void;
+  danger?: boolean;
 }) {
   return (
     <ContextMenuPrimitive.Item
       onSelect={onSelect}
-      className="cursor-pointer rounded-sm px-3 py-2 text-[13px] text-text outline-none data-[highlighted]:bg-bg-hover"
+      className={cn(
+        "cursor-pointer rounded-sm px-3 py-2 text-[13px] outline-none data-[highlighted]:bg-bg-hover",
+        danger ? "text-danger" : "text-text",
+      )}
     >
       {children}
     </ContextMenuPrimitive.Item>

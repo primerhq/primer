@@ -10,6 +10,11 @@ export type SsoProvider = components["schemas"]["SsoProviderOut"];
 export type Capabilities = components["schemas"]["CapabilitiesResponse"];
 export type Workspace = components["schemas"]["Workspace"];
 export type WorkspaceSession = components["schemas"]["WorkspaceSession"];
+export type SessionCounts = components["schemas"]["SessionCounts"];
+export type SessionTreeRow = components["schemas"]["SessionTreeRow"];
+export type SessionTree = components["schemas"]["SessionTreeResponse"];
+export type SessionDescendants =
+  components["schemas"]["SessionDescendantsResponse"];
 export type FileEntry = components["schemas"]["FileEntry"];
 export type WorkspaceTodos = components["schemas"]["WorkspaceTodosResponse"];
 export type Access = components["schemas"]["Access"];

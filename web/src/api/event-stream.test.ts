@@ -39,6 +39,9 @@ describe("invalidateQueriesForEvent", () => {
         queryKeys.sessionWaits("s1"),
         ["platform", "/agents", "a1", "sessions"],
         ["platform", "/toolsets", "t1", "sessions"],
+        // A child elsewhere changes its parent's tree and counts.
+        queryKeys.sessionTree("w2"),
+        queryKeys.sessionDescendants("s2"),
       ],
     ],
     ["wait.changed", ids, [queryKeys.sessionWaits("s1")]],
@@ -49,6 +52,8 @@ describe("invalidateQueriesForEvent", () => {
         queryKeys.pendingYields,
         queryKeys.sessionGates("w1", "s1"),
         queryKeys.allSessions,
+        queryKeys.sessionTree("w1"),
+        queryKeys.sessionDescendants("s2"),
         ["system", "pending-yields"],
         ["platform", "/tool_approval/records", "pending", 0],
       ],

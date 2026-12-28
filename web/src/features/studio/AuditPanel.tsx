@@ -16,7 +16,7 @@ export function AuditPanel({ workspaceId }: { workspaceId: string }) {
   const navigate = useNavigate();
 
   const sessions = useQuery({
-    queryKey: queryKeys.sessions(workspaceId),
+    queryKey: queryKeys.auditSessions(workspaceId),
     queryFn: ({ signal }) =>
       apiPost<{ items: WorkspaceSession[] }>(
         "/sessions/find",
