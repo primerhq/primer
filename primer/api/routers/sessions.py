@@ -48,6 +48,14 @@ from primer.model.except_ import (
     ValidationError,
     WorkspaceUnreachableError,
 )
+from primer.session.children import (
+    TREE_ROWS,
+    SessionDescendantsResponse,
+    SessionTreeResponse,
+    descendants,
+    tree_rows,
+    workspace_trees,
+)
 from primer.session.default_binding import resolve_initial_binding
 from primer.session.pending_messages import queued_messages
 from primer.model.problem_details import record_without_traceback
@@ -913,6 +921,54 @@ async def recent_sessions(
 
     rows.sort(key=lambda r: r.last_activity_at, reverse=True)
     return RecentSessionsResponse(items=rows[:limit])
+
+
+@top_session_router.get(
+    "/sessions/{session_id}/descendants",
+    summary="Every session below one, with counts",
+    responses=common_responses(404, 422, 500),
+)
+@route_tool(mapping_state="skip", skip_code="console_only")
+async def session_descendants(
+    request: Request,
+    session_id: str = Path(...),
+    storage_provider=Depends(get_storage_provider),
+) -> SessionDescendantsResponse:
+    """The sessions below one, at any depth, parents before children.
+
+    Sessions in workspaces you cannot read are counted and not named: ``hidden`` is how many they are, and what is
+    below one of them is listed under the next session above it.
+    """
+    person = person_from_request(request)
+    root = await require_session(storage_provider, person, session_id, AccessLevel.READ)
+    items, _, counts, hidden = await tree_rows(
+        storage_provider, person, await descendants(storage_provider, session_id), root=root,
+    )
+    return SessionDescendantsResponse(**counts.model_dump(), items=items, hidden=hidden)
+
+
+@nested_session_router.get(
+    "/workspaces/{workspace_id}/session_tree",
+    summary="The session trees a workspace takes part in",
+    responses=common_responses(404, 422, 500),
+)
+@route_tool(mapping_state="skip", skip_code="console_only")
+async def session_tree(
+    request: Request,
+    workspace_id: str = Path(...),
+    storage_provider=Depends(get_storage_provider),
+) -> SessionTreeResponse:
+    """The trees that the newest sessions of a workspace belong to.
+
+    A top row is the highest session above them that is in this workspace; everything below a top follows, in any
+    workspace you can read. A top whose parent is elsewhere names it. At most 1,000 rows, the newest with everything
+    above them; ``more`` says how many children of a parent are left out, and the counts are of all of them.
+    """
+    person = person_from_request(request)
+    await require_workspace(storage_provider, person, workspace_id, AccessLevel.READ)
+    rows, outside = await workspace_trees(storage_provider, workspace_id)
+    items, more, _, _ = await tree_rows(storage_provider, person, rows, outside=outside, limit=TREE_ROWS)
+    return SessionTreeResponse(items=items, more=more)
 
 
 class SessionDetail(WorkspaceSession):
