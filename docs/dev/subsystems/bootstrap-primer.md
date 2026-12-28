@@ -117,5 +117,5 @@ The ensure functions run against a fake storage with a stub workspace registry (
 - **The seeded primer is user-editable**: an operator who cannot tune it would replace it. Drift is contained by the regenerated collection and `reset_agents`.
 - **The wizard collects two things**, a provider and a model profile, because every extra first-run field is a reason to give up. The profile's context window and reasoning are shown with a value already filled in, since a wrong window fails later and out of sight.
 - **The specialist agents were retired**; large or parallel work is a primer session seeded with a runbook, or a graph, and every agent reaches capabilities through the wiki and `call_tool`.
-- **A seeded definition changes only with a data migration**, comparing the whole stored row with a frozen copy and leaving edited rows.
+- **A seeded definition changes only with a data migration**, which moves only rows whose description, prompt and tools still equal the previous definition and leaves edited rows.
 - **An existing install keeps its workspace id**, because its sessions, files and Kubernetes objects are keyed by it.
