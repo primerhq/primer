@@ -318,6 +318,9 @@ async def test_the_descendants_route_counts_what_it_cannot_name(world, app, clie
     await sessions.patch_if(
         "a2", {"parked_status": "parked", "parked_event_key": "ask_user:a2:tc"}, where={"status": [SessionStatus.WAITING.value]},
     )
+    await sessions.patch_if(
+        "b", {"status": SessionStatus.ENDED.value, "ended_reason": "failed"}, where={"status": [SessionStatus.WAITING.value]},
+    )
 
     full = await cast.carol.get("/v1/sessions/root/descendants")
     partial = await cast.dave.get("/v1/sessions/root/descendants")
@@ -327,6 +330,7 @@ async def test_the_descendants_route_counts_what_it_cannot_name(world, app, clie
     assert _rows(body) == {"a": (1, "root"), "a1": (2, "a"), "a2": (3, "a1"), "b": (1, "root")}
     assert (body["total"], body["needs_person"], body["hidden"]) == (4, 1, 0)
     by_id = {row["session_id"]: row for row in body["items"]}
+    assert by_id["b"]["ended_reason"] == "failed"
     assert by_id["a"]["below"] == {"total": 2, "running": 0, "needs_person": 1}
     assert (by_id["a1"]["workspace_name"], by_id["a2"]["needs_person"], by_id["a2"]["deletable"]) == ("Reading room", True, True)
 
