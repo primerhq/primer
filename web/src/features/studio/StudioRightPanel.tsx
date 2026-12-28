@@ -53,7 +53,8 @@ export function StudioRightPanel({
             {count > 0 ? `Subscriptions ${count}` : "Subscriptions"}
           </Tab>
         </TabsList>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        {/* Keyed by tab, so each tab opens at its top. */}
+        <div key={tab} className="min-h-0 flex-1 overflow-y-auto">
           <TabPanel value="files">
             <FilesPanel workspaceId={workspaceId} />
           </TabPanel>
