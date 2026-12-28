@@ -284,12 +284,15 @@ Graph sessions call tools through a per-node manager with `run_scope`, so a tool
 
 `is_detachable` (`primer/agent/wait_detach.py`) decides per call: graph-node calls, `ask_user`, approval gates and client tools park; every other yield becomes a `SessionWait` (`create_wait`, `primer/session/waits.py`) and answers `{"waiting": true, "wait_id", "on", "deadline", "note"}`.
 
-The row holds `event_keys`, `resume_metadata`, a one-line `on`, `deadline` (the yield's; null when it has no time limit) and `state`: `waiting`, then once `fired`, `timed_out` or `cancelled`.
+The row holds `event_keys`, `resume_metadata`, a one-line `on`, `deadline` (the yield's; null when it has no time limit), `repeat` and `state`: `waiting`, then once `fired`, `timed_out` or `cancelled`.
 
 - **Firing.** Every route that wakes parks also fires the waits on the key: the event listener, the events dispatcher (before the park state is read), the trigger `parked_session` subscriber (its own subscription's waits), the file watcher and the MCP task bridge. `WaitSweeper` (leader, 1s) fires due waits.
-- **One wait fires once**: a single conditional write stores the payload; then the resume hook runs and a second write stores its result, so a crash between them re-runs the hook from the stored payload.
+- **A wait fires once**: a single conditional write stores the payload; then the resume hook runs and a second write stores its result, so a crash between them re-runs the hook from the stored payload.
+- **A repeating wait** (`wait_for_event` with `repeat`, not in a graph node) stays `waiting`. Each matching event makes its own `fired` row (`repeat_of`) whose id the event fixes, so a replay adds nothing, and `fired_count` moves only when the row was made. Its sink is `one_shot=False`; its key is unique, since a provider reuses call ids. It is never woken by its own session's events (`canvas.event` aside) or by any `wait.changed`. It ends on cancel, on its deadline, or when the session refuses a message.
+- **A watched session that is deleted** ends every wait that names it with `eq` on `session_id`: each gets `{gone: true, session_id}` as a durable `session.wake`.
 - **Delivery** is a machine message through `deliver_steer`. A refusal that applies to every machine message (a cancelled or non-restartable session) cancels the wait; other failures are retried after 5s. A session's end drops its waiting waits, and purge removes all of its rows.
-- **Seeing and stopping.** `GET /v1/sessions/{sid}/waits`, `POST .../waits/{wait_id}/cancel` (full; 409 if not waiting, 404 if not the session's), `system__list_waits`, `system__cancel_wait`, and the console's list.
+- **Seeing and stopping.** `GET /v1/sessions/{sid}/waits` (read) and `system__list_waits` answer `SubscriptionView` rows: no payload, result or resume data, and the `session_append` triggers that feed the session are listed too. `POST .../waits/{wait_id}/cancel` (full; 409 if not waiting, 404 if not the session's) and `system__cancel_wait` run the tool's resume hook with `YieldCancelled`, so nothing is left to match; a trigger's row goes under the rule of the trigger's own delete route. A Python tool's cancel hook is user code: the caller waits for it for two seconds at most. The console shows the list in its Subscriptions tab.
+- **`wait.changed`** (`wait_id`, `state`) is published when a wait is made, fires or ends; it refreshes the console and never wakes its own session.
 - **A person's message answers a pending `ask_user`**: the owner's own message resolves the park as `{"answered": false, "person_said": <text>}`. Peers, graph sessions and approvals do not.
 
 ## Cross-reference: external tools
