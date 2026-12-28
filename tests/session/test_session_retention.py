@@ -150,6 +150,28 @@ async def test_a_clean_up_moves_the_children_up_and_deletes_none_in_use(sp, how)
     assert (await sp.get_storage(WorkspaceSession).get("kid")).parent_session_id == "lead"
 
 
+async def test_a_parent_deleted_at_the_same_time_leaves_no_child_under_it(sp, monkeypatch):
+    """The parent goes after this delete read its own row and before it moved its child."""
+    from primer.session import purge
+
+    for sid, above in (("top", None), ("parent", "top"), ("s", "parent"), ("kid", "s")):
+        await _session(sp, sid, parent=above)
+    real, raced = purge._children_of, []
+
+    async def and_the_parent_goes(sessions, ids):
+        if ids == ["s"] and not raced:
+            raced.append(True)
+            await purge.delete_session_rows(sp, "parent")
+        return await real(sessions, ids)
+
+    monkeypatch.setattr(purge, "_children_of", and_the_parent_goes)
+
+    await purge.delete_session_rows(sp, "s")
+
+    assert await _ids(sp) == {"top", "kid"}
+    assert (await sp.get_storage(WorkspaceSession).get("kid")).parent_session_id == "top"
+
+
 async def test_destroy_ends_the_sessions_then_deletes_them_and_the_row(sp, monkeypatch):
     """The registry's destroy: reconcile (ends open sessions as ``workspace_lost``, as before), then delete the workspace's sessions, then the row."""
     from primer.api.registries.workspace_registry import WorkspaceRegistry
