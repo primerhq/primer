@@ -2,7 +2,9 @@
 
 The SDK clients kept their own retries (the SDK default of 2) under ``RetryingLLM``, so ``max_retries: 0`` still sent a 429
 three times and the default of 2 sent it nine times, with the SDK's backoff inside the concurrency slot. The SDK no longer
-retries; the wrapper's pause honours the provider's ``retry-after`` instead, capped by ``retry_backoff_max_seconds``.
+retries; the wrapper's pause honours the provider's ``retry-after`` when it is at most 2 * ``delay_seconds`` and the wait
+is then exact. A longer ``retry-after`` ends the retries right away: the caller waits that one out without holding a
+turn place, and the original error is raised.
 """
 
 from __future__ import annotations
@@ -47,7 +49,7 @@ def _rate_limited(headers: dict[str, str]) -> RateLimitError:
 
 
 class TestRetryAfter:
-    async def _pauses(self, cause: Exception, *, cap: float) -> list[float]:
+    async def _pauses(self, cause: Exception, *, delay_seconds: float) -> list[float]:
         slept: list[float] = []
 
         async def sleep(seconds: float) -> None:
@@ -66,21 +68,49 @@ class TestRetryAfter:
 
         events = [e async for e in stream_with_retry(
             open_stream, provider_id="p", provider_kind="openchat", max_retries=2,
-            base_backoff_seconds=0.0, max_backoff_seconds=cap, sleep=sleep,
+            delay_seconds=delay_seconds, sleep=sleep,
         )]
         assert len(events) == 1
         return slept
 
-    @pytest.mark.parametrize(("headers", "cap", "expected"), [
-        ({"retry-after": "3"}, 8.0, 3.0),
-        ({"retry-after": "30"}, 8.0, 8.0),
-        ({"retry-after-ms": "1500"}, 8.0, 1.5),
-        ({"retry-after-ms": "250", "retry-after": "9"}, 8.0, 0.25),
+    @pytest.mark.parametrize(("headers", "expected"), [
+        # At most 2 * delay_seconds: waited exactly.
+        ({"retry-after": "1"}, 1.0),
+        ({"retry-after": "4"}, 4.0),
+        ({"retry-after-ms": "250"}, 0.25),
+        ({"retry-after-ms": "250", "retry-after": "9"}, 0.25),
     ])
-    async def test_the_pause_is_the_providers_retry_after_capped(self, headers, cap, expected) -> None:
-        assert await self._pauses(_rate_limited(headers), cap=cap) == [expected]
+    async def test_a_short_retry_after_is_waited_exactly(self, headers, expected) -> None:
+        assert await self._pauses(_rate_limited(headers), delay_seconds=2.0) == [expected]
+
+    async def test_a_long_retry_after_ends_the_retries_after_one_attempt(self) -> None:
+        attempts = {"n": 0}
+        slept: list[float] = []
+
+        async def sleep(seconds: float) -> None:
+            slept.append(seconds)
+
+        def open_stream():
+            attempts["n"] += 1
+
+            async def gen():
+                if False:
+                    yield  # an async generator that raises before any yield
+                raise _rate_limited({"retry-after": "9"})
+            return gen()
+
+        with pytest.raises(RateLimitError) as info:
+            [e async for e in stream_with_retry(
+                open_stream, provider_id="p", provider_kind="openchat", max_retries=2,
+                delay_seconds=2.0, sleep=sleep,
+            )]
+        # Longer than 2 * delay_seconds: no quick retry, the original error.
+        assert attempts["n"] == 1
+        assert slept == []
+        assert info.value.message == "rate limited"
+        assert info.value.__cause__ is not None
 
     @pytest.mark.parametrize("headers", [{}, {"retry-after": "Wed, 21 Oct 2015 07:28:00 GMT"}, {"retry-after": "-4"}])
     async def test_without_a_usable_header_the_jittered_backoff_applies(self, headers) -> None:
-        # base 0: the jittered backoff is exactly 0.
-        assert await self._pauses(_rate_limited(headers), cap=8.0) == [0.0]
+        # delay 0: the jittered backoff is exactly 0.
+        assert await self._pauses(_rate_limited(headers), delay_seconds=0.0) == [0.0]

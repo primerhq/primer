@@ -120,8 +120,8 @@ const LIMITS: Full<Schemas["Limits"]> = {
   connect_timeout_seconds: 11,
   total_timeout_seconds: 600,
   max_retries: 5,
-  retry_backoff_seconds: 2,
-  retry_backoff_max_seconds: 20,
+  retry_delay_seconds: 2,
+  retry_backoff_seconds: 20,
 };
 
 const PROBE = {

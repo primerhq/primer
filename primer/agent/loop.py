@@ -54,6 +54,7 @@ from primer.agent.tool_listing import unavailable_toolsets_notice, with_closing_
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.common.context_overflow import is_context_overflow, is_context_overflow_error
 from primer.common.log import redact_credentials
+from primer.coordinator.wait_signal import waiting_for_slot
 from primer.llm._reasoning import profile_extended, profile_stream
 from primer.llm._tokenizer.char_fallback import count_tokens_char_fallback
 from primer.media.hydrate import hydrate_prompt_parts
@@ -455,8 +456,8 @@ async def run_agent_turn(
       (:data:`primer.model.yield_.YIELD_KIND_PREFIXES`) still parks and the Stop is dropped.
     * ``interrupted_out``: gets ``True`` when ``interrupt`` ended the turn; ``messages_out`` then holds only COMPLETED
       rounds, never the partial assistant text.
-    * ``waits_for_model``: whether a broken connection is waited out for as long as it takes; False (nobody can stop the
-      turn) makes a few calls and then fails.
+    * ``waits_for_model``: whether a failed call is made again for as long as it takes; False (nobody can stop the turn)
+      makes the quick retries and then fails.
     * ``stopped_park_out``, ``stopped_calls_out``: the park a Stop ended, and each call it cancelled or abandoned, so
       the dispatch can clean up what their tools had created (a pending external tool call row).
     * ``capped_out``: ``True`` when the model asked for a tool round at ``agent.max_tool_turns`` (those calls answer
@@ -638,8 +639,13 @@ async def run_agent_turn(
             try:
                 if lost is not None:
                     # The stream is not opened before its first ``__anext__``. A Stop ends the wait like any other.
-                    async with interruptible(interrupt):
-                        await asyncio.sleep(lost.wait)
+                    # The worker is told the turn is only waiting, so other work can be claimed meanwhile.
+                    waited_from = time.monotonic()
+                    with waiting_for_slot():
+                        async with interruptible(interrupt):
+                            await asyncio.sleep(lost.wait)
+                    if turn_deadline is not None:
+                        turn_deadline += time.monotonic() - waited_from
                     call_t0 = time.monotonic()
                 while True:
                     try:
@@ -717,8 +723,7 @@ async def run_agent_turn(
             except Exception as exc:
                 if held_done is None:
                     broke = next_call(
-                        exc, llm=llm, before=lost, received=buffered, interrupt=interrupt, deadline=turn_deadline,
-                        endless=waits_for_model,
+                        exc, llm=llm, before=lost, received=buffered, interrupt=interrupt, endless=waits_for_model,
                     )
                 if cut_text and not buffered and is_context_overflow(exc):
                     held_done = Error(code="context_length_exceeded", message=str(exc), fatal=True)
@@ -738,8 +743,7 @@ async def run_agent_turn(
             # A broken connection does not end the turn: the call is made again after a wait, going on from what came.
             if broke is None and isinstance(held_done, Error):
                 broke = next_call(
-                    held_done, llm=llm, before=lost, received=buffered, interrupt=interrupt, deadline=turn_deadline,
-                    endless=waits_for_model,
+                    held_done, llm=llm, before=lost, received=buffered, interrupt=interrupt, endless=waits_for_model,
                 )
             lost = broke
             # The stream is done: the soft-compaction stripper's held tail (a
@@ -804,10 +808,17 @@ async def run_agent_turn(
             if lost is not None:
                 calls = [p for p in assistant_msg.parts if isinstance(p, ToolCallPart)] if assistant_msg is not None else []
                 if calls:
-                    # An ordinary tool round in which every call is answered as not run.
-                    cut_calls.update(call.id for call in calls)
-                    held_done = Done(stop_reason="tool_use", raw_reason="connection_lost")
-                elif piece.strip() or (piece and cut_text):
+                    # None of them ran. The transcript has each one answered; the model's history keeps neither the calls
+                    # nor the answers, or every broken call would make the next prompt longer.
+                    for answer_event in _answer_undispatched(calls, LOST_CALL_REFUSAL, None):
+                        if check.active:
+                            check.reply.append(answer_event)
+                        else:
+                            yield answer_event
+                    assistant_msg = assistant_msg.model_copy(
+                        update={"parts": [p for p in assistant_msg.parts if not isinstance(p, ToolCallPart)]}
+                    )
+                if piece.strip() or (piece and cut_text):
                     lost_reply = True
                 else:
                     assistant_msg = None
@@ -859,6 +870,9 @@ async def run_agent_turn(
                     "code=%s)",
                     getattr(agent, "id", None), lost.calls, lost.wait, lost.error.code,
                 )
+                # One record for a run of failures, plus one for each call that used tokens.
+                if lost.calls > 1 and call_usage is None:
+                    continue
                 yield ExtendedEvent(extended=llm_call_event.extended.model_copy(update={"no_done": True}))
                 continue
             if goes_on and cut_text and repeats(cut_text, piece):
@@ -1154,11 +1168,7 @@ async def run_agent_turn(
         invalid_by_id = {
             call.id: ToolResultPart(
                 id=call.id,
-                output=(
-                    _INVALID_ARGS_REFUSAL if call.id not in cut_calls
-                    else CUT_CALL_REFUSAL if lost is None
-                    else LOST_CALL_REFUSAL
-                ),
+                output=(_INVALID_ARGS_REFUSAL if call.id not in cut_calls else CUT_CALL_REFUSAL),
                 error=True,
             )
             for call in tool_calls

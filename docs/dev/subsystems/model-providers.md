@@ -67,9 +67,9 @@ Console: `web/src/features/platform/intelligence/` (`ProvidersPage.tsx`, `Provid
 | `request_timeout_seconds` | 300 | the gap between stream events (stall) |
 | `connect_timeout_seconds` | none | opening the stream (for a runtime, spawn to first event); none never aborts a cold load |
 | `total_timeout_seconds` | none | one whole generation |
-| `max_retries` | 3 | replays of a failed stream; 0 disables |
-| `retry_backoff_seconds` | 1.0 | base of the exponential backoff |
-| `retry_backoff_max_seconds` | 16.0 | cap of one wait |
+| `max_retries` | 3 | quick retries of a failed call; 0 means none |
+| `retry_delay_seconds` | 5 | the wait before each of them, between this and twice this |
+| `retry_backoff_seconds` | 300 | the wait once they failed, before an agent's turn starts again |
 
 A write needs at least one of `request_timeout_seconds` and `total_timeout_seconds`; reads stay tolerant of older
 rows. `connection_attempts` (total attempts, at least 1) is accepted as an input alias for `max_retries + 1` and is
@@ -220,9 +220,9 @@ unsupported part **before** taking a slot; local models run in `asyncio.to_threa
   it opened raises the classified error, and a stall or total timeout raises `ProviderTimeoutError`.
 - **Retries** (`RetryingLLM`, `llm/_retry.py`): only `NetworkError`, `ProviderTimeoutError`, `ServerError` and
   `RateLimitError`, never an explicit rejection (bad request, auth, unknown model, unsupported content), and **never
-  after the first event**. Backoff is equal jitter between half the ceiling and the ceiling; the final error says
-  "(after N attempts)". The agent loop goes on from there (see agents.md, "A lost connection"), so these are the
-  quick first attempts of a turn, and `max_retries` 0 turns both off. Embedders, TTS and ASR run their own loop with
+  after the first event**. Each wait is the retry delay to twice that; a longer `retry-after` ends the retries here. The
+  final error says "(after N attempts)". The agent loop goes on from there (see agents.md, "A failed model call"), so
+  these are the quick first attempts of a turn. Embedders, TTS and ASR run their own loop with
   SDK retries off and release the slot before waiting. `aggregated` is not wrapped: it fails over instead.
 - **Stream close.** Anthropic and OpenChat own the SDK response until iteration ends and close it, with its timeout
   iterator, on every exit (end, error, consumer close, cancellation) before releasing the slot. A guard in

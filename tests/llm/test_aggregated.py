@@ -145,6 +145,52 @@ async def _drain(agen) -> list[StreamEvent]:
     return [ev async for ev in agen]
 
 
+class _TunedFakeLLM(_FakeLLM):
+    """A scripted LLM that also declares its own retry limits."""
+
+    def __init__(self, *, max_retries=3, retry_delay_seconds=5.0, retry_backoff_seconds=300.0, **kwargs):
+        super().__init__(**kwargs)
+        self._max_retries = max_retries
+        self._delay = retry_delay_seconds
+        self._backoff = retry_backoff_seconds
+
+    @property
+    def max_retries(self) -> int:
+        return self._max_retries
+
+    @property
+    def retry_delay_seconds(self) -> float:
+        return self._delay
+
+    @property
+    def retry_backoff_seconds(self) -> float:
+        return self._backoff
+
+
+@pytest.mark.asyncio
+async def test_the_pool_reports_the_longest_backoff_of_its_members():
+    a = _TunedFakeLLM(
+        events=[StreamStart(model="m1"), TextDelta(text="hi", index=0),
+                Done(stop_reason="stop", raw_reason="stop")],
+        max_retries=1, retry_delay_seconds=2.0, retry_backoff_seconds=30.0,
+    )
+    b = _TunedFakeLLM(
+        max_retries=5, retry_delay_seconds=7.0, retry_backoff_seconds=600.0,
+    )
+    profile = _profile(members=["a", "b"])
+    agg = AggregatedLLM(profile, resolve_member=_resolver(
+        {"a": (a, "m1"), "b": (b, "m2")}
+    ))
+    # Before any member is resolved: the defaults.
+    assert agg.max_retries == 3
+    assert agg.retry_delay_seconds == 5.0
+    assert agg.retry_backoff_seconds == 300.0
+    await _drain(agg.stream(model="virtual-1", messages=_MSG))
+    assert agg.max_retries == 5
+    assert agg.retry_delay_seconds == 7.0
+    assert agg.retry_backoff_seconds == 600.0
+
+
 @pytest.mark.asyncio
 async def test_connect_raise_fails_over_to_next_member():
     good = _FakeLLM(events=[StreamStart(model="m2"), TextDelta(text="hi", index=0),

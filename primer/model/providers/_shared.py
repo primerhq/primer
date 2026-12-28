@@ -124,21 +124,14 @@ class Limits(BaseModel):
         default=3,
         ge=0,
         description=(
-            "How many quick retries a stream that failed at the TRANSPORT "
-            "level (connection dropped, timeout, upstream 5xx, or a 429) "
-            "gets. With the default of 3, a call makes 4 attempts in all: "
-            "the initial attempt plus 3 retries, each wait drawn uniformly "
-            "from [retry_delay_seconds, 2 * retry_delay_seconds]. A request "
-            "the API explicitly rejected -- bad request, unsupported "
-            "content, unknown model, bad credentials -- is never retried, "
-            "because replaying it reproduces the same rejection and only "
-            "delays the error. Retries stop at the first streamed event: "
-            "once output has reached the consumer, re-running the call "
-            "would duplicate tokens a user may already be reading. In an "
-            "agent's turn these are only the quick first attempts: when "
-            "they all fail the caller waits "
-            "retry_backoff_seconds before the next round. Setting 0 turns "
-            "off the quick retries only; it does not turn retrying off. "
+            "How many quick retries a failed model call gets (connection "
+            "dropped, timeout, upstream 5xx, or a 429). With the default of 3 "
+            "that is 4 attempts in all, each wait drawn from "
+            "``retry_delay_seconds``. When they all fail, an agent's turn "
+            "waits ``retry_backoff_seconds`` and starts again, until the call "
+            "works or the turn is stopped; a request the provider refused "
+            "(bad key, spent quota) goes straight to that wait. Embedding and "
+            "speech calls fail after the retries. 0 means no quick retries. "
             "The input alias ``connection_attempts`` (attempts in total, "
             "minimum 1) is accepted on write and stored as ``max_retries = "
             "connection_attempts - 1``; it is not a field of its own."
@@ -156,8 +149,8 @@ class Limits(BaseModel):
         default=300.0,
         ge=0.0,
         description=(
-            "The wait after all quick retries failed, before a new round "
-            "starts. Embedding and speech providers do not use it: they "
+            "The wait once the quick retries failed, before an agent's turn "
+            "starts again. Embedding and speech calls do not use it: they "
             "fail after the retries."
         ),
     )

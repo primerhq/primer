@@ -384,7 +384,9 @@ describe("dynamic _types and _test provider forms", () => {
     );
     const backoff = screen.getByLabelText("Backoff after all retries");
     expect(
-      screen.getByText("When every retry failed, wait this long and start again."),
+      screen.getByText(
+        "When every retry failed, wait this long and start again.",
+      ),
     ).toHaveAttribute("id", backoff.getAttribute("aria-describedby") ?? "");
     await userEvent.type(backoff, "300");
     await userEvent.click(screen.getByRole("button", { name: /^register$/i }));

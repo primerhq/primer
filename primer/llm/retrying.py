@@ -38,8 +38,13 @@ class RetryingLLM(DetailedCountLLM):
 
     @property
     def retries_transport_failures(self) -> bool:
-        """Read by the agent loop, which keeps asking after a broken connection unless retries are off."""
-        return self._max_retries > 0
+        """Always True: the agent loop keeps asking after a failed call."""
+        return True
+
+    @property
+    def max_retries(self) -> int:
+        """Read-only view of how many quick retries a stream replays."""
+        return self._max_retries
 
     @property
     def retry_delay_seconds(self) -> float:

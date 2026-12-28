@@ -129,6 +129,11 @@ class AggregatedLLM(DetailedCountLLM):
             "aggregated_rejecting_context",
             default=None,
         )
+        #: (retry count, delay, backoff) of each member resolved so far.
+        self._retry_limits: dict[str, tuple[int, float, float]] = {}
+
+    def _longest(self, limit: int) -> float:
+        return max((own[limit] for own in self._retry_limits.values()), default=(3, 5.0, 300.0)[limit])
 
     def rejecting_context_length(self, rejection: object) -> int | None:
         """Return the exact member window recorded for ``rejection`` in this call context."""
@@ -141,6 +146,21 @@ class AggregatedLLM(DetailedCountLLM):
     def retries_transport_failures(self) -> bool:
         """Read by the agent loop: with every member failing, it waits and asks the pool again."""
         return True
+
+    @property
+    def max_retries(self) -> int:
+        """The longest quick-retry count among the members resolved so far."""
+        return int(self._longest(0))
+
+    @property
+    def retry_delay_seconds(self) -> float:
+        """The longest quick-retry delay among the members resolved so far."""
+        return self._longest(1)
+
+    @property
+    def retry_backoff_seconds(self) -> float:
+        """The longest backoff among the members resolved so far."""
+        return self._longest(2)
 
     async def _member_order(self) -> list[str]:
         members = self._members
@@ -196,6 +216,13 @@ class AggregatedLLM(DetailedCountLLM):
                     f"{member_id!r} resolves to another aggregated "
                     f"profile; nesting/self-reference is not allowed",
                 )
+            # Record this member's retry limits before the call, so a
+            # failing stream still leaves them recorded.
+            self._retry_limits = {**self._retry_limits, member_id: (
+                getattr(llm, "max_retries", 3),
+                getattr(llm, "retry_delay_seconds", 5.0),
+                getattr(llm, "retry_backoff_seconds", 300.0),
+            )}
             agen = profile_stream(
                 llm,
                 profile_extended(
