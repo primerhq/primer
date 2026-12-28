@@ -136,7 +136,7 @@ async def delete_with_children(
     if children is None:
         below = await descendants(storage_provider, row.id)
         if below:
-            working = sum(r.status == SessionStatus.RUNNING for r in below)
+            working = sum(r.session_state == "running" for r in below)
             raise HasChildrenError(
                 f"Session {row.id!r} has {len(below)} session{'s' if len(below) > 1 else ''} below it, {working} of them "
                 "working; pass children=cascade to delete them too or children=keep to move them up"

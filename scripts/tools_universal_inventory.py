@@ -24,13 +24,13 @@ from typing import Any
 
 
 HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "put"})
-EXPECTED_OPERATION_COUNT = 401
-EXPECTED_PATH_COUNT = 273
+EXPECTED_OPERATION_COUNT = 403
+EXPECTED_PATH_COUNT = 275
 EXPECTED_TOOL_COUNT = 478
-#: The reviewed state split of the 394 operations, and the curated operations whose two tools are aggregated under one
+#: The reviewed state split of the operations, and the curated operations whose two tools are aggregated under one
 #: review (the "pairs" of the curated annotation). Pinned here, the single place the tests read them from;
 #: validate_manifest checks the manifest against them.
-EXPECTED_STATE_COUNTS = {"generated": 239, "curated": 139, "skip": 23}
+EXPECTED_STATE_COUNTS = {"generated": 239, "curated": 139, "skip": 25}
 EXPECTED_CURATION_PAIR_COUNT = 9
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
@@ -72,6 +72,9 @@ CONSOLE_ONLY_PATHS = frozenset(
         ("POST", "/v1/workspace_providers/{provider_id}/join_token"),
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine"),
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine/leftovers/{workspace_id}"),
+        # The console draws the session tree and the panel below a session from these; agents have list_my_sessions.
+        ("GET", "/v1/sessions/{session_id}/descendants"),
+        ("GET", "/v1/workspaces/{workspace_id}/session_tree"),
     }
 )
 
