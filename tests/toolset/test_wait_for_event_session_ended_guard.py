@@ -141,6 +141,21 @@ async def test_a_session_that_ends_while_the_wait_is_made_still_wakes_it(sp, mon
     assert await store.get_cursor(result.resume_metadata["subscription_id"]) < ended[0], "the end is still ahead of the wait"
 
 
+async def test_the_cursor_is_written_before_the_subscription(sp, monkeypatch):  # noqa: F811
+    await _seed_session(sp, binding=GraphSessionBinding(graph_id="g-a"))
+    store, subscriptions, cursors = sp.get_event_store(), sp.get_storage(EventSubscription), []
+    create = subscriptions.create
+
+    async def read_the_cursor_first(entity):
+        cursors.append(await store.get_cursor(entity.id))
+        return await create(entity)
+
+    monkeypatch.setattr(subscriptions, "create", read_the_cursor_first)
+    await make_wait_for_event_handler(sp)({"event_types": ["session.ended"], "fields": [SESSION_ID_MATCHER]}, ctx=_ctx())
+
+    assert [cursor is not None for cursor in cursors] == [True], "a row without its cursor skips what a crash leaves behind"
+
+
 async def test_a_repeating_wait_on_an_ended_session_stays_for_its_next_end(sp):  # noqa: F811
     await _seed_session(sp, binding=GraphSessionBinding(graph_id="g-a"), status=SessionStatus.ENDED)
     result = await make_wait_for_event_handler(sp)(

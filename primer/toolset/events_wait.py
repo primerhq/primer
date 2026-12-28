@@ -275,8 +275,9 @@ def make_wait_for_event_handler(storage_provider: "StorageProvider"):
             managed_by="system",
         )
         subs = storage_provider.get_storage(EventSubscription)
+        # Cursor first: a row without one starts at the dispatcher's current head, past events made in between.
+        await store.set_cursor(subscription.id, head)
         created = await subs.create(subscription)
-        await store.set_cursor(created.id, head)
         return Yielded(
             tool_name="",  # stamped by the provider
             event_key=event_key,
