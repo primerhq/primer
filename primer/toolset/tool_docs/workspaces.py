@@ -641,7 +641,10 @@ DOCS: dict[str, ToolDoc] = {
                 args={"session_id": "ses-2", "child": True, "instruction": "Stop after the first file."},
                 returns='your child plus {delivery: "queued"}',
             ),
-            _NOT_A_CHILD_EXAMPLE,
+            ToolExample(
+                args={"session_id": "ses-9", "child": True, "instruction": "Stop."},
+                returns="error not-a-child: ses-9 is not below your session",
+            ),
         ),
     ),
     "restart_workspace_session": ToolDoc(
