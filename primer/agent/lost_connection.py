@@ -1,19 +1,23 @@
-"""A model call whose connection broke. The loop asks again, for as long as it takes, and goes on from what had arrived:
-the text so far is continued, a tool call that was being written is answered as not run, and a call that gave nothing
-is sent again. Only a Stop or the turn's own time limit ends it. A request the provider refused is never sent again.
+"""A model call that failed. The loop makes it again, for as long as it takes: only a Stop or a Cancel ends it, and a
+prompt that does not fit goes to the overflow recovery. A call that broke midway is made again after the provider's retry
+delay, as often as its retry count says; after that, and when asking again at once cannot help, comes its backoff.
+
+A retry adds nothing to the model's history: the text so far is continued as one message, and a tool call that was being
+written is dropped.
 """
 
 from __future__ import annotations
 
 import asyncio
-import time
+import random
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from primer.llm._retry import backoff_delay
+from primer.common.context_overflow import is_context_overflow, is_context_overflow_error
+from primer.llm._retry import _retry_after, retry_delay
 from primer.llm.failure_kind import LOST_CODES, UNCLEAR_CODES, failure_kind
-from primer.model.chat import Error, StreamEvent, TextDelta, ToolCallStart
+from primer.model.chat import Done, Error, StreamEvent, TextDelta
 from primer.model.except_ import RateLimitError
 
 #: Closes the outgoing prompt of the call that asks for the rest, after the reply so far. Never kept in history.
@@ -26,34 +30,32 @@ LOST_CALL_REFUSAL = (
     "not run: the connection to the model broke while this tool call was being received. Send the call again if it is "
     "still needed."
 )
-_FEW_CALLS = 5
-_BASE_WAIT_S = 1.0
-_MAX_WAIT_S = 60.0
+#: The shortest wait once the quick retries are spent: a backoff of 0 must not become a busy loop.
+_MIN_WAIT_S = 1.0
 
 
 @dataclass(frozen=True)
 class Lost:
-    """A model call whose connection broke and that is made again."""
+    """A model call that failed and is made again."""
 
     error: Error
-    #: Calls in a row that broke, and those of them since anything last arrived.
+    #: Calls in a row that failed, and those of them since any text last arrived.
     calls: int
     dry: int
-    #: Failures in a row that did not say what they were.
-    unclear: int
     #: Seconds before the next call.
     wait: float
 
 
 def lost_error(failure: BaseException | Error) -> Error | None:
-    """``failure`` as the terminal ``Error`` of a broken connection, or None when it is anything else."""
-    kind = failure_kind(failure)
-    if kind == "refused":
-        return None
+    """``failure`` as the ``Error`` the retry reports, or None when the prompt did not fit."""
     if isinstance(failure, Error):
-        return failure
-    code = getattr(failure, "code", None)
-    if kind == "unclear":
+        return None if is_context_overflow_error(failure) else failure
+    if is_context_overflow(failure):
+        return None
+    kind, code = failure_kind(failure), getattr(failure, "code", None)
+    if kind == "refused":
+        code = code if isinstance(code, str) else "request_refused"
+    elif kind == "unclear":
         code = code if code in UNCLEAR_CODES else "llm_stream_error"
     elif code not in LOST_CODES:
         # A provider's own code (a gateway's "502") would read as a refusal further on: the class says what it is.
@@ -61,30 +63,32 @@ def lost_error(failure: BaseException | Error) -> Error | None:
     return Error(code=code, message=str(failure), fatal=True)
 
 
-def retry_wait(attempt: int) -> float:
-    """Seconds before attempt ``attempt`` (from 1): doubling, at most a minute."""
-    return backoff_delay(min(attempt, 10), base=_BASE_WAIT_S, cap=_MAX_WAIT_S)
-
-
 def next_call(
     failure: BaseException | Error, *, llm: Any, before: Lost | None, received: Sequence[StreamEvent],
-    interrupt: asyncio.Event | None, deadline: float | None, endless: bool,
+    interrupt: asyncio.Event | None, endless: bool,
 ) -> Lost | None:
-    """What to wait for before the call is made again, or None when ``failure`` ends the turn. ``before`` is the broken
-    call right before this one. A provider with ``max_retries`` 0 has retries off altogether.
+    """What to wait for before the call is made again, or None when ``failure`` ends the turn. ``before`` is the failed
+    call right before this one. Without ``endless`` (nobody can stop the run) only the quick retries are made.
     """
     if getattr(llm, "retries_transport_failures", False) is not True:
         return None
     error = lost_error(failure)
     if error is None or (interrupt is not None and interrupt.is_set()):
         return None
+    retries = getattr(llm, "max_retries", 3)
+    delay = getattr(llm, "retry_delay_seconds", 5.0)
+    backoff = getattr(llm, "retry_backoff_seconds", 300.0)
     calls = 1 if before is None else before.calls + 1
-    unclear = 0 if failure_kind(error) != "unclear" else 1 if before is None else before.unclear + 1
-    if unclear > _FEW_CALLS or (calls > _FEW_CALLS and not endless):
+    text = any(isinstance(e, TextDelta) and e.text.strip() for e in received)
+    dry = 1 if before is None or text else before.dry + 1
+    # The provider's own wrapper makes the quick retries until a call sends its first event: one that sent none, not
+    # even reasoning, has spent them.
+    broke_midway = any(not isinstance(e, (Done, Error)) for e in received)
+    if broke_midway and dry <= retries and failure_kind(failure) != "refused" and (endless or calls <= retries):
+        return Lost(error=error, calls=calls, dry=dry, wait=retry_delay(delay))
+    if not endless:
         return None
-    arrived = any(isinstance(e, ToolCallStart) or (isinstance(e, TextDelta) and e.text.strip()) for e in received)
-    dry = 1 if before is None or arrived else before.dry + 1
-    wait = retry_wait(dry)
-    if deadline is not None and time.monotonic() + wait >= deadline:
-        return None
-    return Lost(error=error, calls=calls, dry=dry, unclear=unclear, wait=wait)
+    asked = _retry_after(failure)
+    # A provider that names a time is asked again then, but never later than the backoff.
+    wait = min(asked, backoff) if asked is not None and asked > 2 * delay else random.uniform(backoff, 1.1 * backoff)
+    return Lost(error=error, calls=calls, dry=dry, wait=max(wait, _MIN_WAIT_S))

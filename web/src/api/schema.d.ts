@@ -9833,22 +9833,22 @@ export interface components {
             total_timeout_seconds?: number | null;
             /**
              * Max Retries
-             * @description How many times to replay a stream that failed at the TRANSPORT level (connection dropped, timeout, upstream 5xx, or a 429). With the default of 3, a call makes 4 attempts in all: the initial attempt plus 3 retries. A request the API explicitly rejected -- bad request, unsupported content, unknown model, bad credentials -- is never retried, because replaying it reproduces the same rejection and only delays the error. Retries stop at the first streamed event: once output has reached the consumer, re-running the call would duplicate tokens a user may already be reading. In an agent's turn these are only the quick first attempts: the turn then keeps asking, at most a minute apart, and goes on from the text it has. Set to 0 to disable both for this provider. The input alias ``connection_attempts`` (attempts in total, minimum 1) is accepted on write and stored as ``max_retries = connection_attempts - 1``; it is not a field of its own.
+             * @description How many quick retries a failed model call gets (connection dropped, timeout, upstream 5xx, or a 429). With the default of 3 that is 4 attempts in all, each wait drawn from ``retry_delay_seconds``. When they all fail, an agent's turn waits ``retry_backoff_seconds`` and starts again, until the call works or the turn is stopped; a request the provider refused (bad key, spent quota) goes straight to that wait. Embedding and speech calls fail after the retries. 0 means no quick retries. The input alias ``connection_attempts`` (attempts in total, minimum 1) is accepted on write and stored as ``max_retries = connection_attempts - 1``; it is not a field of its own.
              * @default 3
              */
             max_retries: number;
             /**
+             * Retry Delay Seconds
+             * @description Wait before each quick retry, drawn uniformly from [retry_delay_seconds, 2 * retry_delay_seconds].
+             * @default 5
+             */
+            retry_delay_seconds: number;
+            /**
              * Retry Backoff Seconds
-             * @description Base delay for the exponential retry backoff. The wait for retry n is drawn from [0.5 * ceiling, ceiling] where ``ceiling = min(base * 2^(n-1), retry_backoff_max_seconds)`` (equal jitter, ``primer/llm/_retry.py``): the lower half of the range is guaranteed, so a retry never fires in a few milliseconds during an upstream restart, while the jitter still keeps in-flight turns out of lockstep when a provider rate-limits them at the same instant.
-             * @default 1
+             * @description The wait once the quick retries failed, before an agent's turn starts again. Embedding and speech calls do not use it: they fail after the retries.
+             * @default 300
              */
             retry_backoff_seconds: number;
-            /**
-             * Retry Backoff Max Seconds
-             * @description Ceiling for one retry backoff wait: it caps the ceiling the equal-jitter draw [0.5 * ceiling, ceiling] is taken from, so no single wait ever exceeds it and no wait is ever shorter than half of it.
-             * @default 16
-             */
-            retry_backoff_max_seconds: number;
         };
         /**
          * LlmApprovalConfig
