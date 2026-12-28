@@ -19,6 +19,7 @@ from pathlib import Path
 import json
 
 import httpx
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport
 
@@ -237,6 +238,29 @@ async def test_wait_for_event_is_scoped_to_readable_workspaces(sp):  # noqa: F81
     assert isinstance(result, Yielded), result
     [stored] = await _subs(sp)
     assert stored.filter.fields == []
+
+
+@pytest.mark.parametrize("path", ["session_id", "payload.parent_session_id"])
+@pytest.mark.parametrize(("grants", "wakes"), [({"u-1": "read"}, True), ({}, False)], ids=["readable", "unreadable"])
+async def test_a_wait_that_names_a_session_hears_it_in_any_workspace_the_person_reads(sp, path, grants, wakes):  # noqa: F811
+    await _seed_workspace(sp, "w-own", owners=["u-1"])
+    await _seed_workspace(sp, "w-child", owners=["u-admin"], grants=grants)
+    key = "evwait:sess-1:call-1"
+    await _park(sp, "sess-1", "w-own", USER, key)
+    value = "sess-child" if path == "session_id" else "sess-1"
+    result = await make_wait_for_event_handler(sp)(
+        {"event_types": ["session.turn_failed"], "fields": [{"path": path, "op": "eq", "value": value}]}, ctx=_ctx(USER),
+    )
+    assert isinstance(result, Yielded) and result.event_key == key, result
+    bus = _RecordingBus()
+
+    await sp.get_event_store().append(
+        event_type="session.turn_failed", workspace_id="w-child", session_id="sess-child",
+        payload={"parent_session_id": "sess-1"},
+    )
+    await EventDispatcher(storage_provider=sp, event_bus=bus).drain_once()
+
+    assert [published for published, _ in bus.published] == ([key] if wakes else [])
 
 
 async def _clear_subs(sp: SqliteStorageProvider) -> None:
