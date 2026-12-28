@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from primer.access.person import Person
 from primer.access.workspaces import require_session
+from primer.common.shielded import run_in_background
 from primer.events.recorder import recorder_for
 from primer.events.redaction import redact_payload
 from primer.model.access import AccessLevel
@@ -33,6 +34,9 @@ from primer.model.trigger import Subscription, Trigger
 from primer.model.yield_ import WAKE_ENTRY_KEY, Yielded, YieldCancelled, YieldTimeout, entry_id_of, wait_ends_at
 
 logger = logging.getLogger(__name__)
+
+#: How long a cancel waits for a user's hook before it goes on without it (the hook runs on to its end).
+_USER_HOOK_WAIT_S = 2.0
 
 
 @dataclass
@@ -393,8 +397,20 @@ async def cancel_wait(
     now = datetime.now(timezone.utc)
     waited = max(0.0, (now - cancelled.created_at).total_seconds())
     # The hook's result is dropped: a cancelled wait delivers nothing.
-    await run_resume_hook(cancelled, YieldCancelled(reason=reason, cancelled_at=now, elapsed_seconds=waited), resolve_provider)
+    hook = run_resume_hook(cancelled, YieldCancelled(reason=reason, cancelled_at=now, elapsed_seconds=waited), resolve_provider)
+    if _hook_is_user_code(cancelled.tool_name):
+        await run_in_background(hook, what=f"cancel of wait {wait_id}", verb="resume hook", wait_s=_USER_HOOK_WAIT_S)
+    else:
+        await hook
     return cancelled
+
+
+def _hook_is_user_code(tool_name: str) -> bool:
+    """A python toolset's resume hook runs the user's code, for as long as it takes."""
+    from primer.toolset.python_runner.provider import python_tool_resume  # lazy: the toolsets import this module
+    from primer.worker.yield_resume_registry import get_resume_hook, has_resume_hook
+
+    return has_resume_hook(tool_name) and get_resume_hook(tool_name) is python_tool_resume
 
 
 async def list_waits(

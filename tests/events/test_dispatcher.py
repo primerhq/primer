@@ -145,22 +145,25 @@ async def test_failed_sink_holds_cursor_then_skips_after_n(sp):
     assert await store.get_cursor("sub-1") == event_id
 
 
-@pytest.mark.parametrize("waits", ["parked", "stored"])
+@pytest.mark.parametrize("waits", ["parked", "stored", "repeating"])
 async def test_a_wake_a_session_waits_for_is_tried_until_it_lands(sp, monkeypatch, caplog, waits):
     """A wait has no time limit, so a wake skipped after some failures would leave its session waiting for ever."""
     from primer.model.yield_ import Yielded
     from primer.session.waits import WaitDeps, create_wait
 
     key = "evwait:s1:c1"
-    await _sub(sp, sink=SessionWakeSink(event_key=key, session_id="s1"))
+    repeating = waits == "repeating"
+    await _sub(sp, sink=SessionWakeSink(event_key=key, session_id="s1", one_shot=not repeating))
     await _park_session(sp, "s1", key)
-    if waits == "stored":
+    if waits != "parked":
         sessions = sp.get_storage(WorkspaceSession)
         row = await sessions.get("s1")
         await sessions.update(row.model_copy(update={"parked_status": None, "parked_event_key": None, "parked_at": None}))
         await create_wait(
             sp, session_id="s1", workspace_id="w", tool_call_id="c1",
-            yielded=Yielded(tool_name="wait_for_event", event_key=key, resume_metadata={"subscription_id": "sub-1"}),
+            yielded=Yielded(
+                tool_name="wait_for_event", event_key=key, resume_metadata={"subscription_id": "sub-1", "repeat": repeating},
+            ),
         )
     judge, tries = EventDispatcher._read_blocked, []
 
@@ -179,9 +182,32 @@ async def test_a_wake_a_session_waits_for_is_tried_until_it_lands(sp, monkeypatc
     await sp.get_event_store().append(event_type="session.steered")
 
     assert [await d.drain_once() for _ in range(6)] == [0, 0, 0, 0, 0, 1]
-    assert await sp.get_storage(EventSubscription).get("sub-1") is None, "delivered, so the one-shot is complete"
+    standing = await sp.get_storage(EventSubscription).get("sub-1")
+    assert (standing is not None) is repeating, "delivered, so only the one-shot is complete"
     logged = [r for r in caplog.records if "sink failed" in r.getMessage() and r.levelname == "WARNING"]
     assert len(logged) == 2, "the tries after the limit are not logged on every tick"
+
+
+async def test_a_session_row_that_cannot_be_read_counts_as_waited(sp, monkeypatch):
+    key = "evwait:s1:c1"
+    await _sub(sp, sink=SessionWakeSink(event_key=key, session_id="s1"))
+    await _park_session(sp, "s1", key)
+    sessions = sp.get_storage(WorkspaceSession)
+    get, reads = sessions.get, []
+
+    async def away_at_first(entity_id):
+        reads.append(entity_id)
+        if len(reads) <= 5:
+            raise ConnectionError("storage is away")
+        return await get(entity_id)
+
+    monkeypatch.setattr(sessions, "get", away_at_first)
+    d = _dispatcher(sp, bus=_RecordingBus(), max_failures=2)
+    await d.drain_once()
+    await sp.get_event_store().append(event_type="session.steered")
+
+    assert sum([await d.drain_once() for _ in range(8)]) == 1, "a wake skipped while the row was away would be lost"
+    assert await sp.get_storage(EventSubscription).get("sub-1") is None
 
 
 async def test_one_shot_wake_publishes_and_completes(sp):

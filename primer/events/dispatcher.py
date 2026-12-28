@@ -520,16 +520,21 @@ class EventDispatcher(_BackgroundTask):
         return True
 
     async def _waited_for(self, sub: EventSubscription) -> bool:
-        """Whether a session still waits on this one-shot: a stored wait, or a park that does not hold its wake yet (the
-        session sweep finishes one that does)."""
+        """Whether a session still waits for this wake: a stored wait (one-shot or repeating), or a one-shot's park that
+        does not hold its wake yet (the session sweep finishes one that does). A session row it cannot read counts as waiting.
+        """
         from primer.session.waits import waits_for_key
 
         sink = sub.sink
-        if not isinstance(sink, SessionWakeSink) or not sink.one_shot:
+        if not isinstance(sink, SessionWakeSink):
             return False
         if await waits_for_key(self._sp, sink.event_key):
             return True
+        if not sink.one_shot:
+            return False
         park, _parked_at, row = await self._park_state(sink, sub.id)
+        if park == "pending" and row is None:
+            return True
         if park != "parked" or row is None:
             return False
         held = row.parked_state or {}

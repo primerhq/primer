@@ -10,6 +10,7 @@ The storage is parametrized over SQLite and Postgres (the one test database, thr
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -40,6 +41,7 @@ from primer.session.waits import (
 )
 from primer.storage.postgres import PostgresStorageProvider
 from primer.storage.sqlite import SqliteStorageProvider
+from primer.toolset.python_runner.provider import python_tool_resume
 from primer.worker.yield_resume_registry import register_resume_hook
 from tests.pg_gate import postgres_marks, require_postgres_url
 from tests.session._peer_fakes import (
@@ -108,6 +110,10 @@ def _failing_clean_up(resume_metadata: dict, payload: Any, context: Any) -> Tool
 
 
 register_resume_hook(CANCEL_TOOL, _failing_clean_up)
+
+#: A python toolset's tool: its hook is the user's code.
+PYTHON_TOOL = "test_wait_userland__slow"
+register_resume_hook(PYTHON_TOOL, python_tool_resume)
 
 
 def _yielded(**over: Any) -> Yielded:
@@ -455,6 +461,30 @@ async def test_a_cancel_runs_the_tools_hook_and_survives_its_failure(world: Worl
     [(payload, session_id, resolver)] = _CANCELLED_WITH
     assert isinstance(payload, YieldCancelled) and payload.reason == "done with it"
     assert session_id == sid and resolver is _deps_resolver
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_does_not_wait_for_a_slow_python_tools_hook(world: World, monkeypatch) -> None:
+    """A python tool's hook is the user's code: the canceller goes on, and the hook runs to its end."""
+    monkeypatch.setattr("primer.session.waits._USER_HOOK_WAIT_S", 0.05)
+    sid = await _seed(world)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1", tool_call_id="call-slow",
+        yielded=_yielded(tool_name=PYTHON_TOOL, event_keys=["probe:slow"], resume_metadata={"toolset_id": "userland", "tool_id": "slow"}),
+    )
+    released, ran = asyncio.Event(), asyncio.Event()
+
+    async def slow_provider(_toolset_id: str) -> Any:
+        await released.wait()
+        ran.set()
+        raise RuntimeError("no such toolset")
+
+    cancelled = await asyncio.wait_for(
+        cancel_wait(world.sp, session_id=sid, wait_id=wait.id, resolve_provider=slow_provider), timeout=5,
+    )
+    assert cancelled.state == "cancelled" and not ran.is_set()
+    released.set()
+    await asyncio.wait_for(ran.wait(), timeout=5)
 
 
 @pytest.mark.asyncio
