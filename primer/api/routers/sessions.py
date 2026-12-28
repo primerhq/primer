@@ -9,8 +9,8 @@ import json
 import logging
 import time
 from functools import cache
-from datetime import datetime, timezone
-from typing import Annotated, Any
+from datetime import datetime
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 from pydantic import BaseModel, Field, model_validator
@@ -31,7 +31,6 @@ from primer.model.access import AccessLevel
 from primer.api.deps import (
     get_claim_engine,
     get_event_bus,
-    get_external_tool_call_storage,
     get_scheduler,
     get_session_storage,
     get_storage_provider,
@@ -40,12 +39,10 @@ from primer.api.deps import (
 )
 from primer.api.errors import common_responses
 from primer.api.pagination import FindRequest, empty_page, parse_order_by, parse_page
-from primer.session.mutation_lock import session_lifecycle_lock
 from primer.session.timeline import TimelineSources, build_turn_timeline_from, parse_sources
 from primer.model.except_ import (
     AccessDeniedError,
     BadRequestError,
-    ConflictError,
     NotFoundError,
     PrimerError,
     ValidationError,
@@ -288,6 +285,27 @@ async def _require_parent(storage_provider: Any, person: Person, parent_session_
 # ===========================================================================
 
 
+#: Used in ``Annotated`` with a plain ``False`` default, so that a direct call of the route means False.
+WITH_CHILDREN = Query(
+    description=(
+        "Act on the session and everything below it, at any depth. Full access to every workspace in the group is "
+        "needed (else 403, nothing changed); a session with nothing to do is skipped."
+    ),
+)
+
+
+def _wait_hooks(request: Request) -> Any:
+    """The toolset resolver a cancelled wait's resume hook reaches its tool through."""
+    return getattr(getattr(request.app.state, "provider_registry", None), "get_toolset", None)
+
+
+async def _group_root(storage_provider: Any, workspace_id: str, session_id: str) -> WorkspaceSession:
+    row = await storage_provider.get_storage(WorkspaceSession).get(session_id)
+    if row is None or row.workspace_id != workspace_id:
+        raise NotFoundError(f"Session {session_id!r} does not exist on workspace {workspace_id!r}")
+    return row
+
+
 @nested_session_router.post(
     "/workspaces/{workspace_id}/sessions/{session_id}/resume",
     response_model=WorkspaceSession,
@@ -299,6 +317,7 @@ async def resume_session(
     request: Request,
     workspace_id: str = Path(...),
     session_id: str = Path(...),
+    with_children: Annotated[bool, WITH_CHILDREN] = False,
     sessions=Depends(get_session_storage),
     scheduler=Depends(get_scheduler),
     engine=Depends(get_claim_engine),
@@ -326,6 +345,15 @@ async def resume_session(
     from primer.workspace.session_factory import resume_session as _resume_session_helper
 
     await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.FULL)
+    if with_children:
+        from primer.session.groups import SessionActionDeps, resume_group
+
+        root = await _group_root(storage_provider, workspace_id, session_id)
+        await resume_group(
+            storage_provider, root, person=person_from_request(request),
+            deps=SessionActionDeps(scheduler=scheduler, claim_engine=engine),
+        )
+        return await _group_root(storage_provider, workspace_id, session_id)
     return await _resume_session_helper(
         workspace_id=workspace_id, session_id=session_id, sessions=sessions, scheduler=scheduler, claim_engine=engine,
         # The actor starts the turn; resuming a parked one keeps its person (the helper writes nothing when one is set).
@@ -388,6 +416,7 @@ async def pause_session(
     request: Request,
     workspace_id: str = Path(...),
     session_id: str = Path(...),
+    with_children: Annotated[bool, WITH_CHILDREN] = False,
     sessions=Depends(get_session_storage),
     storage_provider=Depends(get_storage_provider),
 ) -> None:
@@ -416,6 +445,12 @@ async def pause_session(
     from primer.workspace.session_factory import pause_session as _pause_session_helper
 
     await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.FULL)
+    if with_children:
+        from primer.session.groups import SessionActionDeps, pause_group
+
+        root = await _group_root(storage_provider, workspace_id, session_id)
+        await pause_group(storage_provider, root, person=person_from_request(request), deps=SessionActionDeps())
+        return
     await _pause_session_helper(
         workspace_id=workspace_id, session_id=session_id, sessions=sessions,
     )
@@ -432,6 +467,7 @@ async def cancel_session(
     request: Request,
     workspace_id: str = Path(...),
     session_id: str = Path(...),
+    with_children: Annotated[bool, WITH_CHILDREN] = False,
     scheduler=Depends(get_scheduler),
     engine=Depends(get_claim_engine),
     event_bus=Depends(get_event_bus),
@@ -464,9 +500,22 @@ async def cancel_session(
     from primer.workspace.session_factory import (
         SessionCancelDeps,
         cancel_session as _cancel_session_helper,
+        close_waits_and_calls,
     )
 
     await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.FULL)
+    if with_children:
+        from primer.session.groups import SessionActionDeps, cancel_group
+
+        root = await _group_root(storage_provider, workspace_id, session_id)
+        await cancel_group(
+            storage_provider, root, person=person_from_request(request),
+            deps=SessionActionDeps(
+                scheduler=scheduler, claim_engine=engine, event_bus=event_bus, workspace_registry=workspace_registry,
+                resolve_provider=_wait_hooks(request),
+            ),
+        )
+        return await _group_root(storage_provider, workspace_id, session_id)
     deps = SessionCancelDeps(
         storage_provider=storage_provider,
         scheduler=scheduler,
@@ -477,24 +526,10 @@ async def cancel_session(
     result = await _cancel_session_helper(
         workspace_id=workspace_id, session_id=session_id, deps=deps,
     )
-    # A hard cancel abandons pending external tool calls: close their rows so pollers see it.
-    from primer.model.external_tool import ExternalToolCall
-    from primer.session.external_tools import cancel_pending_external
-
-    await cancel_pending_external(
-        call_storage=storage_provider.get_storage(ExternalToolCall),
-        session_id=session_id,
-        reason="session cancelled",
+    # A hard cancel abandons pending external tool calls and ends the session's waits.
+    await close_waits_and_calls(
+        storage_provider, session_id, reason="session cancelled", resolve_provider=_wait_hooks(request),
     )
-    # The session's waits end with it, best effort (a fired wait keeps its record for the sweeper).
-    try:
-        from primer.session.waits import drop_session_waits
-
-        registry = getattr(request.app.state, "provider_registry", None)
-        resolver = getattr(registry, "get_toolset", None)
-        await drop_session_waits(storage_provider, session_id=session_id, reason="session cancelled", resolve_provider=resolver)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("cancel_session: dropping the session's waits failed (the cancel still lands)", extra={"session_id": session_id, "error": str(exc)})
     return result
 
 
@@ -509,6 +544,15 @@ async def delete_session(
     request: Request,
     workspace_id: str = Path(...),
     session_id: str = Path(...),
+    children: Annotated[
+        Literal["cascade", "keep"] | None,
+        Query(
+            description=(
+                "What happens to the sessions below this one: 'cascade' deletes them too, 'keep' moves them up to this "
+                "session's parent. Needed when it has any (409 has-children)."
+            ),
+        ),
+    ] = None,
     force: bool = Query(
         False,
         description=(
@@ -519,12 +563,10 @@ async def delete_session(
             "API process died mid-turn)."
         ),
     ),
-    sessions=Depends(get_session_storage),
     scheduler=Depends(get_scheduler),
     engine=Depends(get_claim_engine),
     workspace_registry=Depends(get_workspace_registry),
     event_bus=Depends(get_event_bus),
-    call_storage=Depends(get_external_tool_call_storage),
     storage_provider=Depends(get_storage_provider),
 ) -> None:
     """Permanently remove a session row + best-effort cleanup of its
@@ -537,6 +579,13 @@ async def delete_session(
     write back to a deleted row; the caller must POST /cancel and
     wait for the worker to land in ENDED first. Pass ``?force=true``
     to override (e.g. when the worker is provably dead).
+
+    A session with sessions below it needs ``?children=``, else 409
+    ``has-children``. ``cascade`` deletes the whole group: full access to
+    every workspace in it is checked first (403, nothing changed), running
+    ones are cancelled and waited for, the deepest go first. A session
+    cannot cascade-delete a group it is part of (409). ``keep`` moves the
+    direct children up to this session's parent.
 
     A workspace on an offline machine answers 503 ``machine-offline`` and
     nothing changes: a session whose messages stay on the machine is not
@@ -551,125 +600,21 @@ async def delete_session(
     the Cancel route's gate, decided first as Cancel decides it (whatever
     the status), before anything is resolved, written or published.
     """
+    from primer.api.route_tools import calling_session_id
+    from primer.session.delete import delete_with_children
+    from primer.session.groups import SessionActionDeps
+
     # The gate decides first (before the workspace-scope 404): a stranger
     # answers the session's missing-row text.
     await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.FULL)
-    s = await sessions.get(session_id)
-    if s is None or s.workspace_id != workspace_id:
-        raise NotFoundError(
-            f"Session {session_id!r} does not exist on workspace "
-            f"{workspace_id!r}"
-        )
-    # An offline machine refuses the whole delete, so it is asked before anything is resolved, written or published.
-    await workspace_registry.check_reachable(workspace_id)
-    # Resolve any still-pending invoker-supplied tool calls before the
-    # row goes away (the audit rows outlive the session).
-    from primer.session.external_tools import cancel_pending_external
-
-    await cancel_pending_external(
-        call_storage=call_storage,
-        session_id=session_id,
-        reason="session deleted",
-    )
-    # Decide under the lifecycle lock on a row re-read INSIDE it: a steer during the awaits above may have made it
-    # RUNNING and claimed.
-    async with session_lifecycle_lock().acquire(session_id):
-        fresh = await sessions.get(session_id)
-        if fresh is None:
-            # Deleted by someone else while this request waited for the lock: there is nothing to do, and writing the snapshot back would re-create it.
-            raise NotFoundError(
-                f"Session {session_id!r} does not exist on workspace "
-                f"{workspace_id!r}"
-            )
-        s = fresh
-        if s.status == SessionStatus.RUNNING and not force:
-            raise ConflictError(
-                f"Session {session_id!r} is running; cancel it first "
-                "(POST /cancel) before deleting, or pass ?force=true to "
-                "evict an orphaned row"
-            )
-        if s.status == SessionStatus.RUNNING and force:
-            # Flag BEFORE the key goes out: the worker re-reads ``cancel_requested`` to tell a Cancel from a Stop, which
-            # would write WAITING over ENDED.
-            s.cancel_requested = True
-            s.cancel_requested_at = datetime.now(timezone.utc)
-            await sessions.update(s)
-            # Best effort: a worker holding the lease preempts; a failed publish does not stop a force delete.
-            if event_bus is not None:
-                try:
-                    await event_bus.publish(f"session:{session_id}:cancel", {})
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning(
-                        "delete_session(force): event_bus.publish failed",
-                        extra={
-                            "session_id": session_id,
-                            "exception": type(exc).__name__,
-                        },
-                    )
-            s.status = SessionStatus.ENDED
-            s.ended_reason = "force_deleted"
-            s.ended_at = datetime.now(timezone.utc)
-            await sessions.update(s)
-            if engine is not None:
-                from primer.int.claim import ClaimKind
-                await engine.delete_lease(ClaimKind.SESSION, session_id)
-            # No worker terminal transition runs for this end, so publish ``session.ended`` here, before the row goes (a
-            # double event is safe).
-            from primer.session.dispatch import publish_session_ended
-
-            await publish_session_ended(
-                storage_provider=storage_provider, event_bus=event_bus, session=s,
-                ended_reason="force_deleted", claim_engine=engine,
-            )
-
-        # No lease holder in these states, so end inline and drop a stale lease, as ``cancel_session`` does.
-        if s.status in {
-            SessionStatus.CREATED,
-            SessionStatus.WAITING,
-            SessionStatus.PAUSED,
-        }:
-            s.status = SessionStatus.ENDED
-            s.ended_reason = "cancelled"
-            s.ended_at = datetime.now(timezone.utc)
-            await sessions.update(s)
-            # Inline end with no worker behind it: land session.ended itself, as cancel_session's inline branch does,
-            # before the row goes away below.
-            from primer.session.dispatch import publish_session_ended
-
-            await publish_session_ended(
-                storage_provider=storage_provider, event_bus=event_bus, session=s,
-                ended_reason="cancelled", claim_engine=engine,
-            )
-            if engine is not None:
-                from primer.int.claim import ClaimKind
-                await engine.delete_lease(ClaimKind.SESSION, session_id)
-            # Best-effort scheduler notification so any in-flight bookkeeping
-            # can react. Don't fail the delete if it raises.
-            try:
-                await scheduler.signal_cancel(session_id)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "delete_session: scheduler.signal_cancel failed",
-                    extra={
-                        "session_id": session_id,
-                        "exception": type(exc).__name__,
-                    },
-                )
-
-    # The same cleanup as the retention sweep and a workspace destroy.
-    # Cancel the waiting waits first, so their end is recorded before the rows go. Best effort.
-    try:
-        from primer.session.waits import drop_session_waits
-
-        registry = getattr(request.app.state, "provider_registry", None)
-        resolver = getattr(registry, "get_toolset", None)
-        await drop_session_waits(storage_provider, session_id=session_id, reason="session deleted", resolve_provider=resolver)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("delete_session: dropping the session's waits failed (row still removed)", extra={"session_id": session_id, "error": str(exc)})
-    from primer.session.purge import delete_session_rows
-
-    await delete_session_rows(
-        storage_provider, session_id, workspace_registry=workspace_registry, workspace_id=workspace_id,
+    row = await _group_root(storage_provider, workspace_id, session_id)
+    await delete_with_children(
+        storage_provider, row, children=children, force=force, person=person_from_request(request),
+        caller_session_id=calling_session_id(request),
+        deps=SessionActionDeps(
+            scheduler=scheduler, claim_engine=engine, event_bus=event_bus, workspace_registry=workspace_registry,
+            resolve_provider=_wait_hooks(request),
+        ),
     )
 
 

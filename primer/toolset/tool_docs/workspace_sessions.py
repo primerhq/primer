@@ -300,13 +300,28 @@ DOCS: dict[str, ToolDoc] = {
             "(use restart). A non-running session is ended inline and removed; a "
             "RUNNING one answers conflict unless force=true (evicting a provably "
             "dead worker). Its pending external calls are cancelled before the "
-            "row goes. " + _FULL
+            "row goes. A session with sessions below it (your children and theirs, "
+            "at any depth) needs children=cascade, which deletes them all, deepest "
+            "first, or children=keep, which moves its direct children up to its "
+            "parent; a session cannot cascade-delete a group it is part of." + _FULL
+            + " With cascade, full access to every session below it is needed."
         ),
         returns="204: nothing; the session is gone.",
         errors=(
             ToolErrorDoc(
+                type="forbidden",
+                meaning="you hold below full access on it, or (with cascade) on a session below it: nothing changed",
+            ),
+            ToolErrorDoc(
+                type="has-children",
+                meaning="there are sessions below it and children was not passed: nothing changed",
+            ),
+            ToolErrorDoc(
                 type="conflict",
-                meaning="the session is RUNNING and force is not set: cancel it first",
+                meaning=(
+                    "it or (with cascade) a session below it is RUNNING and force is not set, "
+                    "or you are part of the group: nothing was deleted"
+                ),
             ),
             ToolErrorDoc(
                 type="machine-offline",
@@ -317,6 +332,17 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={"workspace_id": "ws-1", "session_id": "sess-3f9a1c8d2b7e"},
                 returns="204 (the session is deleted)",
+            ),
+            ToolExample(
+                args={"workspace_id": "ws-1", "session_id": "sess-lead", "children": "cascade"},
+                returns="204: sess-lead, its children and their children are deleted",
+            ),
+            ToolExample(
+                args={"workspace_id": "ws-1", "session_id": "sess-lead"},
+                returns=(
+                    "error has-children: Session 'sess-lead' has 2 session(s) below it, 1 of them working; "
+                    "pass children=cascade to delete them too or children=keep to move them up"
+                ),
             ),
         ),
     ),

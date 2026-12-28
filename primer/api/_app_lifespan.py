@@ -887,6 +887,7 @@ def _make_lifespan(config: AppConfig):
             event_bus=event_bus,
             tap_router=workspace_tap_router,
             secret_provider=secret_provider,
+            resolve_provider=provider_registry.get_toolset,
         )
         provider_registry._workspaces_toolset_provider = ws_toolset  # noqa: SLF001
         app.state.workspaces_toolset = ws_toolset

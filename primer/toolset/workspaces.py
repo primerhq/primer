@@ -13,6 +13,7 @@ import json
 import inspect
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -501,6 +502,17 @@ class _WorkspaceSessionArgs(BaseModel):
         if value is None and not info.data.get("child"):
             raise PydanticCustomError("missing", "Field required")
         return value
+
+
+class _GroupSessionArgs(_WorkspaceSessionArgs):
+    with_children: bool = Field(
+        default=False,
+        description=(
+            "True to act on the session and everything below it, at any depth; full access to every workspace in the "
+            "group is needed. The answer is then {session, children: [{session_id, workspace_id, result}]}, result "
+            "done or skipped."
+        ),
+    )
 
 
 class _SessionMessagesArgs(_WorkspaceSessionArgs):
@@ -1222,6 +1234,7 @@ def build_workspaces_toolset(
     tap_router: "WorkspaceTapRouter | None" = None,
     toolset_id: str = WORKSPACES_TOOLSET_ID,
     secret_provider: "SecretProvider | None" = None,
+    resolve_provider: "Callable[[str], Awaitable[Any]] | None" = None,
 ) -> InternalToolsetProvider:
     """Construct the immutable ``_workspaces`` toolset.
 
@@ -1625,6 +1638,32 @@ def build_workspaces_toolset(
         except AccessDeniedError as exc:
             return _err(exc.message, error_type="forbidden")
 
+    async def _group_action(args: "_GroupSessionArgs", ctx: ToolContext | None, verb: str) -> ToolCallResult:
+        """``with_children``: act on the session and everything below it, and say what happened to each one below."""
+        from primer.session import groups
+
+        sessions = _session_row_storage()
+        row = await sessions.get(args.session_id)
+        if row is None or row.workspace_id != args.workspace_id:
+            return _err_from_primer(NotFoundError(_session_not_on_workspace(args)), error_type="not-found")
+        deps = groups.SessionActionDeps(
+            scheduler=scheduler, claim_engine=claim_engine, event_bus=event_bus, workspace_registry=workspace_registry,
+            resolve_provider=resolve_provider,
+        )
+        act = {
+            "stop": groups.stop_group, "pause": groups.pause_group, "resume": groups.resume_group,
+            "cancel": groups.cancel_group,
+        }[verb]
+        try:
+            results = await act(storage_provider, row, person=person_for_tool(ctx), deps=deps)
+        except AccessDeniedError as exc:
+            return _err(exc.message, error_type="forbidden")
+        after = await sessions.get(row.id) or row
+        return _ok({
+            "session": after.model_dump(mode="json"),
+            "children": [asdict(result) for result in results if result.session_id != row.id],
+        })
+
     async def _child_target(args: Any, ctx: ToolContext | None) -> tuple[Any, ToolCallResult | None]:
         """``child: true`` names a session below the caller: check that, and take its workspace from its row."""
         if not args.child:
@@ -1964,7 +2003,7 @@ def build_workspaces_toolset(
                 error_type="unavailable",
             )
         try:
-            args = _WorkspaceSessionArgs.model_validate(arguments)
+            args = _GroupSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
         args, refusal = await _child_target(args, ctx)
@@ -1975,9 +2014,12 @@ def build_workspaces_toolset(
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
             return refusal
+        if args.with_children:
+            return await _group_action(args, ctx, "cancel")
         from primer.workspace.session_factory import (
             SessionCancelDeps,
             cancel_session,
+            close_waits_and_calls,
         )
 
         deps = SessionCancelDeps(
@@ -1997,11 +2039,14 @@ def build_workspaces_toolset(
             return _err_from_primer(exc, error_type="not-found")
         except ConflictError as exc:
             return _err_from_primer(exc, error_type="conflict")
+        await close_waits_and_calls(
+            storage_provider, args.session_id, reason="session cancelled", resolve_provider=resolve_provider,
+        )
         return _ok(session)
 
     name, entry = _tool(
         "cancel_workspace_session",
-        _WorkspaceSessionArgs,
+        _GroupSessionArgs,
         _cancel_workspace_session,
         required_role="user",
         interruptible=False,
@@ -2013,7 +2058,7 @@ def build_workspaces_toolset(
     ) -> ToolCallResult:
         # No scheduler / claim engine check (unlike the tools above): a Stop needs neither; the engine only wakes a round of jobs at once.
         try:
-            args = _WorkspaceSessionArgs.model_validate(arguments)
+            args = _GroupSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
         args, refusal = await _child_target(args, ctx)
@@ -2023,6 +2068,8 @@ def build_workspaces_toolset(
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
             return refusal
+        if args.with_children:
+            return await _group_action(args, ctx, "stop")
         from primer.workspace.session_factory import (
             SessionInterruptDeps,
             interrupt_session,
@@ -2045,12 +2092,11 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "interrupt_workspace_session",
-        _WorkspaceSessionArgs,
+        _GroupSessionArgs,
         _interrupt_workspace_session,
         required_role="user",
-        # interruptible stays True on purpose (see tests/toolset/test_interruptible_declarations.py): one guarded row write
-        # (the flag) then a best-effort publish. The flag is durable and the worker polls it, so a cancel between the two
-        # loses only the fast path, never the Stop.
+        # with_children writes row after row, and the group can hold the caller: a Stop must not cut it halfway.
+        interruptible=False,
     )
     registry[name] = entry
 
@@ -2289,7 +2335,7 @@ def build_workspaces_toolset(
         # The REST route's pause, through its one helper: the pause is written on the session ROW, where the worker that
         # claims the session next reads it, in whatever process; the slot's in-memory flag is never touched.
         try:
-            args = _WorkspaceSessionArgs.model_validate(arguments)
+            args = _GroupSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
         args, refusal = await _child_target(args, ctx)
@@ -2299,6 +2345,8 @@ def build_workspaces_toolset(
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
             return refusal
+        if args.with_children:
+            return await _group_action(args, ctx, "pause")
         from primer.workspace.session_factory import pause_session
 
         try:
@@ -2320,7 +2368,7 @@ def build_workspaces_toolset(
                 error_type="unavailable",
             )
         try:
-            args = _WorkspaceSessionArgs.model_validate(arguments)
+            args = _GroupSessionArgs.model_validate(arguments)
         except ValidationError as exc:
             return _err_from_validation(exc)
         args, refusal = await _child_target(args, ctx)
@@ -2330,6 +2378,8 @@ def build_workspaces_toolset(
         refusal = await _access_guard(ctx, args.workspace_id, AccessLevel.FULL)
         if refusal is not None:
             return refusal
+        if args.with_children:
+            return await _group_action(args, ctx, "resume")
         from primer.workspace.session_factory import resume_session
 
         try:
@@ -2347,15 +2397,16 @@ def build_workspaces_toolset(
 
     name, entry = _tool(
         "pause_workspace_session",
-        _WorkspaceSessionArgs,
+        _GroupSessionArgs,
         _pause_workspace_session,
         required_role="user",
-        # interruptible stays True (tests/toolset/test_interruptible_declarations.py): one fenced row write.
+        # with_children writes row after row: a Stop must not leave half a group paused.
+        interruptible=False,
     )
     registry[name] = entry
     name, entry = _tool(
         "resume_workspace_session",
-        _WorkspaceSessionArgs,
+        _GroupSessionArgs,
         _resume_workspace_session,
         required_role="user",
         # The row write, then the enqueue and the claim lease, with no transaction: a cancel between leaves a RUNNING session with no lease

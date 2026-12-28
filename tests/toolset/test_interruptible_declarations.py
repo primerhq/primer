@@ -54,6 +54,9 @@ CONFIRMED_NOT_INTERRUPTIBLE = {
     (WORKSPACES_TOOLSET_ID, "restart_workspace_session"),
     # The row write, then the enqueue and the claim lease (the REST resume's path), with no transaction
     (WORKSPACES_TOOLSET_ID, "resume_workspace_session"),
+    # with_children writes row after row, and the group can hold the caller
+    (WORKSPACES_TOOLSET_ID, "pause_workspace_session"),
+    (WORKSPACES_TOOLSET_ID, "interrupt_workspace_session"),
     # The delivery (the pending row, or the USER_INPUT record, the row and the claim), then the ledger row, then two
     # events, with no transaction
     (WORKSPACES_TOOLSET_ID, "message_session"),
@@ -99,9 +102,6 @@ EXAMINED_AND_INTERRUPTIBLE = {
     (CRUD_TOOLSET_ID, "create_python_toolset"),
     (WORKSPACES_TOOLSET_ID, "create_workspace_template"),
     (WORKSPACES_TOOLSET_ID, "delete_workspace_provider"),
-    (WORKSPACES_TOOLSET_ID, "pause_workspace_session"),
-    # one guarded row write, then a best-effort publish (the flag is durable and polled)
-    (WORKSPACES_TOOLSET_ID, "interrupt_workspace_session"),
     # A read, and a mark of the events it showed as seen (one fenced patch of one field); a cancel loses at worst the
     # mark, and the events are shown again
     (CANVAS_TOOLSET_ID, "canvas_get"),
