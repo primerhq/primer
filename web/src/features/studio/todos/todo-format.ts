@@ -1,6 +1,7 @@
 // The one format of a .todo file: "- [mark] T-<n> (detail) text | part | part",
-// one item per line. The reader is tolerant: a line that looks like an item and
-// is not one is kept as a stray, so a hand-edited list never loses it on screen.
+// one item per line. The reader is tolerant: any label or none will do, and a
+// line that looks like an item and is not one is kept as a stray, so a
+// hand-edited list never loses it on screen.
 
 export type TodoState = "open" | "in_progress" | "blocked" | "done" | "dropped";
 
@@ -8,7 +9,7 @@ export interface TodoItem {
   kind: "item";
   line: number;
   state: TodoState;
-  id: string;
+  id: string | null;
   detail: string | null;
   text: string;
   high: boolean;
@@ -37,7 +38,9 @@ const STATES: Record<string, TodoState> = {
   "-": "dropped",
 };
 
-const ITEM = /^- \[([ ~!xX-])\] (T-\d+) (.*)$/;
+// Agents number their steps in their own way too, as in "B2-1".
+const ITEM =
+  /^\s*(?:[-*+]|\d+[.)]) \[([ ~!xX-])\] (?:([A-Za-z]\w*-\d+) )?(.+)$/;
 // A small box or an item number at the start, with any list sign or none. "[ab](url)" is a link.
 const LOOKS_LIKE_ITEM =
   /^\s*(?:(?:[-*+]|\d+[.)])\s*)?(?:\[[^\]]{0,3}\](?!\()|T-\d+)/;
@@ -60,7 +63,7 @@ function takeDetail(rest: string): { detail: string | null; body: string } {
 function readItem(line: string, no: number): TodoItem | null {
   const match = ITEM.exec(line);
   if (match == null) return null;
-  const [, mark = "", id = "", rest = ""] = match;
+  const [, mark = "", id = null, rest = ""] = match;
   const state = STATES[mark] ?? "open";
   // An open item has no round brackets of its own: they belong to its text.
   const { detail, body } =

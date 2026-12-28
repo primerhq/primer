@@ -86,9 +86,11 @@ export function TodoListView({
         </span>
         <div className="min-w-0 flex-1">
           <p className="break-words text-[13px] text-text">
-            <span className="mr-1.5 font-mono text-[12px] text-text-muted">
-              {row.id}
-            </span>
+            {row.id != null ? (
+              <span className="mr-1.5 font-mono text-[12px] text-text-muted">
+                {row.id}
+              </span>
+            ) : null}
             {row.text}
             {row.high ? (
               <span className="ml-1.5 text-[12px] text-warn">high</span>
