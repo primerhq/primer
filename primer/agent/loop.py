@@ -839,7 +839,7 @@ async def run_agent_turn(
                     assistant_msg, no_content = so_far(""), None
                 if assistant_msg is not None:
                     assistant_msg = joined(cut_text, assistant_msg)
-            lost_reply = False
+            lost_reply = no_progress = False
             if lost is not None:
                 calls = [p for p in assistant_msg.parts if isinstance(p, ToolCallPart)] if assistant_msg is not None else []
                 if calls:
@@ -859,6 +859,7 @@ async def run_agent_turn(
                 if piece.strip() or (piece and cut_text):
                     lost_reply = True
                     if cut_text and (began_again or adds_nothing(cut_text, piece)):
+                        no_progress = True
                         assistant_msg = so_far(cut_text)    # nothing new to keep
                 else:
                     assistant_msg = None
@@ -923,7 +924,7 @@ async def run_agent_turn(
                     messages_out.append(assistant_msg)
                 raise repeated_reply(assistant_msg, tool_round)
             if goes_on:
-                for ev in pending:
+                for ev in [] if no_progress else pending:
                     if not isinstance(ev, Usage):       # the reply's one ``Done`` carries the last call's usage
                         yield ev
                 if recorded:
