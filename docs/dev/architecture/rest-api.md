@@ -55,7 +55,7 @@ Every error is `application/problem+json` with one `ProblemDetails` model (`type
 | 401 | `authentication-failed`, `auth-required` |
 | 403 | `forbidden` |
 | 404 | `not-found`, `model-not-found` |
-| 409 | `conflict`, `mcp-sign-in-required`, `workspace-refused` |
+| 409 | `conflict`, `has-children`, `mcp-sign-in-required`, `workspace-refused` |
 | 413 | `payload-too-large`, `context-overflow-unrecoverable` |
 | 422 | `validation-error`, `unsupported-content`, `dimension-mismatch`, `secret-not-usable` |
 | 429 | `rate-limited` |

@@ -23,6 +23,7 @@ from primer.model.except_ import (
     ConfigError,
     ContextOverflowUnrecoverable,
     ConflictError,
+    HasChildrenError,
     DimensionMismatchError,
     PrimerError,
     ModelNotFoundError,
@@ -66,6 +67,8 @@ _PRIMER_ERROR_MAP: list[tuple[type[PrimerError], int, str, str]] = [
     # Its own type URI, so the console can tell "move this workspace to docker or kubernetes" from other conflicts.
     (WorkspaceRefusedError, 409, "/errors/workspace-refused", "Workspace Refused"),
     (McpSignInRequiredError, 409, "/errors/mcp-sign-in-required", "MCP Sign-in Required"),
+    # Its own type URI, so a caller knows to say ``children=cascade`` or ``children=keep``.
+    (HasChildrenError, 409, "/errors/has-children", "Has Children"),
     (ConflictError, 409, "/errors/conflict", "Conflict"),
     (RateLimitError, 429, "/errors/rate-limited", "Rate Limited"),
     (DimensionMismatchError, 422, "/errors/dimension-mismatch", "Dimension Mismatch"),

@@ -854,6 +854,26 @@ async def cancel_session(
         return s
 
 
+async def close_waits_and_calls(
+    storage_provider: Any, session_id: str, *, reason: str, resolve_provider: Any = None,
+) -> None:
+    """Close the session's external tool calls and end its waits, so that nothing can wake it. Best effort, logged."""
+    from primer.model.external_tool import ExternalToolCall
+    from primer.session.external_tools import cancel_pending_external
+    from primer.session.waits import drop_session_waits
+
+    try:
+        await cancel_pending_external(
+            call_storage=storage_provider.get_storage(ExternalToolCall), session_id=session_id, reason=reason,
+        )
+    except Exception:  # noqa: BLE001 - the cancel has landed; a row left pending is closed by the next one
+        logger.warning("session %s: pending external tool calls not closed", session_id, exc_info=True)
+    try:
+        await drop_session_waits(storage_provider, session_id=session_id, reason=reason, resolve_provider=resolve_provider)
+    except Exception:  # noqa: BLE001 - as above
+        logger.warning("session %s: its waits were not ended", session_id, exc_info=True)
+
+
 @dataclass
 class SessionInterruptDeps:
     """Bundle of collaborators :func:`interrupt_session` needs.
@@ -1121,6 +1141,7 @@ __all__ = [
     "SessionGuard",
     "SessionInterruptDeps",
     "cancel_session",
+    "close_waits_and_calls",
     "create_session",
     "interrupt_session",
     "pause_session",
