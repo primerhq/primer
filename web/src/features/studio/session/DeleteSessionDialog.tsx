@@ -99,6 +99,12 @@ export function DeleteSessionDialog({
         }
       }
     }
+    // Only after the tabs are closed, or an open view would read what is gone.
+    for (const id of gone) {
+      queryClient.removeQueries({ queryKey: queryKeys.session(id) });
+    }
+    // Others still name them: a parent's children, a kept child's parent.
+    void queryClient.invalidateQueries({ queryKey: ["session"] });
     void queryClient.invalidateQueries({ queryKey: ["workspaces"] });
     void queryClient.invalidateQueries({ queryKey: queryKeys.allSessions });
     void queryClient.invalidateQueries({ queryKey: queryKeys.pendingYields });
