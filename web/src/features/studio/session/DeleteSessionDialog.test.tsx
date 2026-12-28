@@ -1,9 +1,14 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
-import { apiDelete, apiGet } from "@/api/client";
+import { ApiError, apiDelete, apiGet } from "@/api/client";
+import { queryKeys } from "@/api/query-client";
 import type { SessionTreeRow } from "@/api/types";
 import { treeRow } from "@/test/session-tree";
 import { DeleteSessionDialog } from "./DeleteSessionDialog";
@@ -19,9 +24,12 @@ interface Case {
   items?: SessionTreeRow[];
 }
 
-function renderDialog({ parent, status = "waiting", items = [] }: Case) {
+// `c` is kept: a test may change what is below between two reads.
+function renderDialog(c: Case) {
+  const { parent, status = "waiting" } = c;
   vi.mocked(apiGet).mockImplementation(async (path: string) => {
     if (path.endsWith("/descendants")) {
+      const items = c.items ?? [];
       return {
         total: items.length,
         running: items.filter((r) => r.session_state === "running").length,
@@ -36,7 +44,7 @@ function renderDialog({ parent, status = "waiting", items = [] }: Case) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <DeleteSessionDialog
@@ -48,6 +56,7 @@ function renderDialog({ parent, status = "waiting", items = [] }: Case) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 const READER = treeRow("reader", { parent_session_id: "import" });
@@ -131,4 +140,41 @@ it("forces the delete of a tree that waits for an answer", async () => {
   await screen.findByText("There is 1 session below it.");
   await confirm("Delete 2 sessions");
   expect(apiDelete).toHaveBeenCalledWith(`${BASE}?children=cascade&force=true`);
+});
+
+it("drops what was cached for the deleted ones without reading them again", async () => {
+  const client = renderDialog({ items: TWO });
+  // A view of one of them that is still mounted when the delete returns.
+  const read = vi.fn().mockResolvedValue({ id: "reader" });
+  const unsubscribe = new QueryObserver(client, {
+    queryKey: queryKeys.session("reader"),
+    queryFn: read,
+  }).subscribe(() => undefined);
+  const parents = queryKeys.sessionDescendants("plan");
+  client.setQueryData(parents, { total: 1 });
+  await waitFor(() =>
+    expect(client.getQueryData(queryKeys.session("reader"))).toBeDefined(),
+  );
+  await confirm("Delete 3 sessions");
+  await waitFor(() =>
+    expect(client.getQueryState(parents)?.isInvalidated).toBe(true),
+  );
+  expect(client.getQueryData(queryKeys.session("reader"))).toBeUndefined();
+  expect(read).toHaveBeenCalledTimes(1);
+  unsubscribe();
+});
+
+it("offers the choice when a child started before the delete", async () => {
+  const tree: Case = {};
+  renderDialog(tree);
+  vi.mocked(apiDelete).mockImplementationOnce(() => {
+    tree.items = [READER];
+    return Promise.reject(new ApiError({ status: 409, title: "Conflict" }));
+  });
+  await confirm("Delete session");
+  expect(
+    await screen.findByRole("radio", { name: /Delete them too/ }),
+  ).toBeChecked();
+  await confirm("Delete 2 sessions");
+  expect(apiDelete).toHaveBeenLastCalledWith(`${BASE}?children=cascade`);
 });
