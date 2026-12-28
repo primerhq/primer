@@ -105,6 +105,7 @@ DOCS: dict[str, ToolDoc] = {
                 meaning="the call is not from a session",
             ),
             ToolErrorDoc(type="forbidden", meaning="more than a non-admin may wait on"),
+            ToolErrorDoc(type="conflict", meaning="that session repeats on this one"),
         ),
         examples=(
             ToolExample(

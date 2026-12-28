@@ -31,6 +31,7 @@ from primer.model.except_ import AccessDeniedError, ConflictError, NotFoundError
 from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.session_wait import SessionWait
 from primer.model.trigger import Subscription, Trigger
+from primer.model.workspace_session import WorkspaceSession
 from primer.model.yield_ import WAKE_ENTRY_KEY, Yielded, YieldCancelled, YieldTimeout, entry_id_of, wait_ends_at
 
 logger = logging.getLogger(__name__)
@@ -482,6 +483,32 @@ async def find_waits(
         if len(page.items) < 200:
             return out
         offset += 200
+
+
+def _watches(matches: list[dict[str, Any]], session: WorkspaceSession) -> bool:
+    """One of the matches is ``eq`` on this session: on its id, or on its parent's id as a child's event carries it."""
+    wanted = {("session_id", session.id)}
+    if session.parent_session_id:
+        wanted |= {(path, session.parent_session_id) for path in ("parent_session_id", "payload.parent_session_id")}
+    return any(m.get("op") == "eq" and (m.get("path"), m.get("value")) in wanted for m in matches)
+
+
+async def answering_repeat(storage_provider: Any, session_id: str, matches: list[dict[str, Any]]) -> str | None:
+    """The session whose repeating wait watches ``session_id`` and that ``matches`` would watch back, else None.
+
+    Two such waits wake each other for ever. Longer rings are not caught.
+    shortcut: two made at the very same moment both pass; a lock over check and store would stop that.
+    """
+    sessions = storage_provider.get_storage(WorkspaceSession)
+    me = await sessions.get(session_id)
+    if me is None:
+        return None
+    for wait in await find_waits(storage_provider):
+        if wait.repeat and wait.session_id != session_id and _watches(wait.resume_metadata.get("matches") or [], me):
+            other = await sessions.get(wait.session_id)
+            if other is not None and _watches(matches, other):
+                return other.id
+    return None
 
 
 # --- what people and agents see --------------------------------------------
