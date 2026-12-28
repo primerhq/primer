@@ -27,6 +27,7 @@ def test_the_fragment_explains_the_errors_every_tool_can_answer():
 def test_the_fragment_keeps_the_sessions_own_list_apart_from_the_shared_one():
     text = " ".join(workspace_system_prompt_fragment("ses-1").split())
     assert "Marks: `[ ]` open, `[~]` in progress, `[!]` blocked, `[x]` done, `[-]` dropped." in text
+    assert "Only `[x]` counts as done: an item whose text says it is finished is still open until you set its mark." in text
     assert "Your own list, when the work is long enough to need one, is `todos/ses-1.todo`. Only you change it." in text
     assert ("The list everyone here shares is `workspace.todo` at the root. When the user asks to add, show or finish a todo, use "
             "that one. The session named `main` looks after it; other sessions change only the item they work on.") in text

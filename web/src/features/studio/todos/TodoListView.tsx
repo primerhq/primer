@@ -18,7 +18,7 @@ const MARKS: Record<
   { Icon: typeof Circle; words: string; tone: string }
 > = {
   open: { Icon: Circle, words: "Open", tone: "text-text-muted" },
-  in_progress: { Icon: CircleDot, words: "In progress", tone: "text-accent" },
+  in_progress: { Icon: CircleDot, words: "In progress", tone: "text-info" },
   blocked: { Icon: CircleAlert, words: "Blocked", tone: "text-warn" },
   done: { Icon: CircleCheck, words: "Done", tone: "text-success" },
   dropped: { Icon: CircleSlash, words: "Dropped", tone: "text-text-muted" },

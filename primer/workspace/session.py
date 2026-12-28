@@ -110,6 +110,8 @@ or grep to inspect them; do NOT try to dump them with cat.
 Todo lists are `.todo` files with one line per item: `- [ ] T-1 text`.
 Marks: `[ ]` open, `[~]` in progress, `[!]` blocked, `[x]` done,
 `[-]` dropped. Change one line at a time, never rewrite the file.
+Only `[x]` counts as done: an item whose text says it is finished is still
+open until you set its mark.
 Your own list, when the work is long enough to need one, is
 `todos/{session_id}.todo`. Only you change it.
 The list everyone here shares is `workspace.todo` at the root. When the
