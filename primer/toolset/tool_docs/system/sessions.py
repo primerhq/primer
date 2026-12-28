@@ -75,7 +75,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         when=(
             "Use when you would otherwise poll; not for a pause (sleep), a human "
-            "answer (ask_user) or a canvas click (canvas_wait). event_types takes "
+            "answer (ask_user) or a canvas click (canvas_wait). For child sessions, "
+            "see wiki page sessions/parent-and-child-sessions. event_types takes "
             "type globs; fields takes {path, op: eq|prefix|regex, value}; expr "
             "(admins only) is a rego match rule in package primer.event_filter. A "
             "non-admin run may wait only on session.*, workspace.*, canvas.*, "

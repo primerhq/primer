@@ -18,6 +18,13 @@ Related pages: [agents](agents.md) (the turn loop, approvals), [compaction](comp
 
 **The row is the truth about how a session ended.** The slot can stay wrong (the dispatch mirror, a sweeper or the pool ending a row without touching it), so every reader that serves the slot passes it through `primer/session/slot_view.py`: an ENDED row overrides the lifecycle, a live row un-ends the slot, and a WAITING or PAUSED row shows through a slot that says RUNNING (or WAITING for PAUSED). Code that decides from the slot itself still sees the file.
 
+### Parent and children
+
+- A session started by the `create_workspace_session` tool is the caller's child unless `child` is false; a fresh-session trigger names a `parent_session_id`. The REST body's `parent_session_id` must name a session in a workspace the person holds full on, else 422.
+- The session tools' `child: true` reaches only a session below the caller (`primer/session/children.py`: `resolve_child` walks up, `descendants` down) and grants no access of its own. The list tools with it return the direct children.
+- A child's prompt names its parent. The lines are left out once that row is gone.
+- Nothing reports a child's end by itself. `session.replied`, `session.turn_failed` and `session.ended` carry `parent_session_id`, and a parent subscribes with `wait_for_event`.
+
 ### The workstream model
 
 `binding` is a mutable pointer (agent or graph, optional `profile_id`), `binding_epoch` counts reapplications, and history belongs to the session. A frozen `agent_snapshot` / `graph_snapshot` insulates a long run from edits.
