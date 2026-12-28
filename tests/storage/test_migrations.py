@@ -2,9 +2,8 @@
 
 The runner operates through ``Storage[T]`` handles rather than raw SQL, so
 these tests exercise it against the SQLite backend and the behaviour holds
-for Postgres by construction. The chain starts at the schema version of 1.0
-and may be empty, so the runner tests drive synthetic migrations numbered
-from 50, the first free number.
+for Postgres by construction. The chain starts at the schema version of 1.0;
+the runner tests drive synthetic migrations in its place, numbered from 50.
 """
 
 from __future__ import annotations
@@ -184,13 +183,13 @@ class TestStartingPoint:
 
         assert await _database_dump(sp) == before
 
-    async def test_a_database_at_the_baseline_starts_with_nothing_written(self, sp: SqliteStorageProvider) -> None:
-        await sp.set_schema_version(BASELINE, migrated_at=STAMPED_AT)
+    async def test_a_database_at_the_latest_version_starts_with_nothing_written(self, sp: SqliteStorageProvider) -> None:
+        await sp.set_schema_version(LATEST_VERSION, migrated_at=STAMPED_AT)
         await _add_user(sp)
-        await prepare_storage(sp)  # a database 1.0 ran already has the content and event tables
+        await prepare_storage(sp)  # a database a build ran already has the content and event tables
         before = await _database_dump(sp)
 
-        assert await prepare_storage(sp) == BASELINE
+        assert await prepare_storage(sp) == LATEST_VERSION
 
         # Every start rebuilds the text index, which rewrites its own bookkeeping row.
         index = 'INSERT INTO "document_content_fts_data"'
@@ -198,10 +197,10 @@ class TestStartingPoint:
         assert [line for line in after if not line.startswith(index)] == [line for line in before if not line.startswith(index)]
         assert (await sp.get_system_state()).last_migration_at == STAMPED_AT
 
-    async def test_a_fresh_database_is_stamped_at_the_baseline(self, sp: SqliteStorageProvider) -> None:
-        assert await prepare_storage(sp) == BASELINE
+    async def test_a_fresh_database_is_stamped_at_the_latest_version(self, sp: SqliteStorageProvider) -> None:
+        assert await prepare_storage(sp) == LATEST_VERSION
         state = await sp.get_system_state()
-        assert state.schema_version == BASELINE and state.last_migration_at is not None
+        assert state.schema_version == LATEST_VERSION and state.last_migration_at is not None
 
     async def test_migration_50_on_a_baseline_database_is_applied_once_and_stamped(
         self, sp: SqliteStorageProvider, monkeypatch: pytest.MonkeyPatch

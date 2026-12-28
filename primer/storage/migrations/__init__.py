@@ -4,7 +4,7 @@ Each must be idempotent: a boot can stop between rewriting rows and stamping ``s
 each one; there are no downgrades. The chain starts at :data:`BASELINE`, where every 1.0 release ends: an older database
 is refused (:class:`DatabaseTooOldError`) and primer 1.0.3 upgrades it.
 
-To add one: ``mNNN_<slug>.py`` with a :class:`Migration` class numbered ``LATEST_VERSION + 1`` (the first is 50),
+To add one: ``mNNN_<slug>.py`` with a :class:`Migration` class numbered ``LATEST_VERSION + 1``,
 appended to :data:`MIGRATIONS`. Rows are read with :mod:`primer.storage.migrations._rows`.
 """
 
@@ -16,6 +16,8 @@ from typing import Protocol, runtime_checkable
 
 from primer.int.storage_provider import StorageProvider
 from primer.model.except_ import ConfigError
+from primer.storage.migrations.m050_drop_session_reports import M050DropSessionReports
+from primer.storage.migrations.m051_primer_child_sessions import M051PrimerChildSessions
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +48,7 @@ class Migration(Protocol):
 
 
 #: Ordered registry, from ``BASELINE + 1`` on. Index position is not significant; ``version`` is.
-MIGRATIONS: tuple[Migration, ...] = ()
+MIGRATIONS: tuple[Migration, ...] = (M050DropSessionReports(), M051PrimerChildSessions())
 
 #: Highest version this build knows how to apply: the last migration's, or the baseline when there is none (never ``len``).
 LATEST_VERSION: int = max((m.version for m in MIGRATIONS), default=BASELINE)

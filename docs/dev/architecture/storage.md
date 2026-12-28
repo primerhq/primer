@@ -166,7 +166,7 @@ The tables are one `id` + `data` shape, so there is no DDL versioning. What is v
 
 A fresh install (`is_fresh_install`, judged from the rows, not only the bootstrap marker) is stamped with `LATEST_VERSION` and runs nothing.
 
-**Adding step 50:** add `m050_<slug>.py` with `version`, `description` and `async apply(sp)`, and append it to `MIGRATIONS`. Page rows with `primer.storage.migrations._rows`. Old rows may need a view class of the same name (the table comes from the class name) with `extra="allow"` so unknown fields survive. Never edit a shipped step. A step that moves seeded agents keeps the previous definition and moves only rows still equal to it.
+**Adding a step:** add `mNNN_<slug>.py` with `version`, `description` and `async apply(sp)`, and append it to `MIGRATIONS`. Page rows with `primer.storage.migrations._rows`. Old rows may need a view class of the same name (the table comes from the class name) with `extra="allow"` so unknown fields survive. Never edit a shipped step. A step that moves seeded agents moves only rows still equal to the previous definition; a digest of it is enough.
 
 ### The `document_content` table
 
