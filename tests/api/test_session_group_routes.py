@@ -145,6 +145,62 @@ async def test_a_session_cannot_cascade_delete_a_group_it_is_part_of(world, app,
     assert await _tree(sp) == TREE
 
 
+async def test_a_child_started_during_a_cascade_is_deleted_too(world, app, client, cast, monkeypatch):  # noqa: F811
+    import primer.session.delete as session_delete
+
+    sp = app.state.storage_provider
+    await _seed(sp, cast)
+    real = session_delete.close_waits_and_calls
+    started: list[str] = []
+
+    async def and_a_child_appears(storage_provider, session_id, **kwargs):
+        await real(storage_provider, session_id, **kwargs)
+        if session_id == "a2" and not started:
+            started.append("late")
+            await _row(storage_provider, "late", "a2")
+
+    monkeypatch.setattr(session_delete, "close_waits_and_calls", and_a_child_appears)
+    answered = await cast.carol.delete(f"/v1/workspaces/{WS}/sessions/root", params={"children": "cascade"})
+
+    assert answered.status_code == 204 and started, answered.text
+    assert await _tree(sp) == {}
+
+
+async def _sessions(sp) -> list[WorkspaceSession]:
+    return (await sp.get_storage(WorkspaceSession).list(OffsetPage(offset=0, length=200))).items
+
+
+async def _act(who, verb: str):
+    return await who.post(f"/v1/workspaces/{WS}/sessions/root/{verb}", params={"with_children": True})
+
+
+@pytest.mark.parametrize(("verb", "after"), [("pause", SessionStatus.PAUSED), ("cancel", SessionStatus.ENDED)])
+async def test_a_verb_with_children_takes_every_level(world, app, client, cast, verb, after):  # noqa: F811
+    sp = app.state.storage_provider
+    await _seed(sp, cast)
+
+    refused = await _act(cast.dave, verb)
+    assert refused.status_code == 403 and "1 of the 5 sessions" in refused.text, refused.text
+    assert {row.status for row in await _sessions(sp)} == {SessionStatus.WAITING}
+
+    answered = await _act(cast.carol, verb)
+
+    assert answered.status_code in (200, 204), answered.text
+    assert {row.status for row in await _sessions(sp)} == {after}
+
+
+async def test_resume_with_children_starts_no_turn_in_an_idle_session(world, app, client, cast):  # noqa: F811
+    sp = app.state.storage_provider
+    await _seed(sp, cast)
+    assert (await _act(cast.carol, "pause")).status_code == 204
+
+    answered = await _act(cast.carol, "resume")
+
+    assert answered.status_code == 200, answered.text
+    rows = await _sessions(sp)
+    assert {(row.status, row.pause_requested, row.turn_status) for row in rows} == {(SessionStatus.CREATED, False, "idle")}
+
+
 def _rows(body: dict) -> dict[str, tuple]:
     return {row["session_id"]: (row["depth"], row["parent_session_id"]) for row in body["items"]}
 
