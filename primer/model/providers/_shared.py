@@ -124,47 +124,41 @@ class Limits(BaseModel):
         default=3,
         ge=0,
         description=(
-            "How many times to replay a stream that failed at the TRANSPORT "
-            "level (connection dropped, timeout, upstream 5xx, or a 429). "
-            "With the default of 3, a call makes 4 attempts in all: the "
-            "initial attempt plus 3 retries. A request the API explicitly "
-            "rejected -- bad request, unsupported content, unknown model, "
-            "bad credentials -- is never retried, because replaying it "
-            "reproduces the same rejection and only delays the error. "
-            "Retries stop at the first streamed event: once output has "
-            "reached the consumer, re-running the call would duplicate "
-            "tokens a user may already be reading. In an agent's turn these "
-            "are only the quick first attempts: the turn then keeps asking, "
-            "at most a minute apart, and goes on from the text it has. Set "
-            "to 0 to disable both for this provider. The input alias "
-            "``connection_attempts`` (attempts in total, minimum 1) is "
-            "accepted on write and stored as ``max_retries = "
+            "How many quick retries a stream that failed at the TRANSPORT "
+            "level (connection dropped, timeout, upstream 5xx, or a 429) "
+            "gets. With the default of 3, a call makes 4 attempts in all: "
+            "the initial attempt plus 3 retries, each wait drawn uniformly "
+            "from [retry_delay_seconds, 2 * retry_delay_seconds]. A request "
+            "the API explicitly rejected -- bad request, unsupported "
+            "content, unknown model, bad credentials -- is never retried, "
+            "because replaying it reproduces the same rejection and only "
+            "delays the error. Retries stop at the first streamed event: "
+            "once output has reached the consumer, re-running the call "
+            "would duplicate tokens a user may already be reading. In an "
+            "agent's turn these are only the quick first attempts: when "
+            "they all fail the caller waits "
+            "retry_backoff_seconds before the next round. Setting 0 turns "
+            "off the quick retries only; it does not turn retrying off. "
+            "The input alias ``connection_attempts`` (attempts in total, "
+            "minimum 1) is accepted on write and stored as ``max_retries = "
             "connection_attempts - 1``; it is not a field of its own."
         ),
     )
-    retry_backoff_seconds: float = Field(
-        default=1.0,
-        ge=0.0,
+    retry_delay_seconds: float = Field(
+        default=5.0,
+        ge=0,
         description=(
-            "Base delay for the exponential retry backoff. The wait for "
-            "retry n is drawn from "
-            "[0.5 * ceiling, ceiling] where "
-            "``ceiling = min(base * 2^(n-1), retry_backoff_max_seconds)`` "
-            "(equal jitter, ``primer/llm/_retry.py``): the lower half of "
-            "the range is guaranteed, so a retry never fires in a few "
-            "milliseconds during an upstream restart, while the jitter "
-            "still keeps in-flight turns out of lockstep when a provider "
-            "rate-limits them at the same instant."
+            "Wait before each quick retry, drawn uniformly from "
+            "[retry_delay_seconds, 2 * retry_delay_seconds]."
         ),
     )
-    retry_backoff_max_seconds: float = Field(
-        default=16.0,
+    retry_backoff_seconds: float = Field(
+        default=300.0,
         ge=0.0,
         description=(
-            "Ceiling for one retry backoff wait: it caps the ceiling the "
-            "equal-jitter draw [0.5 * ceiling, ceiling] is taken from, so "
-            "no single wait ever exceeds it and no wait is ever shorter "
-            "than half of it."
+            "The wait after all quick retries failed, before a new round "
+            "starts. Embedding and speech providers do not use it: they "
+            "fail after the retries."
         ),
     )
 
@@ -175,20 +169,19 @@ class Limits(BaseModel):
         # model keeps its fields.
         if not isinstance(data, dict):
             return data
-        if "connection_attempts" not in data or data["connection_attempts"] is None:
-            return data
-        attempts = data["connection_attempts"]
-        if isinstance(attempts, bool) or not isinstance(attempts, int) or attempts < 1:
-            raise ValueError("connection_attempts must be an integer >= 1")
-        d = dict(data)
-        d.pop("connection_attempts")
-        if d.get("max_retries") is None:
-            d["max_retries"] = attempts - 1
-        elif d["max_retries"] != attempts - 1:
-            raise ValueError(
-                "connection_attempts and max_retries disagree "
-                "(connection_attempts must equal max_retries + 1)"
-            )
+        d = dict(data)  # a copy: the caller's dict is never mutated
+        if "connection_attempts" in d and d["connection_attempts"] is not None:
+            attempts = d.pop("connection_attempts")
+            if isinstance(attempts, bool) or not isinstance(attempts, int) or attempts < 1:
+                raise ValueError("connection_attempts must be an integer >= 1")
+            if d.get("max_retries") is None:
+                d["max_retries"] = attempts - 1
+            elif d["max_retries"] != attempts - 1:
+                raise ValueError(
+                    "connection_attempts and max_retries disagree "
+                    "(connection_attempts must equal max_retries + 1)"
+                )
+        d.pop("retry_backoff_max_seconds", None)  # dropped silently: no longer a field
         return d
 
     @model_validator(mode="after")

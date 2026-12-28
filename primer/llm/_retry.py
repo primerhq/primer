@@ -52,18 +52,14 @@ def is_retryable(exc: BaseException) -> bool:
     return isinstance(exc, RETRYABLE)
 
 
-def backoff_delay(attempt: int, *, base: float, cap: float) -> float:
-    """Exponential backoff with EQUAL jitter. ``attempt`` is 1-indexed.
+def retry_delay(delay: float) -> float:
+    """Wait before a retry, drawn uniformly from [delay, 2 * delay].
 
-    The draw is uniform over ``[0.5 * ceiling, ceiling]`` where
-    ``ceiling = min(base * 2^(attempt-1), cap)``. The guaranteed lower half is
-    the point: a full-jitter draw can land near zero and exhaust every attempt in
-    under a second. When a provider rate-limits, every in-flight turn hits the
-    wall at the same instant."""
-    ceiling = min(base * (2 ** (attempt - 1)), cap)
-    if ceiling <= 0:
+    0 means wait nothing. The jitter keeps turns that a provider rate-limits at
+    the same instant from retrying in lockstep."""
+    if delay <= 0:
         return 0.0
-    return random.uniform(0.5 * ceiling, ceiling)
+    return random.uniform(delay, 2 * delay)
 
 
 async def stream_with_retry(
@@ -72,8 +68,7 @@ async def stream_with_retry(
     provider_id: str,
     provider_kind: str,
     max_retries: int,
-    base_backoff_seconds: float,
-    max_backoff_seconds: float,
+    delay_seconds: float,
     sleep: Callable[[float], Any] = asyncio.sleep,
 ) -> AsyncIterator[StreamEvent]:
     """Yield from ``open_stream()``, replaying it on transport failures.
@@ -111,7 +106,7 @@ async def stream_with_retry(
                     raise
                 await _aclose(agen)
                 await _pause(exc, attempt, provider_id, provider_kind,
-                             base_backoff_seconds, max_backoff_seconds, sleep)
+                             delay_seconds, sleep)
                 continue
 
             if first is None:
@@ -127,7 +122,7 @@ async def stream_with_retry(
             ):
                 await _aclose(agen)
                 await _pause(first, attempt, provider_id, provider_kind,
-                             base_backoff_seconds, max_backoff_seconds, sleep)
+                             delay_seconds, sleep)
                 continue
 
             # Retries spent on a transport failure that never produced output:
@@ -204,12 +199,12 @@ async def _pause(
     attempt: int,
     provider_id: str,
     provider_kind: str,
-    base: float,
-    cap: float,
+    delay_seconds: float,
     sleep: Callable[[float], Any],
 ) -> None:
+    # The provider's asked wait wins over the jittered quick-retry delay.
     asked = _retry_after(cause)
-    delay = min(asked, cap) if asked is not None else backoff_delay(attempt, base=base, cap=cap)
+    delay = asked if asked is not None else retry_delay(delay_seconds)
     error_type = type(cause).__name__ if isinstance(cause, BaseException) else "Error"
     # The metric is partitioned by provider only; error_type rides on
     # the log line, where unbounded cardinality is free.
@@ -226,4 +221,4 @@ async def _pause(
     await sleep(delay)
 
 
-__all__ = ["RETRYABLE", "backoff_delay", "is_retryable", "stream_with_retry"]
+__all__ = ["RETRYABLE", "retry_delay", "is_retryable", "stream_with_retry"]

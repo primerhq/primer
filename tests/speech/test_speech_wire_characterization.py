@@ -54,7 +54,7 @@ def _route(monkeypatch, module, replies) -> _Wire:
 
 
 def _limits(**overrides) -> Limits:
-    return Limits(**{"max_concurrency": 1, "retry_backoff_seconds": 0.0, "retry_backoff_max_seconds": 0.0, **overrides})
+    return Limits(**{"max_concurrency": 1, "retry_delay_seconds": 0.0, **overrides})
 
 
 def _asr(**limits) -> asr_mod.OpenAIASR:

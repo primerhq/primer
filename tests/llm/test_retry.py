@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-from primer.llm._retry import backoff_delay, is_retryable, stream_with_retry
+from primer.llm._retry import is_retryable, retry_delay, stream_with_retry
 from primer.model.chat import Done, Error as ChatError, StreamStart, TextDelta
 from primer.model.except_ import (
     AuthenticationError,
@@ -26,7 +26,7 @@ from primer.model.except_ import (
 
 
 async def _noop_sleep(_seconds: float) -> None:
-    """Collapse backoff so the tests do not actually wait."""
+    """Collapse the retry wait so the tests do not actually wait."""
     return None
 
 
@@ -71,8 +71,7 @@ def _run(open_stream, *, max_retries=2):
         provider_id="p1",
         provider_kind="anthropic",
         max_retries=max_retries,
-        base_backoff_seconds=0.0,
-        max_backoff_seconds=0.0,
+        delay_seconds=0.0,
         sleep=_noop_sleep,
     )
 
@@ -97,26 +96,17 @@ class TestClassification:
         assert is_retryable(exc) is False
 
 
-class TestBackoff:
-    def test_grows_exponentially_within_the_equal_jitter_range(self) -> None:
-        """Equal jitter: the draw is over [0.5 * ceiling, ceiling] - the
-        lower half is guaranteed (a near-zero draw once exhausted every
-        attempt in under a second during an upstream restart), and the
-        jitter above it keeps turns out of lockstep."""
-        for attempt, ceiling in [(1, 1.0), (2, 2.0), (3, 4.0)]:
+class TestRetryDelay:
+    def test_the_draw_is_uniform_over_the_delay_range(self) -> None:
+        """The wait is drawn from [delay, 2 * delay]: the lower bound is
+        guaranteed and the jitter above it keeps turns out of lockstep."""
+        for delay in (1.0, 5.0, 30.0):
             for _ in range(50):
-                delay = backoff_delay(attempt, base=1.0, cap=60.0)
-                assert 0.5 * ceiling <= delay <= ceiling
+                got = retry_delay(delay)
+                assert delay <= got <= 2 * delay, (delay, got)
 
-    def test_respects_the_cap(self) -> None:
-        for _ in range(50):
-            assert backoff_delay(10, base=1.0, cap=3.0) <= 3.0
-            assert backoff_delay(10, base=1.0, cap=3.0) >= 1.5
-
-    def test_a_zero_base_or_cap_waits_nothing(self) -> None:
-        for attempt in (1, 2, 3):
-            assert backoff_delay(attempt, base=0.0, cap=8.0) == 0.0
-            assert backoff_delay(attempt, base=1.0, cap=0.0) == 0.0
+    def test_a_zero_delay_waits_nothing(self) -> None:
+        assert retry_delay(0.0) == 0.0
 
 
 class TestRetryBehaviour:

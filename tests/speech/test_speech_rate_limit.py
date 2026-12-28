@@ -29,6 +29,7 @@ def _stt_row() -> SpeechToTextProvider:
             max_concurrency=1,
             connect_timeout_seconds=5.0,
             request_timeout_seconds=120.0,
+            retry_delay_seconds=0.0,
         ),
     )
 

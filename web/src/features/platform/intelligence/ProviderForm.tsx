@@ -220,6 +220,8 @@ export function ProviderForm({
     (types == null || activeMeta?.limits !== false);
   const showDiscover =
     types != null ? activeMeta?.discoverable === true : spec.supportsDiscover;
+  // Embedding and speech providers fail after their retries, so only LLM providers have a backoff.
+  const showBackoff = spec.basePath === "/llm_providers";
 
   // An edit is filled from the row as stored now, not as it was listed, and
   // saved over the row as it is then.
@@ -818,28 +820,36 @@ export function ProviderForm({
                 aria-label="Connection attempts"
               />
             </FormField>
-            <FormField label="Retry backoff (s)">
+            <FormField
+              label="Retry delay (s)"
+              help="Wait before each retry: between this and twice this."
+            >
               <Input
                 type="number"
-                placeholder="1"
-                value={limitValue("retry_backoff_seconds")}
+                placeholder="5"
+                value={limitValue("retry_delay_seconds")}
                 onChange={(e) =>
-                  setFieldValue("retry_backoff_seconds", e.target.value)
+                  setFieldValue("retry_delay_seconds", e.target.value)
                 }
-                aria-label="Retry backoff"
+                aria-label="Retry delay"
               />
             </FormField>
-            <FormField label="Max backoff (s)">
-              <Input
-                type="number"
-                placeholder="16"
-                value={limitValue("retry_backoff_max_seconds")}
-                onChange={(e) =>
-                  setFieldValue("retry_backoff_max_seconds", e.target.value)
-                }
-                aria-label="Max backoff"
-              />
-            </FormField>
+            {showBackoff ? (
+              <FormField
+                label="Backoff after all retries (s)"
+                help="When every retry failed, wait this long and start again."
+              >
+                <Input
+                  type="number"
+                  placeholder="300"
+                  value={limitValue("retry_backoff_seconds")}
+                  onChange={(e) =>
+                    setFieldValue("retry_backoff_seconds", e.target.value)
+                  }
+                  aria-label="Backoff after all retries"
+                />
+              </FormField>
+            ) : null}
           </FormSection>
         ) : null}
         <div
@@ -972,7 +982,7 @@ const LIMIT_KEYS: Record<string, true> = {
   total_timeout_seconds: true,
   connection_attempts: true,
   retry_backoff_seconds: true,
-  retry_backoff_max_seconds: true,
+  retry_delay_seconds: true,
 };
 
 // Build the config object: parsed advanced JSON first, then the typed
@@ -1191,7 +1201,7 @@ function buildBody(
     "connect_timeout_seconds",
     "total_timeout_seconds",
     "retry_backoff_seconds",
-    "retry_backoff_max_seconds",
+    "retry_delay_seconds",
   ]) {
     const n = readNum(key);
     if (n != null) limits[key] = n;

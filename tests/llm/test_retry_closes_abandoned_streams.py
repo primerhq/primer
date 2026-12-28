@@ -51,7 +51,7 @@ class TestAbandonedStreamsAreClosed:
         async def run():
             return [e async for e in stream_with_retry(
                 inner.open, provider_id="p", provider_kind="openchat", max_retries=2,
-                base_backoff_seconds=0.0, max_backoff_seconds=0.0,
+                delay_seconds=0.0,
             )]
 
         events = await asyncio.wait_for(run(), 2.0)
@@ -63,7 +63,7 @@ class TestAbandonedStreamsAreClosed:
         inner = _HeldStreams([StreamStart(model="m"), TextDelta(text="a", index=0), TextDelta(text="b", index=0)])
         outer = stream_with_retry(
             inner.open, provider_id="p", provider_kind="openchat", max_retries=2,
-            base_backoff_seconds=0.0, max_backoff_seconds=0.0,
+            delay_seconds=0.0,
         )
         assert isinstance(await outer.__anext__(), StreamStart)
         await outer.aclose()
