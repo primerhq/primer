@@ -198,11 +198,13 @@ function StateDot({ row }: { row: SessionTreeRow }) {
     ? ["Needs attention", "bg-attention"]
     : row.session_state === "running"
       ? ["Running", "bg-success"]
-      : row.session_state !== "ended"
-        ? ["Idle", "bg-text-muted/60"]
-        : row.ended_reason === "failed"
-          ? ["Failed", "bg-danger"]
-          : ["Ended", "bg-text-muted/60"];
+      : row.status === "paused"
+        ? ["Paused", "bg-info"]
+        : row.session_state !== "ended"
+          ? ["Idle", "bg-text-muted/60"]
+          : row.ended_reason === "failed"
+            ? ["Failed", "bg-danger"]
+            : ["Ended", "bg-text-muted/60"];
   return (
     <span
       role="img"
