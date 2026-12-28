@@ -136,6 +136,23 @@ describe("TodoPanel", () => {
     expect(screen.getByText("due 1 Jan 2999")).not.toHaveClass("text-danger");
   });
 
+  it("counts and draws items with a label of their own or none", async () => {
+    mockedGet.mockResolvedValue({
+      workspace: null,
+      session: file(
+        "todos/sess-1.todo",
+        "- [x] B2-1 Inspect\n- [x] T-1 Write\n- [ ] Send\n",
+      ),
+    });
+    renderPanel();
+    await screen.findByTestId("todo-panel");
+    expect(card("session").getByText("2 of 3 done")).toBeInTheDocument();
+    expect(card("session").getByText("Send")).toBeInTheDocument();
+    await userEvent.click(card("session").getByTestId("todo-finished"));
+    expect(card("session").getByText("B2-1")).toBeInTheDocument();
+    expect(screen.queryByText("not in the list format")).toBeNull();
+  });
+
   it("says when a list is too large to show", async () => {
     mockedGet.mockResolvedValue({
       workspace: file("workspace.todo", null),

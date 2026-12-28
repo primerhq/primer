@@ -49,6 +49,16 @@ describe("parseTodo: items", () => {
     ["- [ ] T-1 Do a | b | high", { text: "Do a | b", high: true }],
     ["- [ ] T-1 Do it | due soon", { text: "Do it | due soon" }],
     ["- [ ] T-1 Do it | due 2027-13-01", { text: "Do it | due 2027-13-01" }],
+    ["- [x] B2-1 Do it", { state: "done", id: "B2-1" }],
+    [
+      "- [x] (2026-12-21) Do it",
+      { state: "done", id: null, detail: "2026-12-21" },
+    ],
+    ["- [ ] Do it", { id: null }],
+    ["- [ ] T-1", { id: null, text: "T-1" }],
+    ["* [ ] T-1 Do it", {}],
+    ["  - [ ] T-1 Do it", {}],
+    ["1. [ ] Do it", { id: null }],
   ])("reads %j", (line, over) => {
     expect(parseTodo(line).rows).toEqual([item(over)]);
   });
@@ -58,15 +68,10 @@ describe("parseTodo: other lines", () => {
   it.each([
     "- [] T-1 No mark",
     "- [?] T-1 Unknown mark",
-    "- [ ] No number",
-    "- [ ] T-1",
-    "* [ ] T-1 A star",
-    "  - [ ] T-1 Indented",
+    "- [ ]",
     "- T-1 No box",
     "- [ x] T-1 A wide box",
     "-[ ] T-1 No space",
-    "+ [ ] T-1 A plus",
-    "1. [ ] A number",
     "[ ] T-1 No list sign",
     "* T-1 A star, no box",
   ])("keeps %j as a stray", (line) => {
