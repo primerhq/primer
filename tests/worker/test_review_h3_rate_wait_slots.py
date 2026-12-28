@@ -21,6 +21,7 @@ from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.claim.in_memory import InMemoryClaimEngine
 from primer.claim.statement_stamp import claim_statement_at
 from primer.coordinator.in_memory import InMemoryRateLimiter
+from primer.coordinator.wait_signal import waiting_to_retry
 from primer.int.claim import ClaimKind, Lease as ClaimLease
 from primer.model.scheduler import WorkerConfig
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
@@ -416,6 +417,38 @@ async def test_a_busy_worker_actively_runs_up_to_twice_its_concurrency_and_no_mo
         assert len(running) == 2 * CONCURRENCY == pool_module._OVERCOMMIT_FACTOR * CONCURRENCY
         assert len(w.pool._in_flight) == 2 * CONCURRENCY and w.peak_in_flight <= 2 * CONCURRENCY
         assert len(w.engine.queue) == 2, "nothing past the ceiling is claimed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reserved", [False, True], ids=["unified_loop", "reserved_loop"])
+async def test_turns_that_wait_to_retry_never_keep_the_worker_from_claiming(reserved):
+    # A turn waiting to ask a failing model again has no slot wait of its own to end, so the pool gives it no limit:
+    # its claim budget is freed while it waits, and working turns keep their concurrency cap.
+    async with _World(reserved=reserved) as w:
+        async def retry_then_work(lease):
+            with waiting_to_retry():
+                await w.gate(lease.entity_id).wait()
+            w.started.append(lease.entity_id)
+
+        w.pool._dispatch[ClaimKind.SESSION] = retry_then_work
+        for i in range(5 * CONCURRENCY):
+            w.engine.enqueue(ClaimKind.SESSION, f"r{i}")
+        await w.until(
+            lambda: len(w.pool._retry_waiting) == 5 * CONCURRENCY,
+            "every session turn waits to retry and frees its claim budget",
+        )
+        for i in range(CONCURRENCY + 1):
+            w.engine.enqueue(ClaimKind.TRIGGER, f"h{i}")
+        await w.until(lambda: "h0" in w.started, "triggers are claimed on the freed budget")
+        await w.quiet()
+        assert sum(1 for s in w.started if s.startswith("h")) == CONCURRENCY, (
+            "working turns must keep their limit: retry waiters freed the budget, not raised it"
+        )
+        w.gate("r0").set()
+        await w.until(
+            lambda: "r0" in w.started and (ClaimKind.SESSION, "r0") not in w.pool._retry_waiting,
+            "the admitted turn runs and its retry wait is over",
+        )
 
 
 @pytest.mark.asyncio

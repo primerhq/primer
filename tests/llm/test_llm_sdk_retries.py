@@ -2,9 +2,8 @@
 
 The SDK clients kept their own retries (the SDK default of 2) under ``RetryingLLM``, so ``max_retries: 0`` still sent a 429
 three times and the default of 2 sent it nine times, with the SDK's backoff inside the concurrency slot. The SDK no longer
-retries; the wrapper's pause honours the provider's ``retry-after`` when it is at most 2 * ``delay_seconds`` and the wait
-is then exact. A longer ``retry-after`` ends the retries right away: the caller waits that one out without holding a
-turn place, and the original error is raised.
+retries; the wrapper's pause honours the provider's ``retry-after`` exactly up to max(2 * ``delay_seconds``, 10) seconds,
+and waits that long at most: after the retries are spent the caller waits a longer one out.
 """
 
 from __future__ import annotations
@@ -74,16 +73,18 @@ class TestRetryAfter:
         return slept
 
     @pytest.mark.parametrize(("headers", "expected"), [
-        # At most 2 * delay_seconds: waited exactly.
+        # Up to the longest quick wait: exactly.
         ({"retry-after": "1"}, 1.0),
         ({"retry-after": "4"}, 4.0),
         ({"retry-after-ms": "250"}, 0.25),
         ({"retry-after-ms": "250", "retry-after": "9"}, 0.25),
+        ({"retry-after": "9"}, 9.0),
+        ({"retry-after": "3600"}, 10.0),
     ])
     async def test_a_short_retry_after_is_waited_exactly(self, headers, expected) -> None:
         assert await self._pauses(_rate_limited(headers), delay_seconds=2.0) == [expected]
 
-    async def test_a_long_retry_after_ends_the_retries_after_one_attempt(self) -> None:
+    async def test_a_long_retry_after_still_gets_every_quick_retry(self) -> None:
         attempts = {"n": 0}
         slept: list[float] = []
 
@@ -96,7 +97,7 @@ class TestRetryAfter:
             async def gen():
                 if False:
                     yield  # an async generator that raises before any yield
-                raise _rate_limited({"retry-after": "9"})
+                raise _rate_limited({"retry-after": "3600"})
             return gen()
 
         with pytest.raises(RateLimitError) as info:
@@ -104,10 +105,10 @@ class TestRetryAfter:
                 open_stream, provider_id="p", provider_kind="openchat", max_retries=2,
                 delay_seconds=2.0, sleep=sleep,
             )]
-        # Longer than 2 * delay_seconds: no quick retry, the original error.
-        assert attempts["n"] == 1
-        assert slept == []
-        assert info.value.message == "rate limited"
+        # Longer than max(2 * delay_seconds, 10): every quick retry still runs, each capped.
+        assert attempts["n"] == 3
+        assert slept == [10.0, 10.0]
+        assert "after 3 attempts" in info.value.message
         assert info.value.__cause__ is not None
 
     @pytest.mark.parametrize("headers", [{}, {"retry-after": "Wed, 21 Oct 2015 07:28:00 GMT"}, {"retry-after": "-4"}])

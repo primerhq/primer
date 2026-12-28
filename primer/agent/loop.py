@@ -54,7 +54,7 @@ from primer.agent.tool_listing import unavailable_toolsets_notice, with_closing_
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.common.context_overflow import is_context_overflow, is_context_overflow_error
 from primer.common.log import redact_credentials
-from primer.coordinator.wait_signal import waiting_for_slot
+from primer.coordinator.wait_signal import waiting_to_retry
 from primer.llm._reasoning import profile_extended, profile_stream
 from primer.llm._tokenizer.char_fallback import count_tokens_char_fallback
 from primer.media.hydrate import hydrate_prompt_parts
@@ -631,6 +631,7 @@ async def run_agent_turn(
                 tool_choice="auto" if tools else None,
             )
             broke: Lost | None = None
+            held_ends: list[ToolCallEnd] = []
             stream_it = stream.__aiter__()
             if lost is not None:
                 yield ExtendedEvent(
@@ -641,7 +642,7 @@ async def run_agent_turn(
                     # The stream is not opened before its first ``__anext__``. A Stop ends the wait like any other.
                     # The worker is told the turn is only waiting, so other work can be claimed meanwhile.
                     waited_from = time.monotonic()
-                    with waiting_for_slot():
+                    with waiting_to_retry():
                         async with interruptible(interrupt):
                             await asyncio.sleep(lost.wait)
                     if turn_deadline is not None:
@@ -679,6 +680,11 @@ async def run_agent_turn(
                         # would have an empty trace. ``buffered`` keeps the original order for output_to_message.
                         held_done = event
                         continue
+                    if lost is not None and isinstance(event, ToolCallEnd):
+                        # The end is what puts a call on the transcript. Held until the stream is whole, so that no
+                        # number of broken retries adds to it.
+                        held_ends.append(event)
+                        continue
                     if isinstance(event, (TextDelta, ToolCallStart, ToolCallDelta, ToolCallEnd)):
                         # Content streams live, so consumers reacting to the model's words do not wait for the round,
                         # except in the check round. Echoed anchors are stripped on the way out here; the kept prompt and
@@ -707,7 +713,7 @@ async def run_agent_turn(
                 if stripper is not None:
                     for index, tail in stripper.finalize():
                         yield TextDelta(index=index, text=tail)
-                for ev in pending:
+                for ev in [*held_ends, *pending]:
                     yield ev
                 elapsed = _observe_llm_call(llm_model, call_t0, call_usage, "interrupted")
                 await _emit_llm_called(
@@ -736,7 +742,7 @@ async def run_agent_turn(
                     await _emit_llm_called(
                         tool_manager, llm_model, call_usage, err_elapsed, "error",
                     )
-                    for ev in check.release() + pending:
+                    for ev in [*check.release(), *held_ends, *pending]:
                         yield ev
                     raise
             call_status = "error" if isinstance(held_done, Error) else "ok"
@@ -757,7 +763,13 @@ async def run_agent_turn(
                         yield TextDelta(index=index, text=tail)
             # Some adapters never finish a call the limit cut, and a call with no end is dropped without a word.
             cut_calls: set[str] = set()
-            if lost is not None or (isinstance(held_done, Done) and held_done.stop_reason == "max_tokens"):
+            if lost is None:
+                for end in held_ends:
+                    if check.active:
+                        check.reply.append(end)
+                    else:
+                        yield end
+            if isinstance(held_done, Done) and held_done.stop_reason == "max_tokens":
                 for end in unfinished_call_ends(buffered):
                     cut_calls.add(end.id)
                     buffered.append(end)
@@ -808,9 +820,12 @@ async def run_agent_turn(
             if lost is not None:
                 calls = [p for p in assistant_msg.parts if isinstance(p, ToolCallPart)] if assistant_msg is not None else []
                 if calls:
-                    # None of them ran. The transcript has each one answered; the model's history keeps neither the calls
-                    # nor the answers, or every broken call would make the next prompt longer.
-                    for answer_event in _answer_undispatched(calls, LOST_CALL_REFUSAL, None):
+                    # None of them ran. The transcript has the ones it shows answered; the model's history keeps neither
+                    # the calls nor the answers, or every broken call would make the next prompt longer.
+                    unseen = {end.id for end in held_ends}
+                    for answer_event in _answer_undispatched(
+                        [c for c in calls if c.id not in unseen], LOST_CALL_REFUSAL, None,
+                    ):
                         if check.active:
                             check.reply.append(answer_event)
                         else:
@@ -820,6 +835,8 @@ async def run_agent_turn(
                     )
                 if piece.strip() or (piece and cut_text):
                     lost_reply = True
+                    if cut_text and repeats(cut_text, piece):
+                        assistant_msg = so_far(cut_text)    # it began again instead of going on: nothing new to keep
                 else:
                     assistant_msg = None
             # The model's length limit stopped a reply the agent set no cap on: it goes on, unless time is up.
@@ -845,9 +862,12 @@ async def run_agent_turn(
                 budget.after_call(call_usage)
             elapsed = _observe_llm_call(llm_model, call_t0, call_usage, call_status)
             estimated_input = _observe_prompt_estimate(llm_model, call_usage, send_prompt, tools)
-            await _emit_llm_called(
-                tool_manager, llm_model, call_usage, elapsed, call_status,
-            )
+            # One record for a run of failures, plus one for each call that used tokens.
+            recorded = lost is None or lost.calls == 1 or call_usage is not None
+            if recorded:
+                await _emit_llm_called(
+                    tool_manager, llm_model, call_usage, elapsed, call_status,
+                )
             llm_call_event = ExtendedEvent(
                 extended=_LlmCall(
                     profile_id=llm_model.profile_id,
@@ -870,12 +890,10 @@ async def run_agent_turn(
                     "code=%s)",
                     getattr(agent, "id", None), lost.calls, lost.wait, lost.error.code,
                 )
-                # One record for a run of failures, plus one for each call that used tokens.
-                if lost.calls > 1 and call_usage is None:
-                    continue
-                yield ExtendedEvent(extended=llm_call_event.extended.model_copy(update={"no_done": True}))
+                if recorded:
+                    yield ExtendedEvent(extended=llm_call_event.extended.model_copy(update={"no_done": True}))
                 continue
-            if goes_on and cut_text and repeats(cut_text, piece):
+            if goes_on and not lost_reply and cut_text and repeats(cut_text, piece):
                 for ev in [*check.release(), *pending, llm_call_event, held_done]:
                     yield ev
                 if messages_out is not None:
@@ -885,8 +903,11 @@ async def run_agent_turn(
                 for ev in pending:
                     if not isinstance(ev, Usage):       # the reply's one ``Done`` carries the last call's usage
                         yield ev
-                yield ExtendedEvent(extended=llm_call_event.extended.model_copy(update={"no_done": True}))
-                cut_text, cut_done = message_text(assistant_msg), held_done
+                if recorded:
+                    yield ExtendedEvent(extended=llm_call_event.extended.model_copy(update={"no_done": True}))
+                cut_text = message_text(assistant_msg)
+                # What ends the reply if no more of it comes (no room, no time): cut, and not the failure that was retried.
+                cut_done = held_done if isinstance(held_done, Done) else Done(stop_reason="max_tokens", raw_reason="connection_lost")
                 cut_notice = LOST_REPLY_NOTICE if lost_reply else CUT_REPLY_NOTICE
                 break
             # Decided BEFORE the round's ``Done`` is delivered, so the durable record of the round that trips the cap

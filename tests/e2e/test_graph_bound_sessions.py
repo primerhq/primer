@@ -26,8 +26,8 @@ RUN_ENDS = ("completed", "failed")
 
 
 @pytest.fixture(scope="module")
-def env(shared_client: httpx.Client, tmp_path_factory: pytest.TempPathFactory) -> Iterator[SessionEnv]:
-    with session_env(shared_client, tmp_path_factory.mktemp("graph-sessions")) as made:
+def env(shared_client: httpx.Client, tmp_path_factory: pytest.TempPathFactory, mock_llm) -> Iterator[SessionEnv]:
+    with session_env(shared_client, tmp_path_factory.mktemp("graph-sessions"), answers=mock_llm[1]) as made:
         yield made
 
 

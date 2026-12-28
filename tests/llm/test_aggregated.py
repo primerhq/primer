@@ -32,6 +32,7 @@ from primer.model.except_ import (
     AuthenticationError,
     BadRequestError,
     ConfigError,
+    NetworkError,
     NotFoundError,
     ProviderError,
     ProviderTimeoutError,
@@ -170,11 +171,12 @@ class _TunedFakeLLM(_FakeLLM):
 @pytest.mark.asyncio
 async def test_the_pool_reports_the_longest_backoff_of_its_members():
     a = _TunedFakeLLM(
-        events=[StreamStart(model="m1"), TextDelta(text="hi", index=0),
-                Done(stop_reason="stop", raw_reason="stop")],
+        connect_exc=NetworkError("down"),
         max_retries=1, retry_delay_seconds=2.0, retry_backoff_seconds=30.0,
     )
     b = _TunedFakeLLM(
+        events=[StreamStart(model="m1"), TextDelta(text="hi", index=0),
+                Done(stop_reason="stop", raw_reason="stop")],
         max_retries=5, retry_delay_seconds=7.0, retry_backoff_seconds=600.0,
     )
     profile = _profile(members=["a", "b"])

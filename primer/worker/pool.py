@@ -14,7 +14,7 @@ import socket
 import sys
 import time
 import uuid
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Iterable
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -24,7 +24,7 @@ from pydantic_core import to_jsonable_python
 
 from primer.authz import ProfileUnusable
 from primer.claim.statement_stamp import claim_statement_at
-from primer.coordinator.wait_signal import rate_limit_wait_hook
+from primer.coordinator.wait_signal import rate_limit_wait_hook, retry_wait_hook
 from primer.int.claim import ClaimKind, ReleaseOutcome
 from primer.int.claim import Lease as ClaimLease
 from primer.int.scheduler import (
@@ -87,6 +87,10 @@ _ENGINE_BUS_BACKOFF_MAX_S = 30.0
 # is the steady-state claim budget, not the most a worker ever runs. No turn pins a database connection while it waits
 # or runs, but each running turn draws short-lived ones, so size ``db.config.pool.max_size`` for the ceiling.
 _OVERCOMMIT_FACTOR = 2
+
+# How long a turn may go on after its session's row says ended: a turn that ends its own session still has the slot, the
+# events and the lease to finish.
+_ENDED_TURN_GRACE_S = 60.0
 
 # What connecting or re-subscribing raises while Postgres is down, restarting or
 # shutting down. Each is expected during an outage, so it is a one-line WARNING,
@@ -225,6 +229,9 @@ class WorkerPool:
         # worker with queued turns; the claim budget counts a waiting turn as free up to ``_OVERCOMMIT_FACTOR`` x the
         # capacity in flight (see ``_free_slots``).
         self._rate_waiting: dict[tuple[ClaimKind, str], int] = {}
+        # Turns that wait to ask a failing model again. They wait for as long as it fails, so they take no place at all:
+        # an outage at one provider must not keep the sessions of another from being claimed.
+        self._retry_waiting: dict[tuple[ClaimKind, str], int] = {}
         # Self-cancel arithmetic, H = heartbeat interval, TTL = lease TTL. A heartbeat stamps ``expires_at`` from the
         # START of its statement, so a call that began at S keeps the lease until S + TTL and no peer can claim before
         # that. The worker stops its own turn at S + TTL - H/8 (``_self_cancel_after``), and no earlier: a heartbeat
@@ -703,8 +710,10 @@ class WorkerPool:
             self._hand_back_keys.add(kind_id)
             scope.cancel(CANCEL_REASON_PREEMPTED)
 
-    def _note_rate_wait(self, key: tuple[ClaimKind, str], scope: _CancelScope, waiting: bool) -> None:
-        """The limiter's signal for a turn of ``key``: a slot wait began (True) or ended (False).
+    def _note_wait(
+        self, waits: dict[tuple[ClaimKind, str], int], key: tuple[ClaimKind, str], scope: _CancelScope, waiting: bool,
+    ) -> None:
+        """The signal for a turn of ``key`` (``waits``: for a slot, or to retry): a wait began (True) or ended (False).
 
         Only the key's CURRENT turn is credited: a task the turn spawned and did not await can signal after the turn
         returned, or after the SAME key was claimed again, and then carries the previous turn's scope. Both are ignored.
@@ -713,14 +722,19 @@ class WorkerPool:
             return
         if self._active_scopes.get(key) is not scope:
             return
-        count = self._rate_waiting.get(key, 0) + (1 if waiting else -1)
+        count = waits.get(key, 0) + (1 if waiting else -1)
         if count > 0:
-            self._rate_waiting[key] = count
+            waits[key] = count
         else:
-            self._rate_waiting.pop(key, None)
+            waits.pop(key, None)
         if waiting:
             # A claim loop sitting on a full budget re-reads it now instead of at its next poll.
             self._wake.set()
+
+    def _budget(self, in_flight: Iterable[tuple[ClaimKind, str]]) -> int:
+        """How many more turns may be claimed beside ``in_flight``, of which those waiting to retry do not count."""
+        turns = [key for key in in_flight if key not in self._retry_waiting]
+        return self._free_slots(self.config.concurrency, len(turns), sum(key in self._rate_waiting for key in turns))
 
     @staticmethod
     def _free_slots(capacity: int, in_flight: int, waiting: int) -> int:
@@ -758,9 +772,7 @@ class WorkerPool:
         assert self._engine is not None
         try:
             while not self._stopping.is_set():
-                free = self._free_slots(
-                    self.config.concurrency, len(self._in_flight), len(self._rate_waiting),
-                )
+                free = self._budget(self._in_flight)
                 if free <= 0:
                     self._wake.clear()
                     if self._stopping.is_set():
@@ -932,9 +944,7 @@ class WorkerPool:
                 tool_call_in_flight = sum(
                     1 for kind, _ in self._in_flight if kind == ClaimKind.TOOL_CALL
                 )
-                general_in_flight = len(self._in_flight) - tool_call_in_flight
-                general_waiting = sum(1 for kind, _ in self._rate_waiting if kind != ClaimKind.TOOL_CALL)
-                general_free = self._free_slots(self.config.concurrency, general_in_flight, general_waiting)
+                general_free = self._budget(key for key in self._in_flight if key[0] != ClaimKind.TOOL_CALL)
                 tool_call_free = reserve - tool_call_in_flight
 
                 claimed_any = False
@@ -1020,8 +1030,9 @@ class WorkerPool:
         # Rate limiters tell this turn's task when it waits for a provider slot (see _rate_waiting). Set in this
         # task's context, so child tasks of the turn inherit it and other turns do not see it. The signal carries
         # this turn's scope: a stray task that outlives the turn fires it with a scope the pool no longer credits
-        # (see _note_rate_wait), so a wait from a finished turn can never be credited to the next turn on the key.
-        wait_hook_token = rate_limit_wait_hook.set(lambda waiting: self._note_rate_wait(key, scope, waiting))
+        # (see _note_wait), so a wait from a finished turn can never be credited to the next turn on the key.
+        wait_hook_token = rate_limit_wait_hook.set(lambda waiting: self._note_wait(self._rate_waiting, key, scope, waiting))
+        retry_hook_token = retry_wait_hook.set(lambda waiting: self._note_wait(self._retry_waiting, key, scope, waiting))
         # Lease acquire -> release IS the task boundary
         # : this wrapper brackets every lane's handler.
         task_t0 = time.monotonic()
@@ -1049,7 +1060,9 @@ class WorkerPool:
                 self._worker_label, lease.kind.value, task_status,
             ).observe(time.monotonic() - task_t0)
             rate_limit_wait_hook.reset(wait_hook_token)
+            retry_wait_hook.reset(retry_hook_token)
             self._rate_waiting.pop(key, None)
+            self._retry_waiting.pop(key, None)
             self._active_scopes.pop(key, None)
             self._in_flight.discard(key)
             self._lease_last_confirmed.pop(key, None)
@@ -1915,12 +1928,13 @@ class WorkerPool:
         return _empty()
 
     async def _reconcile_cancels(self) -> int:
-        """Cancel running sessions whose row says a cancel is pending.
+        """Cancel running sessions whose row says a cancel is pending, or that were ended or deleted under their turn.
 
         ``cancel_session`` writes ``cancel_requested`` and then sends a ``session_cancel`` NOTIFY, which can be lost (a
         reconnecting watcher, a half-open connection, startup before the first LISTEN). The row is the truth, so re-read
-        it for every SESSION scope held here; ``cancel_once`` makes a cancel that arrives both ways fire once. Only
-        ``cancel_requested`` is checked: Interrupt (Stop) never had this path. Returns how many scopes it cancelled.
+        it for every SESSION scope held here; ``cancel_once`` makes a cancel that arrives both ways fire once. A
+        deleted workspace takes its sessions' rows with it and tells no worker, and a turn that waits for its model would
+        hold its place for good (:meth:`_outlived_its_session`). Interrupt (Stop) never had this path. Returns how many scopes it cancelled.
         Rows come from ONE ``id IN`` read per interval, falling back to per-scope reads if it fails; a storage error for
         one session is logged and skipped, never propagated.
         """
@@ -1949,7 +1963,8 @@ class WorkerPool:
                     continue
             else:
                 row = rows.get(sid)
-            if row is None or not row.cancel_requested or row.status == SessionStatus.ENDED:
+            outlived = self._outlived_its_session(row)
+            if not outlived and (not row.cancel_requested or row.status == SessionStatus.ENDED):
                 continue
             # The turn may have finished (or been cancelled by a NOTIFY) while
             # the row was being read.
@@ -1964,6 +1979,17 @@ class WorkerPool:
                     sid,
                 )
         return reconciled
+
+    @staticmethod
+    def _outlived_its_session(row: WorkspaceSession | None) -> bool:
+        """Whether a turn still runs for a session that is gone, or that ended long enough ago that the turn is not the
+        one ending it."""
+        if row is None:
+            return True
+        ended_at = getattr(row, "ended_at", None)
+        return row.status == SessionStatus.ENDED and ended_at is not None and (
+            (datetime.now(timezone.utc) - ended_at).total_seconds() > _ENDED_TURN_GRACE_S
+        )
 
     async def _cancel_reconcile_loop(self) -> None:
         """Run :meth:`_reconcile_cancels` every ``heartbeat_interval_seconds``.

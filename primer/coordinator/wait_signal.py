@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 
 logger = logging.getLogger(__name__)
@@ -21,17 +21,30 @@ rate_limit_wait_hook: ContextVar[Callable[[bool], None] | None] = ContextVar(
 )
 
 
+# The same for a turn that waits to ask a failing model again. Kept apart: that wait has no end of its own, so the pool
+# gives it no limit, while a turn queued for a slot soon runs.
+retry_wait_hook: ContextVar[Callable[[bool], None] | None] = ContextVar("primer_retry_wait_hook", default=None)
+
+
 def _signal(hook: Callable[[bool], None], waiting: bool) -> None:
     try:
         hook(waiting)
     except Exception:  # noqa: BLE001 -- advisory: a broken hook must never break an acquire
-        logger.exception("rate-limit wait hook failed")
+        logger.exception("wait hook failed")
+
+
+def waiting_for_slot() -> AbstractContextManager[None]:
+    """Bracket a limiter's blocking wait. A no-op when no hook is set (any caller outside a worker turn)."""
+    return _waiting(rate_limit_wait_hook.get())
+
+
+def waiting_to_retry() -> AbstractContextManager[None]:
+    """Bracket the wait before a failed model call is made again."""
+    return _waiting(retry_wait_hook.get())
 
 
 @contextmanager
-def waiting_for_slot() -> Iterator[None]:
-    """Bracket a limiter's blocking wait. A no-op when no hook is set (any caller outside a worker turn)."""
-    hook = rate_limit_wait_hook.get()
+def _waiting(hook: Callable[[bool], None] | None) -> Iterator[None]:
     if hook is None:
         yield
         return

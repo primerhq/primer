@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import AsyncIterator, Iterator
 
 import httpx
 import pytest
 
+from tests._support.graph_rows import begin, end, graph, graph_node, stored
 from tests._support.session_rows import (
     SessionEnv,
     a_graph,
@@ -23,8 +25,8 @@ from tests._support.session_rows import (
 
 
 @pytest.fixture(scope="module")
-def env(shared_client: httpx.Client, tmp_path_factory: pytest.TempPathFactory) -> Iterator[SessionEnv]:
-    with session_env(shared_client, tmp_path_factory.mktemp("graphs")) as made:
+def env(shared_client: httpx.Client, tmp_path_factory: pytest.TempPathFactory, mock_llm) -> Iterator[SessionEnv]:
+    with session_env(shared_client, tmp_path_factory.mktemp("graphs"), answers=mock_llm[1]) as made:
         yield made
 
 
@@ -41,14 +43,20 @@ async def _graph_session(client: httpx.AsyncClient, made: tuple[str, str], **fie
     return session_url(workspace_id, sid), sid
 
 
-async def test_a_graph_whose_node_fails_ends_failed(client: httpx.AsyncClient, made: tuple[str, str]) -> None:
-    url, sid = await _graph_session(client, made)
-    assert (await read_session(client, sid))["binding"]["kind"] == "graph"
-    resume = await client.post(f"{url}/resume")
-    assert resume.status_code == 200, resume.text
-    row = await ended_session(client, sid)
-    # The placeholder provider cannot answer, so the node fails: "completed" here would be a silent success.
-    assert (row["status"], row["ended_reason"]) == ("ended", "failed"), row
+async def test_a_graph_whose_node_fails_ends_failed(
+    client: httpx.AsyncClient, env: SessionEnv, unique_suffix: str,
+) -> None:
+    graph_id = f"graph-{uuid.uuid4().hex[:12]}"
+    body = graph(graph_id, begin(), graph_node("subnode", f"missing-{unique_suffix}"), end())
+    async with stored(client, "/v1/graphs", body), a_workspace(client, env) as ws:
+        sid = await new_session(client, ws, graph_binding(graph_id))
+        url = session_url(ws, sid)
+        assert (await read_session(client, sid))["binding"]["kind"] == "graph"
+        resume = await client.post(f"{url}/resume")
+        assert resume.status_code == 200, resume.text
+        row = await ended_session(client, sid)
+        # The middle node runs a sub graph that does not exist, so the node fails: "completed" here would be a silent success.
+        assert (row["status"], row["ended_reason"]) == ("ended", "failed"), row
 
 
 @pytest.mark.requires_llm
