@@ -965,12 +965,13 @@ async def session_tree(
     A top row is the highest session above them that is in this workspace; everything below a top follows, in any
     workspace you can read. A top whose parent is elsewhere names it. At most 1,000 rows, the newest with everything
     above them; ``more`` says how many children of a parent are left out, and the counts are of all of them.
+    ``older`` is how many of the workspace's sessions belong to none of these trees.
     """
     person = person_from_request(request)
     await require_workspace(storage_provider, person, workspace_id, AccessLevel.READ)
-    rows, outside = await workspace_trees(storage_provider, workspace_id)
+    rows, outside, older = await workspace_trees(storage_provider, workspace_id)
     items, more, _, _ = await tree_rows(storage_provider, person, rows, outside=outside, limit=TREE_ROWS)
-    return SessionTreeResponse(items=items, more=more)
+    return SessionTreeResponse(items=items, more=more, older=older)
 
 
 class SessionDetail(WorkspaceSession):

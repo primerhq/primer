@@ -68,6 +68,7 @@ class SessionTreeResponse(BaseModel):
 
     items: list[SessionTreeRow]
     more: dict[str, int] = Field(default_factory=dict)
+    older: int = Field(default=0, description="Sessions of this workspace that belong to none of these trees.")
 
 
 class NotAChildError(ConflictError):
@@ -145,17 +146,19 @@ async def _by_ids(storage_provider: Any, model: type, ids: Sequence[str]) -> lis
 
 async def workspace_trees(
     storage_provider: Any, workspace_id: str,
-) -> tuple[list[WorkspaceSession], dict[str, WorkspaceSession]]:
-    """The rows of the workspace's trees, parents first, and the parents of the tops that live elsewhere.
+) -> tuple[list[WorkspaceSession], dict[str, WorkspaceSession], int]:
+    """The rows of the workspace's trees, parents first, the parents of the tops that live elsewhere, and how many of
+    the workspace's sessions belong to none of these trees.
 
     A top is the highest ancestor in this workspace of one of its newest sessions; everything below a top belongs.
     """
     sessions = storage_provider.get_storage(WorkspaceSession)
     mine = Predicate(left=FieldRef(name="workspace_id"), op=Op.EQ, right=Value(value=workspace_id))
-    recent = (await sessions.find(
-        mine, OffsetPage(offset=0, length=_TREE_RECENT, want_total=False),
+    recent_page = await sessions.find(
+        mine, OffsetPage(offset=0, length=_TREE_RECENT),
         order_by=[OrderBy(field="created_at", direction="desc")],
-    )).items
+    )
+    recent = recent_page.items
     known = {row.id: row for row in recent}
     wanted = {row.parent_session_id for row in recent if row.parent_session_id} - set(known)
     while wanted:
@@ -175,7 +178,8 @@ async def workspace_trees(
     outside = {
         top.parent_session_id: known[top.parent_session_id] for top in tops.values() if top.parent_session_id in known
     }
-    return [*tops.values(), *await _below(storage_provider, list(tops))], outside
+    rows = [*tops.values(), *await _below(storage_provider, list(tops))]
+    return rows, outside, max(0, (recent_page.total or 0) - sum(1 for row in rows if row.workspace_id == workspace_id))
 
 
 def _needs_person(row: WorkspaceSession) -> bool:

@@ -372,9 +372,12 @@ async def test_the_workspace_tree_reaches_an_old_root_from_a_new_session(world, 
     assert _rows(body)["grandchild"] == (2, "child")
     assert {row["session_id"]: row for row in body["items"]}["child"]["workspace_name"] == "Reading room"
     assert body["more"] == {}
+    # The newest 50 are grandchild, which brings old-root, and 49 of the 55 fillers.
+    assert body["older"] == 6
     top = other.json()["items"][0]
     assert (top["session_id"], top["depth"], top["parent_session_id"]) == ("child", 0, "old-root"), other.text
     assert (top["parent_workspace_id"], top["parent_workspace_name"]) == (WS, WS), "its parent runs elsewhere"
+    assert other.json()["older"] == 0
     assert body["items"][1]["parent_workspace_id"] is None, "only a top row says where its parent runs"
 
 

@@ -4760,6 +4760,7 @@ export interface paths {
          *     A top row is the highest session above them that is in this workspace; everything below a top follows, in any
          *     workspace you can read. A top whose parent is elsewhere names it. At most 1,000 rows, the newest with everything
          *     above them; ``more`` says how many children of a parent are left out, and the counts are of all of them.
+         *     ``older`` is how many of the workspace's sessions belong to none of these trees.
          */
         get: operations["session_tree_v1_workspaces__workspace_id__session_tree_get"];
         put?: never;
@@ -12354,6 +12355,12 @@ export interface components {
             more?: {
                 [key: string]: number;
             };
+            /**
+             * Older
+             * @description Sessions of this workspace that belong to none of these trees.
+             * @default 0
+             */
+            older: number;
         };
         /**
          * SessionTreeRow
