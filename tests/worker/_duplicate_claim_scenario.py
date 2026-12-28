@@ -15,12 +15,22 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from primer.int.claim import ClaimKind, Lease as ClaimLease, ReleaseOutcome
+from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 
 LeaseState = tuple[str | None, datetime | None] | None  # (claimed_by, claimed_at); None = no row
+
+
+async def seed_session_rows(storage_provider: Any, ids: tuple[str, ...]) -> None:
+    """The pool stops a turn whose session row is gone, so a claimed session needs one."""
+    for sid in ids:
+        await storage_provider.get_storage(WorkspaceSession).create(WorkspaceSession(
+            id=sid, workspace_id="ws", binding=AgentSessionBinding(agent_id="a"), status=SessionStatus.RUNNING,
+            created_at=datetime.now(UTC),
+        ))
 
 
 async def _until(predicate: Callable[[], Awaitable[bool] | bool], message: str, timeout: float = 5.0):

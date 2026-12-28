@@ -24,7 +24,7 @@ from primer.model.scheduler import WorkerConfig
 from primer.scheduler.in_memory import InMemoryScheduler
 from primer.worker.pool import WorkerPool
 from primer.worker.turn import _CancelScope
-from tests.worker._duplicate_claim_scenario import run_reclaim_scenario
+from tests.worker._duplicate_claim_scenario import run_reclaim_scenario, seed_session_rows
 
 
 class _SpyAdapter(ClaimAdapter):
@@ -147,6 +147,8 @@ async def test_same_worker_reclaim_of_in_flight_key_neither_preempts_nor_redispa
         return None if row is None else (row.claimed_by, row.claimed_at)
 
     await scheduler.initialize()
+    if kind is ClaimKind.SESSION:
+        await seed_session_rows(fake_storage_provider, ("dup", "other"))
     try:
         await run_reclaim_scenario(
             kind=kind, pool=pool, engine=engine, released=adapter.released,

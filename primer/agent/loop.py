@@ -31,6 +31,7 @@ from primer.agent.context_edits import _ANCHOR_LEADING, _ANCHOR_TRAILING, strip_
 from primer.agent.cut_reply import (
     CUT_CALL_REFUSAL,
     CUT_REPLY_NOTICE,
+    adds_nothing,
     joined,
     refuse_a_cut_result,
     repeated_reply,
@@ -632,6 +633,8 @@ async def run_agent_turn(
             )
             broke: Lost | None = None
             held_ends: list[ToolCallEnd] = []
+            held_text: list[TextDelta] = []
+            goes_over = bool(cut_text) and lost is not None     # as long as a retry only says what the reply already has
             stream_it = stream.__aiter__()
             if lost is not None:
                 yield ExtendedEvent(
@@ -694,6 +697,19 @@ async def run_agent_turn(
                             if not emitted:
                                 continue
                             event = event.model_copy(update={"text": emitted})
+                        if goes_over and isinstance(event, TextDelta):
+                            # Held like the ends: a model that begins again on every retry would fill the transcript.
+                            held_text.append(event)
+                            if "".join(e.text for e in held_text) in cut_text:
+                                continue
+                            goes_over = False
+                            for ev in held_text:
+                                if check.active:
+                                    check.reply.append(ev)
+                                else:
+                                    yield ev
+                            held_text = []
+                            continue
                         if check.active:
                             check.reply.append(event)
                         else:
@@ -708,7 +724,7 @@ async def run_agent_turn(
                 # A Stop landed while waiting for the model. Counted like any call, but no ``llm_call`` record: an
                 # interrupted stream has no Done to precede. Deliver the deferred non-content events, so a Stop still
                 # shows what the model produced (the terminal Done/Error stay held).
-                for ev in check.release():
+                for ev in [*check.release(), *held_text]:
                     yield ev
                 if stripper is not None:
                     for index, tail in stripper.finalize():
@@ -729,7 +745,7 @@ async def run_agent_turn(
             except Exception as exc:
                 if held_done is None:
                     broke = next_call(
-                        exc, llm=llm, before=lost, received=buffered, interrupt=interrupt, endless=waits_for_model,
+                        exc, llm=llm, before=lost, received=buffered, interrupt=interrupt, endless=waits_for_model, so_far=cut_text,
                     )
                 if cut_text and not buffered and is_context_overflow(exc):
                     held_done = Error(code="context_length_exceeded", message=str(exc), fatal=True)
@@ -742,20 +758,27 @@ async def run_agent_turn(
                     await _emit_llm_called(
                         tool_manager, llm_model, call_usage, err_elapsed, "error",
                     )
-                    for ev in [*check.release(), *held_ends, *pending]:
+                    for ev in [*check.release(), *held_text, *held_ends, *pending]:
                         yield ev
                     raise
             call_status = "error" if isinstance(held_done, Error) else "ok"
             # A broken connection does not end the turn: the call is made again after a wait, going on from what came.
             if broke is None and isinstance(held_done, Error):
                 broke = next_call(
-                    held_done, llm=llm, before=lost, received=buffered, interrupt=interrupt, endless=waits_for_model,
+                    held_done, llm=llm, before=lost, received=buffered, interrupt=interrupt, endless=waits_for_model, so_far=cut_text,
                 )
             lost = broke
             # The stream is done: the soft-compaction stripper's held tail (a
             # trailing anchor the model may have been completing) is flushed
             # now, the trailing anchor stripped.
-            if stripper is not None:
+            began_again = lost is not None and bool(held_text)
+            if not began_again:
+                for ev in held_text:
+                    if check.active:
+                        check.reply.append(ev)
+                    else:
+                        yield ev
+            if stripper is not None and not began_again:
                 for index, tail in stripper.finalize():
                     if check.active:
                         check.reply.append(TextDelta(index=index, text=tail))
@@ -835,8 +858,8 @@ async def run_agent_turn(
                     )
                 if piece.strip() or (piece and cut_text):
                     lost_reply = True
-                    if cut_text and repeats(cut_text, piece):
-                        assistant_msg = so_far(cut_text)    # it began again instead of going on: nothing new to keep
+                    if cut_text and (began_again or adds_nothing(cut_text, piece)):
+                        assistant_msg = so_far(cut_text)    # nothing new to keep
                 else:
                     assistant_msg = None
             # The model's length limit stopped a reply the agent set no cap on: it goes on, unless time is up.

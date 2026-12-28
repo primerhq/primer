@@ -452,6 +452,27 @@ async def test_turns_that_wait_to_retry_never_keep_the_worker_from_claiming(rese
 
 
 @pytest.mark.asyncio
+async def test_a_job_that_waits_to_retry_does_not_use_up_the_job_reserve():
+    # The reserve of one is held by a job whose agent waits for a failing model; the next job runs all the same.
+    async with _World(reserved=True) as w:
+        async def job(lease):
+            if lease.entity_id == "j0":
+                with waiting_to_retry():
+                    await w.gate("j0").wait()
+            w.started.append(lease.entity_id)
+            await w.gate("j1").wait()
+
+        w.pool._dispatch[ClaimKind.TOOL_CALL] = job
+        w.engine.enqueue(ClaimKind.TOOL_CALL, "j0")
+        await w.until(lambda: len(w.pool._retry_waiting) == 1, "the first job waits to retry")
+        w.engine.enqueue(ClaimKind.TOOL_CALL, "j1")
+        w.engine.enqueue(ClaimKind.TOOL_CALL, "j2")
+        await w.until(lambda: "j1" in w.started, "the second job is claimed")
+        await w.quiet()
+        assert w.started == ["j1"], "a job that works still counts"
+
+
+@pytest.mark.asyncio
 async def test_a_task_that_outlives_its_turn_does_not_leave_a_waiting_credit():
     # Probe B of the review: a turn spawns a task it does not await (stoppable_call's _abandon, a deferred window close)
     # that takes a limiter slot after the turn has returned. That wait is not the worker's turn waiting.

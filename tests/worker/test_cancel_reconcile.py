@@ -288,13 +288,6 @@ async def test_it_cancels_a_running_session_whose_row_says_cancel():
     [
         pytest.param(_row(cancel_requested=False), id="no-cancel-requested"),
         pytest.param(_row(cancel_requested=True, status=SessionStatus.ENDED), id="already-ended"),
-        pytest.param(
-            SimpleNamespace(
-                cancel_requested=False, status=SessionStatus.ENDED,
-                ended_at=datetime.now(timezone.utc),
-            ),
-            id="just-ended",
-        ),
     ],
 )
 async def test_it_leaves_a_session_alone_unless_a_cancel_is_pending(row):
@@ -332,6 +325,17 @@ async def test_it_cancels_a_turn_that_outlived_its_session(row):
     await _stop(task)
     assert scope.cancelled and scope.cancel_reason == "user_signal"
     assert pool.metrics_snapshot()["primer_worker_cancels_reconciled_total"] == 1
+
+
+async def test_it_lets_a_turn_that_just_ended_its_session_finish():
+    row = SimpleNamespace(cancel_requested=False, status=SessionStatus.ENDED, ended_at=datetime.now(timezone.utc))
+    pool = _pool({"s": row})
+    scope, task, *_ = await _turn(pool, "s")
+
+    assert await pool._reconcile_cancels() == 0
+
+    assert not scope.cancelled and not task.done()
+    await _stop(task)
 
 
 async def test_it_only_looks_at_session_scopes():

@@ -3480,7 +3480,7 @@ async def _watch_bus_for_cancel(
 
 def _paused_while_retrying(row: WorkspaceSession) -> bool:
     """Whether a pause has to end the turn: the session waits to ask a failing model again. Not for a graph, whose Stop
-    ends the whole run."""
+    ends the whole run, nor for an agent it delegated to (the phase is the session's own)."""
     return bool(row.pause_requested) and row.agent_phase == "retrying" and not isinstance(row.binding, GraphSessionBinding)
 
 
