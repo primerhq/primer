@@ -86,8 +86,8 @@ export function MobileBottomNav() {
       <Sheet
         open={sheet === "files"}
         onOpenChange={(open) => setSheet(open ? "files" : null)}
-        title="Files and audit"
-        description="The active workspace's files and audit log"
+        title="Files, subscriptions and audit"
+        description="The active workspace's files, subscriptions and audit log"
       >
         <FilesSheet />
       </Sheet>
