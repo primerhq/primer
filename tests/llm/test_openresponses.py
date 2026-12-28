@@ -14,7 +14,7 @@ from uuid import uuid4
 import pytest
 from pydantic import HttpUrl, SecretStr
 
-from primer.llm.openresponses import OpenResponsesLLM, _POLICY_BY_FLAVOR, _FlavorPolicy
+from primer.llm.openresponses import OpenResponsesLLM
 from primer.llm.settings_catalogue import catalogue_for
 from primer.model.except_ import ConfigError
 from primer.model.provider import (
@@ -22,7 +22,6 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     OpenResponsesConfig,
-    OpenResponsesFlavor,
 )
 from tests._support.async_waits import aiter_items as _aiter
 
@@ -34,7 +33,6 @@ from tests._support.async_waits import aiter_items as _aiter
 
 def _make_provider(
     *,
-    flavor: OpenResponsesFlavor = OpenResponsesFlavor.OPENAI,
     api_key: str | None = "sk-test",
     models: list[str] | None = None,
     max_concurrency: int = 4,
@@ -49,51 +47,9 @@ def _make_provider(
         config=OpenResponsesConfig(
             url=HttpUrl("https://api.openai.com/v1/"),
             api_key=SecretStr(api_key) if api_key is not None else None,
-            flavor=flavor,
         ),
         limits=Limits(max_concurrency=max_concurrency),
     )
-
-
-# ------------------------------------------------------------------------- #
-# TestFlavorPolicy                                                           #
-# ------------------------------------------------------------------------- #
-
-
-class TestFlavorPolicy:
-    def test_openai_policy_requires_api_key(self) -> None:
-        policy = _POLICY_BY_FLAVOR[OpenResponsesFlavor.OPENAI]
-        assert policy.require_api_key is True
-        assert policy.drop_encrypted_reasoning is False
-        assert policy.expect_reasoning_under_store_true is True
-
-    def test_lmstudio_policy_tolerates_no_key_drops_encrypted_reasoning(self) -> None:
-        policy = _POLICY_BY_FLAVOR[OpenResponsesFlavor.LMSTUDIO]
-        assert policy.require_api_key is False
-        assert policy.drop_encrypted_reasoning is True
-        assert policy.expect_reasoning_under_store_true is False
-
-    def test_strata_policy_keeps_encrypted_reasoning_and_no_store_true(self) -> None:
-        """Strata asks for reasoning items to be sent back (its prompt cache
-        matches on them), and its Responses endpoint is stateless."""
-        policy = _POLICY_BY_FLAVOR[OpenResponsesFlavor.STRATA]
-        assert policy.require_api_key is False
-        assert policy.drop_encrypted_reasoning is False
-        assert policy.expect_reasoning_under_store_true is False
-
-    def test_other_policy_tolerates_no_key(self) -> None:
-        """OTHER shares OpenAI's reasoning knobs but NOT its key requirement:
-        it is the catch-all for self-hosted OpenAI-compatible servers, which
-        are commonly unauthenticated."""
-        policy = _POLICY_BY_FLAVOR[OpenResponsesFlavor.OTHER]
-        assert policy.require_api_key is False
-        assert policy.drop_encrypted_reasoning is False
-        assert policy.expect_reasoning_under_store_true is True
-
-    def test_policy_dataclass_is_frozen(self) -> None:
-        policy = _POLICY_BY_FLAVOR[OpenResponsesFlavor.OPENAI]
-        with pytest.raises(Exception):  # FrozenInstanceError or AttributeError
-            policy.require_api_key = False  # type: ignore[misc]
 
 
 # ------------------------------------------------------------------------- #
@@ -102,29 +58,10 @@ class TestFlavorPolicy:
 
 
 class TestConstructor:
-    def test_accepts_valid_openai_config(self) -> None:
-        provider = _make_provider(flavor=OpenResponsesFlavor.OPENAI)
-        llm = OpenResponsesLLM(provider)
-        assert llm._policy is _POLICY_BY_FLAVOR[OpenResponsesFlavor.OPENAI]
+    @pytest.mark.parametrize("api_key", ["sk-test", "", None])
+    def test_the_key_is_optional(self, api_key: str | None) -> None:
+        llm = OpenResponsesLLM(_make_provider(api_key=api_key))
         assert llm._client is None  # lazy
-
-    def test_accepts_valid_lmstudio_config_with_empty_key(self) -> None:
-        provider = _make_provider(
-            flavor=OpenResponsesFlavor.LMSTUDIO, api_key=""
-        )
-        llm = OpenResponsesLLM(provider)
-        assert llm._policy.require_api_key is False
-
-    def test_accepts_strata_with_no_key(self) -> None:
-        """Strata's server key is optional: it constructs with none."""
-        provider = _make_provider(flavor=OpenResponsesFlavor.STRATA, api_key=None)
-        llm = OpenResponsesLLM(provider)
-        assert llm._policy.require_api_key is False
-
-    def test_rejects_empty_api_key_for_openai_flavor(self) -> None:
-        provider = _make_provider(flavor=OpenResponsesFlavor.OPENAI, api_key="")
-        with pytest.raises(ConfigError, match="api_key is required"):
-            OpenResponsesLLM(provider)
 
     def test_rejects_wrong_provider_type(self) -> None:
         provider = _make_provider()
@@ -149,7 +86,6 @@ class TestConstructor:
         assert len(records) == 1
         record = records[0]
         assert record.provider_id == "openai-default"  # type: ignore[attr-defined]
-        assert record.flavor == "openai"  # type: ignore[attr-defined]
         assert record.max_concurrency == 2  # type: ignore[attr-defined]
 
 
@@ -561,7 +497,7 @@ class TestExtendedKwargs:
         provider_id = f"t2-drop-{uuid4().hex}"
         out = _extract_extended_kwargs(
             {"frobnicate": True, "foobar": 42},
-            catalogue=catalogue_for("openresponses/openai"),
+            catalogue=catalogue_for("openresponses"),
             provider_id=provider_id,
         )
         assert out == {}
@@ -577,7 +513,7 @@ class TestExtendedKwargs:
     def test_reasoning_effort_folds_into_reasoning_dict(self) -> None:
         out = _extract_extended_kwargs(
             {"reasoning_effort": "high"},
-            catalogue=catalogue_for("openresponses/openai"),
+            catalogue=catalogue_for("openresponses"),
             provider_id="t2-effort",
         )
         assert out == {"reasoning": {"effort": "high"}}
@@ -585,7 +521,7 @@ class TestExtendedKwargs:
     def test_reasoning_summary_folds_into_reasoning_dict(self) -> None:
         out = _extract_extended_kwargs(
             {"reasoning_summary": "concise"},
-            catalogue=catalogue_for("openresponses/openai"),
+            catalogue=catalogue_for("openresponses"),
             provider_id="t2-summary",
         )
         assert out == {"reasoning": {"summary": "concise"}}
@@ -593,7 +529,7 @@ class TestExtendedKwargs:
     def test_reasoning_effort_and_summary_merge(self) -> None:
         out = _extract_extended_kwargs(
             {"reasoning_effort": "low", "reasoning_summary": "auto"},
-            catalogue=catalogue_for("openresponses/openai"),
+            catalogue=catalogue_for("openresponses"),
             provider_id="t2-merge",
         )
         assert out == {"reasoning": {"effort": "low", "summary": "auto"}}
@@ -612,7 +548,7 @@ class TestExtendedKwargs:
     def test_recognised_keys_passthrough(self, key: str, value: Any) -> None:
         out = _extract_extended_kwargs(
             {key: value},
-            catalogue=catalogue_for("openresponses/openai"),
+            catalogue=catalogue_for("openresponses"),
             provider_id="t2-shared",
         )
         assert out == {key: value}
@@ -620,20 +556,20 @@ class TestExtendedKwargs:
     def test_none_input_returns_empty(self) -> None:
         assert _extract_extended_kwargs(
             None,
-            catalogue=catalogue_for("openresponses/openai"),
+            catalogue=catalogue_for("openresponses"),
             provider_id="t2-none",
         ) == {}
 
     def test_empty_dict_returns_empty(self) -> None:
         assert _extract_extended_kwargs(
             {},
-            catalogue=catalogue_for("openresponses/openai"),
+            catalogue=catalogue_for("openresponses"),
             provider_id="t2-empty",
         ) == {}
 
-    def test_strata_body_keys_go_to_extra_body(self) -> None:
-        """Strata's own settings are not parameters of the SDK's create():
-        they travel in the request body."""
+    def test_body_keys_go_to_extra_body(self) -> None:
+        """A self-hosted server's settings are not parameters of the SDK's
+        create(): they travel in the request body."""
         out = _extract_extended_kwargs(
             {
                 "reasoning_budget_tokens": 4096,
@@ -642,9 +578,8 @@ class TestExtendedKwargs:
                 "repetition_penalty": 1.1,
                 "penalty_last_n": 2000,
             },
-            catalogue=catalogue_for("openresponses/strata"),
-            flavor=OpenResponsesFlavor.STRATA,
-            provider_id="t6-strata-body",
+            catalogue=catalogue_for("openresponses"),
+            provider_id="t6-body",
         )
         assert out == {
             "extra_body": {
@@ -656,7 +591,7 @@ class TestExtendedKwargs:
             }
         }
 
-    def test_strata_sdk_keys_stay_top_level(self) -> None:
+    def test_sdk_keys_stay_top_level(self) -> None:
         """reasoning_effort folds into reasoning.effort; the shared Responses
         keys are SDK parameters, not extra_body."""
         out = _extract_extended_kwargs(
@@ -666,9 +601,8 @@ class TestExtendedKwargs:
                 "max_tool_calls": 5,
                 "top_logprobs": 3,
             },
-            catalogue=catalogue_for("openresponses/strata"),
-            flavor=OpenResponsesFlavor.STRATA,
-            provider_id="t6-strata-sdk",
+            catalogue=catalogue_for("openresponses"),
+            provider_id="t6-sdk",
         )
         assert out == {
             "reasoning": {"effort": "high"},
@@ -1304,12 +1238,12 @@ class TestStream:
         assert kwargs["model"] == "gpt-4o-mini"
         assert kwargs["input"][0]["role"] == "user"
 
-    async def test_strata_request_is_stateless(
+    async def test_request_is_stateless(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Strata's Responses endpoint refuses conversation state: the
+        """Some servers (Strata among them) refuse conversation state: the
         request carries ``store: false`` and no ``previous_response_id``."""
-        provider = _make_provider(flavor=OpenResponsesFlavor.STRATA, api_key=None)
+        provider = _make_provider(api_key=None)
         llm = OpenResponsesLLM(provider)
         client = _patched_client(monkeypatch)
         client.responses.create.return_value = _aiter(
@@ -1325,11 +1259,11 @@ class TestStream:
         assert "previous_response_id" not in kwargs
         assert "conversation" not in kwargs
 
-    async def test_strata_reasoning_item_streams_as_thinking_events(
+    async def test_reasoning_item_streams_as_thinking_events(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A ``reasoning`` output item streams its text as thinking events."""
-        provider = _make_provider(flavor=OpenResponsesFlavor.STRATA, api_key=None)
+        provider = _make_provider(api_key=None)
         llm = OpenResponsesLLM(provider)
         client = _patched_client(monkeypatch)
         client.responses.create.return_value = _aiter(

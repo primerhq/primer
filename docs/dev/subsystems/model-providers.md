@@ -34,9 +34,7 @@ families: streaming LLMs (`primer/llm/`), text embedders (`primer/embedder/`) an
   `limits.max_concurrency`, so it holds across processes (`InMemoryRateLimiter` when none is injected).
 - **One exception classifier per SDK** (`primer/common/{openai,anthropic,google}_errors.py`), shared by every adapter
   on that SDK.
-- **OpenAI-family helpers** (`_openai_common.py` for sampling, `_openai_compat.py` for Chat Completions). Where an
-  adapter has server flavors (`openresponses`, the `openai` embedder), each is a frozen `_FlavorPolicy` row, not a
-  class.
+- **OpenAI-family helpers** (`_openai_common.py` for sampling, `_openai_compat.py` for Chat Completions).
 - **Retries wrap, they are not inside.** The registry wraps every LLM adapter except `aggregated` in `RetryingLLM`.
 - **Observability.** Every `stream()` has an `llm.stream` span and the `llm_*` counters.
 
@@ -85,10 +83,8 @@ several configs look alike, and first-match validation would silently drop field
 keys, has no `url` and requires `api_key`. Elsewhere `api_key` is optional, so a keyless or proxy-fronted server
 works and a real provider answers 401 at call time. `HuggingFaceConfig.token` is optional.
 
-Server flavors are config fields, not provider types: `OpenResponsesFlavor` (openai, lmstudio, vllm, strata, other)
-and `OpenAIEmbeddingFlavor` (openai, lmstudio, vllm, other). Only the `openai` flavor requires a key: `other` is the
-catch-all for unknown self-hosted servers, which are usually unauthenticated. `openchat` has no flavor: every server
-that speaks Chat Completions gets the same request, the key is optional, and a `flavor` in a stored row is ignored.
+`openresponses`, `openchat` and the `openai` embedder do not ask which server is behind the URL: every server that
+speaks the format gets the same request, the key is optional, and a `flavor` in a stored row is ignored.
 
 **Credentials in URLs and secrets** follow the masking rules in [rest-api](../architecture/rest-api.md): a served mask
 is restored only for the origin it was stored for, and refused otherwise or on create. A Base URL may carry
@@ -167,11 +163,10 @@ get the nearest level they take, a tie going to the higher:
 | `ollama`, `openrouter` | `think`, `reasoning.effort` |
 | `claude_code`, `codex`, `antigravity` | the CLI's effort flag, clamped to what it takes |
 
-On `openchat`, a model no table knows gets `none` for off, `high` for xhigh and max, and otherwise the level's own name
-(vLLM turns the template's thinking off for `none` and on for anything else). A level sent this way replaces
+On `openresponses` and `openchat`, a model no table knows gets `none` for off, `high` for xhigh and max, and otherwise the level's own name
+(vLLM turns the template's thinking off for `none` and on for anything else). On `openchat`, a level sent this way replaces
 `enable_thinking` and `reasoning_effort` in the profile's own `chat_template_kwargs`, because two answers are refused.
-`openresponses` with `vllm` maps nothing (vLLM's Responses endpoint ignores every knob): use `openchat` to control
-reasoning there.
+vLLM's Responses endpoint ignores the level: use `openchat` to control reasoning there.
 
 Request shaping beyond the profile:
 
@@ -352,8 +347,8 @@ vendor's key and skip without it.
 ## 11. Historical decisions
 
 - **A shared limiter, not a semaphore**, because two processes would double the load on a provider.
-- **A flavor on the config, not a provider type per server** (`openresponses`, embeddings): the wire is the same, only
-  expectations differ. `openchat` has none: one request suits every Chat Completions server.
+- **One provider type per wire format, not per server**: one request suits every server that speaks the format, and what
+  a request needs beyond that follows from the model's name.
 - **OpenRouter is its own type**, because it needs its own shape, factory, discovery and form.
 - **Pre-stream errors raise, mid-stream errors are events**, so a consumer's `async for` always ends cleanly.
 - **A fresh CLI process per step** rather than one warm process per conversation: about 200 MB each would exhaust a

@@ -91,7 +91,7 @@ def _provider(entity_id: str, **fields: object) -> dict:
             "llm_providers",
             lambda i: {"json": _provider(
                 i, provider="openresponses",
-                config={"url": "http://", "api_key": "sk-not-used", "flavor": "other"},
+                config={"url": "http://", "api_key": "sk-not-used"},
             )},
         ),
     ],

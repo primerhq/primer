@@ -13,7 +13,7 @@ KEY = "sk-live-SECRET-0123456789"
 def _row(**limits) -> EmbeddingProvider:
     return EmbeddingProvider(
         id="e1", provider="openai", models=[{"name": "m"}],
-        config={"url": "http://emb.internal:9000/v1", "api_key": KEY, "flavor": "other"},
+        config={"url": "http://emb.internal:9000/v1", "api_key": KEY},
         limits={"max_concurrency": 1, **limits},
     )
 

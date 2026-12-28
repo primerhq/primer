@@ -114,7 +114,7 @@ async def infra(client, mock_llm, unique_suffix, tmp_path_factory) -> AsyncItera
         })
         emb = await create("embedding_providers", {
             "id": f"mx-emb-{s}", "provider": "openai", "models": [{"name": "stub-embed"}],
-            "config": {"url": "http://127.0.0.1:1", "api_key": "sk-not-used", "flavor": "other"}, "limits": {"max_concurrency": 1},
+            "config": {"url": "http://127.0.0.1:1", "api_key": "sk-not-used"}, "limits": {"max_concurrency": 1},
         })
         ce = await create("cross_encoder_providers", {
             "id": f"mx-ce-{s}", "provider": "huggingface", "models": [{"name": "BAAI/bge-reranker-v2-m3"}],

@@ -39,7 +39,6 @@ from primer.model.provider import (
     OllamaConfig,
     OpenChatConfig,
     OpenResponsesConfig,
-    OpenResponsesFlavor,
     OpenRouterConfig,
 )
 from tests.llm.test_openrouter import _sdk_http_module
@@ -132,7 +131,7 @@ async def _openchat(monkeypatch, text, url_password, site):
 async def _openresponses(monkeypatch, text, url_password, site):
     provider = _provider(
         LLMProviderType.OPENRESPONSES,
-        OpenResponsesConfig(url=_url(url_password), api_key=SecretStr(API_KEY), flavor=OpenResponsesFlavor.LMSTUDIO),
+        OpenResponsesConfig(url=_url(url_password), api_key=SecretStr(API_KEY)),
     )
     client = MagicMock()
     client.responses.create = _raising(await _openai_sdk_error(500, {"error": {"message": text}}), site)

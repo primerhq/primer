@@ -136,7 +136,7 @@ async def test_a_collection_made_again_under_a_deleted_id_takes_a_new_embedder(
         for embedder in (first, second):
             await _post(client, "/v1/embedding_providers", {
                 "id": embedder, "provider": "openai", "models": [{"name": _MINILM}, {"name": _MPNET}],
-                "config": {"url": "http://127.0.0.1:1", "api_key": "sk-not-used", "flavor": "other"},
+                "config": {"url": "http://127.0.0.1:1", "api_key": "sk-not-used"},
                 "limits": {"max_concurrency": 1},
             })
         await _post(client, "/v1/collections", {"id": collection, "description": "first"})

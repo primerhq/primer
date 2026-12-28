@@ -6,11 +6,13 @@ import pytest
 from pydantic import HttpUrl, SecretStr, ValidationError
 
 from primer.llm.openchat import OpenChatLLM
+from primer.llm.openresponses import OpenResponsesLLM
 from primer.model.provider import (
     Limits,
     LLMProvider,
     LLMProviderType,
     OpenChatConfig,
+    OpenResponsesConfig,
 )
 
 
@@ -49,12 +51,15 @@ class TestLLMProviderUnionAcceptsOpenChat:
         assert roundtrip.provider is LLMProviderType.OPENCHAT
         assert isinstance(roundtrip.config, OpenChatConfig)
 
-    def test_a_stored_row_with_a_flavor_loads_builds_without_a_key_and_does_not_serve_it(self) -> None:
+    @pytest.mark.parametrize("kind, config, adapter", [
+        ("openchat", OpenChatConfig, OpenChatLLM), ("openresponses", OpenResponsesConfig, OpenResponsesLLM),
+    ])
+    def test_a_stored_row_with_a_flavor_loads_builds_without_a_key_and_does_not_serve_it(self, kind, config, adapter) -> None:
         row = LLMProvider.model_validate({
-            "id": "old-row", "provider": "openchat", "models": [],
+            "id": "old-row", "provider": kind, "models": [],
             "config": {"url": "http://localhost:1234/v1/", "flavor": "openai"},
             "limits": {"max_concurrency": 1},
         })
-        assert isinstance(row.config, OpenChatConfig)
+        assert isinstance(row.config, config)
         assert "flavor" not in row.model_dump(mode="json")["config"]
-        OpenChatLLM(row)
+        adapter(row)

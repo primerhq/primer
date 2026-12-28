@@ -79,13 +79,11 @@ def _make_openresponses_adapter(*, trace_llm_io: bool):
         LLMProviderType,
         Limits as LLMProviderLimits,
         OpenResponsesConfig,
-        OpenResponsesFlavor,
     )
 
     config = OpenResponsesConfig(
         url="http://localhost:1234",
         api_key="sk-test",
-        flavor=OpenResponsesFlavor.OPENAI,
     )
     provider = LLMProvider(
         id="test-openresponses",

@@ -130,11 +130,6 @@ class SettingProblem:
     message: str
 
 
-def wire_of(provider_type: str, flavor: str | None) -> str:
-    """The wire string for a provider type and (where the type has one) flavor."""
-    return provider_type if flavor is None else f"{provider_type}/{flavor}"
-
-
 def _s(
     key: str,
     stype: SettingType,
@@ -200,52 +195,6 @@ def _chat_template_kwargs() -> Setting:
     )
 
 
-def _openresponses_set() -> tuple[Setting, ...]:
-    """The openresponses/openai set; lmstudio, vllm and other carry the same keys."""
-    return (
-        _s(
-            "reasoning_effort",
-            "enum",
-            "Reasoning effort on the OpenAI scale; any value the model takes passes.",
-            values=_EFFORT_OPENAI,
-            wire_path="reasoning.effort",
-            open_=True,
-            set_by_reasoning=True,
-        ),
-        _s(
-            "reasoning_summary",
-            "enum",
-            "How the reasoning summary is shown.",
-            values=("auto", "concise", "detailed"),
-            wire_path="reasoning.summary",
-        ),
-        _s(
-            "reasoning_context",
-            "enum",
-            "Which turns' reasoning items are sent back.",
-            values=("auto", "current_turn", "all_turns"),
-            wire_path="reasoning.context",
-        ),
-        _s("reasoning_mode", "enum", "Reasoning mode.", values=("standard", "pro"), wire_path="reasoning.mode"),
-        _s(
-            "verbosity",
-            "enum",
-            "Verbosity of the model's text output.",
-            values=("low", "medium", "high"),
-            wire_path="text.verbosity",
-        ),
-        _s("service_tier", "string", "Service tier the request may run on."),
-        _s("prompt_cache_key", "string", "Key that groups requests that share a prompt cache."),
-        _s("prompt_cache_retention", "string", "How long a prompt cache entry is kept."),
-        _s("metadata", "object", "Metadata for the response."),
-        _s("max_tool_calls", "integer", "Maximum tool calls the model may make."),
-        _s("top_logprobs", "integer", "Number of most likely tokens and their log probabilities to return."),
-        _s("parallel_tool_calls", "boolean", "Whether the model may call tools in parallel."),
-        _s("truncation", "enum", "How the input is truncated.", values=("auto", "disabled")),
-        _s("safety_identifier", "string", "Identifier of the user the request is for."),
-    )
-
-
 _CATALOGUES: dict[str, Catalogue] = {
     # One wire for every Chat Completions server: each server ignores or refuses the keys it does not know.
     "openchat": Catalogue(
@@ -284,51 +233,55 @@ _CATALOGUES: dict[str, Catalogue] = {
         body_passthrough=True,
         custom_reasoning_key="reasoning_effort",
     ),
-    "openresponses/openai": Catalogue(
-        wire="openresponses/openai",
-        settings=_openresponses_set(),
-        body_passthrough=False,
-        custom_reasoning_key="reasoning_effort",
-    ),
-    "openresponses/lmstudio": Catalogue(
-        wire="openresponses/lmstudio",
-        settings=_openresponses_set(),
-        body_passthrough=True,
-        custom_reasoning_key="reasoning_effort",
-    ),
-    "openresponses/vllm": Catalogue(
-        wire="openresponses/vllm",
-        settings=_openresponses_set(),
-        body_passthrough=True,
-        custom_reasoning_key="reasoning_effort",
-    ),
-    "openresponses/other": Catalogue(
-        wire="openresponses/other",
-        settings=_openresponses_set(),
-        body_passthrough=True,
-        custom_reasoning_key="reasoning_effort",
-    ),
-    "openresponses/strata": Catalogue(
-        wire="openresponses/strata",
+    # One wire for every Responses server: each server ignores or refuses the keys it does not know.
+    "openresponses": Catalogue(
+        wire="openresponses",
         settings=(
             _s(
                 "reasoning_effort",
                 "enum",
-                "Reasoning effort on Strata's scale (none, low, medium, high); "
-                "none turns thinking off and any value the model takes passes.",
-                values=("none", "low", "medium", "high"),
+                "Reasoning effort on the OpenAI scale; any value the model takes passes.",
+                values=_EFFORT_OPENAI,
                 wire_path="reasoning.effort",
                 open_=True,
                 set_by_reasoning=True,
             ),
-            _s("reasoning_budget_tokens", "integer", "Maximum reasoning tokens the model may use.", lo=0),
-            _s("top_k", "integer", "Sample from the top k tokens (at most 64).", lo=1, hi=64),
-            _s("min_p", "number", "Drop tokens below this fraction of the top token's probability.", lo=0.0, hi=1.0),
-            _s("repetition_penalty", "number", "Penalty for repeating existing tokens."),
-            _s("penalty_last_n", "integer", "How far back the repetition penalty looks.", lo=0),
-            _s("parallel_tool_calls", "boolean", "Whether the model may call tools in parallel."),
+            _s(
+                "reasoning_summary",
+                "enum",
+                "How the reasoning summary is shown.",
+                values=("auto", "concise", "detailed"),
+                wire_path="reasoning.summary",
+            ),
+            _s(
+                "reasoning_context",
+                "enum",
+                "Which turns' reasoning items are sent back.",
+                values=("auto", "current_turn", "all_turns"),
+                wire_path="reasoning.context",
+            ),
+            _s("reasoning_mode", "enum", "Reasoning mode.", values=("standard", "pro"), wire_path="reasoning.mode"),
+            _s(
+                "verbosity",
+                "enum",
+                "Verbosity of the model's text output.",
+                values=("low", "medium", "high"),
+                wire_path="text.verbosity",
+            ),
+            _s("service_tier", "string", "Service tier the request may run on."),
+            _s("prompt_cache_key", "string", "Key that groups requests that share a prompt cache."),
+            _s("prompt_cache_retention", "string", "How long a prompt cache entry is kept."),
+            _s("metadata", "object", "Metadata for the response."),
             _s("max_tool_calls", "integer", "Maximum tool calls the model may make."),
             _s("top_logprobs", "integer", "Number of most likely tokens and their log probabilities to return."),
+            _s("parallel_tool_calls", "boolean", "Whether the model may call tools in parallel."),
+            _s("truncation", "enum", "How the input is truncated.", values=("auto", "disabled")),
+            _s("safety_identifier", "string", "Identifier of the user the request is for."),
+            _s("reasoning_budget_tokens", "integer", "Maximum reasoning tokens (Strata).", lo=0),
+            _s("top_k", "integer", "Sample from the top k tokens."),
+            _s("min_p", "number", "Drop tokens below this fraction of the top token's probability."),
+            _s("repetition_penalty", "number", "Penalty for repeating existing tokens."),
+            _s("penalty_last_n", "integer", "How far back the repetition penalty looks.", lo=0),
         ),
         body_passthrough=True,
         custom_reasoning_key="reasoning_effort",

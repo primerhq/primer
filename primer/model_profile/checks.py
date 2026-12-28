@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from primer.common.entity_checks import EntityCheckError
-from primer.llm.settings_catalogue import validate_extended, wire_of
+from primer.llm.settings_catalogue import validate_extended
 from primer.model.model_profile import ModelProfile
 from primer.model.provider import LLMProvider
 
@@ -109,9 +109,7 @@ async def check_profile_settings(entity: ModelProfile, *, storage_provider: "Sto
     provider = await storage_provider.get_storage(LLMProvider).get(entity.provider_id)
     if provider is None:
         return
-    flavor = getattr(provider.config, "flavor", None)
-    wire = wire_of(provider.provider.value, flavor.value if flavor is not None else None)
-    problems = validate_extended(wire, entity.config.extended)
+    problems = validate_extended(provider.provider.value, entity.config.extended)
     if problems:
         raise _refuse(
             "invalid_model_setting",

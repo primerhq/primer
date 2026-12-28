@@ -344,7 +344,6 @@ class TestDiscoverModelsOnASavedProvider:
                 "provider": "openresponses",
                 "config": {
                     "url": "http://example.invalid",
-                    "flavor": "other",
                     "api_key": "sk-real-secret",
                 },
                 "limits": {"max_concurrency": 1},
@@ -383,7 +382,7 @@ class TestDiscoverModelsOnASavedProvider:
                 "id": "saved-probe-2",
                 "description": "probe target",
                 "provider": "openresponses",
-                "config": {"url": "http://example.invalid", "flavor": "other"},
+                "config": {"url": "http://example.invalid"},
                 "limits": {"max_concurrency": 1},
             },
         )
@@ -404,7 +403,7 @@ class TestProbeStateStamping:
             json={
                 "id": "probe-virgin",
                 "provider": "openresponses",
-                "config": {"url": "http://example.invalid", "flavor": "other"},
+                "config": {"url": "http://example.invalid"},
                 "limits": {"max_concurrency": 1},
             },
         )
@@ -427,7 +426,7 @@ class TestProbeStateStamping:
             json={
                 "id": "probe-ok",
                 "provider": "openresponses",
-                "config": {"url": "http://example.invalid", "flavor": "other"},
+                "config": {"url": "http://example.invalid"},
                 "limits": {"max_concurrency": 1},
             },
         )
@@ -458,7 +457,7 @@ class TestProbeStateStamping:
             json={
                 "id": "probe-fail",
                 "provider": "openresponses",
-                "config": {"url": "http://example.invalid", "flavor": "other"},
+                "config": {"url": "http://example.invalid"},
                 "limits": {"max_concurrency": 1},
             },
         )
@@ -494,7 +493,7 @@ class TestProbeStateStamping:
             json={
                 "id": "probe-recover",
                 "provider": "openresponses",
-                "config": {"url": "http://example.invalid", "flavor": "other"},
+                "config": {"url": "http://example.invalid"},
                 "limits": {"max_concurrency": 1},
             },
         )

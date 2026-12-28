@@ -108,8 +108,6 @@ from primer.model.provider import (
     GoogleConfig,
     LLMProvider,
     LLMProviderType,
-    OpenAIEmbeddingFlavor,
-    OpenResponsesFlavor,
     OpenRouterConfig,
     Toolset,
     ToolsetProviderType,
@@ -395,12 +393,6 @@ async def list_llm_provider_types() -> dict[str, dict[str, Any]]:
             "config_fields": [
                 _base_url_field(),
                 _optional_api_key_field(),
-                _form_field(
-                    "flavor",
-                    "Flavor",
-                    "enum",
-                    options=[f.value for f in OpenResponsesFlavor],
-                ),
             ],
             "row_fields": [],
             "discoverable": True,
@@ -561,12 +553,6 @@ async def list_embedding_provider_types() -> dict[str, dict[str, Any]]:
             "config_fields": [
                 _base_url_field(),
                 _optional_api_key_field(),
-                _form_field(
-                    "flavor",
-                    "Flavor",
-                    "enum",
-                    options=[f.value for f in OpenAIEmbeddingFlavor],
-                ),
             ],
             "row_fields": [_models_row_field("text-embedding-3-small")],
             "discoverable": True,
@@ -888,13 +874,12 @@ async def get_llm_provider_model_settings(
 ) -> dict:
     """Return the settings catalogue a profile on this provider may set.
 
-    The catalogue is a property of the provider's WIRE (its type, plus its
-    flavor where it has one), not of the row, so a provider with no profiles
-    yet answers the same object as one with many. The console's Provider
+    The catalogue is a property of the provider's WIRE (its type), not of the
+    row, so a provider with no profiles yet answers the same object as one with many. The console's Provider
     settings form reads it, and a profile saved with a key it does not name
     is refused at the write door.
     """
-    from primer.llm.settings_catalogue import catalogue_for, wire_of
+    from primer.llm.settings_catalogue import catalogue_for
     from primer.model.except_ import NotFoundError
     from primer.model.model_profile import ReasoningLevel
 
@@ -902,13 +887,10 @@ async def get_llm_provider_model_settings(
     if provider is None:
         raise NotFoundError(f"LLMProvider {provider_id!r} does not exist")
 
-    flavor = getattr(provider.config, "flavor", None)
-    wire = wire_of(provider.provider.value, flavor.value if flavor is not None else None)
     return {
         "provider_type": provider.provider.value,
-        "flavor": flavor.value if flavor is not None else None,
         "reasoning_levels": [level.value for level in ReasoningLevel],
-        **catalogue_for(wire).to_dict(),
+        **catalogue_for(provider.provider.value).to_dict(),
     }
 
 

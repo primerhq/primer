@@ -16,7 +16,7 @@ from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
 
 _ROW = (
     '{"id":"llm-provider-7f3a9c","provider":"openresponses",'
-    '"config":{"url":"https://llm.local:8091/v1","api_key":"**********","flavor":"other"},'
+    '"config":{"url":"https://llm.local:8091/v1","api_key":"**********"},'
     '"limits":{"max_concurrency":4,"request_timeout_seconds":300.0},'
     '"last_probe_at":"2026-12-01T14:30:00Z","last_probe_ok":true,"last_error":null}'
 )
@@ -228,22 +228,22 @@ DOCS: dict[str, ToolDoc] = {
             "profiles the provider has. Admin only."
         ),
         returns=(
-            "{provider_type, flavor, reasoning_levels, wire, settings, "
+            "{provider_type, reasoning_levels, wire, settings, "
             "body_passthrough, custom_reasoning}: the settings catalogue of "
-            "the provider's wire (its type, plus its flavor if it has one), each setting with "
+            "the provider's wire (its type), each setting with "
             "its key, type, wire path and allowed values."
         ),
         examples=(
             ToolExample(
                 args={"provider_id": "llm-provider-7f3a9c"},
                 returns=(
-                    '{"provider_type":"openresponses","flavor":"other",'
+                    '{"provider_type":"openresponses",'
                     '"reasoning_levels":["off","minimal","low","medium","high","xhigh","max"],'
-                    '"wire":"openresponses/other",'
+                    '"wire":"openresponses",'
                     '"settings":[{"key":"reasoning_effort","type":"enum",'
                     '"wire_path":"reasoning.effort",'
                     '"values":["none","low","medium","high","xhigh","max"],"open":true}],'
-                    '"body_passthrough":false,'
+                    '"body_passthrough":true,'
                     '"custom_reasoning":{"key":"reasoning_effort","wire_path":"reasoning.effort",'
                     '"suggestions":["low","medium","high"]}}'
                 ),

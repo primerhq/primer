@@ -25,7 +25,7 @@ from primer.llm._failure import describe_failure
 from primer.llm._reasoning import gemini_extended
 from primer.llm._timeout import GenerationBudgetExceeded, _iter_with_timeout, _open_lazy_with_connect_timeout
 from primer.llm._tokenizer.gemini import count_tokens_gemini_detailed
-from primer.llm.settings_catalogue import Catalogue, catalogue_for, warn_dropped, wire_of
+from primer.llm.settings_catalogue import Catalogue, catalogue_for, warn_dropped
 from primer.model.except_ import (
     ConfigError,
     UnsupportedContentError,
@@ -801,7 +801,7 @@ class GeminiLLM(DetailedCountLLM):
 
         self._provider = provider
         self._config: GoogleConfig = provider.config
-        self._catalogue = catalogue_for(wire_of(provider.provider.value, None))
+        self._catalogue = catalogue_for(provider.provider.value)
         self._client: genai.Client | None = None
         if rate_limiter is None:
             from primer.coordinator.in_memory import InMemoryRateLimiter

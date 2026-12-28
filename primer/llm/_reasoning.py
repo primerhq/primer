@@ -21,13 +21,13 @@ from typing import Any
 
 from primer.model.chat import Error as ChatError
 from primer.model.except_ import BadRequestError
-from primer.llm.settings_catalogue import catalogue_for, wire_of
+from primer.llm.settings_catalogue import catalogue_for
 from primer.model.model_profile import CustomReasoning, ModelProfileConfig, ReasoningLevel
 
 logger = logging.getLogger(__name__)
 
 
-# OpenAI, a model the table does not know: no true off, "minimal" the floor.
+# gpt-5: no true off, "minimal" the floor.
 # xhigh and max are not verified on this wire: both send what high sends
 # (presets clamp; a custom value is the unverified path).
 _OPENAI_EFFORT: dict[ReasoningLevel, str] = {
@@ -40,8 +40,8 @@ _OPENAI_EFFORT: dict[ReasoningLevel, str] = {
     ReasoningLevel.MAX: "high",
 }
 
-# Chat Completions, a model no table knows: the servers' own names, and "none" for off (vLLM's template switch).
-_CHAT_UNKNOWN_EFFORT: dict[ReasoningLevel, str] = {**_OPENAI_EFFORT, ReasoningLevel.OFF: "none"}
+# A model no table knows, on either OpenAI wire: the servers' own names, and "none" for off (vLLM's template switch).
+_UNKNOWN_EFFORT: dict[ReasoningLevel, str] = {**_OPENAI_EFFORT, ReasoningLevel.OFF: "none"}
 
 # OpenAI effort values are the model's: o-series and the codex models start
 # at "low", gpt-5 at "minimal", gpt-5.1 to 5.x have a true "none" (and no
@@ -154,15 +154,13 @@ def _template_effort(level: ReasoningLevel, family: str, model: str | None) -> s
     return chosen
 
 
-def _openai_effort(
-    config: ModelProfileConfig, model: str | None, *, unknown: dict[ReasoningLevel, str] = _OPENAI_EFFORT,
-) -> dict[str, Any]:
+def _openai_effort(config: ModelProfileConfig, model: str | None) -> dict[str, Any]:
     """``reasoning_effort`` for an OpenAI-style wire, with the value the model takes.
 
     A family of :data:`_TEMPLATE_FAMILIES` (served behind a gateway) gets its own
     levels. A model that does not reason, and one that predates the parameter
     (o1-mini, o1-preview), refuse it, so none is sent. An unknown model gets its
-    value from ``unknown``."""
+    value from :data:`_UNKNOWN_EFFORT`."""
     level = config.reasoning
     assert level is not None
     template = _template_family(model)
@@ -180,7 +178,7 @@ def _openai_effort(
         out = dict(config.extended or {})
         out.pop("reasoning_effort", None)
         return out
-    efforts = _OPENAI_EFFORT_BY_FAMILY.get(family or "", unknown)
+    efforts = _OPENAI_EFFORT_BY_FAMILY.get(family or "", _UNKNOWN_EFFORT)
     return _merge(config, {"reasoning_effort": efforts[level]})
 
 # Gemini 2.5 takes a token budget; 0 turns thinking off where the model allows.
@@ -524,53 +522,17 @@ def _merge_dicts(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any
     return out
 
 
-def openresponses_extended(
-    config: ModelProfileConfig, *, flavor: str | None = None, model: str | None = None,
-) -> dict[str, Any]:
-    """Reasoning knobs for the OpenAI Responses wire.
+def openresponses_extended(config: ModelProfileConfig, *, model: str | None = None) -> dict[str, Any]:
+    """Reasoning knobs for the Responses wire: the level goes in ``reasoning_effort``, sent as ``reasoning.effort``.
 
-    vLLM's Responses endpoint ACCEPTS ``reasoning.effort`` and the
-    ``chat_template_kwargs`` forms and honours none of them (verified against a
-    live server): this emits no knob and says so once per process at DEBUG.
-    Reasoning control against vLLM needs the ``openchat`` provider type."""
+    The value depends on the model's name only (:func:`_openai_effort`). vLLM's Responses endpoint takes the
+    value and ignores it: reasoning control on a vLLM server needs the ``openchat`` provider type."""
     level = config.reasoning
     if level is None:
         return dict(config.extended or {})
-    if flavor == "vllm":
-        debug_once(
-            ("vllm-responses-reasoning",),
-            "reasoning control is not supported on vLLM's Responses API; a "
-            "profile's reasoning setting (%s) has no effect there. Use the "
-            "'openchat' provider type for a vLLM server if you need it.",
-            _level_label(level),
-        )
-        return dict(config.extended or {})
     if isinstance(level, CustomReasoning):
-        return _custom_knobs(config, level, wire_of("openresponses", flavor))
-    if flavor == "strata":
-        # Strata's own levels: none is a true off, so the
-        # OpenAI effort table (no true off) does not apply to it. A custom
-        # value already went through the generic path above. The key is flat
-        # like every other openresponses path: this wire's extractor folds
-        # it into the catalogue's reasoning.effort wire path (a nested
-        # `reasoning` dict is not a setting of that wire and would be dropped).
-        return _merge(config, {"reasoning_effort": _STRATA_EFFORT[level]})
+        return _custom_knobs(config, level, "openresponses")
     return _openai_effort(config, model)
-
-
-# Strata on the Responses wire: its levels are the ones its model was trained
-# with (none, low, medium, high), none being a true off. xhigh and max are not
-# verified there: both send what high sends (a custom value is the unverified
-# path).
-_STRATA_EFFORT: dict[ReasoningLevel, str] = {
-    ReasoningLevel.OFF: "none",
-    ReasoningLevel.MINIMAL: "low",
-    ReasoningLevel.LOW: "low",
-    ReasoningLevel.MEDIUM: "medium",
-    ReasoningLevel.HIGH: "high",
-    ReasoningLevel.XHIGH: "high",
-    ReasoningLevel.MAX: "high",
-}
 
 
 def _drop_template_switches(knobs: dict[str, Any]) -> dict[str, Any]:
@@ -593,7 +555,7 @@ def openchat_extended(config: ModelProfileConfig, *, model: str | None = None) -
         return dict(config.extended or {})
     if isinstance(level, CustomReasoning):
         return _drop_template_switches(_custom_knobs(config, level, "openchat"))
-    return _drop_template_switches(_openai_effort(config, model, unknown=_CHAT_UNKNOWN_EFFORT))
+    return _drop_template_switches(_openai_effort(config, model))
 
 
 def anthropic_extended(

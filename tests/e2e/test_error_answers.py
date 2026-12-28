@@ -128,9 +128,6 @@ async def test_the_request_is_refused(
         assert word in said, said
 
 
-_OPENRESPONSES = {"url": "http://localhost:1234/v1", "api_key": "sk-test"}
-
-
 _NO_MODELS = {"provider": "huggingface", "models": [], "limits": {"max_concurrency": 1}}
 
 
@@ -138,12 +135,6 @@ _NO_MODELS = {"provider": "huggingface", "models": [], "limits": {"max_concurren
 @pytest.mark.parametrize(
     "plural,body,word",
     [
-        pytest.param(
-            "llm_providers", _provider("openresponses", {**_OPENRESPONSES, "flavor": flavor}), "flavor", id=case,
-        )
-        for case, flavor in (("flavor-unknown", "no-such-flavor"), ("flavor-null", None), ("flavor-blank", "   "))
-    ]
-    + [
         pytest.param("embedding_providers", {**_NO_MODELS, "config": {"token": "hf-x"}}, "models", id="embedder"),
         pytest.param("cross_encoder_providers", {**_NO_MODELS, "config": {"token": None}}, "models", id="reranker"),
         pytest.param(

@@ -1021,9 +1021,8 @@ export interface paths {
          * List the model settings this provider's profiles may set
          * @description Return the settings catalogue a profile on this provider may set.
          *
-         *     The catalogue is a property of the provider's WIRE (its type, plus its
-         *     flavor where it has one), not of the row, so a provider with no profiles
-         *     yet answers the same object as one with many. The console's Provider
+         *     The catalogue is a property of the provider's WIRE (its type), not of the
+         *     row, so a provider with no profiles yet answers the same object as one with many. The console's Provider
          *     settings form reads it, and a profile saved with a key it does not name
          *     is refused at the write door.
          */
@@ -10759,12 +10758,9 @@ export interface components {
         Op: "=" | "!=" | "~=" | "~=*" | ">" | "<" | ">=" | "<=" | "in" | "contains" | "is_null" | "is_not_null" | "and" | "or";
         /**
          * OpenAIConfig
-         * @description Connection settings for the OpenAI embedding provider.
+         * @description Connection settings for the OpenAI embedding provider, or any server with the same API.
          *
-         *     Carries a :attr:`flavor` discriminator so the adapter can apply
-         *     server-specific quirk handling (e.g. tolerate empty ``api_key``
-         *     for LM Studio) without proliferating enum variants on
-         *     :class:`EmbeddingProviderType` for every OpenAI-compatible endpoint.
+         *     Unknown fields are ignored, so a stored row or a request that still carries ``flavor`` loads.
          */
         OpenAIConfig: {
             /**
@@ -10778,32 +10774,7 @@ export interface components {
              * @description Optional API key forwarded as the Authorization bearer. Leave unset for unauthenticated endpoints (LM Studio, self-hosted vLLM, etc.); the upstream provider will return 401 at call time if it actually requires authentication.
              */
             api_key?: string | null;
-            /**
-             * @description Identifies which OpenAI-compatible server is on the other end so the adapter can apply flavor-specific behavior. Defaults to OTHER, which applies no server-specific optimisations and does not require an api_key (self-hosted OpenAI-compatible servers are commonly unauthenticated).
-             * @default other
-             */
-            flavor: components["schemas"]["OpenAIEmbeddingFlavor"];
         };
-        /**
-         * OpenAIEmbeddingFlavor
-         * @description Which OpenAI-compatible embedding server is on the other end of the wire.
-         *
-         *     The wire protocol is the same across these flavors (the official
-         *     ``openai`` SDK speaks to all of them) but server-side expectations
-         *     differ enough that the adapter benefits from knowing which one it
-         *     is talking to. Examples of flavor-specific behavior:
-         *
-         *     * Real OpenAI rejects empty ``api_key`` with 401.
-         *     * LM Studio tolerates empty ``api_key`` (unauthenticated by default)
-         *       but accepts non-empty keys (e.g. for a reverse proxy that enforces
-         *       its own auth).
-         *
-         *     Use :attr:`OTHER` for any OpenAI-compatible embedding endpoint that
-         *     is not explicitly modelled -- the adapter will treat it conservatively
-         *     and require an api_key.
-         * @enum {string}
-         */
-        OpenAIEmbeddingFlavor: "openai" | "lmstudio" | "vllm" | "other";
         /**
          * OpenChatConfig
          * @description Connection settings for the ``openchat`` LLM provider.
@@ -10828,9 +10799,8 @@ export interface components {
          * OpenResponsesConfig
          * @description Connection settings for the ``openresponses`` LLM provider.
          *
-         *     Carries a :attr:`flavor` discriminator so the adapter can apply
-         *     server-specific quirk handling without proliferating provider
-         *     enum values for every OpenAI-compatible endpoint variant.
+         *     Targets the OpenAI Responses format (``/v1/responses``). Unknown fields are
+         *     ignored, so a stored row or a request that still carries ``flavor`` loads.
          */
         OpenResponsesConfig: {
             /**
@@ -10844,33 +10814,7 @@ export interface components {
              * @description Optional API key forwarded as the Authorization bearer. Leave unset for unauthenticated endpoints (LM Studio, self-hosted vLLM, etc.); the upstream provider will return 401 at call time if it actually requires authentication.
              */
             api_key?: string | null;
-            /**
-             * @description Identifies which OpenAI-compatible server is on the other end so the adapter can apply flavor-specific behavior. Defaults to OTHER (conservative; no quirk handling applied).
-             * @default other
-             */
-            flavor: components["schemas"]["OpenResponsesFlavor"];
         };
-        /**
-         * OpenResponsesFlavor
-         * @description Which OpenAI-compatible server is on the other end of the wire.
-         *
-         *     The wire protocol is the same across these flavors (the official
-         *     ``openai`` SDK speaks to all of them) but server-side quirks differ
-         *     enough that the adapter benefits from knowing which one it is talking
-         *     to. Examples of flavor-specific behavior observed in the project's
-         *     research probes:
-         *
-         *     * LM Studio suppresses reasoning events when ``store=True``.
-         *     * LM Studio leaves ``encrypted_content`` absent on reasoning items.
-         *     * Real OpenAI requires a non-empty ``api_key``; LM Studio tolerates one.
-         *
-         *     Use :attr:`OTHER` for any OpenAI-compatible endpoint that is not
-         *     explicitly modelled (Ollama, vLLM, llama.cpp, Together, OpenRouter,
-         *     etc.) -- the adapter will treat it conservatively and apply no
-         *     flavor-specific optimisations.
-         * @enum {string}
-         */
-        OpenResponsesFlavor: "openai" | "lmstudio" | "vllm" | "strata" | "other";
         /**
          * OpenRouterConfig
          * @description OpenRouter provider configuration.
@@ -10892,8 +10836,8 @@ export interface components {
          *     provider (e.g. one carrying a ``url`` field) is rejected by the
          *     LLMProvider validator instead of silently coercing into an
          *     OpenRouter config with the extra field dropped. Sibling LLM
-         *     configs do not need this because their ``url``/``flavor`` fields
-         *     already distinguish them; ``OpenRouterConfig``'s only field that
+         *     configs do not need this because their ``url`` field
+         *     already distinguishes them; ``OpenRouterConfig``'s only field that
          *     overlaps with another arm is ``api_key``, which is present on
          *     every config.
          */

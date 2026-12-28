@@ -59,7 +59,6 @@ async def _make_embedder(client: httpx.AsyncClient, suffix: str) -> str:
             "config": {
                 "url": cfg["base_url"],
                 "api_key": cfg["api_key"],
-                "flavor": "lmstudio",
             },
             "limits": {"max_concurrency": 2},
         },

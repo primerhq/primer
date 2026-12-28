@@ -28,7 +28,6 @@ def _emb_body(eid: str) -> dict:
         "config": {
             "url": "http://127.0.0.1:1",
             "api_key": "sk-not-used",
-            "flavor": "other",
         },
         "limits": {"max_concurrency": 1},
     }
@@ -180,7 +179,7 @@ async def test_a_store_password_from_a_private_secret_indexes_and_searches(
 
                 r = await client.post("/v1/embedding_providers", json={
                     "id": emb_id, "provider": "openai", "models": [{"name": script.model}],
-                    "config": {"url": embedding_url, "flavor": "other"}, "limits": {"max_concurrency": 1},
+                    "config": {"url": embedding_url}, "limits": {"max_concurrency": 1},
                 })
                 assert r.status_code == 201, r.text
                 r = await client.post("/v1/collections", json={"id": coll_id, "description": "ssp secret journey"})

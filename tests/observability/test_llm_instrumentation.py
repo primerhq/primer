@@ -91,7 +91,6 @@ def _make_anthropic_adapter():
 def _make_openresponses_adapter():
     from primer.model.provider import (
         OpenResponsesConfig,
-        OpenResponsesFlavor,
         LLMProvider,
         LLMProviderType,
         Limits as LLMProviderLimits,
@@ -102,7 +101,6 @@ def _make_openresponses_adapter():
     config = OpenResponsesConfig(
         url="http://localhost:1234",
         api_key="sk-test",
-        flavor=OpenResponsesFlavor.OPENAI,
     )
     provider = LLMProvider(
         id="test-openresponses",

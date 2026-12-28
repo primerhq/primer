@@ -147,7 +147,7 @@ def test_real_secret_bearing_fields(model: type, field: str) -> None:
     "model, field",
     [
         (LLMProvider, "provider"),
-        (LLMProvider, "config.flavor"),
+        (LLMProvider, "config.app_name"),
         (WorkspaceTemplate, "provider_id"),
         (Workspace, "template_id"),
     ],

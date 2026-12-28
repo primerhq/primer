@@ -28,7 +28,7 @@ async def test_an_llm_provider_serves_the_model_names_of_its_profiles(
     # Nothing listens on port 1: a 200 shows that the route does not ask the upstream.
     made = await client.post("/v1/llm_providers", json={
         "id": provider_id, "provider": "openresponses", "limits": {"max_concurrency": 1},
-        "config": {"url": "http://127.0.0.1:1", "api_key": "sk-not-used", "flavor": "other"},
+        "config": {"url": "http://127.0.0.1:1", "api_key": "sk-not-used"},
     })
     assert made.status_code == 201, made.text
     profile_ids = [f"{provider_id}--{i}" for i in range(len(profiles))]

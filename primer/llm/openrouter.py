@@ -36,7 +36,7 @@ from primer.llm._openai_compat import (
     _translate_chunk,
 )
 from primer.llm._trace import _serialize_messages
-from primer.llm.settings_catalogue import Catalogue, catalogue_for, wire_of
+from primer.llm.settings_catalogue import Catalogue, catalogue_for
 from primer.model.chat import (
     Error as ChatError,
     Message,
@@ -128,7 +128,7 @@ class OpenRouterLLM(ClosesSdkClient, DetailedCountLLM):
 
         self._provider = provider
         self._config: OpenRouterConfig = provider.config
-        self._catalogue = catalogue_for(wire_of(provider.provider.value, None))
+        self._catalogue = catalogue_for(provider.provider.value)
         self._client: AsyncOpenAI | None = None
         if rate_limiter is None:
             from primer.coordinator.in_memory import InMemoryRateLimiter

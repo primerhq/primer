@@ -34,7 +34,6 @@ async def _make_real_embedder(authed_client, suffix, *, url: str | None = None) 
             "config": {
                 "url": url or cfg["base_url"],
                 "api_key": cfg["api_key"],
-                "flavor": "lmstudio",
             },
             "limits": {"max_concurrency": 2},
         },
@@ -386,7 +385,7 @@ async def test_reenabling_search_backfills_missing_vectors(
             "id": bad_eid,
             "provider": "openai",
             "models": [{"name": cfg["model"]}],
-            "config": {"url": cfg["base_url"], "api_key": cfg["api_key"], "flavor": "lmstudio"},
+            "config": {"url": cfg["base_url"], "api_key": cfg["api_key"]},
             "limits": {"max_concurrency": 2},
         },
     )

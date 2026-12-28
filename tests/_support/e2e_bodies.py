@@ -39,7 +39,6 @@ def lmstudio_provider_body(entity_id: str, model_id: str) -> dict:
         "config": {
             "url": f"{_LM_STUDIO_URL}/v1",
             "api_key": _LM_STUDIO_API_KEY,
-            "flavor": "lmstudio",
         },
         "limits": {"max_concurrency": 1},
     }

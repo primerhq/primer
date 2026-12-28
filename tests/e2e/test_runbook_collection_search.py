@@ -53,7 +53,7 @@ async def test_user_ingests_and_searches_a_collection_with_approvals_and_access(
             await server.add_driver("runbook-collections", f"runbook-collections-{unique_suffix}")
             await server.create("embedding_providers", {
                 "id": embedder, "provider": "openai", "models": [{"name": script.model}],
-                "config": {"url": embedding_url, "flavor": "other"}, "limits": {"max_concurrency": 2},
+                "config": {"url": embedding_url}, "limits": {"max_concurrency": 2},
             })
             await server.create("ssp", {"id": ssp, "provider": "lance", "config": {"path": str(tmp_path / "vectors")}})
             await server.seed()

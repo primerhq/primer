@@ -27,12 +27,12 @@ MASKED = f"http://svc:{MASK}@proxy.local:8080/v1"
 def test_a_url_leaf_with_a_password_is_masked_wherever_it_sits() -> None:
     out = redact_payload({
         "id": "llm-a",
-        "config": {"url": PROXY, "flavor": "other"},
+        "config": {"url": PROXY, "app_name": "primer"},
         "mirrors": [PROXY, "http://plain.local/v1"],
         "nested": {"deeper": {"git_url": "https://ghp_abcdefghij@github.com/org/repo.git"}},
     })
 
-    assert out["config"] == {"url": MASKED, "flavor": "other"}
+    assert out["config"] == {"url": MASKED, "app_name": "primer"}
     assert out["mirrors"] == [MASKED, "http://plain.local/v1"]
     assert out["nested"]["deeper"]["git_url"] == f"https://{MASK}@github.com/org/repo.git"
 
