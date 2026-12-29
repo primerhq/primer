@@ -26,7 +26,7 @@ from tests._support.app import create_test_app
 
 FILES = "/v1/workspaces/ws-1/stored_files"
 CONTENT = f"{FILES}/content"
-BROWSER = {"accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+BROWSER = {"accept": "text/html,application/xhtml+xml,*/*;q=0.8", "sec-fetch-dest": "document"}
 
 
 class People(NamedTuple):
@@ -151,6 +151,10 @@ async def test_a_copy_that_is_still_good_is_not_sent_again(people: People) -> No
     changed = await _get(people.ann, "a", range="bytes=1-", if_range=old)
     assert (changed.status_code, changed.content) == (200, b"two")
 
+    before = (await _get(people.ann, "a")).headers["etag"]
+    await _put(people.ann, "a", b"two", "image/png")   # the same bytes under their real type
+    assert (await _get(people.ann, "a", if_none_match=before)).headers["content-type"] == "image/png"
+
 
 @pytest.mark.parametrize("name", ["a b#c?d.txt", "100%2Fe.txt", 'say "hi".txt', "\U0001F600.txt", "über; x=1.txt"])
 async def test_any_name_comes_back_as_it_was_given(people: People, name: str) -> None:
@@ -240,11 +244,24 @@ async def test_what_a_link_shows_in_the_browser(people: People, mime: str, shown
         got = await people.ann.get(url, headers=BROWSER)
         policy = [part.strip() for part in got.headers["content-security-policy"].split(";")]
         assert got.headers["content-disposition"].startswith("inline;" if inline else "attachment;")
-        assert got.headers["content-type"] == ("text/plain; charset=utf-8" if mime == "text/plain" else mime)
+        sent = "text/plain; charset=utf-8" if mime == "text/plain" else mime
+        assert got.headers["content-type"] == (sent if shown else "application/octet-stream")
         assert got.headers["x-content-type-options"] == "nosniff"
         assert policy[0] == "default-src 'none'"
         assert not [part for part in policy if part.startswith("script-src")]
         assert ("sandbox" in policy) is (sandbox or not inline)
+
+
+async def test_a_pdf_cannot_act_as_the_person_who_has_it_open(people: People) -> None:
+    """A form in a PDF posts with the session cookie. Browsers name the viewer in a header, over HTTPS and on this machine only."""
+    link = (await _put(people.ann, "a.pdf")).json()["link"]
+    body = {"src": "a.pdf", "dst": "b.pdf"}
+
+    for viewer in ("embed", "object"):
+        assert (await people.ann.post(f"{FILES}/move", json=body, headers={"sec-fetch-dest": viewer})).status_code == 401
+        assert (await people.ann.get(link, headers={"sec-fetch-dest": viewer})).status_code == 200
+    assert (await people.ann.get(link, headers={"accept": "text/html"})).headers["content-disposition"].startswith("attachment;")
+    assert (await people.ann.post(f"{FILES}/move", json=body, headers={"sec-fetch-dest": "empty"})).status_code == 200
 
 
 @pytest.mark.parametrize("path", ["ws-1/a%20b%23.txt", "ws-gone/a%20b%23.txt"])

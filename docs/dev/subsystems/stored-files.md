@@ -50,8 +50,9 @@ flowchart LR
 | `StoredObject` | the object's id | `holders`, `idle_since` (null while held), `removing` |
 
 A path is relative, has no empty, `.` or `..` part, and is at most 1024 characters: S3 takes no longer key, and each row
-repeats its parent folders. The database store takes files up to 64 MiB; the other stores have no limit here, and an upload
-passes through without being held in memory, so the app-wide body limit does not apply to it for a signed-in caller.
+repeats its parent folders. The database store takes files up to 64 MiB and holds one in memory while it is
+written or read. The other stores have no limit here and pass the bytes on as they arrive, so the app-wide body limit does not
+apply to an upload by a signed-in caller.
 
 ## 6. Lifecycle
 
@@ -94,7 +95,11 @@ so the answer says nothing about what exists. After a sign-in, by password or si
 Images, audio, video, PDF and plain text open in the browser. Everything else is downloaded, because HTML, SVG and XML
 can run scripts as this site. Every answer has `nosniff` and a policy without scripts. All but PDF, audio and video shown in the
 browser are in a `sandbox` too: a PDF viewer is a plugin, and a player fetches the file again, which from a sandbox would come
-without the session.
+without the session. A type that is not shown goes out as `application/octet-stream`, so no page can load it as a script or a style.
+
+A form in a PDF can post to this server as whoever has it open. `AuthMiddleware` ignores the session cookie of a changing request
+that a browser marks as sent by an embedded viewer (`Sec-Fetch-Dest: embed` or `object`). Browsers send that header over HTTPS and
+on the same machine only, so elsewhere a PDF is downloaded.
 
 | When | Status |
 |------|--------|

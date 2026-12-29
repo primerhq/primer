@@ -29,7 +29,9 @@ def sign_in_url(request: Request) -> str:
         path = raw_path.decode("ascii").split("?", 1)[0]
     else:
         path = quote(request.url.path)
-    asked = f"{path}?{request.url.query}" if request.url.query else path
+    # Not request.url.query: that reads the decoded path again, where a "#" in a file name starts a fragment.
+    query = request.scope.get("query_string", b"").decode("latin-1")
+    asked = f"{path}?{query}" if query else path
     return f"/console/?return_to={quote(asked, safe='')}"
 
 
