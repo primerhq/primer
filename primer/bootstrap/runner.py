@@ -6,6 +6,7 @@ when every step succeeded, so a failed run is retried later (or by ``primer init
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from primer.common.optional import has_extra
 from primer.model.access import Access
 from primer.model.except_ import ConfigError, ConflictError
+from primer.object_store.filesystem import prepare_root
 from primer.bootstrap.defaults import (
     RESERVED_CROSS_ENCODERS,
     RESERVED_EMBEDDERS,
@@ -34,6 +36,12 @@ from primer.model.provider import (
     EmbeddingProvider,
     SemanticSearchProvider,
     StorageProviderType,
+)
+from primer.model.providers.object_store import (
+    ACTIVE_OBJECT_STORE_CONFIG_ID,
+    LOCAL_OBJECT_STORE_ID,
+    ActiveObjectStoreConfig,
+    ObjectStoreProvider,
 )
 from primer.model.providers.storage import PostgresConfig, StorageProviderConfig
 from primer.model.providers.vector import PgVectorConfig
@@ -99,7 +107,8 @@ class BootstrapRunner:
         """Create the reserved providers that are missing. ``force`` ignores the completion marker; existing rows
         stay.
         """
-        if not force and not await self.needs_bootstrap():
+        first_boot = await self.needs_bootstrap()
+        if not force and not first_boot:
             # The marker is set: rows that need no extra were settled on the first boot. Extra-gated rows are re-checked
             # each boot, so installing an extra creates its rows. The API refuses to delete a reserved row, so nothing
             # is resurrected.
@@ -118,6 +127,9 @@ class BootstrapRunner:
         result = BootstrapResult()
         await self._ensure_local_workspace_provider(result)
         await self._ensure_local_workspace_template(result)
+        # ``--force`` on an install that is already set up must not move where its files go.
+        if first_boot:
+            await self._ensure_local_object_store(result)
         await self._ensure_huggingface_embedder(result)
         await self._ensure_pgvector_ssp(result)
         await self._ensure_lance_ssp(result)
@@ -198,6 +210,66 @@ class BootstrapRunner:
                 "bootstrap: _ensure_local_workspace_template failed: %s", exc
             )
             result.errors.append((reserved_id, repr(exc)))
+
+    async def _ensure_local_object_store(self, result: BootstrapResult) -> None:
+        """Create the local folder store and make it active, not chosen; run() calls it on the first boot only.
+
+        An upgraded install never reaches this step, so its behaviour is unchanged. A folder that cannot be prepared
+        logs a WARNING and creates no row: the start must not be held up, and the files go to the database until an
+        admin adds a store.
+        """
+        reserved_id = LOCAL_OBJECT_STORE_ID
+        root = (self._root_dir / "objects").resolve()
+        provider_storage = self._storage.get_storage(ObjectStoreProvider)
+        active_storage = self._storage.get_storage(ActiveObjectStoreConfig)
+        try:
+            if await provider_storage.get(reserved_id) is None:
+                await asyncio.to_thread(prepare_root, str(root))
+                entity = ObjectStoreProvider(
+                    id=reserved_id,
+                    provider="filesystem",
+                    config={"root": str(root)},
+                )
+                try:
+                    await provider_storage.create(entity)
+                    result.created.append(reserved_id)
+                    logger.debug("bootstrap: created object store provider %r", reserved_id)
+                except ConflictError:
+                    # Another process won the create: skipped, not an error, since an error would withhold the marker.
+                    result.skipped.append(reserved_id)
+                    logger.debug(
+                        "bootstrap: %r created concurrently by another boot",
+                        reserved_id,
+                    )
+            else:
+                result.skipped.append(reserved_id)
+            # Also after a stop between the two rows, or when another process made the first one.
+            if await active_storage.get(ACTIVE_OBJECT_STORE_CONFIG_ID) is None:
+                await self._create_active_object_store_choice(active_storage)
+        except ConfigError as exc:
+            logger.warning("no local object store: %s; stored files go to the database until an admin adds a store", exc)
+            result.skipped.append(reserved_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception(
+                "bootstrap: _ensure_local_object_store failed: %s", exc
+            )
+            result.errors.append((reserved_id, repr(exc)))
+
+    async def _create_active_object_store_choice(self, active_storage: Storage) -> None:
+        """Create the not-chosen active row; a ConflictError means another boot won it, which is fine."""
+        try:
+            await active_storage.create(
+                ActiveObjectStoreConfig(
+                    id=ACTIVE_OBJECT_STORE_CONFIG_ID,
+                    provider_id=LOCAL_OBJECT_STORE_ID,
+                    chosen=False,
+                )
+            )
+        except ConflictError:
+            logger.debug(
+                "bootstrap: %r created concurrently by another boot",
+                ACTIVE_OBJECT_STORE_CONFIG_ID,
+            )
 
     async def _ensure_huggingface_embedder(
         self, result: BootstrapResult

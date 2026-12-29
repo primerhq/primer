@@ -3,6 +3,10 @@
 from primer.mcp.safety import is_exposable
 from primer.model.artifact import ArtifactLocation
 from primer.model.provider import ObjectStoreProvider
+from primer.model.providers.object_store import (
+    ACTIVE_OBJECT_STORE_CONFIG_ID,
+    ActiveObjectStoreConfig,
+)
 from tests.toolset.test_system_crud_guards import _call, world  # noqa: F401
 
 
@@ -59,7 +63,26 @@ async def test_set_then_get_the_active_store(world) -> None:
     get_error, current = await _call(toolset, "get_active_object_store")
 
     assert not set_error and not get_error
-    assert selected == current == {"provider_id": "db-2", "provider": "db"}
+    assert selected == current == {"provider_id": "db-2", "provider": "db", "chosen": True}
+
+
+async def test_chosen_is_false_until_an_admin_selects_a_store(world) -> None:
+    """A directly stored not-chosen active row reads chosen False; selecting the store flips it to True."""
+    sp, toolset, _ = world
+    await sp.get_storage(ObjectStoreProvider).create(
+        ObjectStoreProvider(id="db-2", provider="db", config={}),
+    )
+    await sp.get_storage(ActiveObjectStoreConfig).create(
+        ActiveObjectStoreConfig(id=ACTIVE_OBJECT_STORE_CONFIG_ID, provider_id="db-2", chosen=False),
+    )
+
+    get_error, current = await _call(toolset, "get_active_object_store")
+    assert not get_error
+    assert current == {"provider_id": "db-2", "provider": "db", "chosen": False}
+
+    set_error, selected = await _call(toolset, "set_active_object_store", provider_id="db-2")
+    assert not set_error
+    assert selected == {"provider_id": "db-2", "provider": "db", "chosen": True}
 
 
 async def test_setting_an_unknown_store_is_a_validation_error(world) -> None:
@@ -218,7 +241,7 @@ async def test_a_tool_resave_with_the_root_unchanged_only_checks_it(world, tmp_p
     is_error, answer = await _call(toolset, "update_object_store_provider", id="fs-pod", entity=body)
 
     assert is_error and answer["type"] == "validation-error" and answer["message"].startswith("config.root: "), answer
-    assert "the shared artifact volume is not mounted here" in answer["message"]
+    assert "the shared object store volume is not mounted here" in answer["message"]
     assert list((tmp_path / "vol").iterdir()) == []
 
 

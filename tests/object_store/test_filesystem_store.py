@@ -151,7 +151,7 @@ def test_the_missing_marker_message_says_the_volume_is_not_mounted(tmp_path: Pat
 
     message = str(info.value)
     assert "save the provider again" not in message
-    assert "the shared artifact volume is not mounted here" in message and "new or empty folder" in message
+    assert "the shared object store volume is not mounted here" in message and "new or empty folder" in message
 
 
 @pytest.mark.parametrize("bad", ["relative/dir", "", "./artifacts"])
@@ -189,14 +189,14 @@ async def test_a_pod_without_the_volume_cannot_use_the_store(tmp_path: Path) -> 
     missing = tmp_path / "missing"
     with pytest.raises(ConfigError, match="does not exist in this process") as info:
         await FilesystemObjectStore(str(missing)).initialize()
-    assert repr(str(missing)) in str(info.value) and "mount the shared artifact volume" in str(info.value)
+    assert repr(str(missing)) in str(info.value) and "mount the shared object store volume" in str(info.value)
     assert not missing.exists(), "initialize never creates the root"
 
     bare = tmp_path / "bare"
     bare.mkdir()
     with pytest.raises(ConfigError, match=re.escape(ROOT_MARKER)) as info:
         await FilesystemObjectStore(str(bare)).initialize()
-    assert repr(str(bare)) in str(info.value) and "mount the shared artifact volume" in str(info.value)
+    assert repr(str(bare)) in str(info.value) and "mount the shared object store volume" in str(info.value)
     assert list(bare.iterdir()) == [], "initialize never writes the marker"
 
 
@@ -213,7 +213,7 @@ async def test_a_volume_lost_after_initialize_refuses_the_put_and_writes_nothing
     with pytest.raises(ConfigError, match=re.escape(repr(str(root)))) as info:
         await store.put(data=b"local only", mime_type="text/plain")
 
-    assert "mount the shared artifact volume" in str(info.value)
+    assert "mount the shared object store volume" in str(info.value)
     assert (list(root.iterdir()) == []) if swap == "empty mount point" else not root.exists(), "nothing is written"
 
 
@@ -362,7 +362,7 @@ async def test_a_shard_folder_that_links_out_of_the_root_is_refused(tmp_path: Pa
     assert (outside / "cc" / (aid + ".json")).exists()
 
     monkeypatch.setattr(filesystem, "new_backend_artifact_id", lambda: "artifact-ab" + "d" * 30)
-    with pytest.raises(ValueError, match="outside the artifact root"):
+    with pytest.raises(ValueError, match="outside the object store folder"):
         await store.put(data=b"new", mime_type="text/plain")
     assert not (outside / "dd").exists(), "nothing is written through the link"
 

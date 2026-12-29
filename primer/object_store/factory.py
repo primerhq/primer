@@ -15,7 +15,7 @@ from primer.model.provider import (
 
 #: Reserved id of the default (database) provider, defined in a leaf module so ``checks.py`` needs no ``primer.api``
 #: import (a cycle).
-from primer.model.providers.object_store import DEFAULT_OBJECT_STORE_ID
+from primer.model.providers.object_store import DEFAULT_OBJECT_STORE_ID, LOCAL_OBJECT_STORE_ID
 
 
 def _build_db(row: ObjectStoreProvider, storage_provider: StorageProvider) -> ObjectStore:
@@ -30,7 +30,7 @@ def _build_filesystem(row: ObjectStoreProvider, storage_provider: StorageProvide
     from primer.object_store.filesystem import FilesystemObjectStore
 
     # Building does no IO: ``initialize`` checks the root (and its marker) in the process that uses the store.
-    return FilesystemObjectStore(row.config.root)
+    return FilesystemObjectStore(row.config.root, start_empty=row.id == LOCAL_OBJECT_STORE_ID)
 
 
 def _build_s3(row: ObjectStoreProvider, storage_provider: StorageProvider) -> ObjectStore:

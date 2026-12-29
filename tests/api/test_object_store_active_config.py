@@ -23,6 +23,7 @@ async def test_a_fresh_install_stores_new_files_in_the_database(client) -> None:
     assert response.json() == {
         "id": "_active_object_store_config",
         "provider_id": "artifact-storage-default",
+        "chosen": True,
     }
 
 
@@ -100,3 +101,13 @@ async def test_a_store_deleted_while_it_is_checked_is_a_409_and_is_not_selected(
     extensions = response.json()["extensions"]
     assert (extensions["error"], extensions["field"]) == ("object_store_deleted", "provider_id")
     assert (await client.get(ACTIVE)).json()["provider_id"] == "artifact-storage-default"
+
+
+@pytest.mark.parametrize(("role", "status"), [("admin", 200), ("user", 403), ("restricted", 403)])
+async def test_only_an_admin_reads_the_problems(raw_client, app, role: str, status: int) -> None:
+    from tests.api.test_require_user_admin import _login, _seed
+
+    await _seed(app, uid=f"u-health-{role}", username=f"health-{role}", role=role)
+    await _login(raw_client, f"health-{role}")
+
+    assert (await raw_client.get("/v1/object_store_health")).status_code == status

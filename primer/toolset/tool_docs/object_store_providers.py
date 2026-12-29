@@ -1,4 +1,4 @@
-"""The docs for the ``object_store_providers`` toolset: the generated find, the type metadata, the active-store selection, and the draft/saved round-trip probes.
+"""The docs for the ``object_store_providers`` toolset: the generated find, the type metadata, the active-store selection, the store health list, and the draft/saved round-trip probes.
 
 Written from ``primer/api/routers/object_store.py`` and
 ``primer/api/routers/_crud.py`` for the generated find. Only the types
@@ -48,6 +48,36 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns='{"kind":"offset","offset":0,"length":1,"total":1,"items":[' + _ROW + "]}",
+            ),
+        ),
+    ),
+    "list_object_store_problems": ToolDoc(
+        purpose="List the machines that have a problem with a filesystem object store, with what is wrong on each.",
+        when=(
+            "Use when you are about to move files to an object store, or a "
+            "store an upload goes to is failing; to test one store yourself, "
+            "use test_object_store_draft. Admin only."
+        ),
+        returns=(
+            "one entry per machine and problem: {store_id, host, problem, "
+            "detail, checked_at}. problem is unusable (the store cannot be "
+            "used on that host), started_empty (a folder store found its "
+            "folder gone and started an empty one), or not_on_a_volume (its "
+            "folder is on the container's own disk); detail says what to "
+            "change. An empty list means no server found a problem with a "
+            "filesystem store; database and S3 stores are not checked here, "
+            "use test_saved_object_store_provider for those."
+        ),
+        examples=(
+            ToolExample(
+                args={},
+                returns=(
+                    '[{"store_id":"object-store-local","host":"api-pod-1",'
+                    '"problem":"not_on_a_volume","detail":"its folder is on '
+                    'the container\'s own disk, so its files are lost when '
+                    'the container is replaced; mount a volume there",'
+                    '"checked_at":"2026-12-29T09:00:00Z"}]'
+                ),
             ),
         ),
     ),

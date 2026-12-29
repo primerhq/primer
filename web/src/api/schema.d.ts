@@ -2063,6 +2063,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/object_store_health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Problems with the object stores */
+        get: operations["list_object_store_problems_v1_object_store_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/object_store_providers/_types": {
         parameters: {
             query?: never;
@@ -6169,8 +6186,9 @@ export interface components {
          * @description Singleton row at id :data:`ACTIVE_OBJECT_STORE_CONFIG_ID`: the provider NEW artifacts are written to.
          *
          *     Read on every write and never cached, so a switch is seen by every process at once. Artifacts already written stay on the provider that
-         *     holds them (see :class:`primer.model.artifact.ArtifactLocation`). The row is absent until an operator selects a store, which reads as the
-         *     reserved default (:data:`DEFAULT_OBJECT_STORE_ID`, the database). It has no id prefix: the row is always addressed by its one id.
+         *     holds them (see :class:`primer.model.artifact.ArtifactLocation`). While :attr:`chosen` is False no operator has picked a store yet and
+         *     message attachments stay in the database (:data:`DEFAULT_OBJECT_STORE_ID`); any store an operator selects through ``set_active_object_store``
+         *     makes the row chosen. It has no id prefix: the row is always addressed by its one id.
          */
         ActiveObjectStoreConfig: {
             /**
@@ -6184,6 +6202,12 @@ export interface components {
              * @default artifact-storage-default
              */
             provider_id: string;
+            /**
+             * Chosen
+             * @description False while the store is the one a new install starts with and no admin has picked one: message attachments then stay in the database. Picking any store makes it true.
+             * @default true
+             */
+            chosen: boolean;
         };
         /**
          * ActiveSpeechConfig
@@ -10496,6 +10520,44 @@ export interface components {
              * @default primer
              */
             client_name: string;
+        };
+        /**
+         * ObjectStoreHealth
+         * @description A row, so that every server sees what every other one found. Its id is ``<store_id>:<host>:<problem>``.
+         */
+        ObjectStoreHealth: {
+            /**
+             * Id
+             * @description Identifier. Optional on create: when omitted, the server assigns ``<type-prefix>-<hex>`` (e.g. ``agent-3f9a1c8d``). Immutable after creation.
+             */
+            id?: string | null;
+            /**
+             * Store Id
+             * @description Id of the object store provider.
+             */
+            store_id: string;
+            /**
+             * Host
+             * @description Host name of the machine that has the problem.
+             */
+            host: string;
+            /**
+             * Problem
+             * @description 'unusable': the machine cannot use the store. 'started_empty': its folder was gone, so an empty one was started. 'not_on_a_volume': its folder is on the container's own disk.
+             * @enum {string}
+             */
+            problem: "unusable" | "started_empty" | "not_on_a_volume";
+            /**
+             * Detail
+             * @description What is wrong and what to do about it.
+             */
+            detail: string;
+            /**
+             * Checked At
+             * Format: date-time
+             * @description When the machine last found it so.
+             */
+            checked_at: string;
         };
         /**
          * ObjectStoreProvider
@@ -22096,6 +22158,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    list_object_store_problems_v1_object_store_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ObjectStoreHealth"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Internal Error */

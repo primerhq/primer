@@ -20,8 +20,9 @@ import secrets
 import stat
 import tempfile
 from collections.abc import AsyncIterator, Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, BinaryIO, ClassVar
+from typing import Any, BinaryIO, ClassVar, TypeVar
 
 from primer.object_store.ids import is_backend_artifact_id, new_backend_artifact_id
 from primer.int.object_store import READ_CHUNK, ArtifactBlob, ObjectInfo, ObjectStore, StoredBytes
@@ -30,13 +31,16 @@ from primer.model.providers.object_store import ObjectStoreProvider, ObjectStore
 
 logger = logging.getLogger(__name__)
 
+T = TypeVar("T")
+
 #: The file a prepared root holds. Its presence is what tells a process that the folder at ``root`` is the one the provider was prepared on.
 ROOT_MARKER = ".primer-artifact-root"
 
 _MARKER_TEXT = (
-    b"This folder holds primer's artifact files. Every primer server pod (the API and every worker) mounts it at the same path.\n"
+    b"This folder holds the files of a primer object store. Every primer server pod (the API and every worker) mounts it at the same path.\n"
     b"Do not edit or remove what it holds.\n"
 )
+_STARTED_EMPTY_LINE = "Started empty in place of a missing folder at "
 _SIDECAR_SUFFIX = ".json"
 # O_NONBLOCK keeps an open of a planted FIFO from hanging the thread; it changes nothing for a regular file.
 _OPEN_READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
@@ -58,14 +62,14 @@ def _reason(exc: OSError) -> str:
 
 def _require_absolute(root: str) -> None:
     if not isinstance(root, str) or not root or not os.path.isabs(root):
-        raise ConfigError(f"artifact root {root!r} must be an absolute path")
+        raise ConfigError(f"object store folder {root!r} must be an absolute path")
     # A NUL makes every os call raise a bare ValueError (a 500 through the REST route), so it is refused here, by name.
     if "\x00" in root:
-        raise ConfigError(f"artifact root {root!r} must not contain a NUL character")
+        raise ConfigError(f"object store folder {root!r} must not contain a NUL character")
 
 
 def _not_writable(root: str, exc: OSError) -> ConfigError:
-    return ConfigError(f"artifact root {root!r} is not writable: {_reason(exc)}")
+    return ConfigError(f"object store folder {root!r} is not writable: {_reason(exc)}")
 
 
 def _write_probe(root: str) -> None:
@@ -116,20 +120,20 @@ def _write_atomic(path: Path, payload: bytes) -> None:
         raise
 
 
-#: Entries that do not make a folder "hold files" for :func:`prepare_root`: the ``lost+found`` of a freshly formatted volume, and the
-#: temporary files an interrupted preparation leaves.
-_NOT_CONTENT_PREFIXES = (".primer-write-probe-", "." + ROOT_MARKER + ".")
+#: Entries that do not make a folder "hold files" for :func:`prepare_root`: the ``lost+found`` of a freshly formatted volume, the marker and
+#: the temporary files of a preparation.
+_NOT_CONTENT_PREFIXES = (".primer-write-probe-", ROOT_MARKER, "." + ROOT_MARKER + ".")
 
 
 def _holds_content(root: str) -> bool:
     try:
         names = os.listdir(root)
     except OSError as exc:
-        raise ConfigError(f"artifact root {root!r} cannot be listed: {_reason(exc)}") from exc
+        raise ConfigError(f"object store folder {root!r} cannot be listed: {_reason(exc)}") from exc
     return any(name != "lost+found" and not name.startswith(_NOT_CONTENT_PREFIXES) for name in names)
 
 
-def prepare_root(root: str) -> None:
+def prepare_root(root: str, *, note: bytes = b"") -> None:
     """Create ``root`` when missing, check that it takes a write and add the marker (on create, on a new root and by
     Test).
 
@@ -138,10 +142,12 @@ def prepare_root(root: str) -> None:
     """
     _require_absolute(root)
     if os.path.lexists(root) and not os.path.isdir(root):
-        raise ConfigError(f"artifact root {root!r} is not a directory")
-    if os.path.isdir(root) and not (Path(root) / ROOT_MARKER).is_file() and _holds_content(root):
+        raise ConfigError(f"object store folder {root!r} is not a directory")
+    # Listed first: the marker goes in before any file, so a process that prepares the folder meanwhile is not mistaken
+    # for someone else's files.
+    if os.path.isdir(root) and _holds_content(root) and not (Path(root) / ROOT_MARKER).is_file():
         raise ConfigError(
-            f"artifact root {root!r} already holds files and has no {ROOT_MARKER} marker, so it is not an artifact folder; "
+            f"object store folder {root!r} already holds files and has no {ROOT_MARKER} marker, so it is not an object store folder; "
             "name a new or empty folder"
         )
     try:
@@ -152,7 +158,7 @@ def prepare_root(root: str) -> None:
     marker = Path(root) / ROOT_MARKER
     if not marker.is_file():
         try:
-            _write_atomic(marker, _MARKER_TEXT)
+            _write_atomic(marker, _MARKER_TEXT + note)
             _fsync_dir(root)
         except OSError as exc:
             raise _not_writable(root, exc) from exc
@@ -160,7 +166,7 @@ def prepare_root(root: str) -> None:
 
 def _root_missing(root: str) -> ConfigError:
     return ConfigError(
-        f"artifact root {root!r} does not exist in this process; mount the shared artifact volume at this path in every server pod "
+        f"object store folder {root!r} does not exist in this process; mount the shared object store volume at this path in every server pod "
         "(the API and every worker)"
     )
 
@@ -169,8 +175,8 @@ def _marker_missing(root: str) -> ConfigError:
     # The message never says to save the provider again: that could mark a pod's own empty mount point as the shared
     # root.
     return ConfigError(
-        f"artifact root {root!r} has no {ROOT_MARKER} marker in this process, so the shared artifact volume is not mounted here: mount the "
-        "shared artifact volume at this path in every server pod (the API and every worker). A new store starts in a new or empty folder: "
+        f"object store folder {root!r} has no {ROOT_MARKER} marker in this process, so the shared object store volume is not mounted here: mount the "
+        "shared object store volume at this path in every server pod (the API and every worker). A new store starts in a new or empty folder: "
         "register a provider with that root"
     )
 
@@ -183,6 +189,36 @@ def _require_marker(root: str) -> None:
         raise _marker_missing(root)
 
 
+def ready_root(root: str, start_empty: bool) -> None:
+    """Refuse a root without its marker, or, with ``start_empty``, start a fresh folder there and say so in its marker,
+    which every process reads.
+    """
+    if (Path(root) / ROOT_MARKER).is_file():
+        return
+    if not start_empty:
+        _require_marker(root)
+        return
+    prepare_root(root, note=f"{_STARTED_EMPTY_LINE}{datetime.now(UTC).isoformat()}\n".encode())
+    logger.warning(
+        "object store folder %r was missing or empty, so an empty one was started; files kept there before cannot be read until the old "
+        "folder is back",
+        root,
+    )
+
+
+def started_empty_at(root: str) -> datetime | None:
+    """When the folder at ``root`` was started empty because the old one was gone."""
+    try:
+        lines = (Path(root) / ROOT_MARKER).read_text(encoding="utf-8").splitlines()
+        return next(
+            (datetime.fromisoformat(line.removeprefix(_STARTED_EMPTY_LINE)).astimezone(UTC)
+             for line in lines if line.startswith(_STARTED_EMPTY_LINE)),
+            None,
+        )
+    except (OSError, ValueError):
+        return None
+
+
 def check_root(root: str) -> None:
     """Refuse a root this process cannot use (not absolute, missing, no marker, or not writable) with
     :class:`ConfigError`. It creates nothing.
@@ -191,7 +227,7 @@ def check_root(root: str) -> None:
     if not os.path.exists(root):
         raise _root_missing(root)
     if not os.path.isdir(root):
-        raise ConfigError(f"artifact root {root!r} is not a directory")
+        raise ConfigError(f"object store folder {root!r} is not a directory")
     _require_marker(root)
     _write_probe(root)
 
@@ -221,11 +257,11 @@ def _shard_dir(root: str, path: Path, *, create: bool) -> Path | None:
                 raise
             return None
         if not stat.S_ISDIR(mode):
-            raise UnsafeArtifactPath(f"{str(current)!r} is not a folder; a link there could lead outside the artifact root {root!r}")
+            raise UnsafeArtifactPath(f"{str(current)!r} is not a folder; a link there could lead outside the object store folder {root!r}")
     resolved_root = os.path.realpath(root)
     resolved = os.path.realpath(current)
     if os.path.commonpath([resolved_root, resolved]) != resolved_root:
-        raise UnsafeArtifactPath(f"{str(current)!r} resolves to {resolved!r}, outside the artifact root {root!r}")
+        raise UnsafeArtifactPath(f"{str(current)!r} resolves to {resolved!r}, outside the object store folder {root!r}")
     return current
 
 
@@ -248,13 +284,13 @@ def _read_nofollow(path: Path) -> bytes:
         return handle.read()
 
 
-def _write_files(root: str, path: Path, data: bytes, sidecar: bytes) -> None:
+def _write_files(root: str, path: Path, data: bytes, sidecar: bytes, start_empty: bool) -> None:
     """Write the bytes, then the sidecar; a failed sidecar removes the bytes.
 
-    The marker is checked on every put: the store is cached, so a volume that went away later would otherwise be written
-    into an empty mount point.
+    The root is made ready on every put: the store is cached, so a volume that went away later would otherwise be
+    written into an empty mount point.
     """
-    _require_marker(root)
+    ready_root(root, start_empty)
     _shard_dir(root, path, create=True)
     _write_atomic(path, data)
     try:
@@ -352,13 +388,14 @@ def _cleanup_done(task: asyncio.Task[None]) -> None:
 class _StreamFile:
     """The file a streamed put grows next to its target. Every method runs in a thread, one at a time."""
 
-    def __init__(self, root: str, path: Path) -> None:
+    def __init__(self, root: str, path: Path, start_empty: bool) -> None:
         self._root, self._path = root, path
+        self._start_empty = start_empty
         self._tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
         self._handle: BinaryIO | None = None
 
     def begin(self) -> None:
-        _require_marker(self._root)
+        ready_root(self._root, self._start_empty)
         _shard_dir(self._root, self._path, create=True)
         self._handle = os.fdopen(os.open(self._tmp, _OPEN_NEW, 0o666), "wb")
 
@@ -384,16 +421,21 @@ class _StreamFile:
                 os.unlink(written)
 
 
-async def _in_thread(fn: Callable[..., None], *args: Any) -> None:
-    """Run ``fn`` in a thread. A cancel is raised only once the thread is done, so a cleanup never races it."""
+async def _in_thread(fn: Callable[..., T], *args: Any) -> T:
+    """Run ``fn`` in a thread. A cancel, however often it is repeated, is raised only once the thread is done, so a
+    cleanup never races it."""
     work = asyncio.ensure_future(asyncio.to_thread(fn, *args))
-    try:
-        await asyncio.shield(work)
-    except asyncio.CancelledError:
-        await asyncio.wait([work])
-        if not work.cancelled():
-            work.exception()   # retrieve it: the cancel is what the caller sees
-        raise
+    cancel: asyncio.CancelledError | None = None
+    while not work.done():
+        try:
+            await asyncio.wait([work])
+        except asyncio.CancelledError as exc:
+            cancel = cancel or exc
+    if cancel is None:
+        return work.result()
+    if not work.cancelled():
+        work.exception()   # retrieve it: the cancel is what the caller sees
+    raise cancel
 
 
 async def _iter_file(handle: BinaryIO, start: int, stop: int) -> AsyncIterator[bytes]:
@@ -411,9 +453,10 @@ class FilesystemObjectStore(ObjectStore):
 
     needs_location_record: ClassVar[bool] = True
 
-    def __init__(self, root: str) -> None:
+    def __init__(self, root: str, *, start_empty: bool = False) -> None:
         # No IO here: the factory builds stores for rows whose root this process may not see (the checks and tests build with fake roots).
         self._root = root
+        self._start_empty = start_empty
 
     @property
     def root(self) -> str:
@@ -427,7 +470,12 @@ class FilesystemObjectStore(ObjectStore):
         return Path(row.config.root) == Path(self._root)
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(check_root, self._root)
+        def ready() -> None:
+            if self._start_empty:
+                ready_root(self._root, True)
+            check_root(self._root)
+
+        await asyncio.to_thread(ready)
 
     def path_for(self, artifact_id: str) -> Path:
         """``root/<hex[0:2]>/<hex[2:4]>/<id>``. Raises ``ValueError`` for an id that is not a backend artifact id, before any path is built."""
@@ -447,7 +495,9 @@ class FilesystemObjectStore(ObjectStore):
         artifact_id = new_backend_artifact_id()
         path = self.path_for(artifact_id)
         sidecar = json.dumps({"mime_type": mime_type, "filename": filename, "size": len(data)}, ensure_ascii=False).encode("utf-8")
-        write = asyncio.ensure_future(asyncio.to_thread(_write_files, self._root, path, data, sidecar))
+        write = asyncio.ensure_future(
+            asyncio.to_thread(_write_files, self._root, path, data, sidecar, self._start_empty),
+        )
         try:
             await asyncio.shield(write)
         except asyncio.CancelledError:
@@ -468,7 +518,7 @@ class FilesystemObjectStore(ObjectStore):
         self, chunks: AsyncIterator[bytes], *, mime_type: str, filename: str | None = None,
     ) -> StoredBytes:
         artifact_id = new_backend_artifact_id()
-        file = _StreamFile(self._root, self.path_for(artifact_id))
+        file = _StreamFile(self._root, self.path_for(artifact_id), self._start_empty)
         digest = hashlib.sha256()
         size = 0
         try:
@@ -519,4 +569,4 @@ class FilesystemObjectStore(ObjectStore):
         return None
 
 
-__all__ = ["ROOT_MARKER", "FilesystemObjectStore", "UnsafeArtifactPath", "check_root", "prepare_root"]
+__all__ = ["ROOT_MARKER", "FilesystemObjectStore", "UnsafeArtifactPath", "check_root", "prepare_root", "started_empty_at"]

@@ -24,6 +24,7 @@ from primer.model.providers.object_store import (
     ActiveObjectStoreConfig,
 )
 from primer.model.storage import FieldRef, OffsetPage, Op, Predicate, Value
+from primer.storage._locking import drain_cleanup
 
 if TYPE_CHECKING:
     from primer.int.storage import Storage
@@ -36,7 +37,8 @@ T = TypeVar("T")
 
 
 class RoutingObjectStore(ObjectStore):
-    """Route puts to the active provider, and reads and deletes to the recorded one.
+    """Route puts to the active provider, and reads and deletes to the recorded one. With ``only_chosen`` a store no admin
+    has picked yet does not count: puts then go to the database.
 
     ``resolve`` and ``release`` are the registry's (``release`` may be ``None``); ``providers`` is re-read to confirm a
     provider still exists, since ``resolve`` may answer from a cache. ``fallback`` is never released.
@@ -54,6 +56,7 @@ class RoutingObjectStore(ObjectStore):
         active_config: "Storage[ActiveObjectStoreConfig]",
         providers: "Storage[ObjectStoreProvider]",
         default_provider_id: str = DEFAULT_OBJECT_STORE_ID,
+        only_chosen: bool = True,
         release: Callable[[ObjectStore], Awaitable[None]] | None = None,
     ) -> None:
         self._resolve = resolve
@@ -63,6 +66,7 @@ class RoutingObjectStore(ObjectStore):
         self._providers = providers
         self._active_config = active_config
         self._default_provider_id = default_provider_id
+        self._only_chosen = only_chosen
 
     async def initialize(self) -> None:
         return None
@@ -73,7 +77,9 @@ class RoutingObjectStore(ObjectStore):
     async def active_provider_id(self) -> str:
         """The provider new artifacts go to: the singleton row's choice, else the reserved default. One row read, never cached."""
         row = await self._active_config.get(ACTIVE_OBJECT_STORE_CONFIG_ID)
-        return row.provider_id if row is not None else self._default_provider_id
+        if row is None or (self._only_chosen and not row.chosen):
+            return self._default_provider_id
+        return row.provider_id
 
     async def put(self, *, data: bytes, mime_type: str, filename: str | None = None) -> str:
         async def write(store: ObjectStore) -> str:
@@ -125,7 +131,8 @@ class RoutingObjectStore(ObjectStore):
             except (Exception, asyncio.CancelledError):
                 # The id was never returned, so remove the bytes. The record is removed too: an insert that committed
                 # before the failure would block every delete and move of the provider.
-                await self._discard(store, provider_id, artifact_id)
+                # A second cancel must not leave the bytes behind.
+                await drain_cleanup(self._discard(store, provider_id, artifact_id))
                 raise
         return result
 

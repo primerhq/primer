@@ -44,6 +44,9 @@ _KEPT_EXTENSION_MAX = 255
 _DRAIN_TIMEOUT_S = 30.0
 _CONNECT_TIMEOUT_S = 10
 _READ_TIMEOUT_S = 60
+#: Every open download holds a connection until its reader is done; botocore's own 10 would let ten slow readers stop
+#: every other call.
+_MAX_CONNECTIONS = 100
 _RETRIES = {"max_attempts": 3, "mode": "standard"}
 #: The region of a row whose ``region`` is blank: S3's default region (AWS redirects a request for a bucket in another region). Never one from
 #: the environment or a profile.
@@ -207,6 +210,7 @@ class S3ObjectStore(ObjectStore):
                 s3={"addressing_style": s3_addressing_style(self._config)},
                 connect_timeout=_CONNECT_TIMEOUT_S,
                 read_timeout=_READ_TIMEOUT_S,
+                max_pool_connections=_MAX_CONNECTIONS,
                 retries=dict(_RETRIES),
                 # The row is the only source of the endpoint: AWS_ENDPOINT_URL_S3 / AWS_ENDPOINT_URL and a profile's endpoint_url are ignored.
                 ignore_configured_endpoint_urls=True,

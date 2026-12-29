@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Input, Select } from "@/components/ui";
+import { Banner, Button, Input, Select } from "@/components/ui";
 import { apiGet, apiPut } from "@/api/client";
+import { useAuth } from "@/features/auth/useAuth";
 import { notifyError, notifySuccess } from "@/lib/notify";
 
 interface Row {
@@ -16,8 +17,18 @@ interface SpeechActiveConfig {
 }
 
 // The active object store singleton: GET/PUT /object_store_active_config.
-interface ArtifactActiveConfig {
+interface ActiveObjectStoreConfig {
   provider_id?: string | null;
+  // False while a new install's own store is active and no admin has picked one.
+  chosen?: boolean;
+}
+
+// One problem one machine has with a store: GET /object_store_health (admins).
+interface ObjectStoreProblem {
+  id?: string | null;
+  store_id: string;
+  host: string;
+  detail: string;
 }
 
 // Radix Select rejects an empty-string item value at runtime; the "None"
@@ -170,10 +181,19 @@ export function ActiveSpeechBar({
 // object_store_active_config singleton (the provider_id for new writes).
 export function ActiveObjectStoreBar({ providers }: { providers: Row[] }) {
   const queryClient = useQueryClient();
-  const activeQuery = useQuery({
-    queryKey: ["platform", "artifact-active-config"],
+  const { isAdmin } = useAuth();
+  const problems = useQuery({
+    queryKey: ["platform", "object-store-health"],
     queryFn: ({ signal }) =>
-      apiGet<ArtifactActiveConfig>("/object_store_active_config", {
+      apiGet<ObjectStoreProblem[]>("/object_store_health", { signal }),
+    staleTime: 30_000,
+    retry: false,
+    enabled: isAdmin,
+  });
+  const activeQuery = useQuery({
+    queryKey: ["platform", "object-store-active-config"],
+    queryFn: ({ signal }) =>
+      apiGet<ActiveObjectStoreConfig>("/object_store_active_config", {
         signal,
       }),
     staleTime: 30_000,
@@ -190,13 +210,13 @@ export function ActiveObjectStoreBar({ providers }: { providers: Row[] }) {
 
   const save = useMutation({
     mutationFn: () =>
-      apiPut<ArtifactActiveConfig>("/object_store_active_config", {
+      apiPut<ActiveObjectStoreConfig>("/object_store_active_config", {
         provider_id: providerId === NONE_VALUE ? null : providerId,
       }),
     onSuccess: () => {
       notifySuccess("Active object store saved");
       queryClient.invalidateQueries({
-        queryKey: ["platform", "artifact-active-config"],
+        queryKey: ["platform", "object-store-active-config"],
       });
     },
     onError: (err: unknown) => {
@@ -208,29 +228,51 @@ export function ActiveObjectStoreBar({ providers }: { providers: Row[] }) {
   if (options.length === 0) return null;
 
   return (
-    <div
-      className="flex flex-wrap items-end gap-3 rounded-xl border border-border-subtle bg-bg-1/75 p-3 shadow-[inset_0_1px_0_oklch(1_0_0/0.06)]"
-      data-testid="active-artifact-bar"
-    >
-      <div className="min-w-[220px]">
-        <p className="mb-1 text-[12px] uppercase tracking-wide text-text-muted">
-          Active object store
-        </p>
-        <Select
-          options={options}
-          value={providerId}
-          onValueChange={setProviderId}
-          aria-label="Active object store"
-        />
-      </div>
-      <Button
-        variant="secondary"
-        size="sm"
-        busy={save.isPending}
-        onClick={() => save.mutate()}
+    <div className="flex flex-col gap-3">
+      <div
+        className="flex flex-wrap items-end gap-3 rounded-xl border border-border-subtle bg-bg-1/75 p-3 shadow-[inset_0_1px_0_oklch(1_0_0/0.06)]"
+        data-testid="active-object-store-bar"
       >
-        Save
-      </Button>
+        <div className="min-w-[220px]">
+          <p className="mb-1 text-[12px] uppercase tracking-wide text-text-muted">
+            Active object store
+          </p>
+          <Select
+            options={options}
+            value={providerId}
+            onValueChange={setProviderId}
+            aria-label="Active object store"
+          />
+        </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          busy={save.isPending}
+          onClick={() => save.mutate()}
+        >
+          Save
+        </Button>
+        {activeQuery.data?.chosen === false ? (
+          <p className="basis-full text-[13px] text-text-muted">
+            Files kept with a workspace go here. Message attachments stay in the
+            database until you save a store.
+          </p>
+        ) : null}
+      </div>
+      {problems.isError ? (
+        <Banner tone="warn" onRetry={() => void problems.refetch()}>
+          Could not check the object stores for problems.
+        </Banner>
+      ) : null}
+      {(problems.data ?? []).map((problem) => (
+        <Banner
+          key={problem.id ?? `${problem.store_id}:${problem.host}`}
+          tone="warn"
+          title={`${problem.store_id} on ${problem.host}`}
+        >
+          {problem.detail}
+        </Banner>
+      ))}
     </div>
   );
 }

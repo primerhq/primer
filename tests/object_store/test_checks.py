@@ -14,6 +14,9 @@ import primer
 from primer.api.registries.object_store_registry import DEFAULT_OBJECT_STORE_ID
 from primer.common.entity_checks import EntityCheckError
 from primer.model.provider import ObjectStoreProvider, ObjectStoreProviderType
+from primer.model.providers.object_store import LOCAL_OBJECT_STORE_ID
+from primer.object_store.checks import prepare_object_store_provider
+from primer.object_store.filesystem import prepare_root
 
 
 def _row(provider: str, *, id: str = DEFAULT_OBJECT_STORE_ID) -> ObjectStoreProvider:  # noqa: A002
@@ -122,7 +125,7 @@ async def test_prepare_maps_an_unusable_root_to_config_root(tmp_path) -> None:
         await prepare_object_store_provider(row)
 
     assert (info.value.kind, info.value.code, info.value.field) == ("validation", "object_store_root_unusable", "config.root")
-    assert info.value.tool_message().startswith("config.root: artifact root ") and "is not a directory" in info.value.message
+    assert info.value.tool_message().startswith("config.root: object store folder ") and "is not a directory" in info.value.message
 
 
 async def test_prepare_writes_the_marker_of_a_filesystem_root(tmp_path) -> None:
@@ -223,3 +226,18 @@ def test_the_check_loads_nothing_from_the_api_package() -> None:
 
     assert done.returncode == 0, done.stderr[-3000:]
     assert done.stdout.strip() == "[]", done.stdout
+
+
+async def test_the_local_store_keeps_its_id_and_its_folder(tmp_path: Path) -> None:
+    """It alone starts again with an empty folder, so it must never name a volume an admin shares between servers."""
+    def local(root: str) -> ObjectStoreProvider:
+        return ObjectStoreProvider(id=LOCAL_OBJECT_STORE_ID, provider="filesystem", config={"root": str(tmp_path / root)})
+
+    for entity, existing, field in ((local("new"), None, "id"), (local("moved"), local("old"), "config.root")):
+        with pytest.raises(EntityCheckError) as info:
+            await prepare_object_store_provider(entity, existing)
+        assert (info.value.code, info.value.field) == ("object_store_local_is_reserved", field)
+    assert list(tmp_path.iterdir()) == []
+
+    prepare_root(str(tmp_path / "old"))
+    await prepare_object_store_provider(local("old"), local("old"))

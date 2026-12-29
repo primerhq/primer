@@ -32,11 +32,11 @@ def test_baseline_pins_the_complete_reviewed_operation_universe(
 
     # 385/260/454: the running count of (tools / operations / paths) after each change. The count moves with every route
     # added, removed or made console-only. Each line below records one such change.
-    assert path_count == inventory.EXPECTED_PATH_COUNT == 275
-    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 403
-    assert len({row["operation_id"] for row in rows}) == 403
-    assert len({inventory._identity(row) for row in rows}) == 403
-    assert len(tools) == len({tool.scoped_id for tool in tools}) == 478
+    assert path_count == inventory.EXPECTED_PATH_COUNT == 276
+    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 404
+    assert len({row["operation_id"] for row in rows}) == 404
+    assert len({inventory._identity(row) for row in rows}) == 404
+    assert len(tools) == len({tool.scoped_id for tool in tools}) == 479
     assert {row["state"] for row in rows} == {"curated", "generated", "skip"}
     assert manifest["base_commit"] == inventory.BASE_COMMIT
 
@@ -49,7 +49,7 @@ def test_generated_and_skip_sets_are_exactly_reviewed(current_inventory) -> None
 
     assert gaps == []
     # A new generated route tool moves this count; a curated system tool or a console-only route does not.
-    assert len(generated) == 239
+    assert len(generated) == 240
     assert len(skips) == 25
     assert inventory._digest_identities(gaps) == manifest["reviewed_gap_sha256"]
     assert inventory._digest_identities(skips) == manifest["reviewed_skip_sha256"]
@@ -131,7 +131,7 @@ def test_full_app_generated_build_is_stable_across_runtime_modes(current_invento
     api_app = create_app(AppConfig(runtime_mode=RuntimeMode.API))
     second_ids = set(api_app.state.generated_route_toolsets.providers)
     assert first_ids == second_ids
-    assert len(api_app.state.generated_route_toolsets.operations) == 239
+    assert len(api_app.state.generated_route_toolsets.operations) == 240
     assert all(
         operation.metadata.scoped_id is not None
         or (

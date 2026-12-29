@@ -26,6 +26,7 @@ from primer.int.storage import Storage
 from primer.model.common import Identifiable
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.provider import SqliteConfig
+from primer.model.providers.object_store import LOCAL_OBJECT_STORE_ID
 from primer.model.system_state import SystemState
 from primer.storage.sqlite import SqliteStorageProvider
 
@@ -137,6 +138,7 @@ async def test_run_creates_all_four_providers(
     assert set(result.created) == {
         RESERVED_LOCAL_WORKSPACE_PROVIDER,
         RESERVED_LOCAL_WORKSPACE_TEMPLATE,
+        LOCAL_OBJECT_STORE_ID,
         RESERVED_HUGGINGFACE_EMBEDDER,
         RESERVED_LANCE_SSP,
         RESERVED_HUGGINGFACE_CROSS_ENCODER,

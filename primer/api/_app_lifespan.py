@@ -20,7 +20,6 @@ from primer.api._app_bootstrap import (
     _bootstrap_web_search,
 )
 from primer.api._app_lifespan_phases import (
-    check_filesystem_object_stores,
     mark_self_repair_patches_stale,
     recover_ic_bootstrap,
     recover_interrupted_indexing,
@@ -31,6 +30,7 @@ from primer.api._app_lifespan_phases import (
     sample_claim_gauges,
     seed_default_object_store_provider,
     sweep_orphaned_tool_call_tasks,
+    watch_filesystem_object_stores,
 )
 from primer.api._app_mcp import _start_mcp_mount
 from primer.api.config import AppConfig, local_url, resolved_advertise_url
@@ -855,10 +855,10 @@ def _make_lifespan(config: AppConfig):
             listener_owner.start(coordinator.leader_elector if scheduler is not None else None)
         app.state.chat_channel_warm_task = listener_owner
 
-        # Log every filesystem object store this process cannot use, in the BACKGROUND (a hung mount must not hold the
-        # boot) and after the invalidation bus is bound, so a later edit evicts what it caches.
+        # Report every filesystem object store this process cannot use, in the BACKGROUND (a hung mount must not hold
+        # the boot), every hour, after the invalidation bus is bound so a later edit evicts what it caches.
         app.state.object_store_check_task = asyncio.create_task(
-            check_filesystem_object_stores(object_store_registry, _asp_storage),
+            watch_filesystem_object_stores(object_store_registry, _asp_storage, storage_provider),
         )
 
         # Fans session ticks out to per-workspace tap subscribers on its own bus subscription. Built before the

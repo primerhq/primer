@@ -148,7 +148,7 @@ async def test_an_unchanged_resave_on_a_pod_without_the_volume_is_a_422_and_writ
 
     ext = r.json()["extensions"]
     assert r.status_code == 422 and (ext["error"], ext["field"]) == ("object_store_root_unusable", "config.root"), r.text
-    assert "the shared artifact volume is not mounted here" in ext["message"]
+    assert "the shared object store volume is not mounted here" in ext["message"]
     assert list(root.iterdir()) == [], "no marker was written"
     saved = (await client.post(f"{PROVIDERS}/fs-pod/_test")).json()
     assert (saved["ok"], saved["step"]) == (False, "initialize"), saved
@@ -331,7 +331,7 @@ async def test_a_store_that_does_not_answer_is_reported_after_the_timeout(caplog
             reached.append(provider_id)
             if provider_id == "fs-hang":
                 await asyncio.Event().wait()
-            return provider_id
+            return SimpleNamespace(initialize=lambda: asyncio.sleep(0))
 
         async def release_provider(self, store) -> None:   # the check returns the lease of a store it got
             return None
@@ -342,7 +342,7 @@ async def test_a_store_that_does_not_answer_is_reported_after_the_timeout(caplog
     ]
 
     with caplog.at_level(logging.ERROR):
-        unusable = await asyncio.wait_for(check_filesystem_object_stores(Hanging(), _Rows(rows), timeout=0.05), 5)  # type: ignore[arg-type]
+        unusable = await asyncio.wait_for(check_filesystem_object_stores(Hanging(), _Rows(rows), timeout=1), 30)  # type: ignore[arg-type]
 
     assert unusable == ["fs-hang"] and reached == ["fs-hang", "fs-next"]
     assert "did not answer within" in caplog.text
@@ -353,9 +353,9 @@ def test_the_lifespan_runs_the_check_in_the_background() -> None:
     a later edit in any process), and cancelled at shutdown."""
     src = (Path(__file__).resolve().parents[2] / "primer" / "api" / "_app_lifespan.py").read_text(encoding="utf-8")
 
-    started = re.search(r"asyncio\.create_task\(\s*check_filesystem_object_stores\(", src)
+    started = re.search(r"asyncio\.create_task\(\s*watch_filesystem_object_stores\(", src)
     assert started is not None
-    assert "await check_filesystem_object_stores(" not in src
+    assert "await watch_filesystem_object_stores(" not in src
     assert src.index("object_store_registry.bind_invalidation_bus(") < started.start()
     assert "app.state.object_store_check_task = asyncio.create_task(" in src and "store_check.cancel()" in src
 
