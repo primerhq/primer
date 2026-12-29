@@ -17,7 +17,7 @@ export type SessionDescendants =
   components["schemas"]["SessionDescendantsResponse"];
 export type FileEntry = components["schemas"]["FileEntry"];
 export type WorkspaceTodos = components["schemas"]["WorkspaceTodosResponse"];
-export type Access = components["schemas"]["Access"];
+export type AccessView = components["schemas"]["AccessView"];
 export type Agent = components["schemas"]["Agent"];
 export type Graph = components["schemas"]["Graph"];
 export type Toolset = components["schemas"]["Toolset"];
