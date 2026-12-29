@@ -82,6 +82,8 @@ _CHANGES = frozenset({
 def _parse_file_stat(raw: dict[str, Any]) -> FileStat:
     """Convert a protocol FileStat dict to the sandbox-level :class:`FileStat`."""
     is_dir: bool = bool(raw.get("is_dir", False))
+    # The runtime always sends the full st_mode; a stand-in needs the type bits too, or SandboxWorkspace refuses the file.
+    mode = int(raw.get("mode", (stat.S_IFDIR | 0o755) if is_dir else (stat.S_IFREG | 0o644)))
     mtime_raw = raw.get("mtime", 0.0)
     if isinstance(mtime_raw, (int, float)):
         modified_at = datetime.fromtimestamp(float(mtime_raw), tz=timezone.utc)
@@ -89,11 +91,9 @@ def _parse_file_stat(raw: dict[str, Any]) -> FileStat:
         modified_at = datetime.now(tz=timezone.utc)
     return FileStat(
         path=raw["path"],
-        kind="dir" if is_dir else "file",
+        kind="dir" if is_dir else "symlink" if stat.S_ISLNK(mode) else "file",
         size_bytes=int(raw.get("size", 0)),
-        # The runtime always sends the full st_mode; a stand-in needs the type bits too, or SandboxWorkspace refuses the
-        # file.
-        mode=int(raw.get("mode", (stat.S_IFDIR | 0o755) if is_dir else (stat.S_IFREG | 0o644))),
+        mode=mode,
         modified_at=modified_at,
     )
 

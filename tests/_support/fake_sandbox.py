@@ -635,8 +635,8 @@ class FakeSandbox(Sandbox):
         host = self._host_path(path)
         if not await asyncio.to_thread(host.exists):
             return None
-        info = self._stat_from_path(host, self._root)
-        # The runtime's ``stat`` answers the RESOLVED path (it follows symlinks): the platform classifies reserved trees on it.
+        # The runtime's ``stat`` follows links and answers the RESOLVED path: the platform classifies reserved trees on it.
+        info = self._stat_from_path(host.resolve(), self._root)
         try:
             resolved = host.resolve().relative_to(self._root.resolve()).as_posix() or "."
         except ValueError:
@@ -644,7 +644,7 @@ class FakeSandbox(Sandbox):
         return info.model_copy(update={"path": resolved})
 
     def _stat_from_path(self, host: Path, anchor: Path) -> FileStat:
-        st = host.stat()
+        st = host.lstat()
         if host.is_symlink():
             kind = "symlink"
         elif host.is_dir():

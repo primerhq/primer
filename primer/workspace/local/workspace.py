@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import BinaryIO, TypeVar
 
 from primer.common.process_group import kill_process_group, start_to_the_end
-from primer.int.workspace import Workspace
+from primer.int.workspace import STREAM_CHUNK, Workspace
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError, ProviderError
 from primer.model.workspace_session import (
     AgentBinding,
@@ -38,6 +38,7 @@ from primer.model.workspace import (
     WorkspaceTemplate,
 )
 from primer.session.write_clock import locked_for_write
+from primer.storage._locking import drain_cleanup
 from primer.workspace._locks import WorkspaceLockTable
 from primer.workspace.local import rooted
 from primer.workspace.local.cache import LocalTruncationStore
@@ -374,6 +375,15 @@ class LocalWorkspace(Workspace):
 
         return await self._read(path, _tail, not_a_file=NotFoundError)
 
+    async def read_file_stream(self, path: str) -> AsyncIterator[bytes]:
+        # A second descriptor of the file that _read opened with all its checks, so it stays open between the pieces.
+        handle = await self._read(path, lambda opened: os.fdopen(os.dup(opened.fileno()), "rb"), reserved=False)
+        try:
+            while chunk := await asyncio.to_thread(handle.read, STREAM_CHUNK):
+                yield chunk
+        finally:
+            handle.close()
+
     async def download_archive(
         self,
         paths: list[str] | None = None,
@@ -403,20 +413,11 @@ class LocalWorkspace(Workspace):
         info = await self._stat(target, path)
         return _make_file_entry(target, info, self._real_root)
 
-    async def write_file(self, path: str, content: bytes) -> None:
-        target = self._resolve_path(path)
-        # Refuse the reserved state and tmp trees first, so the error cannot reveal what exists there.
-        self._refuse_reserved(target, path)
-        _t0 = time.monotonic()
+    @contextlib.contextmanager
+    def _write_errors(self, path: str) -> Iterator[None]:
+        """What a failed write tells the caller."""
         try:
-            async with self._locks.hold_write(self._scope_key(target), str(target)):
-                _waited = time.monotonic() - _t0
-                if _waited > _LOCK_WAIT_TRACE_S:
-                    logger.debug(
-                        "write_file waited %.3fs on busy lock for %r",
-                        _waited, path,
-                    )
-                await asyncio.to_thread(rooted.write, self._real_root, target, content, fsync=True)
+            yield
         except IsADirectoryError as exc:
             raise BadRequestError(f"{path!r} is a directory; cannot overwrite with file content") from exc
         except FileNotFoundError as exc:
@@ -430,6 +431,47 @@ class LocalWorkspace(Workspace):
             raise BadRequestError(
                 f"cannot write {path!r}: {exc.strerror or exc}"
             ) from exc
+
+    async def write_file(self, path: str, content: bytes) -> None:
+        target = self._resolve_path(path)
+        # Refuse the reserved state and tmp trees first, so the error cannot reveal what exists there.
+        self._refuse_reserved(target, path)
+        _t0 = time.monotonic()
+        with self._write_errors(path):
+            async with self._locks.hold_write(self._scope_key(target), str(target)):
+                _waited = time.monotonic() - _t0
+                if _waited > _LOCK_WAIT_TRACE_S:
+                    logger.debug(
+                        "write_file waited %.3fs on busy lock for %r",
+                        _waited, path,
+                    )
+                await asyncio.to_thread(rooted.write, self._real_root, target, content, fsync=True)
+
+    async def write_file_stream(self, path: str, chunks: AsyncIterator[bytes]) -> int:
+        target = self._resolve_path(path)
+        self._refuse_reserved(target, path)
+        with self._write_errors(path):
+            info = await asyncio.to_thread(rooted.lstat, self._real_root, target)
+            if info is not None and stat.S_ISDIR(info.st_mode):
+                raise BadRequestError(f"{path!r} is a directory; cannot overwrite with file content")
+            new = rooted.replacing(self._real_root, target, fsync=True)
+            out = await asyncio.to_thread(new.__enter__)
+        size = 0
+        try:
+            async for chunk in chunks:
+                with self._write_errors(path):
+                    await asyncio.to_thread(out.write, chunk)
+                size += len(chunk)
+            # Only the swap waits for the lock, so a slow upload blocks nobody. A cancel cannot free the lock while the thread still swaps.
+            with self._write_errors(path):
+                async with self._locks.hold_write(self._scope_key(target), str(target)):
+                    await drain_cleanup(asyncio.to_thread(new.__exit__, None, None, None), propagate_cancellation=True)
+        except BaseException as exc:
+            # The new file must go, also when only the wait for the lock was cancelled. After a swap this does nothing.
+            with contextlib.suppress(BaseException):
+                await asyncio.to_thread(new.__exit__, type(exc), exc, exc.__traceback__)
+            raise
+        return size
 
     async def make_dir(self, path: str) -> None:
         target = self._resolve_path(path)
@@ -835,10 +877,13 @@ class LocalWorkspace(Workspace):
         return info
 
     async def _read(
-        self, path: str, take: Callable[[BinaryIO], _T], *, not_a_file: type[Exception] = BadRequestError,
+        self, path: str, take: Callable[[BinaryIO], _T], *, not_a_file: type[Exception] = BadRequestError, reserved: bool = True,
     ) -> _T:
-        """``take`` applied to the regular file ``path`` names, opened without following a link."""
+        """``take`` applied to the regular file ``path`` names, opened without following a link. ``reserved=False`` refuses the
+        reserved trees, asked of the very path that is opened."""
         target = self._locate(path)
+        if not reserved and self._reserved_tree_of_resolved(target) is not None:
+            raise BadRequestError(f"{path!r} is inside primer's own files")
 
         def _open_and_take() -> _T:
             info = rooted.lstat(self._real_root, target)
