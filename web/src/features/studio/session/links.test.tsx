@@ -30,6 +30,8 @@ const CASES: Array<[string, string[]]> = [
   ],
   ["\u89c1https://x.dev/a\u3002\u8c22\u8c22", ["https://x.dev/a"]],
   ["https://x.dev/caf\u00e9", ["https://x.dev/caf\u00e9"]],
+  ["https://a.dev;https://b.dev", ["https://a.dev", "https://b.dev"]],
+  ["http\u017f://x.dev", []],
   ["https://a.dev,https://b.dev", ["https://a.dev", "https://b.dev"]],
   ["|https://x.dev/a|ok|", ["https://x.dev/a"]],
   ['{\\"url\\":\\"https://x.dev/a\\"}', ["https://x.dev/a"]],
