@@ -15,8 +15,10 @@ deleted or moved while it still holds files.
   every later turn.
 - A **provider row** (`ObjectStoreProvider`) names a kind (`db`, `filesystem`, `s3`) and its config. The reserved
   row `artifact-storage-default` is the database store and must stay `db`.
-- The **active store** (one row, `_active_object_store_config`) is where new files go. Without the row it is the
-  reserved default. It is read on every write and never cached, so every process sees a switch at once.
+- The **active store** (one row, `_active_object_store_config`) is where new files go: files kept with a workspace
+  (`get_files()`) and, once an admin has selected a store (`chosen`), message attachments (`get_default()`). Until then,
+  and without the row, attachments go to the reserved default. It is read on every write and never cached, so every process sees a
+  switch at once.
 - A **location record** (`ArtifactLocation`, same id as the artifact) says which provider holds a file outside the
   database. A file without a record is in the database and is read there directly, not through the reserved row, so a
   broken row cannot hide the old files.
@@ -40,7 +42,8 @@ flowchart LR
   counting what a store holds is one index read. The active store is changed with compare-and-set.
 - [REST conventions](../architecture/rest-api.md): `make_crud_router` with checks before each write. The checks live in
   `primer/object_store/checks.py` and raise `EntityCheckError`; routes and system tools translate the same error.
-- [Auto-bootstrap](../architecture/auto-bootstrap.md): every process seeds the reserved row at start.
+- [Auto-bootstrap](../architecture/auto-bootstrap.md): every process seeds the reserved row at start; a new install
+  also gets the local folder store, which the first-boot bootstrap creates (section 7).
 - [Modularity](modularity.md): S3 needs the `s3` extra; the slim and the full image have it.
 - Changes of a provider row reach every process over the invalidation bus.
 
@@ -121,6 +124,24 @@ it refuses the store. Until that volume exists, keep the active store on `db`.
 
 **S3 on Kubernetes** needs no volume, only the `s3` extra and a route to the bucket in every pod. A row without keys
 uses each pod's own credentials (environment, shared files or a role), so give them to every deployment.
+A server that dies in the middle of a large upload leaves parts in the bucket that no one can read but AWS bills for: add
+a lifecycle rule to the bucket that removes incomplete multipart uploads after a day.
+
+**The local store on a new install.** The first-boot bootstrap creates a filesystem store `object-store-local` whose
+root is `<home_dir>/objects`, the home defaulting to `~/.primer`, and makes it the active store with `chosen: false`.
+While `chosen` is false message attachments stay in the database: the store is ready for the admin to pick, and picking
+it (a `PUT /v1/object_store_active_config`, or the system tool) moves no existing files. When its
+folder is gone, primer starts an empty one and logs a warning: new files work, and the files kept there before cannot be
+read until the old folder is back. Only this store does that, so its id and folder
+are reserved (`object_store_local_is_reserved`); a folder store an admin made refuses instead, since its folder is a shared
+volume that is not mounted. The marker file says when a folder was started empty, so every process and every restart knows. Several machines need the same folder on a shared
+volume, or S3: the compose stack mounts the named volume `primer-objects` at the store's root inside the container. A
+database backup does not contain a folder store's files: back up the database and the folder together.
+
+**Problems an admin can see.** Every server checks its folder stores at start and every hour (`watch_filesystem_object_stores`)
+and keeps what it finds as `ObjectStoreHealth` rows, one per store, host and problem: `unusable`, `started_empty` or
+`not_on_a_volume` (the folder is on the container's own disk). A finding that is not found again goes away after 3 hours,
+a folder that was started empty after 7 days.
 
 ## 8. Public surfaces
 
@@ -131,8 +152,9 @@ uses each pod's own credentials (environment, shared files or a role), so give t
 | `/object_store_providers` | CRUD and `find` |
 | `GET /object_store_providers/_types` | the form fields per kind |
 | `POST /object_store_providers/_test` | tests an unsaved draft, and prepares a new folder first |
-| `POST /object_store_providers/{id}/_test` | tests a saved row and prepares nothing |
+| `POST /object_store_providers/{id}/_test` | tests a saved row and prepares nothing (the local store may start its folder again) |
 | `GET`, `PUT /object_store_active_config` | the active store |
+| `GET /object_store_health` | admin only: which machine has a problem with which folder store |
 
 Both tests answer 200 with `ok`, and on failure the `step` (`prepare`, `build`, `initialize`, `put`, `get`, `delete`)
 and an `error` with the keys masked. Every full user may read the rows and the active store; everything else needs an
@@ -141,7 +163,8 @@ admin.
 **System tools** (admin): list, get, find, create, update and delete for `object_store_provider`,
 `system__test_object_store_provider`, `system__get_active_object_store` and `system__set_active_object_store`.
 
-**Console**: Platform, Providers, Object Store registers and tests the stores and selects the active one.
+**Console**: Platform, Providers, Object Store registers and tests the stores, selects the active one and shows an admin
+the problems below it.
 
 **Refusals.** A tool gives the same refusal as an error type and starts its message with the field.
 
@@ -150,6 +173,7 @@ admin.
 | the reserved row is given another kind | 422 | `object_store_default_must_be_db` | `validation-error` |
 | an S3 row has one key and not the other | 422 | `object_store_s3_keys_incomplete` | `validation-error` |
 | a folder cannot be prepared or used | 422 | `object_store_root_unusable` | `validation-error` |
+| a write names the local store's id for a new folder | 422 | `object_store_local_is_reserved` | `validation-error` |
 | masked keys are sent back with another `endpoint_url` | 422 | | `validation-error` |
 | the edit would move a store that holds files | 409 | `object_store_provider_holds_artifacts` | `conflict` |
 | the reserved row is deleted | 403 | `reserved_id_protected` | `forbidden` |

@@ -1234,14 +1234,20 @@ DOCS: dict[str, ToolDoc] = {
             "It takes no arguments. Admin role."
         ),
         returns=(
-            "{provider_id, provider}: the selected provider row's id and its "
-            "backend kind (db, filesystem or s3); provider is null when the "
-            "selected row no longer exists."
+            "{provider_id, provider, chosen}: the selected provider row's id, "
+            "its backend kind (db, filesystem or s3) and whether an admin has "
+            "chosen it; provider is null when the selected row no longer "
+            "exists. chosen is false on a new install until an admin selects "
+            "a store: files kept with a workspace go to this store, message "
+            "attachments still go to the database."
         ),
         examples=(
             ToolExample(
                 args={},
-                returns='{"provider_id": "artifact-storage-default", "provider": "db"}',
+                returns=(
+                    '{"provider_id": "artifact-storage-default", '
+                    '"provider": "db", "chosen": true}'
+                ),
             ),
         ),
     ),
@@ -1260,7 +1266,10 @@ DOCS: dict[str, ToolDoc] = {
             "meanwhile. Existing artifacts stay where they were written. "
             "Admin role."
         ),
-        returns="{provider_id, provider}: the new selection.",
+        returns=(
+            "{provider_id, provider, chosen}: the new selection. chosen is "
+            "true from now on, so message attachments go to this store too."
+        ),
         errors=(
             ToolErrorDoc(
                 type="validation-error",
@@ -1281,7 +1290,7 @@ DOCS: dict[str, ToolDoc] = {
         examples=(
             ToolExample(
                 args={"provider_id": "object-store-1"},
-                returns='{"provider_id": "object-store-1", "provider": "s3"}',
+                returns='{"provider_id": "object-store-1", "provider": "s3", "chosen": true}',
             ),
         ),
     ),

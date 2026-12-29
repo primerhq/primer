@@ -154,12 +154,14 @@ def _mount_routers(
     from primer.api.routers.object_store import (
         object_store_active_config_read_router,
         object_store_active_config_write_router,
+        object_store_health_router,
         object_store_helpers_read_router,
         object_store_helpers_write_router,
         object_store_read_router,
         object_store_write_router,
     )
     # Global settings: read parts at the user tier (secrets masked), writes admin; helpers before CRUD, as above.
+    app.include_router(object_store_health_router, prefix=prefix, dependencies=admin_dep)
     app.include_router(object_store_helpers_read_router, prefix=prefix, dependencies=settings_read_dep)
     app.include_router(object_store_read_router, prefix=prefix, dependencies=settings_read_dep)
     app.include_router(object_store_active_config_read_router, prefix=prefix, dependencies=settings_read_dep)

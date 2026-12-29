@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from primer.api.route_tools import CrudToolDeclaration, route_tool
-
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -15,9 +14,11 @@ from primer.api.errors import common_responses
 from primer.api.registries.object_store_registry import (
     DEFAULT_OBJECT_STORE_ID,
 )
+from primer.api.route_tools import CrudToolDeclaration, route_tool
 from primer.api.routers._crud import make_crud_router, read_write_routers
 from primer.api.routers._probe_text import draft_error
 from primer.api.routers.providers import _form_field
+from primer.model.object_store_health import ObjectStoreHealth
 from primer.object_store.active import read_active_object_store, set_active_object_store
 from primer.object_store.checks import (
     check_object_store_provider_delete,
@@ -26,6 +27,7 @@ from primer.object_store.checks import (
     filesystem_root_is_new,
     prepare_object_store_provider,
 )
+from primer.object_store.health import current_problems
 from primer.object_store.probe import probe_object_store_provider
 from primer.common.entity_checks import EntityCheckError
 from primer.model.common import preserve_masked_secrets
@@ -275,6 +277,21 @@ object_store_router = make_crud_router(
 )
 
 
+#: Its own router: unlike the other reads here it is for admins only, since it names hosts and folders.
+object_store_health_router = APIRouter(tags=["object-store-providers"])
+
+
+@object_store_health_router.get(
+    "/object_store_health",
+    response_model=list[ObjectStoreHealth],
+    responses=common_responses(403, 500),
+    summary="Problems with the object stores",
+)
+@route_tool(scoped_id="object_store_providers__list_object_store_problems")
+async def list_object_store_problems(request: Request) -> list[ObjectStoreHealth]:
+    return await current_problems(request.app.state.storage_provider, now=datetime.now(UTC))
+
+
 object_store_active_config_router = APIRouter(tags=["object-store-providers"])
 
 
@@ -326,6 +343,7 @@ __all__ = [
     "object_store_active_config_read_router",
     "object_store_active_config_router",
     "object_store_active_config_write_router",
+    "object_store_health_router",
     "object_store_helpers_read_router",
     "object_store_helpers_router",
     "object_store_helpers_write_router",

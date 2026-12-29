@@ -1,6 +1,7 @@
 """Per-row ObjectStore registry, built lazily and invalidated across processes over the bus.
 
-Consumers use :meth:`ObjectStoreRegistry.get_default`, the routing store
+Consumers use :meth:`ObjectStoreRegistry.get_default` for message attachments and
+:meth:`ObjectStoreRegistry.get_files` for files kept with a workspace, both the routing store
 (:class:`primer.object_store.routing.RoutingObjectStore`). The active-store setting is not cached, so only provider-row
 evictions are published.
 """
@@ -53,6 +54,7 @@ class ObjectStoreRegistry:
         self._instances: dict[str, "ObjectStore"] = {}
         self._lock = asyncio.Lock()
         self._routing: RoutingObjectStore | None = None
+        self._files: RoutingObjectStore | None = None
         # Bumped by every eviction and flush: ``get_provider`` will not cache an instance built from a row read before
         # it.
         self._generation = 0
@@ -171,26 +173,36 @@ class ObjectStoreRegistry:
         task.add_done_callback(self._closing.discard)
 
     async def get_default(self) -> RoutingObjectStore:
-        """The routing store every consumer uses, built once: a put goes to the active provider, a get or delete to the
-        recorded one.
+        """The routing store message attachments go through, built once: a put goes to the active provider, a get or
+        delete to the recorded one.
 
         An id with no record is read from the database. Each call holds a lease for the whole call.
         """
         if self._routing is None:
-            from primer.object_store.db import DbObjectStore
-            from primer.model.artifact import ArtifactLocation
-            from primer.model.providers.object_store import ActiveObjectStoreConfig
-
-            self._routing = RoutingObjectStore(
-                resolve=self.get_provider,
-                release=self.release_provider,
-                fallback=DbObjectStore(self._storage_provider),
-                locations=self._storage_provider.get_storage(ArtifactLocation),
-                active_config=self._storage_provider.get_storage(ActiveObjectStoreConfig),
-                providers=self._storage,
-                default_provider_id=self._default_provider_id,
-            )
+            self._routing = self._build_routing(only_chosen=True)
         return self._routing
+
+    async def get_files(self) -> RoutingObjectStore:
+        """The routing store for files kept with a workspace: the active store, picked by an admin or not."""
+        if self._files is None:
+            self._files = self._build_routing(only_chosen=False)
+        return self._files
+
+    def _build_routing(self, *, only_chosen: bool) -> RoutingObjectStore:
+        from primer.object_store.db import DbObjectStore
+        from primer.model.artifact import ArtifactLocation
+        from primer.model.providers.object_store import ActiveObjectStoreConfig
+
+        return RoutingObjectStore(
+            resolve=self.get_provider,
+            release=self.release_provider,
+            fallback=DbObjectStore(self._storage_provider),
+            locations=self._storage_provider.get_storage(ArtifactLocation),
+            active_config=self._storage_provider.get_storage(ActiveObjectStoreConfig),
+            providers=self._storage,
+            default_provider_id=self._default_provider_id,
+            only_chosen=only_chosen,
+        )
 
     async def invalidate(self, provider_id: str) -> None:
         """Drop one provider row's cached store in every process (only here when no bus is bound)."""

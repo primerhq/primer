@@ -74,6 +74,7 @@ def object_store_tools(
         return ok({
             "provider_id": row.provider_id,
             "provider": provider.provider.value if provider is not None else None,
+            "chosen": row.chosen,
         })
 
     async def _set_active(arguments: dict[str, Any]) -> ToolCallResult:
@@ -89,6 +90,7 @@ def object_store_tools(
         return ok({
             "provider_id": row.provider_id,
             "provider": provider.provider.value if provider is not None else None,
+            "chosen": row.chosen,
         })
 
     get_tool = make_tool(

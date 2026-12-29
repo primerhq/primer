@@ -75,7 +75,9 @@ async def set_active_object_store(
     written: ActiveObjectStoreConfig | None = None
     if before is None:
         try:
-            return await storage.create(ActiveObjectStoreConfig(id=ACTIVE_OBJECT_STORE_CONFIG_ID, provider_id=provider_id))
+            return await storage.create(
+                ActiveObjectStoreConfig(id=ACTIVE_OBJECT_STORE_CONFIG_ID, provider_id=provider_id, chosen=True),
+            )
         except ConflictError:
             pass                                    # someone made the first selection meanwhile: see what it says
     else:
@@ -83,7 +85,7 @@ async def set_active_object_store(
             written = await patch_if_checked(
                 storage,
                 ACTIVE_OBJECT_STORE_CONFIG_ID,
-                {"provider_id": provider_id},
+                {"provider_id": provider_id, "chosen": True},
                 where={"provider_id": [raw_generation(before, "provider_id")]},
             )
         except NotFoundError:
@@ -91,7 +93,7 @@ async def set_active_object_store(
     if written is not None:
         return written
     current = await storage.get(ACTIVE_OBJECT_STORE_CONFIG_ID)
-    if current is not None and current.provider_id == provider_id:
+    if current is not None and current.provider_id == provider_id and current.chosen:
         return current
     raise _selection_changed()
 

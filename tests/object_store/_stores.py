@@ -61,7 +61,7 @@ class MemStore(ObjectStore):
             data = blob.data
             stop = len(data) if end is None else min(end, len(data))
             for offset in range(start, stop, READ_CHUNK):
-                yield data[offset:offset + READ_CHUNK]
+                yield data[offset:min(offset + READ_CHUNK, stop)]
 
         yield chunks()
 

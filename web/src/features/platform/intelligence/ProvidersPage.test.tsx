@@ -1243,7 +1243,7 @@ describe("active config bars", () => {
       ),
     );
     await waitFor(() =>
-      expect(screen.getByTestId("active-artifact-bar")).toBeInTheDocument(),
+      expect(screen.getByTestId("active-object-store-bar")).toBeInTheDocument(),
     );
   });
 

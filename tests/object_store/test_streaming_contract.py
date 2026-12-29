@@ -156,6 +156,13 @@ async def test_a_range_of_what_put_wrote(setup: Setup, start: int, end: int | No
     assert await _read(setup.store, artifact_id, start, end) == data[start:end]
 
 
+@pytest.mark.parametrize(("start", "end"), [(0, 10), (0, None), (4, 9)])
+async def test_a_range_of_an_empty_object_is_empty(setup: Setup, start: int, end: int | None) -> None:
+    artifact_id = await setup.store.put(data=b"", mime_type="text/plain")
+
+    assert await _read(setup.store, artifact_id, start, end) == b""
+
+
 async def test_an_unknown_id_opens_and_stats_as_none(setup: Setup) -> None:
     unknown = "artifact-" + "0" * 32
 

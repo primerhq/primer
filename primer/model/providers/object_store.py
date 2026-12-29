@@ -19,6 +19,9 @@ DEFAULT_OBJECT_STORE_ID: str = "artifact-storage-default"
 #: Id of the singleton :class:`ActiveObjectStoreConfig` row.
 ACTIVE_OBJECT_STORE_CONFIG_ID: str = "_active_object_store_config"
 
+#: The folder store a new install gets. It alone starts again with an empty folder when its folder is gone.
+LOCAL_OBJECT_STORE_ID: str = "object-store-local"
+
 #: Refusal text for a row with only one of the two S3 keys.
 S3_KEYS_INCOMPLETE_MESSAGE = "set both access_key and secret_key, or neither to use the server's own credentials"
 
@@ -172,12 +175,20 @@ class ActiveObjectStoreConfig(Identifiable):
     """Singleton row at id :data:`ACTIVE_OBJECT_STORE_CONFIG_ID`: the provider NEW artifacts are written to.
 
     Read on every write and never cached, so a switch is seen by every process at once. Artifacts already written stay on the provider that
-    holds them (see :class:`primer.model.artifact.ArtifactLocation`). The row is absent until an operator selects a store, which reads as the
-    reserved default (:data:`DEFAULT_OBJECT_STORE_ID`, the database). It has no id prefix: the row is always addressed by its one id.
+    holds them (see :class:`primer.model.artifact.ArtifactLocation`). While :attr:`chosen` is False no operator has picked a store yet and
+    message attachments stay in the database (:data:`DEFAULT_OBJECT_STORE_ID`); any store an operator selects through ``set_active_object_store``
+    makes the row chosen. It has no id prefix: the row is always addressed by its one id.
     """
 
     provider_id: str = Field(
         default=DEFAULT_OBJECT_STORE_ID,
         min_length=1,
         description="Id of the ObjectStoreProvider row that new artifacts are written to.",
+    )
+    chosen: bool = Field(
+        default=True,
+        description=(
+            "False while the store is the one a new install starts with and no admin has picked one: message attachments then stay in the "
+            "database. Picking any store makes it true."
+        ),
     )

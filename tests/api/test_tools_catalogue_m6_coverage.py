@@ -61,8 +61,9 @@ async def test_admin_fields_match_projection_and_all_nine_curated_pairs(client, 
     # policy routes (two generated egress route tools), 240 after the waits
     # routes (two generated waits route tools; non-blocking waits),
     # 239 after PATCH /v1/workspaces/{workspace_id} became curated onto
-    # workspaces__update_workspace (workspaces-as-pets design).
-    assert len(generated) == 239
+    # workspaces__update_workspace (workspaces-as-pets design), 240 after the
+    # list of object store problems.
+    assert len(generated) == 240
     for row in generated:
         assert items[row.tool_ids[0]]["operation"] == {
             "operation_id": row.operation_id, "method": row.method, "path": row.path,
@@ -89,8 +90,9 @@ async def test_user_keeps_picker_ids_but_gets_no_admin_operation_or_exposure(cli
     # 137 after the harnesses removal, 142 after the self-repair routes (all
     # five admin tier), 144 after the egress policy routes (both admin tier),
     # 147 after the three remote-machine admin routes (remote workspace
-    # provider: all admin tier), 148 after the leftover delete.
-    assert hidden == expected_hidden and len(hidden) == 148
+    # provider: all admin tier), 148 after the leftover delete, 149 after the
+    # list of object store problems.
+    assert hidden == expected_hidden and len(hidden) == 149
     admin_items = {i["id"]: i for i in admin["items"]}
     redacted = 0
     for item in regular["items"]:
@@ -131,8 +133,8 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine"),
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine/leftovers/{workspace_id}"),
     }
-    # 403 operations: 239 generated from the OpenAPI spec, 139 curated,
-    assert body["coverage_counts"] == {"operations": 403, "generated": 239, "curated": 139, "skip": 25}
+    # 404 operations: 240 generated from the OpenAPI spec, 139 curated,
+    assert body["coverage_counts"] == {"operations": 404, "generated": 240, "curated": 139, "skip": 25}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"
     assert items["internal_collections__get_config"]["default_approval"] is None
@@ -238,8 +240,9 @@ async def test_full_lifespan_catalogue_covers_the_reviewed_tool_inventory(tmp_pa
     # routes (two generated egress route tools and two curated system tools),
     # 477 after the waits routes (two generated waits route tools and two
     # curated system tools; non-blocking waits), 478 after the
-    # remote-machine status tool (remote workspace provider).
-    assert len(reviewed) == 478
+    # remote-machine status tool (remote workspace provider), 479 after the
+    # list of object store problems.
+    assert len(reviewed) == 479
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
             body = await _catalogue(client)

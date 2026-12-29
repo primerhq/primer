@@ -22,6 +22,7 @@ from primer.model.storage import FieldRef, OffsetPage, Op, Predicate, Value
 from primer.model.providers.object_store import (
     ACTIVE_OBJECT_STORE_CONFIG_ID,
     DEFAULT_OBJECT_STORE_ID,
+    LOCAL_OBJECT_STORE_ID,
     S3_KEYS_INCOMPLETE_MESSAGE,
     ActiveObjectStoreConfig,
 )
@@ -181,7 +182,18 @@ async def prepare_object_store_provider(entity: ObjectStoreProvider, existing: O
     """
     if entity.provider is not ObjectStoreProviderType.FILESYSTEM:
         return
-    step = prepare_root if filesystem_root_is_new(entity, existing) else check_root
+    new_root = filesystem_root_is_new(entity, existing)
+    if new_root and entity.id == LOCAL_OBJECT_STORE_ID:
+        # That row alone starts again with an empty folder when its folder is gone, which on a shared volume that is not
+        # mounted would put files on one server's own disk.
+        raise EntityCheckError(
+            "validation",
+            f"{LOCAL_OBJECT_STORE_ID!r} is the store primer made for its own folder on this machine; register another provider for a "
+            "folder of your choice and select that one",
+            code="object_store_local_is_reserved",
+            field="config.root" if existing is not None else "id",
+        )
+    step = prepare_root if new_root else check_root
     try:
         await asyncio.to_thread(step, entity.config.root)
     except ConfigError as exc:

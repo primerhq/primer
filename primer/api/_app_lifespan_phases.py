@@ -8,6 +8,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import socket
+from datetime import UTC, datetime
 from pathlib import Path
 
 from primer.api.config import AppConfig
@@ -117,20 +119,57 @@ FILESYSTEM_STORE_CHECK_TIMEOUT_S = 30.0
 _STORE_CHECK_PAGE = 200
 
 
+async def _check_folder(registry, row, now) -> dict:
+    """What is wrong with the folder of a store that works; raises when this process cannot use it."""
+    from primer.object_store.health import folder_problems
+
+    store = await registry.get_provider(row.id)
+    try:
+        await store.initialize()        # a cached store says nothing about its folder now
+    finally:
+        await registry.release_provider(store)
+    return await asyncio.to_thread(folder_problems, row.config.root, now)
+
+
+async def _answer_in_time(running: dict, registry, row, now, timeout: float) -> dict:
+    """The answer of :func:`_check_folder`. A check that does not answer stays in ``running`` and is waited for again: its
+    thread is stuck on a dead mount, and a new one every hour would use up the threads of the whole process.
+    """
+    key = (row.id, row.config.root)
+    task = running.pop(key, None)
+    if task is None or task.done():
+        task = asyncio.ensure_future(_check_folder(registry, row, now))
+        # One that fails between two passes is asked again; asyncio would log its failure as never read.
+        task.add_done_callback(lambda done: done.cancelled() or done.exception())
+    running[key] = task
+    done, _ = await asyncio.wait({task}, timeout=timeout)
+    if not done:
+        raise TimeoutError
+    del running[key]
+    return task.result()
+
+
 async def check_filesystem_object_stores(
     registry,
     provider_storage,
     *,
     timeout: float = FILESYSTEM_STORE_CHECK_TIMEOUT_S,
+    storage_provider=None,
+    running: dict | None = None,
 ) -> list[str]:
     """Log every filesystem object store this process cannot use, and return their ids.
 
     Resolving each through ``registry.get_provider`` checks its root and marker, so a pod without the shared volume is
-    named at boot. Never raises; a store that does not answer within ``timeout`` is reported and skipped.
+    named at boot. Never raises; a store that does not answer within ``timeout`` is reported and skipped. With
+    ``storage_provider`` what it finds is also kept for the admins to read. ``running`` carries checks that never answered
+    over to the next pass.
     """
     from primer.model.provider import ObjectStoreProviderType
     from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
+    from primer.object_store.health import report_store
 
+    now = datetime.now(UTC)
+    running = {} if running is None else running
     filesystem_rows = Predicate(left=FieldRef(name="provider"), op=Op.EQ, right=Value(value=ObjectStoreProviderType.FILESYSTEM.value))
     unusable: list[str] = []
     offset = 0
@@ -147,22 +186,40 @@ async def check_filesystem_object_stores(
             if row.provider is not ObjectStoreProviderType.FILESYSTEM:
                 continue
             try:
-                store = await asyncio.wait_for(registry.get_provider(row.id), timeout)
-                await registry.release_provider(store)      # the check is over; a cached store stays open, a retired one is closed
+                found, reason = await _answer_in_time(running, registry, row, now, timeout), None
             except TimeoutError:
                 reason = f"the check did not answer within {timeout:g}s (is the volume mounted and reachable?)"
             except Exception as exc:  # noqa: BLE001 - the check reports every failure and never fails the boot
                 reason = str(exc) or type(exc).__name__
-            else:
-                continue
-            logger.error(
-                "object store %r (filesystem, root %r) is not usable in this process: %s",
-                row.id, row.config.root, reason,
-            )
-            unusable.append(row.id)
+            if reason is not None:
+                found = {"unusable": (reason, now)}
+                logger.error(
+                    "object store %r (filesystem, root %r) is not usable in this process: %s", row.id, row.config.root, reason,
+                )
+                unusable.append(row.id)
+            if storage_provider is not None:
+                await report_store(storage_provider, store_id=row.id, host=socket.gethostname(), found=found)
         if len(page.items) < _STORE_CHECK_PAGE:
             return unusable
         offset += _STORE_CHECK_PAGE
+
+
+async def watch_filesystem_object_stores(registry, provider_storage, storage_provider, *, every: float = 3600.0) -> None:
+    """Check the folder stores now and every hour: a volume can go away while the process runs."""
+    from primer.object_store.health import forget_old_problems
+
+    running: dict = {}
+    try:
+        while True:
+            try:
+                await check_filesystem_object_stores(registry, provider_storage, storage_provider=storage_provider, running=running)
+                await forget_old_problems(storage_provider, now=datetime.now(UTC))
+            except Exception:  # noqa: BLE001 - the next pass tries again
+                logger.exception("the check of the object stores failed")
+            await asyncio.sleep(every)
+    finally:
+        for task in running.values():
+            task.cancel()
 
 
 async def recover_sessions(claim_engine, scheduler, storage_provider) -> None:
