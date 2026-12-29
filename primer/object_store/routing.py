@@ -12,10 +12,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, ClassVar
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import TYPE_CHECKING, ClassVar, TypeVar
 
-from primer.int.object_store import ArtifactBlob, ObjectStore
+from primer.int.object_store import ArtifactBlob, ObjectInfo, ObjectStore, StoredBytes
 from primer.model.artifact import ArtifactLocation
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.providers.object_store import (
@@ -31,6 +31,8 @@ if TYPE_CHECKING:
     from primer.model.provider import ObjectStoreProvider
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 
 class RoutingObjectStore(ObjectStore):
@@ -74,18 +76,38 @@ class RoutingObjectStore(ObjectStore):
         return row.provider_id if row is not None else self._default_provider_id
 
     async def put(self, *, data: bytes, mime_type: str, filename: str | None = None) -> str:
+        async def write(store: ObjectStore) -> str:
+            return await store.put(data=data, mime_type=mime_type, filename=filename)
+
+        return await self._write(write, lambda stored: stored)
+
+    async def put_stream(
+        self, chunks: AsyncIterator[bytes], *, mime_type: str, filename: str | None = None,
+    ) -> StoredBytes:
+        async def write(store: ObjectStore) -> StoredBytes:
+            return await store.put_stream(chunks, mime_type=mime_type, filename=filename)
+
+        return await self._write(write, lambda stored: stored.id)
+
+    async def _write(self, write: Callable[[ObjectStore], Awaitable[T]], id_of: Callable[[T], str]) -> T:
+        """One write on the active provider: pick it, write through ``write``, record the location, re-read the provider
+        row, undo on failure. ``id_of`` reads the artifact id out of ``write``'s result.
+        """
         provider_id = await self.active_provider_id()
         if provider_id == self._default_provider_id:
-            return await self._put_to(self._fallback, provider_id, data=data, mime_type=mime_type, filename=filename)
+            return await self._put_to(self._fallback, provider_id, write, id_of)
         # An active provider that cannot be resolved fails the write. Falling back to the database would put the file somewhere the operator did not pick.
         store = await self._resolve(provider_id)
         try:
-            return await self._put_to(store, provider_id, data=data, mime_type=mime_type, filename=filename)
+            return await self._put_to(store, provider_id, write, id_of)
         finally:
             await self._hand_back(store)
 
-    async def _put_to(self, store: ObjectStore, provider_id: str, *, data: bytes, mime_type: str, filename: str | None) -> str:
-        artifact_id = await store.put(data=data, mime_type=mime_type, filename=filename)
+    async def _put_to(
+        self, store: ObjectStore, provider_id: str, write: Callable[[ObjectStore], Awaitable[T]], id_of: Callable[[T], str],
+    ) -> T:
+        result = await write(store)
+        artifact_id = id_of(result)
         if store.needs_location_record:
             try:
                 await self._locations.create(ArtifactLocation(id=artifact_id, provider_id=provider_id))
@@ -105,7 +127,39 @@ class RoutingObjectStore(ObjectStore):
                 # before the failure would block every delete and move of the provider.
                 await self._discard(store, provider_id, artifact_id)
                 raise
-        return artifact_id
+        return result
+
+    def open(self, artifact_id: str, *, start: int = 0, end: int | None = None):
+        return self._open(artifact_id, start=start, end=end)
+
+    @contextlib.asynccontextmanager
+    async def _open(self, artifact_id: str, *, start: int, end: int | None):
+        record = await self._locations.get(artifact_id)
+        if record is None:
+            async with self._fallback.open(artifact_id, start=start, end=end) as chunks:
+                yield chunks
+            return
+        store = await self._recorded_store(artifact_id, record)
+        if store is None:
+            yield None
+            return
+        try:
+            async with store.open(artifact_id, start=start, end=end) as chunks:
+                yield chunks
+        finally:
+            await self._hand_back(store)
+
+    async def stat(self, artifact_id: str) -> ObjectInfo | None:
+        record = await self._locations.get(artifact_id)
+        if record is None:
+            return await self._fallback.stat(artifact_id)
+        store = await self._recorded_store(artifact_id, record)
+        if store is None:
+            return None
+        try:
+            return await store.stat(artifact_id)
+        finally:
+            await self._hand_back(store)
 
     async def get(self, artifact_id: str) -> ArtifactBlob | None:
         record = await self._locations.get(artifact_id)
