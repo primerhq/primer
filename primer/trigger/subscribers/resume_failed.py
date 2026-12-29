@@ -29,7 +29,8 @@ from primer.trigger.subscribers import DispatchDeps, SubscriptionDispatchResult,
 logger = logging.getLogger(__name__)
 
 _PAGE = 200
-# Names no workspace: whoever reads the trigger sees this, and may not know that workspace.
+# The fire's result is shown to whoever reads the trigger, who may not know the workspaces: it names none, and no error text.
+_NOT_READY = "a failed session changed meanwhile, or its workspace is gone"
 _NO_ACCESS = "a failed session below the target runs in a workspace the owner of this subscription has no full access to"
 # Not ``workspace_lost``: that ends every session of the workspace, the idle and the paused ones too.
 _FAILED = "failed"
@@ -113,18 +114,23 @@ async def _resume_all(sub: Subscription, failed: list[WorkspaceSession], deps: D
         # The sessions below the target may run in other workspaces.
         if row.workspace_id not in full:
             full[row.workspace_id] = await owner_holds_full(sub, deps.storage_provider, row.workspace_id)
-        reason = await _refusal(sub, row, fire, deps) if full[row.workspace_id] else _NO_ACCESS
+        # Read again: somebody else may have restarted it, or written to it, since it was found.
+        now = await deps.storage_provider.get_storage(WorkspaceSession).get(row.id)
+        if now is None or not _is_failed(now):
+            tally.not_ready.append(_NOT_READY)
+            continue
+        reason = await _refusal(sub, now, fire, deps) if full[row.workspace_id] else _NO_ACCESS
         if reason is not None:
             tally.refused.append(reason)
             continue
         try:
-            await _resume(row, deps)
+            await _resume(now, deps)
         except (NotFoundError, ConflictError) as exc:
             logger.info("resume_failed: session %s is left as it is: %s", row.id, exc)
-            tally.not_ready.append(str(exc))
+            tally.not_ready.append(_NOT_READY)
         except Exception as exc:  # noqa: BLE001 - the others still get their restart
             logger.exception("resume_failed: session %s could not be restarted", row.id)
-            tally.broke.append(f"a session could not be restarted ({type(exc).__name__})")  # readers of the trigger see this
+            tally.broke.append(f"a session could not be restarted ({type(exc).__name__})")
         else:
             tally.resumed.append(row.id)
     return tally
@@ -140,10 +146,6 @@ async def _refusal(sub: Subscription, row: WorkspaceSession, fire: PrincipalRef,
 
 async def _resume(row: WorkspaceSession, deps: DispatchDeps) -> None:
     sessions = deps.storage_provider.get_storage(WorkspaceSession)
-    # Read again before anything is written: somebody else may have restarted it since.
-    now = await sessions.get(row.id)
-    if now is None or not _is_failed(now):
-        raise ConflictError(f"session {row.id!r} is no longer a failed session")
     # As the console's Restart: calls the failed run left pending are over.
     await cancel_pending_external(
         call_storage=deps.storage_provider.get_storage(ExternalToolCall), session_id=row.id, reason="session restarted",
@@ -159,6 +161,7 @@ async def _resume(row: WorkspaceSession, deps: DispatchDeps) -> None:
             instruction=None,
             human_intent=False,
             only_ended_as=_FAILED,
+            by=row.turn_person,  # the reopen clears it, and the turn would run as the session's creator
             reset_deps=SessionResetDeps(**shared),
             wake_deps=SessionWakeDeps(**shared, scheduler=deps.scheduler),
         )
@@ -167,7 +170,11 @@ async def _resume(row: WorkspaceSession, deps: DispatchDeps) -> None:
     except Exception:
         # Reopened but not started: it is failed again, so the next fire finds it.
         await sessions.patch_if(
-            row.id, {"status": SessionStatus.ENDED.value, "ended_reason": _FAILED, "ended_at": datetime.now(UTC).isoformat()},
+            row.id,
+            {
+                "status": SessionStatus.ENDED.value, "ended_reason": _FAILED, "ended_at": datetime.now(UTC).isoformat(),
+                "turn_person": row.turn_person.model_dump(mode="json") if row.turn_person is not None else None,
+            },
             where={"status": [SessionStatus.CREATED.value], "turn_status": ["idle"]},
         )
         raise
