@@ -70,7 +70,7 @@ async def test_creating_a_filesystem_provider_on_an_unusable_root_is_a_422(clien
     r = await client.post(PROVIDERS, json={"id": "fs-bad", "provider": "filesystem", "config": {"root": value}})
 
     ext = r.json()["extensions"]
-    assert r.status_code == 422 and (ext["error"], ext["field"], ext["kind"]) == ("artifact_root_unusable", "config.root", "object_store_provider"), r.text
+    assert r.status_code == 422 and (ext["error"], ext["field"], ext["kind"]) == ("object_store_root_unusable", "config.root", "object_store_provider"), r.text
     assert message in ext["message"] and repr(value) in ext["message"]
     assert await app.state.storage_provider.get_storage(ObjectStoreProvider).get("fs-bad") is None, "nothing is stored"
 
@@ -81,13 +81,13 @@ async def test_a_root_with_a_nul_character_is_a_named_422_on_create_and_edit(cli
 
     created = await client.post(PROVIDERS, json={"id": "fs-nul", "provider": "filesystem", "config": {"root": bad}})
     assert created.status_code == 422, created.text
-    assert (created.json()["extensions"]["error"], created.json()["extensions"]["field"]) == ("artifact_root_unusable", "config.root")
+    assert (created.json()["extensions"]["error"], created.json()["extensions"]["field"]) == ("object_store_root_unusable", "config.root")
     assert "must not contain a NUL character" in created.json()["extensions"]["message"]
 
     r = await client.post(PROVIDERS, json={"id": "fs-ok", "provider": "filesystem", "config": {"root": str(tmp_path / "ok")}})
     assert r.status_code == 201, r.text
     edited = await client.put(f"{PROVIDERS}/fs-ok", json={"id": "fs-ok", "provider": "filesystem", "config": {"root": bad}})
-    assert edited.status_code == 422 and edited.json()["extensions"]["error"] == "artifact_root_unusable", edited.text
+    assert edited.status_code == 422 and edited.json()["extensions"]["error"] == "object_store_root_unusable", edited.text
 
     draft = await client.post(f"{PROVIDERS}/_test", json={"provider": "filesystem", "config": {"root": bad}})
     assert (draft.json()["ok"], draft.json()["step"]) == (False, "prepare") and "NUL character" in draft.json()["error"], draft.text
@@ -100,7 +100,7 @@ async def test_an_edit_to_an_unusable_root_is_a_422_and_keeps_the_row(client, ap
 
     r = await client.put(f"{PROVIDERS}/fs-edit", json={"id": "fs-edit", "provider": "filesystem", "config": {"root": str(tmp_path / "f")}})
 
-    assert r.status_code == 422 and r.json()["extensions"]["error"] == "artifact_root_unusable", r.text
+    assert r.status_code == 422 and r.json()["extensions"]["error"] == "object_store_root_unusable", r.text
     stored = await app.state.storage_provider.get_storage(ObjectStoreProvider).get("fs-edit")
     assert stored.config.root == str(tmp_path / "a")
 
@@ -147,7 +147,7 @@ async def test_an_unchanged_resave_on_a_pod_without_the_volume_is_a_422_and_writ
     r = await client.put(f"{PROVIDERS}/fs-pod", json=body)
 
     ext = r.json()["extensions"]
-    assert r.status_code == 422 and (ext["error"], ext["field"]) == ("artifact_root_unusable", "config.root"), r.text
+    assert r.status_code == 422 and (ext["error"], ext["field"]) == ("object_store_root_unusable", "config.root"), r.text
     assert "the shared artifact volume is not mounted here" in ext["message"]
     assert list(root.iterdir()) == [], "no marker was written"
     saved = (await client.post(f"{PROVIDERS}/fs-pod/_test")).json()
@@ -182,7 +182,7 @@ async def test_creating_a_store_on_a_folder_that_already_holds_files_is_a_422(cl
     r = await client.post(PROVIDERS, json={"id": "fs-taken", "provider": "filesystem", "config": {"root": str(taken)}})
 
     ext = r.json()["extensions"]
-    assert r.status_code == 422 and (ext["error"], ext["field"]) == ("artifact_root_unusable", "config.root"), r.text
+    assert r.status_code == 422 and (ext["error"], ext["field"]) == ("object_store_root_unusable", "config.root"), r.text
     assert "already holds files" in ext["message"]
     assert sorted(p.name for p in taken.iterdir()) == ["unrelated.txt"]
     assert await app.state.storage_provider.get_storage(ObjectStoreProvider).get("fs-taken") is None

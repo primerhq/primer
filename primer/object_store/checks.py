@@ -45,13 +45,13 @@ def check_object_store_provider_write(entity: ObjectStoreProvider) -> None:
             f"{DEFAULT_OBJECT_STORE_ID!r} is the database store that every artifact without a location record is read from, so its provider must "
             f"stay 'db', not {entity.provider.value!r}; register another provider and select it with PUT /v1/object_store_active_config or "
             "system::set_active_object_store",
-            code="artifact_default_must_be_db",
+            code="object_store_default_must_be_db",
             field="provider",
         )
     if entity.provider is ObjectStoreProviderType.S3:
         missing = entity.config.missing_key()
         if missing is not None:
-            raise EntityCheckError("validation", S3_KEYS_INCOMPLETE_MESSAGE, code="artifact_s3_keys_incomplete", field=f"config.{missing}")
+            raise EntityCheckError("validation", S3_KEYS_INCOMPLETE_MESSAGE, code="object_store_s3_keys_incomplete", field=f"config.{missing}")
 
 
 async def check_object_store_provider_delete(storage_provider: StorageProvider, provider_id: str) -> None:
@@ -176,7 +176,7 @@ async def prepare_object_store_provider(entity: ObjectStoreProvider, existing: O
     """Prepare or check a filesystem row's location before it is written; other kinds do nothing.
 
     A new root is created and given its marker; an unchanged one is only checked, so a re-save handled by a pod without
-    the shared volume never marks its own empty mount. A refusal is ``artifact_root_unusable``. Callers run this LAST,
+    the shared volume never marks its own empty mount. A refusal is ``object_store_root_unusable``. Callers run this LAST,
     so a write another check refuses prepares nothing.
     """
     if entity.provider is not ObjectStoreProviderType.FILESYSTEM:
@@ -185,7 +185,7 @@ async def prepare_object_store_provider(entity: ObjectStoreProvider, existing: O
     try:
         await asyncio.to_thread(step, entity.config.root)
     except ConfigError as exc:
-        raise EntityCheckError("validation", str(exc), code="artifact_root_unusable", field="config.root") from exc
+        raise EntityCheckError("validation", str(exc), code="object_store_root_unusable", field="config.root") from exc
 
 
 __all__ = [

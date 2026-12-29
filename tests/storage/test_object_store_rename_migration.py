@@ -206,28 +206,35 @@ async def test_running_twice_changes_nothing(sp):
 
 async def test_an_edit_made_during_the_migration_is_kept(sp, monkeypatch):
     agents = sp.get_storage(Agent)
-    await agents.create(Agent(id="a1", tools=["system__get_active_artifact_store"]))
-    real, edited = m053.raw_generation, []
+    read_before = await agents.create(Agent(id="a1", tools=["system__get_active_artifact_store"]))
+    await agents.update(read_before.model_copy(
+        update={"tools": ["system__get_active_artifact_store", "misc__hash"], "description": "edited"},
+    ))
 
-    def edit_after_the_read(row, field):
-        generation = real(row, field)
-        if not edited:
-            edited.append(row.id)
-            return ["not what the row holds"]
-        return generation
+    async def stale_rows(storage):
+        if storage is agents or storage._model is Agent:
+            yield read_before
 
-    async def get_edited(row_id, **kwargs):
-        await agents.patch_if(row_id, {"tools": ["system__get_active_artifact_store", "misc__hash"]})
-        return await type(agents).get(agents, row_id, **kwargs)
-
-    monkeypatch.setattr(m053, "raw_generation", edit_after_the_read)
-    monkeypatch.setattr(agents, "get", get_edited)
-    monkeypatch.setattr(sp, "get_storage", lambda model, _real=sp.get_storage: agents if model is Agent else _real(model))
+    monkeypatch.setattr(m053, "iter_rows", stale_rows)
 
     await M053ObjectStoreRename().apply(sp)
 
-    monkeypatch.undo()
-    assert (await agents.get("a1")).tools == ["system__get_active_object_store", "misc__hash"]
+    row = await agents.get("a1")
+    assert row.tools == ["system__get_active_object_store", "misc__hash"]
+    assert row.model_extra["description"] == "edited"
+
+
+async def test_a_name_stored_under_the_retired_toolset_id_is_renamed(sp):
+    await sp.get_storage(ToolApprovalPolicy).create(
+        ToolApprovalPolicy(id="p1", toolset_id="_system", tool_name="set_active_artifact_store"),
+    )
+    await sp.get_storage(Agent).create(Agent(id="a1", tools=["_system__set_active_artifact_store", "_system__list_agents"]))
+
+    await M053ObjectStoreRename().apply(sp)
+
+    policy = await sp.get_storage(ToolApprovalPolicy).get("p1")
+    assert (policy.toolset_id, policy.tool_name) == ("system", "set_active_object_store")
+    assert (await sp.get_storage(Agent).get("a1")).tools == ["system__set_active_object_store", "_system__list_agents"]
 
 
 async def test_a_stop_between_create_and_delete_finishes_on_the_next_run(sp):
@@ -250,6 +257,6 @@ async def test_a_stop_between_create_and_delete_finishes_on_the_next_run(sp):
 def test_every_new_tool_name_exists():
     manifest = json.loads(_MANIFEST.read_text(encoding="utf-8"))
     names = {entry["scoped_id"] for entry in manifest["tool_catalogue"]}
+    assert len(TOOL_NAMES) == 14
     for old_name, new_name in TOOL_NAMES.items():
-        assert isinstance(new_name, str)
         assert new_name in names, f"{old_name!r} -> {new_name!r} is not a catalogued tool"

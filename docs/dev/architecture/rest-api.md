@@ -329,7 +329,7 @@ and by the tools:
   (`agent_id_invalid`, `agent_description_blank`), which the console form reads; a missing profile or toolset answers
   422 `{error, field, message}`.
 - `artifact-storage-default` must stay the database backend because every artifact without a location row is read from
-  the database: the 422 carries `error: artifact_default_must_be_db`, `field: provider`, and the tools answer
+  the database: the 422 carries `error: object_store_default_must_be_db`, `field: provider`, and the tools answer
   `validation-error`.
 - The toolset router's reachability probe for HTTP and SSE MCP toolsets is not run by the tools.
 
