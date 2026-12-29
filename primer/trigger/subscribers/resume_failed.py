@@ -8,19 +8,15 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 
 from primer.authz import may_drive
 from primer.model.except_ import ConflictError, NotFoundError
-from primer.model.external_tool import ExternalToolCall
-from primer.model.principal import PrincipalRef
 from primer.model.storage import CursorPage
 from primer.model.trigger import Subscription
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
 from primer.session.children import descendants
 from primer.session.enqueue import SessionWakeDeps
-from primer.session.external_tools import cancel_pending_external
-from primer.session.reset import SessionResetDeps, restart_session
+from primer.session.reset import resume_failed_session
 from primer.storage.q import Q
 from primer.trigger.owner import OWNER_UNRESOLVABLE, principal_for_fire, refuse_steer_above_fire, unresolvable_subscription_owner
 from primer.trigger.reach import TARGET_OUT_OF_REACH, owner_holds_full, refuse_fire_out_of_reach
@@ -108,23 +104,22 @@ async def _failed_sessions(sub: Subscription, deps: DispatchDeps) -> list[Worksp
 
 async def _resume_all(sub: Subscription, failed: list[WorkspaceSession], deps: DispatchDeps) -> _Tally:
     tally = _Tally()
-    fire = await principal_for_fire(sub, deps.storage_provider)
-    full: dict[str, bool] = {}
+    wake = SessionWakeDeps(
+        storage_provider=deps.storage_provider, scheduler=deps.scheduler, claim_engine=deps.claim_engine,
+        workspace_registry=deps.workspace_registry, event_bus=deps.event_bus,
+    )
     for row in failed:
-        # The sessions below the target may run in other workspaces.
-        if row.workspace_id not in full:
-            full[row.workspace_id] = await owner_holds_full(sub, deps.storage_provider, row.workspace_id)
         # Read again: somebody else may have restarted it, or written to it, since it was found.
         now = await deps.storage_provider.get_storage(WorkspaceSession).get(row.id)
         if now is None or not _is_failed(now):
             tally.not_ready.append(_NOT_READY)
             continue
-        reason = await _refusal(sub, now, fire, deps) if full[row.workspace_id] else _NO_ACCESS
+        reason = await _refusal(sub, now, deps)
         if reason is not None:
             tally.refused.append(reason)
             continue
         try:
-            await _resume(now, deps)
+            await resume_failed_session(now, deps=wake)
         except (NotFoundError, ConflictError) as exc:
             logger.info("resume_failed: session %s is left as it is: %s", row.id, exc)
             tally.not_ready.append(_NOT_READY)
@@ -136,48 +131,19 @@ async def _resume_all(sub: Subscription, failed: list[WorkspaceSession], deps: D
     return tally
 
 
-async def _refusal(sub: Subscription, row: WorkspaceSession, fire: PrincipalRef, deps: DispatchDeps) -> str | None:
-    """Why the fire may not restart ``row``, else None: neither its creator nor the person it still answers may outrank the fire."""
+async def _refusal(sub: Subscription, row: WorkspaceSession, deps: DispatchDeps) -> str | None:
+    """Why the fire may not restart ``row``, else None: the owner needs full access to its workspace, and neither its creator nor
+    the person it still answers may outrank the fire. Asked for each session: a long fire may outlive an access or a role.
+    """
+    # The sessions below the target may run in other workspaces.
+    if not await owner_holds_full(sub, deps.storage_provider, row.workspace_id):
+        return _NO_ACCESS
     reason = await refuse_steer_above_fire(sub, row, deps.storage_provider)
-    if reason is None and row.turn_person is not None and not may_drive(fire, row.turn_person):
+    if reason is None and row.turn_person is not None and not may_drive(
+        await principal_for_fire(sub, deps.storage_provider), row.turn_person,
+    ):
         reason = "the person whose message the session still has to answer outranks this fire"
     return reason
-
-
-async def _resume(row: WorkspaceSession, deps: DispatchDeps) -> None:
-    sessions = deps.storage_provider.get_storage(WorkspaceSession)
-    # As the console's Restart: calls the failed run left pending are over.
-    await cancel_pending_external(
-        call_storage=deps.storage_provider.get_storage(ExternalToolCall), session_id=row.id, reason="session restarted",
-    )
-    shared = {
-        "storage_provider": deps.storage_provider, "workspace_registry": deps.workspace_registry,
-        "event_bus": deps.event_bus, "claim_engine": deps.claim_engine,
-    }
-    try:
-        await restart_session(
-            workspace_id=row.workspace_id,
-            session_id=row.id,
-            instruction=None,
-            human_intent=False,
-            only_ended_as=_FAILED,
-            by=row.turn_person,  # the reopen clears it, and the turn would run as the session's creator
-            reset_deps=SessionResetDeps(**shared),
-            wake_deps=SessionWakeDeps(**shared, scheduler=deps.scheduler),
-        )
-    except (NotFoundError, ConflictError):
-        raise
-    except Exception:
-        # Reopened but not started: it is failed again, so the next fire finds it.
-        await sessions.patch_if(
-            row.id,
-            {
-                "status": SessionStatus.ENDED.value, "ended_reason": _FAILED, "ended_at": datetime.now(UTC).isoformat(),
-                "turn_person": row.turn_person.model_dump(mode="json") if row.turn_person is not None else None,
-            },
-            where={"status": [SessionStatus.CREATED.value], "turn_status": ["idle"]},
-        )
-        raise
 
 
 def _result(sub: Subscription, tally: _Tally) -> SubscriptionDispatchResult:

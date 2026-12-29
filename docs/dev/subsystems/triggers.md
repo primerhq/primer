@@ -292,6 +292,8 @@ workspace was lost: that reason also ends idle sessions. No message is added, so
 
 The restarted turn runs as the person whose input it still has to answer, not as the subscription's owner. Neither that
 person nor the session's creator may outrank the fire, and the owner needs full access to each session's workspace.
+`resume_failed_session` (`primer/session/reset.py`) reopens and starts the session in one write, so a pause, a message or
+a stopped worker never finds it reopened but not started.
 
 The fire answers `ok` with the first restarted session as `artefact_id`, else `skipped_nothing_failed`,
 `skipped_session_missing`, `skipped_not_resumable` (it changed meanwhile, or its workspace is gone), `resume_refused`

@@ -1,6 +1,6 @@
 """A ``resume_failed`` subscription restarts the sessions that ended because something failed, and no other.
 
-``restart_session`` itself has its own tests and an end to end journey; here it is replaced by one that notes the call.
+``resume_failed_session`` itself has its own tests and an end to end journey; here it is replaced by one that notes the call.
 """
 
 from __future__ import annotations
@@ -38,7 +38,6 @@ class _Stage:
         self.sp = _FakeStorageProvider()
         self.sessions = self.sp.get_storage(WorkspaceSession)
         self.restarted: list[str] = []
-        self.calls: list[dict] = []
         self.raises: dict[str, Exception] = {}
         self._made = 0
 
@@ -65,13 +64,12 @@ class _Stage:
         row = await self.sessions.get(sid)
         await self.sessions.update(row.model_copy(update=fields))
 
-    async def restart(self, **kw) -> None:
-        sid = kw["session_id"]
+    async def restart(self, judged: WorkspaceSession, *, deps) -> None:
+        sid = judged.id
         if sid in self.raises:
             raise self.raises[sid]
         await self.change(sid, status=SessionStatus.RUNNING, ended_reason=None)
         self.restarted.append(sid)
-        self.calls.append(kw)
 
     async def subscribe(self, owner: PrincipalRef = ALICE, **target: str) -> str:
         """Save a trigger with one subscription on ``target``; the trigger's id."""
@@ -95,7 +93,7 @@ class _Stage:
 async def stage(monkeypatch) -> _Stage:
     made = _Stage()
     await made.setup()
-    monkeypatch.setattr(rf, "restart_session", made.restart)
+    monkeypatch.setattr(rf, "resume_failed_session", made.restart)
     return made
 
 
@@ -117,7 +115,7 @@ async def _subs(stage: _Stage) -> dict[str, Subscription]:
     return {row.id: row for row in page.items}
 
 
-async def test_a_session_and_everything_below_it_is_resumed_without_a_message(stage):
+async def test_a_session_and_everything_below_it_is_resumed(stage):
     await stage.session("root", reason="completed")
     await stage.session("child", parent="root")
     await stage.session("grandchild", parent="child")
@@ -125,7 +123,6 @@ async def test_a_session_and_everything_below_it_is_resumed_without_a_message(st
     result = await stage.fire(await stage.subscribe(session_id="root"))
     assert stage.restarted == ["child", "grandchild"]
     assert (result["ok"], result["skipped"], result["artefact_id"]) == (True, False, "child")
-    assert all(c["instruction"] is None and c["human_intent"] is False for c in stage.calls)
 
 
 async def test_a_workspace_resumes_only_its_own_and_reads_every_page(stage, monkeypatch):
@@ -207,27 +204,18 @@ async def test_a_refusal_does_not_name_a_workspace_the_reader_may_not_know(stage
     assert "ws-2" not in result["error_message"]
 
 
-async def test_the_turn_stays_the_askers(stage):
-    """An admin's trigger on an admin's session does not run a user's message as the admin."""
-    await stage.session("s-1", by=BOSS)
-    await stage.change("s-1", turn_person=ALICE)
-    await stage.fire(await stage.subscribe(owner=BOSS, session_id="s-1"))
-    assert [call["by"] for call in stage.calls] == [ALICE]
+async def test_access_lost_during_the_fire_stops_the_rest(stage, monkeypatch):
+    for sid in ("s-1", "s-2"):
+        await stage.session(sid)
+    workspaces = stage.sp.get_storage(Workspace)
 
+    async def _then_access_is_lost(judged, *, deps):
+        await stage.restart(judged, deps=deps)
+        await workspaces.update((await workspaces.get("ws-1")).model_copy(update={"access": Access(owners=[BOSS.id])}))
 
-async def test_one_that_was_reopened_but_not_started_is_failed_again(stage, monkeypatch):
-    await stage.session("s-1")
-    await stage.change("s-1", turn_person=ALICE)
-
-    async def _wake_breaks(**kw):
-        await stage.change("s-1", status=SessionStatus.CREATED, ended_reason=None, turn_person=None)
-        raise RuntimeError("secret detail")
-
-    monkeypatch.setattr(rf, "restart_session", _wake_breaks)
-    result = await stage.fire(await stage.subscribe(session_id="s-1"))
-    row = await stage.sessions.get("s-1")
-    assert (row.status, row.ended_reason, row.turn_person) == (SessionStatus.ENDED, "failed", ALICE)
-    assert result["error_code"] == "dispatch_failed" and "secret" not in result["error_message"]
+    monkeypatch.setattr(rf, "resume_failed_session", _then_access_is_lost)
+    await stage.fire(await stage.subscribe(workspace_id="ws-1"))
+    assert stage.restarted == ["s-1"]
 
 
 @pytest.mark.parametrize("target", [{"session_id": "s-1"}, {"workspace_id": "ws-1"}])
