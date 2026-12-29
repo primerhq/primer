@@ -99,8 +99,8 @@ browser are in a `sandbox` too: a PDF viewer is a plugin, and a player fetches t
 without the session. A type that is not shown goes out as `application/octet-stream`, so no page can load it as a script or a style.
 
 A form in a PDF can post to this server as whoever has it open. `AuthMiddleware` ignores the session cookie of a changing request
-that a browser marks as sent by an embedded viewer (`Sec-Fetch-Dest: embed` or `object`). Browsers send that header over HTTPS and
-on the same machine only, so elsewhere a PDF is downloaded.
+that a browser says no script sent (`Sec-Fetch-Dest` is there and is not `empty`); the console posts from scripts only. Browsers
+send that header over HTTPS and on the same machine only, so elsewhere a PDF is downloaded.
 
 | When | Status |
 |------|--------|
@@ -116,7 +116,7 @@ on the same machine only, so elsewhere a PDF is downloaded.
   prefix; a stored file's holder is `file:<workspace id>`, which a move does not change.
 - An object gets a `StoredObject` row right after its bytes are stored. One without a row is never swept, so a process that is killed
   between the two leaves its bytes in the store.
-- Two first writes of `a` and `a/b` at the same instant can both succeed. Both files can still be opened, moved and deleted.
+- Two first writes of `a` and `a/b` at the same instant can both succeed, and so can a move to `a`. Both files can still be opened, moved and deleted.
 
 ## 10. Testing patterns
 

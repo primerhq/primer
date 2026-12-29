@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from primer.model.common import Identifiable
 
-#: The longest path: what S3 takes for a key. A row also repeats every parent folder of its path, so it cannot be endless.
+#: The longest path, in bytes. A row repeats every parent folder of its path, so it cannot be endless.
 MAX_PATH_LENGTH = 1024
 
 

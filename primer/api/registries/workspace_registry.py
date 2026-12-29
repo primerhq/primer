@@ -587,7 +587,10 @@ class WorkspaceRegistry(BusInvalidated):
                 await delete_workspace_files(self._sp, workspace_id)
                 await self._sp.get_storage(WorkspaceRow).delete(workspace_id)
                 # The mark is lifted when another destroy of it fails, so a file may have come in just before the row went.
-                await delete_workspace_files(self._sp, workspace_id)
+                try:
+                    await delete_workspace_files(self._sp, workspace_id)
+                except Exception:  # noqa: BLE001 - the workspace is gone, which is what was asked
+                    logger.warning("WorkspaceRegistry: could not look for late files of workspace %s", workspace_id, exc_info=True)
             except BaseException as exc:
                 # BaseException: a cancel leaves the teardown as unfinished as an error does; an offline machine changed
                 # nothing.

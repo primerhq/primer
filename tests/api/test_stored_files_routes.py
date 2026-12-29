@@ -281,7 +281,7 @@ async def test_a_pdf_cannot_act_as_the_person_who_has_it_open(people: People) ->
     link = (await _put(people.ann, "a.pdf")).json()["link"]
     body = {"src": "a.pdf", "dst": "b.pdf"}
 
-    for viewer in ("embed", "object"):
+    for viewer in ("embed", "object", "document", "iframe"):
         assert (await people.ann.post(f"{FILES}/move", json=body, headers={"sec-fetch-dest": viewer})).status_code == 401
         assert (await people.ann.get(link, headers={"sec-fetch-dest": viewer})).status_code == 200
     assert (await people.ann.get(link, headers={"accept": "text/html"})).headers["content-disposition"].startswith("attachment;")
