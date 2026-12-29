@@ -76,6 +76,7 @@ body {
   font-size: 15px;
   line-height: 1.6;
   text-wrap: pretty;
+  overflow-wrap: break-word;
 }
 
 /* The single live-execution pulse, for the active streaming/attention

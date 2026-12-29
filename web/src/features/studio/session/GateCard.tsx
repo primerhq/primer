@@ -14,6 +14,7 @@ import { HelpCircle, ShieldCheck } from "lucide-react";
 import { Button, Textarea } from "@/components/ui";
 import { ApiError, apiPost } from "@/api/client";
 import { cn } from "@/lib/cn";
+import { linkText } from "./links";
 
 export interface ApprovalGateInfo {
   kind: "approval";
@@ -248,7 +249,9 @@ export function GateCard({
             Question from agent
           </p>
         </div>
-        <p className="mt-2 text-[14px] text-text">{gate.prompt}</p>
+        <p className="mt-2 break-words text-[14px] text-text">
+          {linkText(gate.prompt)}
+        </p>
         {choices.length > 0 ? (
           <div className="mt-2 flex flex-wrap gap-2">
             {choices.map((choice) => {

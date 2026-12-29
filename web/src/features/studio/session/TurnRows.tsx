@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { linkText } from "./links";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { ElapsedTimer } from "./ElapsedTimer";
 import { ToolCallCard } from "./ToolCallCard";
@@ -62,7 +63,7 @@ export const UserTurnRow = memo(function UserTurnRow({
     <div className="my-3 flex justify-end" data-testid="user-turn">
       <div className="max-w-[85%] rounded-lg bg-accent-dim px-4 py-2.5">
         <div className="prose-measure whitespace-pre-wrap text-[15px] text-text">
-          {text}
+          {linkText(text)}
         </div>
         {attachments.length > 0 ? (
           <div className="mt-2 flex flex-wrap gap-1">
@@ -203,8 +204,8 @@ export const ThoughtBlock = memo(function ThoughtBlock({
         <span>{streaming ? "Thinking" : "Thought"}</span>
       </button>
       {open ? (
-        <div className="mt-1 whitespace-pre-wrap pl-6 text-[13px] text-text-muted">
-          {text}
+        <div className="mt-1 whitespace-pre-wrap break-words pl-6 text-[13px] text-text-muted">
+          {linkText(text)}
         </div>
       ) : null}
     </div>
