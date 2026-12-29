@@ -241,8 +241,8 @@ async def test_full_lifespan_catalogue_covers_the_reviewed_tool_inventory(tmp_pa
     # 477 after the waits routes (two generated waits route tools and two
     # curated system tools; non-blocking waits), 478 after the
     # remote-machine status tool (remote workspace provider), 479 after the
-    # list of object store problems.
-    assert len(reviewed) == 479
+    # list of object store problems, 487 after the stored files tools.
+    assert len(reviewed) == 487
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
             body = await _catalogue(client)

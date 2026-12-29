@@ -36,7 +36,7 @@ def test_baseline_pins_the_complete_reviewed_operation_universe(
     assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 410
     assert len({row["operation_id"] for row in rows}) == 410
     assert len({inventory._identity(row) for row in rows}) == 410
-    assert len(tools) == len({tool.scoped_id for tool in tools}) == 479
+    assert len(tools) == len({tool.scoped_id for tool in tools}) == 487
     assert {row["state"] for row in rows} == {"curated", "generated", "skip"}
     assert manifest["base_commit"] == inventory.BASE_COMMIT
 
@@ -74,6 +74,7 @@ def test_generated_and_skip_sets_are_exactly_reviewed(current_inventory) -> None
         "collections",
         "crud",
         "canvas",
+        "stored_files",
         "diagnostics",
     }
     generated_provider_ids = {row["tool_ids"][0].split("__", 1)[0] for row in generated}

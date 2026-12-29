@@ -10067,6 +10067,70 @@
       "toolset_id": "ssp"
     },
     {
+      "bare_id": "copy_from_workspace",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "stored_files__copy_from_workspace",
+      "toolset_id": "stored_files"
+    },
+    {
+      "bare_id": "copy_to_workspace",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "stored_files__copy_to_workspace",
+      "toolset_id": "stored_files"
+    },
+    {
+      "bare_id": "delete_file",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "stored_files__delete_file",
+      "toolset_id": "stored_files"
+    },
+    {
+      "bare_id": "get_file_link",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "stored_files__get_file_link",
+      "toolset_id": "stored_files"
+    },
+    {
+      "bare_id": "list_files",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "stored_files__list_files",
+      "toolset_id": "stored_files"
+    },
+    {
+      "bare_id": "move_file",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "stored_files__move_file",
+      "toolset_id": "stored_files"
+    },
+    {
+      "bare_id": "read_file",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "stored_files__read_file",
+      "toolset_id": "stored_files"
+    },
+    {
+      "bare_id": "write_file",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "stored_files__write_file",
+      "toolset_id": "stored_files"
+    },
+    {
       "bare_id": "create",
       "exposable": true,
       "exposure_reason": null,

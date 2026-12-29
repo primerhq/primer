@@ -22,6 +22,7 @@ from primer.api.route_tools import build_generated_route_toolsets
 from primer.api.version import APP_VERSION
 from primer.secret.invalidation import registries_of
 from primer.toolset.canvas import build_canvas_toolset
+from primer.toolset.stored_files import build_stored_files_toolset
 from primer.toolset.collections import build_collections_toolset
 from primer.toolset.crud import build_crud_toolset
 from primer.toolset.misc import build_misc_toolset
@@ -287,6 +288,9 @@ def create_test_app(
     )
     provider_registry._crud_toolset_provider = crud_toolset  # noqa: SLF001
     provider_registry._canvas_toolset_provider = canvas_toolset  # noqa: SLF001
+    provider_registry._stored_files_toolset_provider = build_stored_files_toolset(  # noqa: SLF001
+        storage_provider=storage_provider, object_store_registry=_test_artifact_registry, workspace_registry=workspace_registry,
+    )
     provider_registry._diagnostics_toolset_provider = diagnostics_toolset  # noqa: SLF001
     app.state.storage_provider = storage_provider
     app.state.provider_registry = provider_registry

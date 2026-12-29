@@ -199,6 +199,8 @@ _COLLECTIONS_TOOLSET_ID = "collections"
 _CRUD_TOOLSET_ID = "crud"
 # The session canvas (pivot P5, design 8.3): canvas_get, canvas_apply and canvas_wait.
 _CANVAS_TOOLSET_ID = "canvas"
+# Files kept with a workspace in the object store. Not "files": an install may have a tool server of its own by that name.
+_STORED_FILES_TOOLSET_ID = "stored_files"
 # The self-repair diagnostics toolset.
 _DIAGNOSTICS_TOOLSET_ID = "diagnostics"
 
@@ -213,6 +215,7 @@ _FIXED_RESERVED_TOOLSET_IDS: frozenset[str] = frozenset({
     _COLLECTIONS_TOOLSET_ID,
     _CRUD_TOOLSET_ID,
     _CANVAS_TOOLSET_ID,
+    _STORED_FILES_TOOLSET_ID,
     _DIAGNOSTICS_TOOLSET_ID,
 })
 
@@ -420,6 +423,7 @@ class ProviderRegistry:
         workspace_ext_toolset_provider: ToolsetProvider | None = None,
         crud_toolset_provider: ToolsetProvider | None = None,
         canvas_toolset_provider: ToolsetProvider | None = None,
+        stored_files_toolset_provider: ToolsetProvider | None = None,
         diagnostics_toolset_provider: ToolsetProvider | None = None,
         generated_api_toolset_providers: Mapping[str, ToolsetProvider] | None = None,
         rate_limiter: RateLimiter | None = None,
@@ -456,6 +460,7 @@ class ProviderRegistry:
             _WORKSPACE_EXT_TOOLSET_ID: workspace_ext_toolset_provider,
             _CRUD_TOOLSET_ID: crud_toolset_provider,
             _CANVAS_TOOLSET_ID: canvas_toolset_provider,
+            _STORED_FILES_TOOLSET_ID: stored_files_toolset_provider,
             _DIAGNOSTICS_TOOLSET_ID: diagnostics_toolset_provider,
         }
         generated_toolsets = dict(generated_api_toolset_providers or {})
@@ -608,6 +613,14 @@ class ProviderRegistry:
     @_canvas_toolset_provider.setter
     def _canvas_toolset_provider(self, provider: ToolsetProvider | None) -> None:
         self._set_fixed_toolset(_CANVAS_TOOLSET_ID, provider)
+
+    @property
+    def _stored_files_toolset_provider(self) -> ToolsetProvider | None:
+        return self._builtin_toolset_providers.get(_STORED_FILES_TOOLSET_ID)
+
+    @_stored_files_toolset_provider.setter
+    def _stored_files_toolset_provider(self, provider: ToolsetProvider | None) -> None:
+        self._set_fixed_toolset(_STORED_FILES_TOOLSET_ID, provider)
 
     @property
     def _diagnostics_toolset_provider(self) -> ToolsetProvider | None:

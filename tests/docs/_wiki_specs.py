@@ -176,7 +176,7 @@ PLANNED_PATHS = frozenset({
     "agents", "agents/what-an-agent-is", "agents/create-and-edit", "agents/prompts-and-parts", "agents/tools-and-grants", "agents/invoke-an-agent", "agents/switch-and-binding", "agents/compaction", "agents/wiki-driven-agent",
     "sessions", "sessions/what-a-session-is", "sessions/start-a-session", "sessions/observe-a-session", "sessions/control-a-session", "sessions/messaging-other-sessions", "sessions/find-sessions", "sessions/parent-and-child-sessions",
     "collaboration", "collaboration/coordinator-pattern", "collaboration/other-patterns",
-    "workspaces", "workspaces/what-a-workspace-is", "workspaces/create-and-delete", "workspaces/files-and-log", "workspaces/templates", "workspaces/providers", "workspaces/in-session-file-tools", "workspaces/agents-md", "workspaces/prime",
+    "workspaces", "workspaces/what-a-workspace-is", "workspaces/create-and-delete", "workspaces/files-and-log", "workspaces/templates", "workspaces/providers", "workspaces/in-session-file-tools", "workspaces/agents-md", "workspaces/prime", "workspaces/stored-files",
     "graphs", "graphs/what-a-graph-is", "graphs/create-and-edit", "graphs/run-a-graph", "graphs/threads",
     "knowledge", "knowledge/collections", "knowledge/documents", "knowledge/git-collections", "knowledge/search", "knowledge/navigation", "knowledge/the-platform-wiki",
     "triggers", "triggers/triggers", "triggers/subscriptions", "triggers/fire-now", "triggers/waiting-for-events",
