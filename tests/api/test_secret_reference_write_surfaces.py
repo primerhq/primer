@@ -17,7 +17,7 @@ from fastapi import FastAPI, Request
 from pydantic import SecretStr
 
 from primer.api.errors import register_error_handlers
-from primer.api.routers.artifact_storage import artifact_storage_router
+from primer.api.routers.object_store import object_store_router
 from primer.api.routers.channels import make_channel_provider_router, make_channel_router
 from primer.api.routers.oidc_providers import oidc_providers_router
 from primer.api.routers.semantic_search import semantic_search_router
@@ -106,7 +106,7 @@ async def client(tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
         for router in (
             llm_provider_router, embedding_provider_router, cross_encoder_provider_router, toolset_router,
             make_channel_provider_router(), make_channel_router(), web_search_providers_router,
-            web_fetch_providers_router, artifact_storage_router, oidc_providers_router,
+            web_fetch_providers_router, object_store_router, oidc_providers_router,
             provider_router, template_router, workspace_router,
             semantic_search_router, stt_providers_router, tts_providers_router,
         ):
@@ -204,14 +204,14 @@ async def test_a_web_fetch_provider_naming_an_unknown_secret_is_refused(client) 
 
 
 @pytest.mark.asyncio
-async def test_an_artifact_storage_provider_naming_an_unknown_secret_is_refused(client) -> None:
+async def test_an_object_store_provider_naming_an_unknown_secret_is_refused(client) -> None:
     resp = await client.post(
-        "/v1/artifact_storage_providers", headers=_as("a1", "admin"),
+        "/v1/object_store_providers", headers=_as("a1", "admin"),
         json={"id": "art1", "provider": "s3",
               "config": {"bucket": "b", "region": "r", "access_key": "AKIA", "secret_key": "${secret:NO_SUCH_NAME}"}},
     )
     _refused(resp, field="config.secret_key", name="NO_SUCH_NAME")
-    await _not_stored(client, "artifact_storage_providers", "art1")
+    await _not_stored(client, "object_store_providers", "art1")
 
 
 @pytest.mark.asyncio

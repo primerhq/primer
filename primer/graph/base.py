@@ -71,7 +71,7 @@ from primer.observability.turn_log_writer import (
 
 
 if TYPE_CHECKING:
-    from primer.int.artifact_storage import ArtifactStorage
+    from primer.int.object_store import ObjectStore
     from primer.int.llm import LLM
     from primer.model.agent import Agent
     from primer.model.chat import ToolResultPart
@@ -169,7 +169,7 @@ class _BaseGraphExecutor(
         router_registry: RouterRegistry | None = None,
         principal: str | None = None,
         max_parallel_nodes: int = DEFAULT_MAX_PARALLEL_NODES,
-        artifact_storage: "ArtifactStorage | None" = None,
+        object_store: "ObjectStore | None" = None,
         turn_no: int | None = None,
         tool_calls_as_claims_enabled: bool = False,
     ) -> None:
@@ -186,7 +186,7 @@ class _BaseGraphExecutor(
         # Forwarded to run_agent_turn by _AgentNodeMixin so artifact-backed
         # parts resolve to inline bytes before the LLM sees them. None is a
         # no-op -- see hydrate_prompt_parts.
-        self._artifact_storage = artifact_storage
+        self._object_store = object_store
         # The enclosing session turn's own turn number, forwarded to run_agent_turn by _AgentNodeMixin so the
         # tool-dispatch seam can scope any ToolCallTask rows it creates. None is a no-op for callers that haven't opted
         # into tool_calls_as_claims.

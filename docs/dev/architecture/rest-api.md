@@ -321,7 +321,7 @@ and by the tools:
 | `channel/checks.py` | the provider exists, the platform matches, and `(provider_id, external_id)` is unique |
 | `knowledge/checks.py` | `Collection.system` is platform-owned (403); a new graph or collection id is `[a-z0-9._-]+`, not `.` or `..`; new collection ids may not start `_internal_` or be `system` |
 | `agent/agent_checks.py` | a new id matches `AGENT_ID_PATTERN`; the description is not blank; the profile and toolsets exist (an update refuses only a reference it adds) |
-| `artifact/checks.py` | `artifact-storage-default` stays `db` |
+| `object_store/checks.py` | `artifact-storage-default` stays `db` |
 
 - Id rules apply on create only, so older rows stay editable. The platform writes its own reserved rows straight to
   storage.
@@ -336,14 +336,14 @@ and by the tools:
 ## 5. Existing implementations
 
 - **CRUD factory:** LLM, embedding, cross-encoder and toolset providers, model profiles, agents and graphs,
-  collections and documents, semantic search, web search and fetch, speech, artifact storage, channels and channel
+  collections and documents, semantic search, web search and fetch, speech, object store, channels and channel
   providers, tool approval policies, events, secrets, OIDC providers, workspaces.
 - **Hand-written:** auth, sessions, yields and waits, triggers, workers, capabilities (computed from what is
   importable), health, the tap, turn logs.
 - **Reserved-id guards:** the auto-bootstrapped provider rows reject create with 409 and delete with 403
   ([auto-bootstrap](auto-bootstrap.md)).
 - **Cross-process invalidation:** provider and channel edits publish a hint after commit, and each process drops its
-  cached adapters ([channels](../subsystems/channels.md), [artifact-storage](../subsystems/artifact-storage.md)).
+  cached adapters ([channels](../subsystems/channels.md), [object-store](../subsystems/object-store.md)).
 
 ## 6. Wiring
 
@@ -356,7 +356,7 @@ and by the tools:
   when metrics are on and needs an admin unless `observability.metrics_public`.
 
 **Role tiers.** Feature routers take `require_user` and configuration routers `require_admin`, so a `restricted` user
-reaches no entity route. The global settings (web search and fetch, speech, artifact storage, canvas, MCP exposure)
+reaches no entity route. The global settings (web search and fetch, speech, object store, canvas, MCP exposure)
 are split by verb with `read_write_routers`: reads at the user tier with secrets masked (for a non-admin without the
 last characters or URL userinfo), writes, `find` and tests for admins. Public: health, worker reads, auth, SSO, the
 MCP OAuth callback, webhooks, the canvas frame routes (a signed URL is their credential, [canvas](../subsystems/canvas.md))

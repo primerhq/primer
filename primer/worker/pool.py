@@ -125,7 +125,7 @@ class WorkerPool:
         approval_resolver: "ApprovalResolver | None" = None,
         channel_dispatcher=None,
         event_bus: "EventBus | None" = None,
-        artifact_storage_registry: Any | None = None,
+        object_store_registry: Any | None = None,
         secret_provider: Any | None = None,
         engine: "ClaimEngine",
     ) -> None:
@@ -148,7 +148,7 @@ class WorkerPool:
         self._approval_resolver = approval_resolver
         self._channel_dispatcher = channel_dispatcher
         self._event_bus = event_bus
-        self._artifact_storage_registry = artifact_storage_registry
+        self._object_store_registry = object_store_registry
         # Optional SecretProvider for git-backed collection sync/push: None means the git source runs with the server's
         # own configuration (a source that names a secret answers a clear error instead).
         self._secret_provider = secret_provider
@@ -1209,7 +1209,7 @@ class WorkerPool:
             turn_log_writer_factory=_turn_log_factory,
             channel_dispatcher=self._channel_dispatcher,
             workspace_registry=self._workspace_registry,
-            artifact_registry=self._artifact_storage_registry,
+            artifact_registry=self._object_store_registry,
             scheduler=self._scheduler,
             claim_engine=self._engine,
             deltas_in_process_only=self.config.deltas_in_process_only,

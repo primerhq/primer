@@ -17,7 +17,7 @@ from primer.model.collection import Collection
 from primer.model.graph import Graph
 from primer.model.model_profile import ModelProfile
 from primer.model.provider import (
-    ArtifactStorageProvider,
+    ObjectStoreProvider,
     EmbeddingProvider,
     LLMProvider,
     SqliteConfig,
@@ -175,82 +175,82 @@ class TestReservedIds:
         assert await sp.get_storage(Toolset).get(builtin) is None
 
     @pytest.mark.asyncio
-    async def test_the_default_artifact_provider_cannot_be_deleted_but_other_ids_can(self, world) -> None:
-        from primer.api.registries.artifact_storage_registry import DEFAULT_ARTIFACT_PROVIDER_ID
-        from primer.model.providers.artifact import ArtifactStorageProviderType, DbArtifactConfig
+    async def test_the_default_object_store_provider_cannot_be_deleted_but_other_ids_can(self, world) -> None:
+        from primer.api.registries.object_store_registry import DEFAULT_OBJECT_STORE_ID
+        from primer.model.providers.object_store import ObjectStoreProviderType, DbObjectStoreConfig
 
         sp, toolset, _ = world
-        for provider_id in (DEFAULT_ARTIFACT_PROVIDER_ID, "extra"):
-            await sp.get_storage(ArtifactStorageProvider).create(
-                ArtifactStorageProvider(id=provider_id, provider=ArtifactStorageProviderType.DB, config=DbArtifactConfig()),
+        for provider_id in (DEFAULT_OBJECT_STORE_ID, "extra"):
+            await sp.get_storage(ObjectStoreProvider).create(
+                ObjectStoreProvider(id=provider_id, provider=ObjectStoreProviderType.DB, config=DbObjectStoreConfig()),
             )
 
-        default_error, default = await _call(toolset, "delete_artifact_storage_provider", id=DEFAULT_ARTIFACT_PROVIDER_ID)
-        other_error, _ = await _call(toolset, "delete_artifact_storage_provider", id="extra")
+        default_error, default = await _call(toolset, "delete_object_store_provider", id=DEFAULT_OBJECT_STORE_ID)
+        other_error, _ = await _call(toolset, "delete_object_store_provider", id="extra")
 
         assert default_error and default["type"] == "forbidden"
-        assert await sp.get_storage(ArtifactStorageProvider).get(DEFAULT_ARTIFACT_PROVIDER_ID) is not None
+        assert await sp.get_storage(ObjectStoreProvider).get(DEFAULT_OBJECT_STORE_ID) is not None
         assert not other_error
 
     @pytest.mark.asyncio
-    async def test_the_default_artifact_provider_cannot_be_switched_from_db(self, world, tmp_path) -> None:
+    async def test_the_default_object_store_provider_cannot_be_switched_from_db(self, world, tmp_path) -> None:
         """The reserved row stays the database fallback even after other backends become buildable."""
-        from primer.api.registries.artifact_storage_registry import DEFAULT_ARTIFACT_PROVIDER_ID
-        from primer.model.providers.artifact import ArtifactStorageProviderType, DbArtifactConfig
+        from primer.api.registries.object_store_registry import DEFAULT_OBJECT_STORE_ID
+        from primer.model.providers.object_store import ObjectStoreProviderType, DbObjectStoreConfig
 
         sp, toolset, _ = world
-        storage = sp.get_storage(ArtifactStorageProvider)
-        await storage.create(ArtifactStorageProvider(id=DEFAULT_ARTIFACT_PROVIDER_ID, provider=ArtifactStorageProviderType.DB, config=DbArtifactConfig()))
-        await storage.create(ArtifactStorageProvider(id="extra", provider=ArtifactStorageProviderType.DB, config=DbArtifactConfig()))
+        storage = sp.get_storage(ObjectStoreProvider)
+        await storage.create(ObjectStoreProvider(id=DEFAULT_OBJECT_STORE_ID, provider=ObjectStoreProviderType.DB, config=DbObjectStoreConfig()))
+        await storage.create(ObjectStoreProvider(id="extra", provider=ObjectStoreProviderType.DB, config=DbObjectStoreConfig()))
 
         for body in (
             {"provider": "filesystem", "config": {"root": str(tmp_path / "a")}},
             {"provider": "s3", "config": {"bucket": "b"}},
         ):
-            is_error, answer = await _call(toolset, "update_artifact_storage_provider", id=DEFAULT_ARTIFACT_PROVIDER_ID, entity={"id": DEFAULT_ARTIFACT_PROVIDER_ID, **body})
+            is_error, answer = await _call(toolset, "update_object_store_provider", id=DEFAULT_OBJECT_STORE_ID, entity={"id": DEFAULT_OBJECT_STORE_ID, **body})
             # The field comes first in the message (not "default": the id itself contains it).
             assert is_error and answer["type"] == "validation-error" and answer["message"].startswith("provider: "), answer
-            assert (await storage.get(DEFAULT_ARTIFACT_PROVIDER_ID)).provider is ArtifactStorageProviderType.DB, "the row is unchanged"
+            assert (await storage.get(DEFAULT_OBJECT_STORE_ID)).provider is ObjectStoreProviderType.DB, "the row is unchanged"
 
-        kept_error, _ = await _call(toolset, "update_artifact_storage_provider", id=DEFAULT_ARTIFACT_PROVIDER_ID, entity={"id": DEFAULT_ARTIFACT_PROVIDER_ID, "provider": "db", "config": {}})
-        spare_error, _ = await _call(toolset, "update_artifact_storage_provider", id="extra", entity={"id": "extra", "provider": "filesystem", "config": {"root": str(tmp_path / "a")}})
+        kept_error, _ = await _call(toolset, "update_object_store_provider", id=DEFAULT_OBJECT_STORE_ID, entity={"id": DEFAULT_OBJECT_STORE_ID, "provider": "db", "config": {}})
+        spare_error, _ = await _call(toolset, "update_object_store_provider", id="extra", entity={"id": "extra", "provider": "filesystem", "config": {"root": str(tmp_path / "a")}})
         assert not kept_error and not spare_error, "keeping db is fine, and so is any other row"
 
     @pytest.mark.asyncio
-    async def test_a_missing_default_artifact_provider_cannot_be_created_as_anything_but_db(self, world, tmp_path) -> None:
+    async def test_a_missing_default_object_store_provider_cannot_be_created_as_anything_but_db(self, world, tmp_path) -> None:
         """With the row missing (a failed seed, a removal outside the API, a restore without it) a create got around the
         update rule, and the boot seed, which only creates a missing row, never repaired it. REST answers 422."""
-        from primer.api.registries.artifact_storage_registry import DEFAULT_ARTIFACT_PROVIDER_ID
-        from primer.model.providers.artifact import ArtifactStorageProviderType
+        from primer.api.registries.object_store_registry import DEFAULT_OBJECT_STORE_ID
+        from primer.model.providers.object_store import ObjectStoreProviderType
 
         sp, toolset, _ = world
-        storage = sp.get_storage(ArtifactStorageProvider)
-        assert await storage.get(DEFAULT_ARTIFACT_PROVIDER_ID) is None, "this world starts without the default"
+        storage = sp.get_storage(ObjectStoreProvider)
+        assert await storage.get(DEFAULT_OBJECT_STORE_ID) is None, "this world starts without the default"
 
         for body in (
             {"provider": "filesystem", "config": {"root": str(tmp_path / "a")}},
             {"provider": "s3", "config": {"bucket": "b"}},
         ):
-            is_error, answer = await _call(toolset, "create_artifact_storage_provider", entity={"id": DEFAULT_ARTIFACT_PROVIDER_ID, **body})
+            is_error, answer = await _call(toolset, "create_object_store_provider", entity={"id": DEFAULT_OBJECT_STORE_ID, **body})
             assert is_error and answer["type"] == "validation-error" and answer["message"].startswith("provider: "), answer
-            assert await storage.get(DEFAULT_ARTIFACT_PROVIDER_ID) is None, "nothing is stored"
+            assert await storage.get(DEFAULT_OBJECT_STORE_ID) is None, "nothing is stored"
 
-        db_error, created = await _call(toolset, "create_artifact_storage_provider", entity={"id": DEFAULT_ARTIFACT_PROVIDER_ID, "provider": "db", "config": {}})
-        spare_error, spare = await _call(toolset, "create_artifact_storage_provider", entity={"id": "extra", "provider": "filesystem", "config": {"root": str(tmp_path / "a")}})
+        db_error, created = await _call(toolset, "create_object_store_provider", entity={"id": DEFAULT_OBJECT_STORE_ID, "provider": "db", "config": {}})
+        spare_error, spare = await _call(toolset, "create_object_store_provider", entity={"id": "extra", "provider": "filesystem", "config": {"root": str(tmp_path / "a")}})
         assert not db_error and created["provider"] == "db", created
         assert not spare_error, spare
-        assert (await storage.get(DEFAULT_ARTIFACT_PROVIDER_ID)).provider is ArtifactStorageProviderType.DB
+        assert (await storage.get(DEFAULT_OBJECT_STORE_ID)).provider is ObjectStoreProviderType.DB
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("verb", ["create", "update"])
-    async def test_the_write_descriptors_state_the_default_artifact_provider_rule(self, world, verb) -> None:
-        """The agent reads the rule before it writes (the descriptor is the agent-facing doc: docs/agents has no artifact-provider page)."""
-        from primer.api.registries.artifact_storage_registry import DEFAULT_ARTIFACT_PROVIDER_ID
+    async def test_the_write_descriptors_state_the_default_object_store_provider_rule(self, world, verb) -> None:
+        """The agent reads the rule before it writes (the descriptor is the agent-facing doc: docs/agents has no object-store-provider page)."""
+        from primer.api.registries.object_store_registry import DEFAULT_OBJECT_STORE_ID
         _, toolset, _ = world
-        text = {tool.id: tool.description async for tool in toolset.list_tools()}[f"{verb}_artifact_storage_provider"]
+        text = {tool.id: tool.description async for tool in toolset.list_tools()}[f"{verb}_object_store_provider"]
 
-        assert DEFAULT_ARTIFACT_PROVIDER_ID in text, text
-        assert "provider db" in text and "set_active_artifact_store" in text, text
+        assert DEFAULT_OBJECT_STORE_ID in text, text
+        assert "provider db" in text and "set_active_object_store" in text, text
         assert "provider" in text and "validation-error" in text, text
 
 

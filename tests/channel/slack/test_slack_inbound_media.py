@@ -2,7 +2,7 @@
 and delivered as media parts on the chat turn.
 
 The httpx download is monkeypatched to canned bytes so no network is used.
-A fake artifact store (mirroring tests/channel/test_media.py) backs storage;
+A fake object store (mirroring tests/channel/test_media.py) backs storage;
 a real SqliteStorageProvider backs the chat rows (mirroring
 tests/channel/slack/test_slack_relay_thread.py).
 """
@@ -15,7 +15,7 @@ import os
 import pytest
 
 from primer.channel.slack.adapter import SlackChannelAdapter
-from primer.int.artifact_storage import ArtifactBlob
+from primer.int.object_store import ArtifactBlob
 from primer.model.channel import (
     Channel, ChannelProvider, ChannelProviderType,
     SlackChannelConfig, SlackChannelProviderConfig,
@@ -29,7 +29,7 @@ from primer.storage.sqlite import SqliteStorageProvider
 
 
 class _MemArtifacts:
-    """An ArtifactStorage backend that keeps blobs in a dict."""
+    """An ObjectStore backend that keeps blobs in a dict."""
 
     def __init__(self):
         self.blobs = {}
@@ -53,7 +53,7 @@ class _MemArtifacts:
 
 
 class _Registry:
-    """Stand-in for ArtifactStorageRegistry: get_default() yields the store."""
+    """Stand-in for ObjectStoreRegistry: get_default() yields the store."""
 
     def __init__(self, store):
         self._store = store

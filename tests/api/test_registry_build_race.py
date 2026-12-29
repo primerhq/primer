@@ -2,7 +2,7 @@
 
 The semantic-search, web-search, web-fetch and speech registries read the row and build outside their lock. An eviction in between found
 nothing to drop, so the instance built from the pre-edit row was cached and served until restart. Now, as in ProviderRegistry and
-ArtifactStorageRegistry, a generation counter makes that get hand its instance to its own caller only: the next get builds from the current row.
+ObjectStoreRegistry, a generation counter makes that get hand its instance to its own caller only: the next get builds from the current row.
 """
 
 from __future__ import annotations

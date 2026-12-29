@@ -28,7 +28,7 @@ _ROW_KINDS: tuple[tuple[str, Any], ...] = (
     ("channel_providers", "primer.model.channel:ChannelProvider"),
     ("web_search_providers", "primer.model.web_search:WebSearchProvider"),
     ("web_fetch_providers", "primer.model.web_fetch:WebFetchProvider"),
-    ("artifact_storage_providers", "primer.model.providers.artifact:ArtifactStorageProvider"),
+    ("object_store_providers", "primer.model.providers.object_store:ObjectStoreProvider"),
     ("oidc_providers", "primer.model.oidc:OidcProvider"),
     ("workspace_providers", "primer.model.workspace:WorkspaceProvider"),
     ("triggers", "primer.model.trigger:Trigger"),

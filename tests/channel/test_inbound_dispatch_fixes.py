@@ -319,7 +319,7 @@ async def test_W56b_two_attachments_with_one_name_both_land():
 
     ws = _Workspace()
     paths = await land_media_in_workspace(
-        workspace=ws, fire_id="f1", artifact_storage=None,
+        workspace=ws, fire_id="f1", object_store=None,
         parts=[_Part("image/png", "image.png", b"A"), _Part("image/png", "image.png", b"B"), _Part("image/png", "c.png", b"C")],
     )
     assert paths == ["media/f1/image.png", "media/f1/1-image.png", "media/f1/c.png"]

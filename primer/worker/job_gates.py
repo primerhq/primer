@@ -184,7 +184,7 @@ async def park_job_on_gate(
         yielded=yielded,
         graph_checkpoint=graph_checkpoint,
         workspace_registry=pool._workspace_registry,
-        artifact_registry=pool._artifact_storage_registry,
+        artifact_registry=pool._object_store_registry,
         workspace_name=workspace_name,
         session_label=session_label,
     )

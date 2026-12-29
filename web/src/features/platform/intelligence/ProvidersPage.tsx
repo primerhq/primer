@@ -13,7 +13,7 @@ import {
 } from "../shared";
 import { ProviderForm, type ProviderFormSpec } from "./ProviderForm";
 import { JoinDialog, MachineSheet } from "./RemoteMachine";
-import { ActiveArtifactStoreBar, ActiveSpeechBar } from "./ActiveConfigBars";
+import { ActiveObjectStoreBar, ActiveSpeechBar } from "./ActiveConfigBars";
 import { notifyError, notifySuccess } from "@/lib/notify";
 
 // The 12 provider backends, each with its verified base path. Agent runtimes
@@ -220,11 +220,11 @@ const TABS: TabSpec[] = [
     supportsInvalidate: false,
   },
   {
-    key: "artifact_storage",
-    label: "Artifact Storage",
+    key: "object_store",
+    label: "Object Store",
     builtinIds: ["artifact-storage-default"],
     spec: {
-      basePath: "/artifact_storage_providers",
+      basePath: "/object_store_providers",
       kindField: "provider",
       kinds: ["db", "filesystem", "s3"],
       hasLimits: false,
@@ -538,8 +538,8 @@ export function ProvidersPage() {
                   mode={tab.key === "tts" ? "tts" : "stt"}
                   providers={items}
                 />
-              ) : tab.key === "artifact_storage" ? (
-                <ActiveArtifactStoreBar providers={items} />
+              ) : tab.key === "object_store" ? (
+                <ActiveObjectStoreBar providers={items} />
               ) : null
             }
           />

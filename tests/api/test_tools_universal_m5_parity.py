@@ -244,15 +244,15 @@ async def test_row4_auth_tokens_never_leak_across_users(client, raw_client, user
 
 
 async def test_row5_settings_read_route_and_mcp_role_floor(client, raw_client, user2, mcp) -> None:
-    r = await user2.get("/v1/artifact_storage_providers")
+    r = await user2.get("/v1/object_store_providers")
     assert r.status_code == 200
     assert "items" in r.json()
-    assert (await raw_client.get("/v1/artifact_storage_providers")).status_code == 401
+    assert (await raw_client.get("/v1/object_store_providers")).status_code == 401
     # The hand-written system tool carries the settings-read semantics on the
     # route; the catalogue's built-in side is not role-filtered, so the user
     # sees the id there, while the MCP side applies the tool's own role floor
     # (admin) and hides it from the non-admin caller.
-    scoped = "system__list_artifact_storage_providers"
+    scoped = "system__list_object_store_providers"
     r = await user2.get("/v1/tools/catalogue")
     assert scoped in {item["id"] for item in r.json()["items"]}
     bob_id = await _user_id(user2)

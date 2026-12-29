@@ -1215,12 +1215,12 @@ describe("active config bars", () => {
     );
   });
 
-  it("the artifact storage tab reads and saves /artifact_storage_active_config", async () => {
+  it("the object store tab reads and saves /object_store_active_config", async () => {
     mockedGet.mockImplementation(async (path: string) => {
-      if (path === "/artifact_storage_active_config") {
+      if (path === "/object_store_active_config") {
         return { provider_id: "artifact-storage-default" };
       }
-      if (path.startsWith("/artifact_storage_providers")) {
+      if (path.startsWith("/object_store_providers")) {
         return {
           kind: "offset",
           offset: 0,
@@ -1235,12 +1235,10 @@ describe("active config bars", () => {
       return { items: [], total: 0 };
     });
     renderPage();
-    await userEvent.click(
-      screen.getByRole("tab", { name: "Artifact Storage" }),
-    );
+    await userEvent.click(screen.getByRole("tab", { name: "Object Store" }));
     await waitFor(() =>
       expect(mockedGet).toHaveBeenCalledWith(
-        "/artifact_storage_active_config",
+        "/object_store_active_config",
         expect.anything(),
       ),
     );

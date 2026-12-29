@@ -162,7 +162,7 @@ The loop is: search for the goal, read the matching feature or runbook, inspect 
 | Schedule or subscribe to events safely | `triggers`, `triggers/event-security` |
 | Understand approvals and hidden card arguments | `approvals`, `approvals/decision-context` |
 | Configure channels and reply binding | `channels`, `runbooks/onboard-a-channel` |
-| Manage models, search or artifact providers | `providers` |
+| Manage models, search or object store providers | `providers` |
 | Understand speech as an edge transform | `providers/speech` |
 | Publish and activate service bundles | `workspaces/services` |
 | Connect external clients or upstream MCP servers | `toolsets/mcp-exposure`, `toolsets/sign-in` |

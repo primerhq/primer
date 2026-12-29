@@ -56,7 +56,7 @@ SUBSYSTEM_DOCS = [
     "bootstrap-primer",
     "external-tools",
     "python-runner-toolset",
-    "artifact-storage",
+    "object-store",
     "canvas",
     "self-repair",
 ]

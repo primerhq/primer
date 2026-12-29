@@ -54,7 +54,7 @@ from primer.api.deps import (
     get_claim_engine,
     get_collection_storage,
     get_event_bus,
-    get_optional_artifact_storage_registry,
+    get_optional_object_store_registry,
     get_provider_registry,
     get_scheduler,
     get_session_storage,
@@ -2622,7 +2622,7 @@ async def steer_session(
     engine=Depends(get_claim_engine),
     storage_provider=Depends(get_storage_provider),
     event_bus=Depends(get_event_bus),
-    artifact_registry=Depends(get_optional_artifact_storage_registry),
+    artifact_registry=Depends(get_optional_object_store_registry),
 ) -> SteerSessionOut:
     """Send a user message to a session and auto-wake it.
 
@@ -2793,7 +2793,7 @@ async def steer_session(
         # pipeline ask_user/inform_user already use for outbound files
         # (primer.channel.media.media_from_workspace_files). Best-effort,
         # matching that pipeline's own tolerance: a missing/oversized/
-        # disallowed file or an unconfigured artifact store drops the
+        # disallowed file or an unconfigured object store drops the
         # attachment with a log rather than failing the whole steer.
         extra_parts = None
         extra_payload = None
@@ -2812,14 +2812,14 @@ async def steer_session(
                 # with a vision chip - report it: name the files the model
                 # will not see.
                 dropped.extend(
-                    {"path": a.path, "reason": "no artifact storage registry configured"}
+                    {"path": a.path, "reason": "no object store registry configured"}
                     for a in body.attachments
                 )
             else:
                 workspace = await registry.get_workspace(workspace_id)
-                artifact_store = await artifact_registry.get_default()
+                object_store = await artifact_registry.get_default()
                 extra_parts = await media_from_workspace_files(
-                    workspace, artifact_store,
+                    workspace, object_store,
                     [a.path for a in body.attachments],
                     dropped=dropped,
                 )

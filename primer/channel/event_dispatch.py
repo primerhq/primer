@@ -583,7 +583,7 @@ class ChannelEventRouter:
         if not media_parts:
             return event.text or ""
         registry = self._fire_deps.workspace_registry
-        store = await self._artifact_store()
+        store = await self._object_store()
         paths: list[str] = []
         for workspace_id in dict.fromkeys(w for w in workspace_ids if w):
             workspace = None
@@ -600,26 +600,26 @@ class ChannelEventRouter:
                     workspace=workspace,
                     fire_id=fire_id,
                     parts=media_parts,
-                    artifact_storage=store,
+                    object_store=store,
                 )
                 paths = paths or landed  # every workspace gets the same media/<fire_id>/ paths
         stt = await resolve_active_stt(self._sp, self._stt_registry)
         transcript, note = await transcribe_voice_parts(
-            parts=media_parts, artifact_storage=store, stt=stt,
+            parts=media_parts, object_store=store, stt=stt,
         )
         return compose_steer_text(
             event.text, paths, transcript=transcript, note=note,
         )
 
-    async def _artifact_store(self):
-        """The ArtifactStorage behind the injected registry, or None; a registry passed as a store resolves no part."""
+    async def _object_store(self):
+        """The ObjectStore behind the injected registry, or None; a registry passed as a store resolves no part."""
         if self._artifacts is None:
             return None
         try:
             return await self._artifacts.get_default()
         except Exception:  # noqa: BLE001 - no store means inline bytes only
             logger.warning(
-                "channel media: artifact store unavailable", exc_info=True,
+                "channel media: object store unavailable", exc_info=True,
             )
             return None
 

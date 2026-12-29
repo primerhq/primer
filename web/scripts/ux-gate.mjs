@@ -360,7 +360,7 @@ const API_ROUTES = {
   "GET /v1/channel_providers": { items: [], total: 0 },
   "GET /v1/web_search_providers": { items: [{ id: "DuckDuckGo", provider_type: "duckduckgo" }], total: 1 },
   "GET /v1/web_fetch_providers": { items: [], total: 0 },
-  "GET /v1/artifact_storage_providers": { items: [{ id: "artifact-storage-default", provider: "db" }], total: 1 },
+  "GET /v1/object_store_providers": { items: [{ id: "artifact-storage-default", provider: "db" }], total: 1 },
   "GET /v1/tts_providers": { items: [], total: 0 },
   "GET /v1/stt_providers": { items: [], total: 0 },
 };

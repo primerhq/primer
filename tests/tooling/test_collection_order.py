@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Each subpackage file comes after a root-level module that follows an earlier file of the same subpackage.
 ARGS = [
-    "tests/api/test_artifact_storage.py",
+    "tests/api/test_object_store.py",
     "tests/llm/test_anthropic_rate_limiter.py",
     "tests/test_provider.py",
     "tests/api/test_provider_secret_masking.py",

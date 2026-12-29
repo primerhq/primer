@@ -18,14 +18,14 @@ from primer.model.common import SERVING_NON_ADMIN, preserve_masked_secrets
 from primer.model.oidc import OidcProvider
 from primer.model.provider import (
     AnthropicConfig,
-    ArtifactStorageProviderType,
+    ObjectStoreProviderType,
     CrossEncoderProvider,
     CrossEncoderProviderType,
     HuggingFaceCrossEncoderConfig,
     Limits,
     PgVectorConfig,
     PgVectorScaleConfig,
-    S3ArtifactConfig,
+    S3ObjectStoreConfig,
 )
 from primer.model.providers.toolset import (
     HttpConfig,
@@ -149,9 +149,9 @@ def test_other_plain_credential_fields_serve_the_reference_as_itself() -> None:
         (JinaFetchConfig(api_key=SecretStr(REF)), "api_key"),
         (FirecrawlFetchConfig(api_key=SecretStr(REF)), "api_key"),
         (ExaFetchConfig(api_key=SecretStr(REF)), "api_key"),
-        (S3ArtifactConfig(bucket="b", access_key=SecretStr(REF), secret_key=SecretStr(REF)), "access_key"),
+        (S3ObjectStoreConfig(bucket="b", access_key=SecretStr(REF), secret_key=SecretStr(REF)), "access_key"),
         (
-            S3ArtifactConfig(bucket="b", access_key=SecretStr(REF), secret_key=SecretStr(REF)),
+            S3ObjectStoreConfig(bucket="b", access_key=SecretStr(REF), secret_key=SecretStr(REF)),
             "secret_key",
         ),
         (
@@ -189,14 +189,14 @@ def test_cross_encoder_row_serves_the_reference_through_the_config_union() -> No
     assert dumped["config"]["token"] == REF
 
 
-def test_artifact_storage_row_serves_the_reference_through_the_config_union() -> None:
-    from primer.model.provider import ArtifactStorageProvider, ArtifactStorageProviderType
+def test_object_store_row_serves_the_reference_through_the_config_union() -> None:
+    from primer.model.provider import ObjectStoreProvider, ObjectStoreProviderType
 
-    provider = ArtifactStorageProvider(
+    provider = ObjectStoreProvider(
         id="s3-ref-1",
         description="s3",
-        provider=ArtifactStorageProviderType.S3,
-        config=S3ArtifactConfig(bucket="b", access_key=SecretStr(REF), secret_key=SecretStr(LITERAL)),
+        provider=ObjectStoreProviderType.S3,
+        config=S3ObjectStoreConfig(bucket="b", access_key=SecretStr(REF), secret_key=SecretStr(LITERAL)),
     )
     dumped = _dump(provider)
     assert dumped["config"]["access_key"] == REF

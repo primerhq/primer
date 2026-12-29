@@ -50,9 +50,9 @@ async def app(sp, pr, wsr):
         provider_registry=pr,
         workspace_registry=wsr,
     )
-    # Seed the reserved default artifact provider (parity with the
+    # Seed the reserved default object store provider (parity with the
     # lifespan / tests/api/conftest.py's shared app fixture) -- without
-    # this, ArtifactStorageRegistry.get_default() has no row to resolve
+    # this, ObjectStoreRegistry.get_default() has no row to resolve
     # and media_from_workspace_files can never be reached.
     if getattr(_app.state, "seed_artifact_default", None) is not None:
         await _app.state.seed_artifact_default()

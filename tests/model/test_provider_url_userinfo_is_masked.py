@@ -19,7 +19,7 @@ from pydantic import AnyUrl, BaseModel
 
 from primer.model.common import STORAGE_DUMP_CONTEXT, dump_for_storage, preserve_masked_secrets
 from primer.model.except_ import ValidationError as PrimerValidationError
-from primer.model.providers.artifact import S3ArtifactConfig
+from primer.model.providers.object_store import S3ObjectStoreConfig
 from primer.model.providers.embedding import EmbeddingProvider, OpenAIConfig
 from primer.model.providers.llm import LLMProvider, OllamaConfig, OpenChatConfig, OpenResponsesConfig, OpenRouterConfig
 from primer.model.providers.speech import SpeechToTextConfig, TextToSpeechConfig
@@ -257,9 +257,9 @@ def test_a_non_str_stored_value_for_a_str_url_field_is_refused_not_a_type_error(
         def __str__(self) -> str:
             return self.url
 
-    stored = S3ArtifactConfig(bucket="b", endpoint_url="https://reader:real@host/x")
+    stored = S3ObjectStoreConfig(bucket="b", endpoint_url="https://reader:real@host/x")
     object.__setattr__(stored, "endpoint_url", _URLStr("https://reader:real@host/x"))
-    incoming = S3ArtifactConfig(bucket="b", endpoint_url=f"https://reader:{MASK}@host/x")
+    incoming = S3ObjectStoreConfig(bucket="b", endpoint_url=f"https://reader:{MASK}@host/x")
 
     with pytest.raises(PrimerValidationError, match="re-enter the password"):
         preserve_masked_secrets(incoming, stored)

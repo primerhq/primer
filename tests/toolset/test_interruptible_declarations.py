@@ -60,14 +60,14 @@ CONFIRMED_NOT_INTERRUPTIBLE = {
     # The delivery (the pending row, or the USER_INPUT record, the row and the claim), then the ledger row, then two
     # events, with no transaction
     (WORKSPACES_TOOLSET_ID, "message_session"),
-    # entities with an invalidation hook (model_profile, artifact_storage_provider, tool_approval_policy,
+    # entities with an invalidation hook (model_profile, object_store_provider, tool_approval_policy,
     # + secret): a row write THEN a registry cache eviction
     *{
         (SYSTEM_TOOLSET_ID, f"{verb}_{entity}")
         for verb in ("update", "delete")
         for entity in (
             "llm_provider", "embedding_provider", "cross_encoder_provider", "toolset", "semantic_search_provider",
-            "model_profile", "artifact_storage_provider", "tool_approval_policy", "secret",
+            "model_profile", "object_store_provider", "tool_approval_policy", "secret",
         )
     },
     # the toolset row, then the registry's cached adapter evicted
@@ -75,11 +75,11 @@ CONFIRMED_NOT_INTERRUPTIBLE = {
     # The canvas snapshot row, then the canvas_op record and canvas.updated on other stores; a cancel between
     # leaves a canvas the transcript and the event feed do not show
     (CANVAS_TOOLSET_ID, "canvas_apply"),
-    # revamp 09 (Tasks 4-7, active artifact store): the probe writes, then deletes, a temporary object on the provider's
+    # revamp 09 (Tasks 4-7, active object store): the probe writes, then deletes, a temporary object on the provider's
     # store, with no transaction, so a cancel inside the put can leave a stray object; set_active runs that probe and then
     # writes the setting row
-    (SYSTEM_TOOLSET_ID, "test_artifact_storage_provider"),
-    (SYSTEM_TOOLSET_ID, "set_active_artifact_store"),
+    (SYSTEM_TOOLSET_ID, "test_object_store_provider"),
+    (SYSTEM_TOOLSET_ID, "set_active_object_store"),
     # Workspace.write_file of prime's agents.md, which a local workspace runs in a thread under its scope lock (the
     # hazard of write_workspace_file above)
     (SYSTEM_TOOLSET_ID, "reset_prime_instructions"),
@@ -111,7 +111,7 @@ EXAMINED_AND_INTERRUPTIBLE = {
     # One read of the caller's workspace, nothing written
     (WORKSPACES_TOOLSET_ID, "list_my_sessions"),
     # revamp 09 (Tasks 4-7): one read of the setting row
-    (SYSTEM_TOOLSET_ID, "get_active_artifact_store"),
+    (SYSTEM_TOOLSET_ID, "get_active_object_store"),
 }
 
 

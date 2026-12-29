@@ -46,7 +46,7 @@ from primer.workspace.session import session_prompt_fragment
 
 
 if TYPE_CHECKING:
-    from primer.int.artifact_storage import ArtifactStorage
+    from primer.int.object_store import ObjectStore
     from primer.int.llm import LLM
     from primer.model.agent import Agent
     from primer.model.chat import ToolCallPart
@@ -110,7 +110,7 @@ class WorkspaceGraphExecutor(_BaseGraphExecutor):
         approval_resolver: Any | None = None,
 provider_registry: Any | None = None,
         max_parallel_nodes: int = DEFAULT_MAX_PARALLEL_NODES,
-        artifact_storage: "ArtifactStorage | None" = None,
+        object_store: "ObjectStore | None" = None,
         turn_no: int | None = None,
         tool_calls_as_claims_enabled: bool = False,
         workspace_instructions: str | None = None,
@@ -134,7 +134,7 @@ provider_registry: Any | None = None,
             router_registry=router_registry,
             principal=principal,
             max_parallel_nodes=max_parallel_nodes,
-            artifact_storage=artifact_storage,
+            object_store=object_store,
             turn_no=turn_no,
             tool_calls_as_claims_enabled=tool_calls_as_claims_enabled,
         )
@@ -834,7 +834,7 @@ provider_registry: Any | None = None,
             provider_registry=self._provider_registry,
             # Inherit the parent's per-superstep fan-out cap (BE5).
             max_parallel_nodes=self._max_parallel_nodes,
-            artifact_storage=self._artifact_storage,
+            object_store=self._object_store,
             # The child graph runs inside the parent's session turn, so it keeps the turn number.
             turn_no=self._turn_no,
             # Off whatever the parent's setting: only an agent node's round has somewhere to park, so a

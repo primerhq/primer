@@ -2063,15 +2063,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/artifact_storage_providers/_types": {
+    "/v1/object_store_providers/_types": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Provider-type metadata for the catalog's artifact-storage form. */
-        get: operations["list_artifact_storage_types_v1_artifact_storage_providers__types_get"];
+        /** Provider-type metadata for the catalog's object-store form. */
+        get: operations["list_object_store_types_v1_object_store_providers__types_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2080,54 +2080,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/artifact_storage_providers/{entity_id}": {
+    "/v1/object_store_providers/{entity_id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get ArtifactStorageProvider by id */
-        get: operations["_get_v1_artifact_storage_providers__entity_id__get"];
-        /** Replace ArtifactStorageProvider */
-        put: operations["_update_v1_artifact_storage_providers__entity_id__put"];
+        /** Get ObjectStoreProvider by id */
+        get: operations["_get_v1_object_store_providers__entity_id__get"];
+        /** Replace ObjectStoreProvider */
+        put: operations["_update_v1_object_store_providers__entity_id__put"];
         post?: never;
-        /** Delete ArtifactStorageProvider */
-        delete: operations["_delete_v1_artifact_storage_providers__entity_id__delete"];
+        /** Delete ObjectStoreProvider */
+        delete: operations["_delete_v1_object_store_providers__entity_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/artifact_storage_providers": {
+    "/v1/object_store_providers": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List ArtifactStorageProvider */
-        get: operations["_list_v1_artifact_storage_providers_get"];
+        /** List ObjectStoreProvider */
+        get: operations["_list_v1_object_store_providers_get"];
         put?: never;
-        /** Create ArtifactStorageProvider */
-        post: operations["_create_v1_artifact_storage_providers_post"];
+        /** Create ObjectStoreProvider */
+        post: operations["_create_v1_object_store_providers_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/artifact_storage_active_config": {
+    "/v1/object_store_active_config": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Read the active artifact store. */
-        get: operations["get_active_artifact_storage_config_v1_artifact_storage_active_config_get"];
-        /** Select the artifact store used for new writes. */
-        put: operations["put_active_artifact_storage_config_v1_artifact_storage_active_config_put"];
+        /** Read the active object store. */
+        get: operations["get_active_object_store_config_v1_object_store_active_config_get"];
+        /** Select the object store used for new writes. */
+        put: operations["put_active_object_store_config_v1_object_store_active_config_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2135,7 +2135,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/artifact_storage_providers/_test": {
+    "/v1/object_store_providers/_test": {
         parameters: {
             query?: never;
             header?: never;
@@ -2144,15 +2144,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Test a draft artifact-storage provider with a live round trip. */
-        post: operations["test_artifact_storage_draft_v1_artifact_storage_providers__test_post"];
+        /** Test a draft object-store provider with a live round trip. */
+        post: operations["test_object_store_draft_v1_object_store_providers__test_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/artifact_storage_providers/{provider_id}/_test": {
+    "/v1/object_store_providers/{provider_id}/_test": {
         parameters: {
             query?: never;
             header?: never;
@@ -2161,15 +2161,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Test a saved artifact-storage provider with a live round trip. */
-        post: operations["test_saved_artifact_storage_provider_v1_artifact_storage_providers__provider_id___test_post"];
+        /** Test a saved object-store provider with a live round trip. */
+        post: operations["test_saved_object_store_provider_v1_object_store_providers__provider_id___test_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/artifact_storage_providers/find": {
+    "/v1/object_store_providers/find": {
         parameters: {
             query?: never;
             header?: never;
@@ -2178,8 +2178,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Find ArtifactStorageProvider with predicate */
-        post: operations["_find_v1_artifact_storage_providers_find_post"];
+        /** Find ObjectStoreProvider with predicate */
+        post: operations["_find_v1_object_store_providers_find_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6165,14 +6165,14 @@ export interface components {
             your_level: components["schemas"]["AccessLevel"] | null;
         };
         /**
-         * ActiveArtifactStorageConfig
-         * @description Singleton row at id :data:`ACTIVE_ARTIFACT_STORAGE_CONFIG_ID`: the provider NEW artifacts are written to.
+         * ActiveObjectStoreConfig
+         * @description Singleton row at id :data:`ACTIVE_OBJECT_STORE_CONFIG_ID`: the provider NEW artifacts are written to.
          *
          *     Read on every write and never cached, so a switch is seen by every process at once. Artifacts already written stay on the provider that
          *     holds them (see :class:`primer.model.artifact.ArtifactLocation`). The row is absent until an operator selects a store, which reads as the
-         *     reserved default (:data:`DEFAULT_ARTIFACT_PROVIDER_ID`, the database). It has no id prefix: the row is always addressed by its one id.
+         *     reserved default (:data:`DEFAULT_OBJECT_STORE_ID`, the database). It has no id prefix: the row is always addressed by its one id.
          */
-        ActiveArtifactStorageConfig: {
+        ActiveObjectStoreConfig: {
             /**
              * Id
              * @description Identifier. Optional on create: when omitted, the server assigns ``<type-prefix>-<hex>`` (e.g. ``agent-3f9a1c8d``). Immutable after creation.
@@ -6180,7 +6180,7 @@ export interface components {
             id?: string | null;
             /**
              * Provider Id
-             * @description Id of the ArtifactStorageProvider row that new artifacts are written to.
+             * @description Id of the ObjectStoreProvider row that new artifacts are written to.
              * @default artifact-storage-default
              */
             provider_id: string;
@@ -6703,40 +6703,6 @@ export interface components {
              */
             users?: string[];
         };
-        /**
-         * ArtifactStorageProvider
-         * @description Operator-managed artifact-storage backend for chat media bytes.
-         *
-         *     Stored as a CRUD-able row alongside the other providers. The
-         *     discriminated ``config`` carries backend-specific settings; the
-         *     ``provider`` discriminator chooses which config shape is valid. The
-         *     default ``DB`` backend needs no config.
-         */
-        ArtifactStorageProvider: {
-            /**
-             * Id
-             * @description Identifier. Optional on create: when omitted, the server assigns ``<type-prefix>-<hex>`` (e.g. ``agent-3f9a1c8d``). Immutable after creation.
-             */
-            id?: string | null;
-            /** @description Which artifact-storage backend to use. */
-            provider: components["schemas"]["ArtifactStorageProviderType"];
-            /**
-             * Config
-             * @description Backend-specific settings; must match ``provider``.
-             */
-            config?: components["schemas"]["DbArtifactConfig"] | components["schemas"]["FilesystemArtifactConfig"] | components["schemas"]["S3ArtifactConfig"];
-            /**
-             * Secret Referrer
-             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
-             */
-            secret_referrer?: string | null;
-        };
-        /**
-         * ArtifactStorageProviderType
-         * @description Supported artifact-storage backends for chat media bytes.
-         * @enum {string}
-         */
-        ArtifactStorageProviderType: "db" | "filesystem" | "s3";
         /**
          * AskUserPendingResponse
          * @description Operator-facing prompt payload.
@@ -8126,13 +8092,13 @@ export interface components {
             error?: ("timeout" | "error") | null;
         };
         /**
-         * DbArtifactConfig
-         * @description Config for the DB-backed artifact store (no fields).
+         * DbObjectStoreConfig
+         * @description Config for the DB-backed object store (no fields).
          *
          *     Bytes are persisted as ``Artifact`` rows through the platform
          *     StorageProvider; there is nothing backend-specific to configure.
          */
-        DbArtifactConfig: Record<string, never>;
+        DbObjectStoreConfig: Record<string, never>;
         /** DelayedTriggerConfig */
         DelayedTriggerConfig: {
             /**
@@ -8784,11 +8750,11 @@ export interface components {
             encoding: "text" | "base64";
         };
         /**
-         * FilesystemArtifactConfig
-         * @description Config for a filesystem-backed artifact store (``primer.artifact.filesystem``): the artifact files live in one folder that every server
+         * FilesystemObjectStoreConfig
+         * @description Config for a filesystem-backed object store (``primer.object_store.filesystem``): the artifact files live in one folder that every server
          *     process reads and writes.
          */
-        FilesystemArtifactConfig: {
+        FilesystemObjectStoreConfig: {
             /**
              * Root
              * @description Absolute path of the folder the artifact files are written under. It must be on a volume shared by every API and worker process, mounted at this same path in each of them.
@@ -10532,6 +10498,40 @@ export interface components {
             client_name: string;
         };
         /**
+         * ObjectStoreProvider
+         * @description Operator-managed object-store backend for chat media bytes.
+         *
+         *     Stored as a CRUD-able row alongside the other providers. The
+         *     discriminated ``config`` carries backend-specific settings; the
+         *     ``provider`` discriminator chooses which config shape is valid. The
+         *     default ``DB`` backend needs no config.
+         */
+        ObjectStoreProvider: {
+            /**
+             * Id
+             * @description Identifier. Optional on create: when omitted, the server assigns ``<type-prefix>-<hex>`` (e.g. ``agent-3f9a1c8d``). Immutable after creation.
+             */
+            id?: string | null;
+            /** @description Which object-store backend to use. */
+            provider: components["schemas"]["ObjectStoreProviderType"];
+            /**
+             * Config
+             * @description Backend-specific settings; must match ``provider``.
+             */
+            config?: components["schemas"]["DbObjectStoreConfig"] | components["schemas"]["FilesystemObjectStoreConfig"] | components["schemas"]["S3ObjectStoreConfig"];
+            /**
+             * Secret Referrer
+             * @description The user id of the person who last wrote a ${secret:NAME} reference into this row. Server-set by the write hook when a new or changed reference is written (a request body cannot choose it); shown on read. The row's references resolve as this person's live account, loaded at every build; None on rows written before this change: they resolve as nobody.
+             */
+            secret_referrer?: string | null;
+        };
+        /**
+         * ObjectStoreProviderType
+         * @description Supported object-store backends for chat media bytes.
+         * @enum {string}
+         */
+        ObjectStoreProviderType: "db" | "filesystem" | "s3";
+        /**
          * OffsetPage
          * @description Offset+length pagination request.
          *
@@ -11625,17 +11625,6 @@ export interface components {
             input?: string | null;
         };
         /**
-         * RewindBody
-         * @description Body of ``POST /v1/workspaces/{id}/sessions/{sid}/rewind``.
-         */
-        RewindBody: {
-            /**
-             * To Seq
-             * @description Seq of the user_input record to keep. Every visible record after it is dropped from the reconstructed history; nothing is deleted from the log.
-             */
-            to_seq: number;
-        };
-        /**
          * ResumeFailedSubConfig
          * @description Resume the sessions that ended ``failed``: ``session_id`` and every session below it, at any depth,
          *     in any workspace, or every session of ``workspace_id``. Exactly one of the two is set.
@@ -11650,6 +11639,17 @@ export interface components {
             session_id?: string | null;
             /** Workspace Id */
             workspace_id?: string | null;
+        };
+        /**
+         * RewindBody
+         * @description Body of ``POST /v1/workspaces/{id}/sessions/{sid}/rewind``.
+         */
+        RewindBody: {
+            /**
+             * To Seq
+             * @description Seq of the user_input record to keep. Every visible record after it is dropped from the reconstructed history; nothing is deleted from the log.
+             */
+            to_seq: number;
         };
         /**
          * RoutingStrategy
@@ -11687,14 +11687,14 @@ export interface components {
             recent_workspace_ids?: string[];
         };
         /**
-         * S3ArtifactConfig
-         * @description Config for an S3 / S3-compatible artifact store.
+         * S3ObjectStoreConfig
+         * @description Config for an S3 / S3-compatible object store.
          *
          *     The four optional connection fields (``endpoint_url``, ``region``, ``access_key``, ``secret_key``) read a blank string as unset. The console
          *     sends ``""`` for an empty box, and a ``""`` endpoint would otherwise reach botocore as an empty URL and, being another
          *     "origin" than the stored ``None``, make an edit refuse the served key masks. With no keys the store uses the ambient AWS credentials.
          */
-        S3ArtifactConfig: {
+        S3ObjectStoreConfig: {
             /**
              * Bucket
              * @description Target bucket name.
@@ -14782,8 +14782,8 @@ export interface components {
             /** @description Whether, and how much of, the deployment's local-provider workspaces this process refuses. */
             local: components["schemas"]["LocalWorkspacesHealth"];
         };
-        /** _ActiveArtifactStoragePutBody */
-        _ActiveArtifactStoragePutBody: {
+        /** _ActiveObjectStorePutBody */
+        _ActiveObjectStorePutBody: {
             /** Provider Id */
             provider_id: string;
         };
@@ -14847,15 +14847,6 @@ export interface components {
             input_schema?: {
                 [key: string]: unknown;
             } | null;
-        };
-        /** _ArtifactStorageDraft */
-        _ArtifactStorageDraft: {
-            /** Id */
-            id?: string | null;
-            /** Provider */
-            provider?: unknown;
-            /** Config */
-            config?: unknown;
         };
         /**
          * _BeginNode
@@ -15289,6 +15280,15 @@ export interface components {
             models?: unknown;
             /** Limits */
             limits?: unknown;
+        };
+        /** _ObjectStoreDraft */
+        _ObjectStoreDraft: {
+            /** Id */
+            id?: string | null;
+            /** Provider */
+            provider?: unknown;
+            /** Config */
+            config?: unknown;
         };
         /** _PausedBody */
         _PausedBody: {
@@ -22110,7 +22110,7 @@ export interface operations {
             };
         };
     };
-    list_artifact_storage_types_v1_artifact_storage_providers__types_get: {
+    list_object_store_types_v1_object_store_providers__types_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -22134,7 +22134,7 @@ export interface operations {
             };
         };
     };
-    _get_v1_artifact_storage_providers__entity_id__get: {
+    _get_v1_object_store_providers__entity_id__get: {
         parameters: {
             query?: never;
             header?: never;
@@ -22152,7 +22152,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArtifactStorageProvider"];
+                    "application/json": components["schemas"]["ObjectStoreProvider"];
                 };
             };
             /** @description Model Not Found */
@@ -22186,7 +22186,7 @@ export interface operations {
             };
         };
     };
-    _update_v1_artifact_storage_providers__entity_id__put: {
+    _update_v1_object_store_providers__entity_id__put: {
         parameters: {
             query?: never;
             header?: never;
@@ -22210,7 +22210,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArtifactStorageProvider"];
+                    "application/json": components["schemas"]["ObjectStoreProvider"];
                 };
             };
             /** @description Model Not Found */
@@ -22255,7 +22255,7 @@ export interface operations {
             };
         };
     };
-    _delete_v1_artifact_storage_providers__entity_id__delete: {
+    _delete_v1_object_store_providers__entity_id__delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -22325,7 +22325,7 @@ export interface operations {
             };
         };
     };
-    _list_v1_artifact_storage_providers_get: {
+    _list_v1_object_store_providers_get: {
         parameters: {
             query?: {
                 /** @description Case-insensitive substring match over the entity's searchable fields. Ignored when the entity declares no searchable fields. */
@@ -22386,7 +22386,7 @@ export interface operations {
             };
         };
     };
-    _create_v1_artifact_storage_providers_post: {
+    _create_v1_object_store_providers_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -22395,7 +22395,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ArtifactStorageProvider"];
+                "application/json": components["schemas"]["ObjectStoreProvider"];
             };
         };
         responses: {
@@ -22405,7 +22405,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArtifactStorageProvider"];
+                    "application/json": components["schemas"]["ObjectStoreProvider"];
                 };
             };
             /** @description Workspace Refused */
@@ -22440,7 +22440,7 @@ export interface operations {
             };
         };
     };
-    get_active_artifact_storage_config_v1_artifact_storage_active_config_get: {
+    get_active_object_store_config_v1_object_store_active_config_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -22455,7 +22455,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ActiveArtifactStorageConfig"];
+                    "application/json": components["schemas"]["ActiveObjectStoreConfig"];
                 };
             };
             /** @description Internal Error */
@@ -22470,7 +22470,7 @@ export interface operations {
             };
         };
     };
-    put_active_artifact_storage_config_v1_artifact_storage_active_config_put: {
+    put_active_object_store_config_v1_object_store_active_config_put: {
         parameters: {
             query?: never;
             header?: never;
@@ -22479,7 +22479,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["_ActiveArtifactStoragePutBody"];
+                "application/json": components["schemas"]["_ActiveObjectStorePutBody"];
             };
         };
         responses: {
@@ -22489,7 +22489,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ActiveArtifactStorageConfig"];
+                    "application/json": components["schemas"]["ActiveObjectStoreConfig"];
                 };
             };
             /** @description Workspace Refused */
@@ -22524,7 +22524,7 @@ export interface operations {
             };
         };
     };
-    test_artifact_storage_draft_v1_artifact_storage_providers__test_post: {
+    test_object_store_draft_v1_object_store_providers__test_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -22533,7 +22533,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["_ArtifactStorageDraft"];
+                "application/json": components["schemas"]["_ObjectStoreDraft"];
             };
         };
         responses: {
@@ -22569,7 +22569,7 @@ export interface operations {
             };
         };
     };
-    test_saved_artifact_storage_provider_v1_artifact_storage_providers__provider_id___test_post: {
+    test_saved_object_store_provider_v1_object_store_providers__provider_id___test_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -22622,7 +22622,7 @@ export interface operations {
             };
         };
     };
-    _find_v1_artifact_storage_providers_find_post: {
+    _find_v1_object_store_providers_find_post: {
         parameters: {
             query?: never;
             header?: never;

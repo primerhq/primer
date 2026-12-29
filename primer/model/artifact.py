@@ -42,17 +42,17 @@ class Artifact(Identifiable):
 
 
 class ArtifactLocation(Identifiable):
-    """Which artifact-storage provider holds the bytes of one artifact.
+    """Which object-store provider holds the bytes of one artifact.
 
     The row id IS the artifact id, so there is exactly one record per artifact and a lookup is a primary-key read. It is written only for
-    backends whose ids the database cannot serve (filesystem, S3; ``ArtifactStorage.needs_location_record``). An artifact id with no record
+    backends whose ids the database cannot serve (filesystem, S3; ``ObjectStore.needs_location_record``). An artifact id with no record
     is read from the database. There is no id prefix: the id is the artifact's, never minted here.
     """
 
     provider_id: str = Field(
         ...,
         min_length=1,
-        description="Id of the ArtifactStorageProvider row that holds this artifact's bytes.",
+        description="Id of the ObjectStoreProvider row that holds this artifact's bytes.",
     )
 
 

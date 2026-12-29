@@ -184,7 +184,7 @@ def mock_storage_provider(items: list) -> tuple[MagicMock, MagicMock]:
 
 class MemArtifacts:
     def __init__(self):
-        from primer.int.artifact_storage import ArtifactBlob
+        from primer.int.object_store import ArtifactBlob
         self._cls = ArtifactBlob
         self.blobs = {}
         self._n = 0

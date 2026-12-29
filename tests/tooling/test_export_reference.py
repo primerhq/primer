@@ -147,7 +147,7 @@ def test_every_title_is_21_to_51_chars():
         [
             {"id": "mcp__a", "description": "A.", "input_schema": {}},
             {
-                "id": "artifact_storage_providers__b",
+                "id": "object_store_providers__b",
                 "description": "B.",
                 "input_schema": {},
             },
@@ -277,7 +277,7 @@ def test_api_titles_and_descriptions_fit_the_site_window_for_short_and_long_tags
     doc = {
         "paths": {
             f"/v1/{tag}": {"get": {"tags": [tag], "summary": "S."}}
-            for tag in ("db", "artifact-storage-providers", "x" * 60)
+            for tag in ("db", "object-store-providers", "x" * 60)
         },
         "components": {"schemas": {}},
     }

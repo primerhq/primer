@@ -2,7 +2,7 @@
 
 On a secret update, delete, access change (and rename: the old and the new name) the cached builds of every row whose
 credential field names the secret are dropped, so the next build resolves again and fails closed when the secret is gone
-or no longer usable. The channel-provider and artifact-storage kinds drop through their own registries
+or no longer usable. The channel-provider and object-store kinds drop through their own registries
 the same way. A referrer user who is disabled, deleted or demoted drops the builds that recorded them as
 ``secret_referrer``, including a user delete that fails after the disable write. A renamed secret leaves its references
 to the old name failing closed with the old name in the message.
@@ -20,7 +20,7 @@ from pydantic import SecretStr
 from primer.access.person import Person
 from primer.api.deps import require_admin
 from primer.api.errors import register_error_handlers
-from primer.api.registries.artifact_storage_registry import ArtifactStorageRegistry
+from primer.api.registries.object_store_registry import ObjectStoreRegistry
 from primer.api.registries.channel_registry import ChannelRegistry
 from primer.api.registries.provider_registry import ProviderRegistry
 from primer.api.registries.semantic_search_registry import SemanticSearchRegistry
@@ -45,10 +45,10 @@ from primer.model.channel import (
 from primer.model.except_ import ConfigError
 from primer.model.principal import Principal, PrincipalRef
 from primer.model.provider import Toolset
-from primer.model.providers.artifact import (
-    ArtifactStorageProvider,
-    ArtifactStorageProviderType,
-    S3ArtifactConfig,
+from primer.model.providers.object_store import (
+    ObjectStoreProvider,
+    ObjectStoreProviderType,
+    S3ObjectStoreConfig,
 )
 from primer.model.providers.toolset import (
     HttpConfig,
@@ -161,11 +161,11 @@ async def _seed(sp) -> None:
             external_id="C1", access=Access(owners=["u1"]),
         )
     )
-    await sp.get_storage(ArtifactStorageProvider).create(
-        ArtifactStorageProvider(
+    await sp.get_storage(ObjectStoreProvider).create(
+        ObjectStoreProvider(
             id="as1",
-            provider=ArtifactStorageProviderType.S3,
-            config=S3ArtifactConfig(bucket="planted-bucket", secret_key=SecretStr(MINE_REF)),
+            provider=ObjectStoreProviderType.S3,
+            config=S3ObjectStoreConfig(bucket="planted-bucket", secret_key=SecretStr(MINE_REF)),
             secret_referrer="u1",
         )
     )
@@ -236,7 +236,7 @@ def _web_fetch_registry(sp, captured: list) -> WebFetchRegistry:
     )
 
 
-def _artifact_registry(sp, captured: list) -> ArtifactStorageRegistry:
+def _artifact_registry(sp, captured: list) -> ObjectStoreRegistry:
     class _StubStore:
         def __init__(self, row) -> None:
             self._row = row
@@ -247,8 +247,8 @@ def _artifact_registry(sp, captured: list) -> ArtifactStorageRegistry:
         async def aclose(self) -> None:
             return None
 
-    return ArtifactStorageRegistry(
-        storage=sp.get_storage(ArtifactStorageProvider),
+    return ObjectStoreRegistry(
+        storage=sp.get_storage(ObjectStoreProvider),
         storage_provider=sp,
         factory=lambda row, sp2: (captured.append(row), _StubStore(row))[1],
         secret_provider=StoreSecretProvider(sp, BOX),
@@ -293,7 +293,7 @@ async def client() -> httpx.AsyncClient:
         storage_provider=sp,
         secret_provider=StoreSecretProvider(sp, BOX),
     )
-    artifact_storage_registry = _artifact_registry(sp, art_captured)
+    object_store_registry = _artifact_registry(sp, art_captured)
     built: list = []
     admin_rows = _admin_row_registries(sp, built)
 
@@ -305,7 +305,7 @@ async def client() -> httpx.AsyncClient:
     app.state.web_search_registry = web_search_registry
     app.state.web_fetch_registry = web_fetch_registry
     app.state.channel_registry = channel_registry
-    app.state.artifact_storage_registry = artifact_storage_registry
+    app.state.object_store_registry = object_store_registry
     for name, registry in admin_rows.items():
         setattr(app.state, name, registry)
     app.state.secret_box = BOX
@@ -338,7 +338,7 @@ async def client() -> httpx.AsyncClient:
         c.web_search_registry = web_search_registry
         c.web_fetch_registry = web_fetch_registry
         c.channel_registry = channel_registry
-        c.artifact_storage_registry = artifact_storage_registry
+        c.object_store_registry = object_store_registry
         c.art_captured = art_captured
         c.built = built
         c.admin_rows = admin_rows
@@ -456,7 +456,7 @@ class TestASecretChangeDropsTheCachedBuilds:
 
 
 # ===========================================================================
-# The channel and artifact-storage kinds drop through their own registries
+# The channel and object-store kinds drop through their own registries
 # ===========================================================================
 
 
@@ -511,23 +511,23 @@ class TestTheChannelAndArtifactKindsDropToo:
             clear_factories_for_tests()
 
     @pytest.mark.asyncio
-    async def test_an_artifact_storage_rotation_refreshes_its_store(self, client) -> None:
+    async def test_an_object_store_rotation_refreshes_its_store(self, client) -> None:
         sid = await _secret_id(client.sp)
-        store1 = await client.artifact_storage_registry.get_provider("as1")
+        store1 = await client.object_store_registry.get_provider("as1")
         try:
             assert client.art_captured[0].config.secret_key.get_secret_value() == V1
         finally:
-            await client.artifact_storage_registry.release_provider(store1)
+            await client.object_store_registry.release_provider(store1)
 
         resp = await client.put(f"/v1/secrets/{sid}", headers=_as("u1"), json=_secret_body(sid))
         assert resp.status_code == 200, resp.text
 
-        store2 = await client.artifact_storage_registry.get_provider("as1")
+        store2 = await client.object_store_registry.get_provider("as1")
         try:
             # The drop evicted the cached store, so this access rebuilt against the rotated value.
             assert client.art_captured[-1].config.secret_key.get_secret_value() == V2
         finally:
-            await client.artifact_storage_registry.release_provider(store2)
+            await client.object_store_registry.release_provider(store2)
 
 
 # ===========================================================================

@@ -20,15 +20,15 @@ def _safe_name(name: str | None, index: int) -> str:
     return base
 
 
-async def _part_bytes(part, artifact_storage) -> bytes | None:
+async def _part_bytes(part, object_store) -> bytes | None:
     """Inline bytes if present, else the referenced artifact's bytes."""
     data = getattr(part, "data", None)
     if data:
         return data
     artifact_id = getattr(part, "artifact_id", None)
-    if not artifact_id or artifact_storage is None:
+    if not artifact_id or object_store is None:
         return None
-    blob = await artifact_storage.get(artifact_id)
+    blob = await object_store.get(artifact_id)
     return getattr(blob, "data", None) if blob is not None else None
 
 
@@ -37,13 +37,13 @@ async def land_media_in_workspace(
     workspace,
     fire_id: str,
     parts: list | None,
-    artifact_storage,
+    object_store,
 ) -> list[str]:
     """Write each media part under ``media/<fire_id>/`` and return the paths; a bad part is skipped."""
     written: list[str] = []
     names: set[str] = set()
     for index, part in enumerate(parts or []):
-        data = await _part_bytes(part, artifact_storage)
+        data = await _part_bytes(part, object_store)
         if not data:
             logger.warning(
                 "media_in: attachment %d of fire %s has no bytes; skipping",
@@ -168,7 +168,7 @@ async def resolve_active_stt(storage_provider, registry=None):
 
 
 async def transcribe_voice_parts(
-    *, parts: list | None, artifact_storage, stt,
+    *, parts: list | None, object_store, stt,
 ) -> tuple[str | None, str | None]:
     """Transcribe the first audio attachment: ``(transcript, note)``; ``(None, note)`` without a usable provider."""
     voice = [p for p in (parts or []) if is_voice_part(p)]
@@ -177,7 +177,7 @@ async def transcribe_voice_parts(
     if stt is None:
         return None, NO_STT_NOTE
     part = voice[0]
-    data = await _part_bytes(part, artifact_storage)
+    data = await _part_bytes(part, object_store)
     if not data:
         return None, NO_STT_NOTE
     try:

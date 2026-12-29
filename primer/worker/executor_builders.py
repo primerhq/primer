@@ -156,17 +156,17 @@ async def client_toolset_for(pool: "WorkerPool", session_row) -> dict:
     return {CLIENT_TOOLSET_ID: ClientToolsetProvider()}
 
 
-async def _resolve_default_artifact_storage(pool: "WorkerPool"):
-    """The deployment's default ArtifactStorage, or ``None``: the registry is optional, and ``None`` builds the turn's
+async def _resolve_default_object_store(pool: "WorkerPool"):
+    """The deployment's default ObjectStore, or ``None``: the registry is optional, and ``None`` builds the turn's
     prompt without hydration, not a failure.
     """
-    if pool._artifact_storage_registry is None:
+    if pool._object_store_registry is None:
         return None
     try:
-        return await pool._artifact_storage_registry.get_default()
+        return await pool._object_store_registry.get_default()
     except Exception:  # noqa: BLE001 -- degrade to no hydration
         logger.warning(
-            "executor_builders: default artifact storage resolve failed",
+            "executor_builders: default object store resolve failed",
             exc_info=True,
         )
         return None
@@ -425,7 +425,7 @@ def _construct_agent_tool_manager(
         session_id=agent_session.session_id,
         session=session,
         workspace_registry=pool._workspace_registry,
-        artifact_registry=pool._artifact_storage_registry,
+        artifact_registry=pool._object_store_registry,
     ))
     return manager
 
@@ -490,7 +490,7 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         tool_manager=tool_manager,
         session=agent_session,
         identity=initiated_by,
-        artifact_storage=await _resolve_default_artifact_storage(pool),
+        object_store=await _resolve_default_object_store(pool),
         turn_no=session.turn_no,
         tool_calls_as_claims_enabled=pool.config.tool_calls_as_claims_enabled,
         workspace_instructions=workspace_instructions,
@@ -717,7 +717,7 @@ async def build_graph_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         approval_resolver=pool._approval_resolver,
         provider_registry=pool._provider_registry,
         max_parallel_nodes=pool.config.max_parallel_nodes,
-        artifact_storage=await _resolve_default_artifact_storage(pool),
+        object_store=await _resolve_default_object_store(pool),
         turn_no=session.turn_no,
         tool_calls_as_claims_enabled=pool.config.tool_calls_as_claims_enabled,
         # The row's launch-time base prompt, for every node

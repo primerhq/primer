@@ -11,7 +11,7 @@ from primer.channel.media import (
     compress_image, enforce_limits, hydrate_part, hydrate_prompt_parts,
     part_cls_for_mime, store_inbound_media,
 )
-from primer.int.artifact_storage import ArtifactBlob
+from primer.int.object_store import ArtifactBlob
 from primer.model.chat import AudioPart, DocumentPart, ImagePart, Message, TextPart
 
 

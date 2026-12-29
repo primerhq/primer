@@ -54,27 +54,6 @@
       "declared_generated_tool_id": null,
       "method": "POST",
       "mount_auth": "admin",
-      "operation_id": "_create_v1_artifact_storage_providers_post",
-      "path": "/v1/artifact_storage_providers",
-      "rbac_class": "administrator",
-      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
-      "resource": "artifact-storage-providers",
-      "route_source": "primer.api.routers._crud:_create",
-      "skip_code": null,
-      "source": "builtin-catalogue:system__create_artifact_storage_provider",
-      "state": "curated",
-      "tags": [
-        "artifact-storage-providers"
-      ],
-      "tool_ids": [
-        "system__create_artifact_storage_provider"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": null,
-      "method": "POST",
-      "mount_auth": "admin",
       "operation_id": "_create_v1_channel_providers_post",
       "path": "/v1/channel_providers",
       "rbac_class": "administrator",
@@ -279,6 +258,27 @@
       ],
       "tool_ids": [
         "system__create_model_profile"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "POST",
+      "mount_auth": "admin",
+      "operation_id": "_create_v1_object_store_providers_post",
+      "path": "/v1/object_store_providers",
+      "rbac_class": "administrator",
+      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
+      "resource": "object-store-providers",
+      "route_source": "primer.api.routers._crud:_create",
+      "skip_code": null,
+      "source": "builtin-catalogue:system__create_object_store_provider",
+      "state": "curated",
+      "tags": [
+        "object-store-providers"
+      ],
+      "tool_ids": [
+        "system__create_object_store_provider"
       ]
     },
     {
@@ -539,27 +539,6 @@
       "declared_generated_tool_id": null,
       "method": "DELETE",
       "mount_auth": "admin",
-      "operation_id": "_delete_v1_artifact_storage_providers__entity_id__delete",
-      "path": "/v1/artifact_storage_providers/{entity_id}",
-      "rbac_class": "administrator",
-      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
-      "resource": "artifact-storage-providers",
-      "route_source": "primer.api.routers._crud:_delete",
-      "skip_code": null,
-      "source": "builtin-catalogue:system__delete_artifact_storage_provider",
-      "state": "curated",
-      "tags": [
-        "artifact-storage-providers"
-      ],
-      "tool_ids": [
-        "system__delete_artifact_storage_provider"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": null,
-      "method": "DELETE",
-      "mount_auth": "admin",
       "operation_id": "_delete_v1_channel_providers__entity_id__delete",
       "path": "/v1/channel_providers/{entity_id}",
       "rbac_class": "administrator",
@@ -763,6 +742,27 @@
       ],
       "tool_ids": [
         "system__delete_model_profile"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "DELETE",
+      "mount_auth": "admin",
+      "operation_id": "_delete_v1_object_store_providers__entity_id__delete",
+      "path": "/v1/object_store_providers/{entity_id}",
+      "rbac_class": "administrator",
+      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
+      "resource": "object-store-providers",
+      "route_source": "primer.api.routers._crud:_delete",
+      "skip_code": null,
+      "source": "builtin-catalogue:system__delete_object_store_provider",
+      "state": "curated",
+      "tags": [
+        "object-store-providers"
+      ],
+      "tool_ids": [
+        "system__delete_object_store_provider"
       ]
     },
     {
@@ -1020,27 +1020,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "artifact_storage_providers__find",
-      "method": "POST",
-      "mount_auth": "admin",
-      "operation_id": "_find_v1_artifact_storage_providers_find_post",
-      "path": "/v1/artifact_storage_providers/find",
-      "rbac_class": "administrator",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "artifact-storage-providers",
-      "route_source": "primer.api.routers._crud:_find",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "artifact-storage-providers"
-      ],
-      "tool_ids": [
-        "artifact_storage_providers__find"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": "channel_providers__find",
       "method": "POST",
       "mount_auth": "admin",
@@ -1247,6 +1226,27 @@
       ],
       "tool_ids": [
         "model_profiles__find"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": "object_store_providers__find",
+      "method": "POST",
+      "mount_auth": "admin",
+      "operation_id": "_find_v1_object_store_providers_find_post",
+      "path": "/v1/object_store_providers/find",
+      "rbac_class": "administrator",
+      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "resource": "object-store-providers",
+      "route_source": "primer.api.routers._crud:_find",
+      "skip_code": null,
+      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
+      "state": "generated",
+      "tags": [
+        "object-store-providers"
+      ],
+      "tool_ids": [
+        "object_store_providers__find"
       ]
     },
     {
@@ -1842,27 +1842,6 @@
       "aggregation_id": null,
       "declared_generated_tool_id": null,
       "method": "GET",
-      "mount_auth": "settings-read",
-      "operation_id": "_get_v1_artifact_storage_providers__entity_id__get",
-      "path": "/v1/artifact_storage_providers/{entity_id}",
-      "rbac_class": "global-settings-read",
-      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
-      "resource": "artifact-storage-providers",
-      "route_source": "primer.api.routers._crud:_get",
-      "skip_code": null,
-      "source": "builtin-catalogue:system__get_artifact_storage_provider",
-      "state": "curated",
-      "tags": [
-        "artifact-storage-providers"
-      ],
-      "tool_ids": [
-        "system__get_artifact_storage_provider"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": null,
-      "method": "GET",
       "mount_auth": "admin",
       "operation_id": "_get_v1_channel_providers__entity_id__get",
       "path": "/v1/channel_providers/{entity_id}",
@@ -2067,6 +2046,27 @@
       ],
       "tool_ids": [
         "system__get_model_profile"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "GET",
+      "mount_auth": "settings-read",
+      "operation_id": "_get_v1_object_store_providers__entity_id__get",
+      "path": "/v1/object_store_providers/{entity_id}",
+      "rbac_class": "global-settings-read",
+      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
+      "resource": "object-store-providers",
+      "route_source": "primer.api.routers._crud:_get",
+      "skip_code": null,
+      "source": "builtin-catalogue:system__get_object_store_provider",
+      "state": "curated",
+      "tags": [
+        "object-store-providers"
+      ],
+      "tool_ids": [
+        "system__get_object_store_provider"
       ]
     },
     {
@@ -2326,27 +2326,6 @@
       "aggregation_id": null,
       "declared_generated_tool_id": null,
       "method": "GET",
-      "mount_auth": "settings-read",
-      "operation_id": "_list_v1_artifact_storage_providers_get",
-      "path": "/v1/artifact_storage_providers",
-      "rbac_class": "global-settings-read",
-      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
-      "resource": "artifact-storage-providers",
-      "route_source": "primer.api.routers._crud:_list",
-      "skip_code": null,
-      "source": "builtin-catalogue:system__list_artifact_storage_providers",
-      "state": "curated",
-      "tags": [
-        "artifact-storage-providers"
-      ],
-      "tool_ids": [
-        "system__list_artifact_storage_providers"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": null,
-      "method": "GET",
       "mount_auth": "admin",
       "operation_id": "_list_v1_channel_providers_get",
       "path": "/v1/channel_providers",
@@ -2551,6 +2530,27 @@
       ],
       "tool_ids": [
         "system__list_model_profiles"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "GET",
+      "mount_auth": "settings-read",
+      "operation_id": "_list_v1_object_store_providers_get",
+      "path": "/v1/object_store_providers",
+      "rbac_class": "global-settings-read",
+      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
+      "resource": "object-store-providers",
+      "route_source": "primer.api.routers._crud:_list",
+      "skip_code": null,
+      "source": "builtin-catalogue:system__list_object_store_providers",
+      "state": "curated",
+      "tags": [
+        "object-store-providers"
+      ],
+      "tool_ids": [
+        "system__list_object_store_providers"
       ]
     },
     {
@@ -3169,27 +3169,6 @@
       "declared_generated_tool_id": null,
       "method": "PUT",
       "mount_auth": "admin",
-      "operation_id": "_update_v1_artifact_storage_providers__entity_id__put",
-      "path": "/v1/artifact_storage_providers/{entity_id}",
-      "rbac_class": "administrator",
-      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
-      "resource": "artifact-storage-providers",
-      "route_source": "primer.api.routers._crud:_update",
-      "skip_code": null,
-      "source": "builtin-catalogue:system__update_artifact_storage_provider",
-      "state": "curated",
-      "tags": [
-        "artifact-storage-providers"
-      ],
-      "tool_ids": [
-        "system__update_artifact_storage_provider"
-      ]
-    },
-    {
-      "aggregation_id": null,
-      "declared_generated_tool_id": null,
-      "method": "PUT",
-      "mount_auth": "admin",
       "operation_id": "_update_v1_channel_providers__entity_id__put",
       "path": "/v1/channel_providers/{entity_id}",
       "rbac_class": "administrator",
@@ -3394,6 +3373,27 @@
       ],
       "tool_ids": [
         "system__update_model_profile"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "PUT",
+      "mount_auth": "admin",
+      "operation_id": "_update_v1_object_store_providers__entity_id__put",
+      "path": "/v1/object_store_providers/{entity_id}",
+      "rbac_class": "administrator",
+      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
+      "resource": "object-store-providers",
+      "route_source": "primer.api.routers._crud:_update",
+      "skip_code": null,
+      "source": "builtin-catalogue:system__update_object_store_provider",
+      "state": "curated",
+      "tags": [
+        "object-store-providers"
+      ],
+      "tool_ids": [
+        "system__update_object_store_provider"
       ]
     },
     {
@@ -4773,27 +4773,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": null,
-      "method": "GET",
-      "mount_auth": "settings-read",
-      "operation_id": "get_active_artifact_storage_config_v1_artifact_storage_active_config_get",
-      "path": "/v1/artifact_storage_active_config",
-      "rbac_class": "global-settings-read",
-      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
-      "resource": "artifact-storage-providers",
-      "route_source": "primer.api.routers.artifact_storage:get_active_artifact_storage_config",
-      "skip_code": null,
-      "source": "builtin-catalogue:system__get_active_artifact_store",
-      "state": "curated",
-      "tags": [
-        "artifact-storage-providers"
-      ],
-      "tool_ids": [
-        "system__get_active_artifact_store"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": "web_fetch__get_active_config",
       "method": "GET",
       "mount_auth": "settings-read",
@@ -4832,6 +4811,27 @@
       ],
       "tool_ids": [
         "web_search__get_active_config"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "GET",
+      "mount_auth": "settings-read",
+      "operation_id": "get_active_object_store_config_v1_object_store_active_config_get",
+      "path": "/v1/object_store_active_config",
+      "rbac_class": "global-settings-read",
+      "reason": "existing curated built-in tool with reviewed equivalent operation semantics",
+      "resource": "object-store-providers",
+      "route_source": "primer.api.routers.object_store:get_active_object_store_config",
+      "skip_code": null,
+      "source": "builtin-catalogue:system__get_active_object_store",
+      "state": "curated",
+      "tags": [
+        "object-store-providers"
+      ],
+      "tool_ids": [
+        "system__get_active_object_store"
       ]
     },
     {
@@ -5925,27 +5925,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "artifact_storage_providers__list_artifact_storage_types",
-      "method": "GET",
-      "mount_auth": "settings-read",
-      "operation_id": "list_artifact_storage_types_v1_artifact_storage_providers__types_get",
-      "path": "/v1/artifact_storage_providers/_types",
-      "rbac_class": "global-settings-read",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "artifact-storage-providers",
-      "route_source": "primer.api.routers.artifact_storage:list_artifact_storage_types",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "artifact-storage-providers"
-      ],
-      "tool_ids": [
-        "artifact_storage_providers__list_artifact_storage_types"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": "audio__list_audio_models",
       "method": "GET",
       "mount_auth": "user",
@@ -6193,6 +6172,27 @@
       ],
       "tool_ids": [
         "auth__list_my_sso_identities"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": "object_store_providers__list_object_store_types",
+      "method": "GET",
+      "mount_auth": "settings-read",
+      "operation_id": "list_object_store_types_v1_object_store_providers__types_get",
+      "path": "/v1/object_store_providers/_types",
+      "rbac_class": "global-settings-read",
+      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "resource": "object-store-providers",
+      "route_source": "primer.api.routers.object_store:list_object_store_types",
+      "skip_code": null,
+      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
+      "state": "generated",
+      "tags": [
+        "object-store-providers"
+      ],
+      "tool_ids": [
+        "object_store_providers__list_object_store_types"
       ]
     },
     {
@@ -6982,27 +6982,6 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "artifact_storage_providers__put_active_artifact_storage_config",
-      "method": "PUT",
-      "mount_auth": "admin",
-      "operation_id": "put_active_artifact_storage_config_v1_artifact_storage_active_config_put",
-      "path": "/v1/artifact_storage_active_config",
-      "rbac_class": "administrator",
-      "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "artifact-storage-providers",
-      "route_source": "primer.api.routers.artifact_storage:put_active_artifact_storage_config",
-      "skip_code": null,
-      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
-      "state": "generated",
-      "tags": [
-        "artifact-storage-providers"
-      ],
-      "tool_ids": [
-        "artifact_storage_providers__put_active_artifact_storage_config"
-      ]
-    },
-    {
-      "aggregation_id": null,
       "declared_generated_tool_id": "web_fetch__put_active_config",
       "method": "PUT",
       "mount_auth": "admin",
@@ -7041,6 +7020,27 @@
       ],
       "tool_ids": [
         "web_search__put_active_config"
+      ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": "object_store_providers__put_active_object_store_config",
+      "method": "PUT",
+      "mount_auth": "admin",
+      "operation_id": "put_active_object_store_config_v1_object_store_active_config_put",
+      "path": "/v1/object_store_active_config",
+      "rbac_class": "administrator",
+      "reason": "generated from immutable route metadata and dispatched through the REST operation",
+      "resource": "object-store-providers",
+      "route_source": "primer.api.routers.object_store:put_active_object_store_config",
+      "skip_code": null,
+      "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
+      "state": "generated",
+      "tags": [
+        "object-store-providers"
+      ],
+      "tool_ids": [
+        "object_store_providers__put_active_object_store_config"
       ]
     },
     {
@@ -7961,23 +7961,23 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "artifact_storage_providers__test_artifact_storage_draft",
+      "declared_generated_tool_id": "object_store_providers__test_object_store_draft",
       "method": "POST",
       "mount_auth": "admin",
-      "operation_id": "test_artifact_storage_draft_v1_artifact_storage_providers__test_post",
-      "path": "/v1/artifact_storage_providers/_test",
+      "operation_id": "test_object_store_draft_v1_object_store_providers__test_post",
+      "path": "/v1/object_store_providers/_test",
       "rbac_class": "administrator",
       "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "artifact-storage-providers",
-      "route_source": "primer.api.routers.artifact_storage:test_artifact_storage_draft",
+      "resource": "object-store-providers",
+      "route_source": "primer.api.routers.object_store:test_object_store_draft",
       "skip_code": null,
       "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
       "state": "generated",
       "tags": [
-        "artifact-storage-providers"
+        "object-store-providers"
       ],
       "tool_ids": [
-        "artifact_storage_providers__test_artifact_storage_draft"
+        "object_store_providers__test_object_store_draft"
       ]
     },
     {
@@ -8024,23 +8024,23 @@
     },
     {
       "aggregation_id": null,
-      "declared_generated_tool_id": "artifact_storage_providers__test_saved_artifact_storage_provider",
+      "declared_generated_tool_id": "object_store_providers__test_saved_object_store_provider",
       "method": "POST",
       "mount_auth": "admin",
-      "operation_id": "test_saved_artifact_storage_provider_v1_artifact_storage_providers__provider_id___test_post",
-      "path": "/v1/artifact_storage_providers/{provider_id}/_test",
+      "operation_id": "test_saved_object_store_provider_v1_object_store_providers__provider_id___test_post",
+      "path": "/v1/object_store_providers/{provider_id}/_test",
       "rbac_class": "administrator",
       "reason": "generated from immutable route metadata and dispatched through the REST operation",
-      "resource": "artifact-storage-providers",
-      "route_source": "primer.api.routers.artifact_storage:test_saved_artifact_storage_provider",
+      "resource": "object-store-providers",
+      "route_source": "primer.api.routers.object_store:test_saved_object_store_provider",
       "skip_code": null,
       "source": "PLAN.md#M1-route-metadata-generator-catalogue-join-and-trusted-ASGI-dispatch",
       "state": "generated",
       "tags": [
-        "artifact-storage-providers"
+        "object-store-providers"
       ],
       "tool_ids": [
-        "artifact_storage_providers__test_saved_artifact_storage_provider"
+        "object_store_providers__test_saved_object_store_provider"
       ]
     },
     {
@@ -8530,46 +8530,6 @@
       "required_role": "user",
       "scoped_id": "agents__put_access",
       "toolset_id": "agents"
-    },
-    {
-      "bare_id": "find",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "artifact_storage_providers__find",
-      "toolset_id": "artifact_storage_providers"
-    },
-    {
-      "bare_id": "list_artifact_storage_types",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "user",
-      "scoped_id": "artifact_storage_providers__list_artifact_storage_types",
-      "toolset_id": "artifact_storage_providers"
-    },
-    {
-      "bare_id": "put_active_artifact_storage_config",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "artifact_storage_providers__put_active_artifact_storage_config",
-      "toolset_id": "artifact_storage_providers"
-    },
-    {
-      "bare_id": "test_artifact_storage_draft",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "artifact_storage_providers__test_artifact_storage_draft",
-      "toolset_id": "artifact_storage_providers"
-    },
-    {
-      "bare_id": "test_saved_artifact_storage_provider",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "artifact_storage_providers__test_saved_artifact_storage_provider",
-      "toolset_id": "artifact_storage_providers"
     },
     {
       "bare_id": "list_audio_models",
@@ -9604,6 +9564,46 @@
       "toolset_id": "model_profiles"
     },
     {
+      "bare_id": "find",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "object_store_providers__find",
+      "toolset_id": "object_store_providers"
+    },
+    {
+      "bare_id": "list_object_store_types",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "user",
+      "scoped_id": "object_store_providers__list_object_store_types",
+      "toolset_id": "object_store_providers"
+    },
+    {
+      "bare_id": "put_active_object_store_config",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "object_store_providers__put_active_object_store_config",
+      "toolset_id": "object_store_providers"
+    },
+    {
+      "bare_id": "test_object_store_draft",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "object_store_providers__test_object_store_draft",
+      "toolset_id": "object_store_providers"
+    },
+    {
+      "bare_id": "test_saved_object_store_provider",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "object_store_providers__test_saved_object_store_provider",
+      "toolset_id": "object_store_providers"
+    },
+    {
       "bare_id": "create",
       "exposable": true,
       "exposure_reason": null,
@@ -10020,14 +10020,6 @@
       "toolset_id": "system"
     },
     {
-      "bare_id": "create_artifact_storage_provider",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "system__create_artifact_storage_provider",
-      "toolset_id": "system"
-    },
-    {
       "bare_id": "create_channel",
       "exposable": true,
       "exposure_reason": null,
@@ -10116,6 +10108,14 @@
       "toolset_id": "system"
     },
     {
+      "bare_id": "create_object_store_provider",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "system__create_object_store_provider",
+      "toolset_id": "system"
+    },
+    {
       "bare_id": "create_secret",
       "exposable": true,
       "exposure_reason": null,
@@ -10153,14 +10153,6 @@
       "exposure_reason": null,
       "required_role": "user",
       "scoped_id": "system__delete_agent",
-      "toolset_id": "system"
-    },
-    {
-      "bare_id": "delete_artifact_storage_provider",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "system__delete_artifact_storage_provider",
       "toolset_id": "system"
     },
     {
@@ -10252,6 +10244,14 @@
       "toolset_id": "system"
     },
     {
+      "bare_id": "delete_object_store_provider",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "system__delete_object_store_provider",
+      "toolset_id": "system"
+    },
+    {
       "bare_id": "delete_secret",
       "exposable": true,
       "exposure_reason": null,
@@ -10321,14 +10321,6 @@
       "exposure_reason": null,
       "required_role": "user",
       "scoped_id": "system__find_agents",
-      "toolset_id": "system"
-    },
-    {
-      "bare_id": "find_artifact_storage_providers",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "system__find_artifact_storage_providers",
       "toolset_id": "system"
     },
     {
@@ -10420,6 +10412,14 @@
       "toolset_id": "system"
     },
     {
+      "bare_id": "find_object_store_providers",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "system__find_object_store_providers",
+      "toolset_id": "system"
+    },
+    {
       "bare_id": "find_semantic_search_providers",
       "exposable": true,
       "exposure_reason": null,
@@ -10444,11 +10444,11 @@
       "toolset_id": "system"
     },
     {
-      "bare_id": "get_active_artifact_store",
+      "bare_id": "get_active_object_store",
       "exposable": true,
       "exposure_reason": null,
       "required_role": "admin",
-      "scoped_id": "system__get_active_artifact_store",
+      "scoped_id": "system__get_active_object_store",
       "toolset_id": "system"
     },
     {
@@ -10457,14 +10457,6 @@
       "exposure_reason": null,
       "required_role": "user",
       "scoped_id": "system__get_agent",
-      "toolset_id": "system"
-    },
-    {
-      "bare_id": "get_artifact_storage_provider",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "system__get_artifact_storage_provider",
       "toolset_id": "system"
     },
     {
@@ -10580,6 +10572,14 @@
       "toolset_id": "system"
     },
     {
+      "bare_id": "get_object_store_provider",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "system__get_object_store_provider",
+      "toolset_id": "system"
+    },
+    {
       "bare_id": "get_semantic_search_provider",
       "exposable": true,
       "exposure_reason": null,
@@ -10649,14 +10649,6 @@
       "exposure_reason": null,
       "required_role": "user",
       "scoped_id": "system__list_agents",
-      "toolset_id": "system"
-    },
-    {
-      "bare_id": "list_artifact_storage_providers",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "system__list_artifact_storage_providers",
       "toolset_id": "system"
     },
     {
@@ -10761,6 +10753,14 @@
       "exposure_reason": null,
       "required_role": "admin",
       "scoped_id": "system__list_model_profiles",
+      "toolset_id": "system"
+    },
+    {
+      "bare_id": "list_object_store_providers",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "system__list_object_store_providers",
       "toolset_id": "system"
     },
     {
@@ -10876,11 +10876,11 @@
       "toolset_id": "system"
     },
     {
-      "bare_id": "set_active_artifact_store",
+      "bare_id": "set_active_object_store",
       "exposable": true,
       "exposure_reason": null,
       "required_role": "admin",
-      "scoped_id": "system__set_active_artifact_store",
+      "scoped_id": "system__set_active_object_store",
       "toolset_id": "system"
     },
     {
@@ -10948,14 +10948,6 @@
       "toolset_id": "system"
     },
     {
-      "bare_id": "test_artifact_storage_provider",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "system__test_artifact_storage_provider",
-      "toolset_id": "system"
-    },
-    {
       "bare_id": "test_cross_encoder_provider",
       "exposable": true,
       "exposure_reason": null,
@@ -10972,19 +10964,19 @@
       "toolset_id": "system"
     },
     {
+      "bare_id": "test_object_store_provider",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "system__test_object_store_provider",
+      "toolset_id": "system"
+    },
+    {
       "bare_id": "update_agent",
       "exposable": true,
       "exposure_reason": null,
       "required_role": "user",
       "scoped_id": "system__update_agent",
-      "toolset_id": "system"
-    },
-    {
-      "bare_id": "update_artifact_storage_provider",
-      "exposable": true,
-      "exposure_reason": null,
-      "required_role": "admin",
-      "scoped_id": "system__update_artifact_storage_provider",
       "toolset_id": "system"
     },
     {
@@ -11073,6 +11065,14 @@
       "exposure_reason": null,
       "required_role": "admin",
       "scoped_id": "system__update_model_profile",
+      "toolset_id": "system"
+    },
+    {
+      "bare_id": "update_object_store_provider",
+      "exposable": true,
+      "exposure_reason": null,
+      "required_role": "admin",
+      "scoped_id": "system__update_object_store_provider",
       "toolset_id": "system"
     },
     {

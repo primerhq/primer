@@ -23,7 +23,7 @@ from pydantic import TypeAdapter
 from primer.api.routers.knowledge import _SearchEnableBody
 from primer.model.agent import Agent
 from primer.model.graph import Graph
-from primer.model.provider import ArtifactStorageProvider
+from primer.model.provider import ObjectStoreProvider
 from primer.model.trigger import SubscriptionConfig, TriggerConfig
 from primer.model.workspace_session import SessionBinding
 from primer.trigger.payload import render_payload
@@ -53,9 +53,9 @@ _SEARCH_WRITES = scoped("collections_api", "enable_collection_search disable_col
 _TRIGGER_WRITES = scoped("trigger", "create update delete")
 _ARTIFACT_TOOLS = scoped(
     "system",
-    "create_artifact_storage_provider test_artifact_storage_provider set_active_artifact_store "
-    "get_active_artifact_store list_artifact_storage_providers get_artifact_storage_provider "
-    "delete_artifact_storage_provider",
+    "create_object_store_provider test_object_store_provider set_active_object_store "
+    "get_active_object_store list_object_store_providers get_object_store_provider "
+    "delete_object_store_provider",
 )
 
 RUNBOOKS: dict[str, Runbook] = {
@@ -112,14 +112,14 @@ RUNBOOKS: dict[str, Runbook] = {
             "does not prove an external webhook sender or a clock tick",
         ),
     ),
-    "runbooks/configure-artifact-storage": Runbook(
+    "runbooks/configure-object-store": Runbook(
         audience="admin",
         runner_line=False,
         admin_tools=_ARTIFACT_TOOLS,
-        gate_read_first=scoped("system", "set_active_artifact_store"),
-        before=(("test_artifact_storage_provider", "set_active_artifact_store"),),
+        gate_read_first=scoped("system", "set_active_object_store"),
+        before=(("test_object_store_provider", "set_active_object_store"),),
         # A switch moves nothing and a provider holding artifacts cannot be deleted.
-        sentences=("every API and worker", "does not migrate", "cascade_blocked", "artifact_provider_holds_artifacts",
+        sentences=("every API and worker", "does not migrate", "cascade_blocked", "object_store_provider_holds_artifacts",
                    "original provider_id"),
     ),
     "runbooks/moderate-a-request": Runbook(
@@ -169,8 +169,8 @@ DEFINITIONS: tuple[tuple[str, str, str, Callable], ...] = (
     ("runbooks/onboard-a-channel", "create_channel_binding", "config", TypeAdapter(SubscriptionConfig).validate_python),
     ("runbooks/wire-a-trigger", "create", "config", TypeAdapter(TriggerConfig).validate_python),
     ("runbooks/wire-a-trigger", "create_subscription", "config", TypeAdapter(SubscriptionConfig).validate_python),
-    ("runbooks/configure-artifact-storage", "create_artifact_storage_provider", "entity",
-     ArtifactStorageProvider.model_validate),
+    ("runbooks/configure-object-store", "create_object_store_provider", "entity",
+     ObjectStoreProvider.model_validate),
     ("runbooks/moderate-a-request", "create_workspace_session", "binding", TypeAdapter(SessionBinding).validate_python),
 )
 

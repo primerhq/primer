@@ -89,7 +89,7 @@ from primer.model.yield_ import ToolWaitPark, YieldToWorker, asks_a_person
 
 
 if TYPE_CHECKING:
-    from primer.int.artifact_storage import ArtifactStorage
+    from primer.int.object_store import ObjectStore
     from primer.int.llm import LLM
     from primer.model.agent import Agent
     from primer.model_profile import ResolvedModel
@@ -396,7 +396,7 @@ async def run_agent_turn(
     response_format: dict[str, Any] | None = None,
     principal: str | None = None,
     messages_out: list[Message] | None = None,
-    artifact_storage: "ArtifactStorage | None" = None,
+    object_store: "ObjectStore | None" = None,
     turn_no: int | None = None,
     tool_calls_as_claims_enabled: bool = False,
     resolve_scoped_call: "Callable[[str], tuple[str, int]] | None" = None,
@@ -430,7 +430,7 @@ async def run_agent_turn(
     * ``prompt``: ``[system?, *history, *new_user_messages]``. ``response_format``: forwarded to ``llm.stream``.
       ``principal``: forwarded to every tool call (OAuth-aware MCP toolsets). ``messages_out``: optional list; every
       assistant and tool-result message is appended in order.
-    * ``artifact_storage``: resolves every ``artifact_id`` part to inline ``data`` before EVERY ``llm.stream`` call
+    * ``object_store``: resolves every ``artifact_id`` part to inline ``data`` before EVERY ``llm.stream`` call
       (adapters read ``data``/``url``/``file_id`` only); ``None`` is a no-op.
     * ``turn_no``: the session turn's number, scoping the ``ToolCallTask`` rows. A nested ``system__invoke_agent``
       threads the SAME value, as it belongs to the outer turn; a new one would orphan its scoped ids.
@@ -566,8 +566,8 @@ async def run_agent_turn(
                     prompt = prompt + delivered
                     if messages_out is not None:
                         messages_out.extend(delivered)
-            if artifact_storage is not None:
-                prompt = await hydrate_prompt_parts(artifact_storage, prompt)
+            if object_store is not None:
+                prompt = await hydrate_prompt_parts(object_store, prompt)
             if budget is not None:
                 # ``prompt`` stays the unreduced accumulation: a guard that prunes must re-derive on every call, never
                 # rely on this variable holding its previous output.

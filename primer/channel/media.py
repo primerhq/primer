@@ -1,4 +1,4 @@
-"""Provider-agnostic media for channel chats (no platform SDKs): size and type limits, artifact storage, upload.
+"""Provider-agnostic media for channel chats (no platform SDKs): size and type limits, object store, upload.
 
 Parts keep only an ``artifact_id``. Hydration lives in :mod:`primer.media.hydrate` (the agent loop may not import
 ``primer.channel``) and is re-exported here.
@@ -11,7 +11,7 @@ import io
 import logging
 from dataclasses import dataclass, field
 
-from primer.int.artifact_storage import ArtifactStorage
+from primer.int.object_store import ObjectStore
 from primer.media.hydrate import hydrate_part, hydrate_prompt_parts
 from primer.model.chat import (
     AudioPart, DocumentPart, ImagePart, Message, Part, VideoPart,
@@ -129,7 +129,7 @@ def compress_image(
 
 
 async def store_inbound_media(
-    artifact_storage: ArtifactStorage,
+    object_store: ObjectStore,
     *,
     data: bytes,
     mime_type: str | None,
@@ -142,7 +142,7 @@ async def store_inbound_media(
     enforce_limits(size=len(data), mime_type=mime_type, config=cfg)
     # Pillow decodes and re-encodes on the CPU: off the event loop, so one big photo does not stall every other request (L7, W56k).
     stored, stored_mime = await asyncio.to_thread(compress_image, data, mime_type, cfg)
-    aid = await artifact_storage.put(
+    aid = await object_store.put(
         data=stored, mime_type=stored_mime, filename=filename,
     )
     cls = part_cls_for_mime(stored_mime)
@@ -153,7 +153,7 @@ async def store_inbound_media(
 
 
 async def parts_from_tool_media(
-    artifact_storage: ArtifactStorage,
+    object_store: ObjectStore,
     blocks: list[dict],
     *,
     config: MediaConfig | None = None,
@@ -183,7 +183,7 @@ async def parts_from_tool_media(
             continue
         try:
             part = await store_inbound_media(
-                artifact_storage, data=data, mime_type=mime, config=config)
+                object_store, data=data, mime_type=mime, config=config)
         except MediaError:
             continue
         except Exception:
@@ -195,7 +195,7 @@ async def parts_from_tool_media(
 
 async def media_from_workspace_files(
     workspace,
-    artifact_storage: ArtifactStorage,
+    object_store: ObjectStore,
     paths: list[str],
     *,
     config: MediaConfig | None = None,
@@ -220,7 +220,7 @@ async def media_from_workspace_files(
         filename = os.path.basename(path) or "file"
         try:
             part = await store_inbound_media(
-                artifact_storage, data=data, mime_type=mime,
+                object_store, data=data, mime_type=mime,
                 filename=filename, config=config)
         except MediaError:
             logger.warning("media_from_workspace_files: %r rejected (size/type)", path)
@@ -253,7 +253,7 @@ async def hydrate_media_dicts(artifact_registry, media: list[dict] | None) -> li
     try:
         store = await artifact_registry.get_default()
     except Exception:
-        logger.warning("hydrate_media_dicts: no default artifact store")
+        logger.warning("hydrate_media_dicts: no default object store")
         return []
     out: list = []
     for d in media:

@@ -338,7 +338,7 @@ async def run_subagent(
         from primer.session.delegation import current_delegation_sink
 
         _sink = current_delegation_sink()
-        # No artifact_storage: this subagent path is scope-cut from the vision-attachments hydration seam -- it is a
+        # No object_store: this subagent path is scope-cut from the vision-attachments hydration seam -- it is a
         # third, nested-invocation surface, text-in/text-out today, that nobody has asked to carry vision attachments
         # yet.
         async for _ev in run_agent_turn(
@@ -547,7 +547,7 @@ async def resume_subagent(
             from primer.session.delegation import current_delegation_sink
 
             _sink = current_delegation_sink()
-            # No artifact_storage -- see the invoke_agent call site above; same scope-cut applies here. ``principal`` is
+            # No object_store -- see the invoke_agent call site above; same scope-cut applies here. ``principal`` is
             # what every call of this turn is handed (``provider.call`` and ``ctx.principal``): None for a resume the
             # worker drives, which clears the string a park stored.
             async for _ev in run_agent_turn(

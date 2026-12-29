@@ -88,12 +88,12 @@ def create_test_app(
         storage=storage_provider.get_storage(_TAP),
     )
     app.state.approval_resolver = _test_approval_resolver
-    # Built before the system toolset, as in the lifespan, so a tool edit of an artifact provider evicts its store.
-    from primer.api.registries.artifact_storage_registry import (
-        DEFAULT_ARTIFACT_PROVIDER_ID as _ART_DEFAULT,
-        ArtifactStorageRegistry as _ArtReg,
+    # Built before the system toolset, as in the lifespan, so a tool edit of an object store provider evicts its store.
+    from primer.api.registries.object_store_registry import (
+        DEFAULT_OBJECT_STORE_ID as _ART_DEFAULT,
+        ObjectStoreRegistry as _ArtReg,
     )
-    from primer.model.provider import ArtifactStorageProvider as _ASP
+    from primer.model.provider import ObjectStoreProvider as _ASP
     _art_storage = storage_provider.get_storage(_ASP)
     _test_artifact_registry = _ArtReg(storage=_art_storage, storage_provider=storage_provider)
     # Channel subsystem: registry + dispatcher for test fixtures.
@@ -128,7 +128,7 @@ def create_test_app(
             workspace_registry=workspace_registry,
             # Same sharing invariant as the real lifespan.
             approval_resolver=_test_approval_resolver,
-            artifact_storage_registry=_test_artifact_registry,
+            object_store_registry=_test_artifact_registry,
             channel_registry=_test_channel_registry,
             secret_registries=lambda: registries_of(app.state),
             mcp_oauth=mcp_oauth,
@@ -302,15 +302,15 @@ def create_test_app(
     app.state.semantic_search_registry = _test_ssp_registry
     # Parity with the lifespan; the enable routes and the system toolset share this registry.
     app.state.indexing_jobs = _test_indexing_jobs
-    # Artifact storage registry + reserved default (parity with the lifespan); the registry was built above, before the system toolset.
-    app.state.artifact_storage_registry = _test_artifact_registry
+    # Object store registry + reserved default (parity with the lifespan); the registry was built above, before the system toolset.
+    app.state.object_store_registry = _test_artifact_registry
 
     async def _seed_artifact_default() -> None:
         try:
             if await _art_storage.get(_ART_DEFAULT) is None:
                 await _art_storage.create(_ASP(id=_ART_DEFAULT, provider="db"))
         except Exception:
-            logger.exception("test app: seeding default artifact provider failed")
+            logger.exception("test app: seeding default object store provider failed")
 
     app.state.seed_artifact_default = _seed_artifact_default
     # Auth: tests get a fixed test secret so cookies are deterministic
@@ -349,7 +349,7 @@ def create_test_app(
             provider_registry=provider_registry,
             semantic_search_registry=_test_ssp_registry,
             event_bus=_test_event_bus,
-            artifact_storage_registry=app.state.artifact_storage_registry,
+            object_store_registry=app.state.object_store_registry,
             engine=_claim_engine,
         )
         app.state.worker_pool = _pool

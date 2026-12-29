@@ -1,4 +1,4 @@
-"""A graph agent-node's run_agent_turn call gets artifact_storage from the executor, so an artifact-backed part in the
+"""A graph agent-node's run_agent_turn call gets object_store from the executor, so an artifact-backed part in the
 node's history is hydrated to inline data before the LLM sees it.
 
 Graph nodes build their own prompt list and call run_agent_turn directly (primer/graph/_agent_node.py), never going
@@ -36,7 +36,7 @@ class _MemArtifacts:
         self.blobs: dict = {}
 
     async def put(self, *, data, mime_type, filename=None):
-        from primer.int.artifact_storage import ArtifactBlob
+        from primer.int.object_store import ArtifactBlob
         aid = f"art-{len(self.blobs) + 1}"
         self.blobs[aid] = ArtifactBlob(data=data, mime_type=mime_type, filename=filename)
         return aid
@@ -96,7 +96,7 @@ async def test_graph_agent_node_hydrates_artifact_backed_history(
         state_repo=repo,
         graph_session_id="gsid-hydration",
         agents={"x": Agent(id="x", description="x", model=AgentModel(profile_id="p--m"))},
-        artifact_storage=arts,
+        object_store=arts,
     )
     await _seed_node_history(executor, "A", [
         Message(role="user", parts=[
@@ -117,10 +117,10 @@ async def test_graph_agent_node_hydrates_artifact_backed_history(
 
 
 @pytest.mark.asyncio
-async def test_graph_agent_node_without_artifact_storage_is_unaffected(
+async def test_graph_agent_node_without_object_store_is_unaffected(
     tmp_path: Path,
 ) -> None:
-    """Every existing graph executor (no artifact_storage passed) keeps
+    """Every existing graph executor (no object_store passed) keeps
     behaving exactly as before."""
     repo = await _make_state_repo(tmp_path, workspace_id="ws-hydration-2")
     llm = _FakeLLM(

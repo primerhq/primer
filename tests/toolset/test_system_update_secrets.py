@@ -132,30 +132,30 @@ def _channel_provider_body() -> dict:
 
 class TestEveryEntityNotOnlyTheOnesWithAnInvalidationHook:
     """The three entities above all carry a cache-invalidation hook. The protection is the generic update handler's, so an
-    entity with secrets and NO hook (an artifact storage provider's S3 keys) is covered too."""
+    entity with secrets and NO hook (an object store provider's S3 keys) is covered too."""
 
     @pytest.mark.asyncio
-    async def test_an_artifact_storage_provider_keeps_its_s3_keys(self, system_toolset, sp) -> None:
+    async def test_an_object_store_provider_keeps_its_s3_keys(self, system_toolset, sp) -> None:
         from pydantic import SecretStr
 
-        from primer.model.provider import ArtifactStorageProvider
-        from primer.model.providers.artifact import ArtifactStorageProviderType, S3ArtifactConfig
+        from primer.model.provider import ObjectStoreProvider
+        from primer.model.providers.object_store import ObjectStoreProviderType, S3ObjectStoreConfig
 
-        body = ArtifactStorageProvider(
+        body = ObjectStoreProvider(
             id="asp-1",
-            provider=ArtifactStorageProviderType.S3,
-            config=S3ArtifactConfig(bucket="b", access_key=SecretStr("AKIA-live-0123456789"), secret_key=SecretStr("sec-live-9876543210")),
+            provider=ObjectStoreProviderType.S3,
+            config=S3ObjectStoreConfig(bucket="b", access_key=SecretStr("AKIA-live-0123456789"), secret_key=SecretStr("sec-live-9876543210")),
         ).model_dump(mode="json")
         body["config"]["access_key"] = "AKIA-live-0123456789"
         body["config"]["secret_key"] = "sec-live-9876543210"
-        await _create(system_toolset, "artifact_storage_provider", body)
-        served = await _served(system_toolset, "artifact_storage_provider", "asp-1")
+        await _create(system_toolset, "object_store_provider", body)
+        served = await _served(system_toolset, "object_store_provider", "asp-1")
         assert served["config"]["secret_key"] != "sec-live-9876543210", "precondition: served masked"
 
-        result = await system_toolset.call(tool_name="update_artifact_storage_provider", arguments={"id": "asp-1", "entity": served})
+        result = await system_toolset.call(tool_name="update_object_store_provider", arguments={"id": "asp-1", "entity": served})
 
         assert not result.is_error, result.output
-        config = sp.get_storage(ArtifactStorageProvider)._data["asp-1"].config
+        config = sp.get_storage(ObjectStoreProvider)._data["asp-1"].config
         assert config.access_key.get_secret_value() == "AKIA-live-0123456789"
         assert config.secret_key.get_secret_value() == "sec-live-9876543210"
 

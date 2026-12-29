@@ -498,7 +498,7 @@ async def run_one_session_turn(
     coalesce_state = _CoalesceState()
 
     # Bind the per-turn scoped-call resolver now that coalesce_state exists - this is why the resolver can't be
-    # constructor-injected like turn_no/artifact_storage/the flag. Defensive getattr: only the agent executor has this
+    # constructor-injected like turn_no/object_store/the flag. Defensive getattr: only the agent executor has this
     # method - a graph session's executor has no such attribute and this is a no-op for it.
     _bind_resolver = getattr(executor, "bind_scoped_call_resolver", None)
     if _bind_resolver is not None:
