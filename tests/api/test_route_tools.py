@@ -665,7 +665,7 @@ def test_independent_app_factories_compile_one_route_contract_without_sharing(
     assert openapi_calls == 1
     assert blueprint_compiles == 1
     assert openapi_calls * 3 <= factory_count
-    assert cold_route_parts == 404
+    assert cold_route_parts == 410
     # 391: 410 after the console-only skips, 399 after the services removal,
     # 390 after the memory removal, 375 after the harnesses removal, 377
     # after the git-collection sync and push routes, 385 after the secrets
@@ -678,7 +678,8 @@ def test_independent_app_factories_compile_one_route_contract_without_sharing(
     # three remote-machine admin routes (remote workspace provider:
     # POST .../join_token, GET .../machine, DELETE .../machine), 400 after
     # DELETE .../machine/leftovers/{workspace_id}, 401 after the to-do lists
-    # read route, 403 after the two session tree routes.
+    # read route, 403 after the two session tree routes, 410 after the six
+    # stored files routes.
     # The 363 module-level declarations hit the identity cache. Only the 33
     # fresh closure routes (the 32 CRUD/access routes plus the secrets
     # references read) derive their structural parts again.

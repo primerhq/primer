@@ -108,8 +108,9 @@ class RequestLimitsConfig(BaseModel):
     """Request-body size caps enforced app-wide by ``BodySizeLimitMiddleware``.
 
     A body over its route's cap answers 413 problem+json, whether the client declares the size
-    (Content-Length) or streams it chunked: the bytes actually received are counted. Two routes take
-    legitimately big bodies and carry their own caps; every other route gets ``max_body_bytes``.
+    (Content-Length) or streams it chunked: the bytes actually received are counted. Writing a workspace file
+    has a cap of its own, uploading a stored file has none for a signed-in caller because its body is never
+    held in memory, and every other route gets ``max_body_bytes``.
     """
 
     max_body_bytes: int = Field(

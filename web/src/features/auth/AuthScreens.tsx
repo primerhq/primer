@@ -15,6 +15,7 @@ import {
 } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { AuthStage } from "./AuthStage";
+import { readReturnTo } from "./return-to";
 import type { AuthStatus, SsoProvider } from "@/api/types";
 
 // The centered card every auth screen lives in: brand, heading, one line
@@ -276,8 +277,12 @@ export function LoginScreen({ onDone }: { onDone: () => void }) {
               key={p.id}
               variant="secondary"
               onClick={() => {
+                const target = `/v1/auth/sso/${encodeURIComponent(p.id)}/login`;
+                const returnTo = readReturnTo();
                 window.location.assign(
-                  `/v1/auth/sso/${encodeURIComponent(p.id)}/login`,
+                  returnTo === null
+                    ? target
+                    : `${target}?return_to=${encodeURIComponent(returnTo)}`,
                 );
               }}
             >

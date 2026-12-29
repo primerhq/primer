@@ -15,7 +15,7 @@ deleted or moved while it still holds files.
   every later turn.
 - A **provider row** (`ObjectStoreProvider`) names a kind (`db`, `filesystem`, `s3`) and its config. The reserved
   row `artifact-storage-default` is the database store and must stay `db`.
-- The **active store** (one row, `_active_object_store_config`) is where new files go: files kept with a workspace
+- The **active store** (one row, `_active_object_store_config`) is where new files go: [files kept with a workspace](stored-files.md)
   (`get_files()`) and, once an admin has selected a store (`chosen`), message attachments (`get_default()`). Until then,
   and without the row, attachments go to the reserved default. It is read on every write and never cached, so every process sees a
   switch at once.

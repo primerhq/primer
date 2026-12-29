@@ -16,7 +16,7 @@ import re
 import secrets
 import uuid
 from datetime import datetime, timezone
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
@@ -29,6 +29,7 @@ from primer.api.deps import (
     get_user_storage,
 )
 from primer.api.errors import common_responses
+from primer.api.return_to import DEFAULT_RETURN_TO, safe_return_to
 from primer.api.routers.auth import _require_auth_enabled, _set_session_cookie
 from primer.api.user_default import ensure_default_for_request
 from primer.auth.user_writes import write_user_fields
@@ -53,8 +54,6 @@ sso_authed_router = APIRouter(prefix="/auth/sso", tags=["auth", "sso"])
 # The signed cookie between /login and /callback, short-lived so an abandoned attempt is worthless.
 _STATE_COOKIE_NAME = "primer_sso_state"
 _STATE_MAX_AGE_SECONDS = 600
-
-_DEFAULT_RETURN_TO = "/console/"
 
 # Mirrors auth.py / admin_users.py's username shape.
 _USERNAME_SANITIZE_RE = re.compile(r"[^a-z0-9_.-]+")
@@ -85,25 +84,6 @@ class SsoIdentityOut(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Helpers — open-redirect guard
-# ---------------------------------------------------------------------------
-
-
-def _safe_return_to(value: str | None) -> str:
-    """``value`` if it is a same-origin in-app path, else the console: absolute, ``//host`` and ``/\\host`` forms are an
-    open redirect.
-    """
-    if not value or not value.startswith("/"):
-        return _DEFAULT_RETURN_TO
-    if value.startswith("//") or value.startswith("/\\"):
-        return _DEFAULT_RETURN_TO
-    parsed = urlsplit(value)
-    if parsed.scheme or parsed.netloc:
-        return _DEFAULT_RETURN_TO
-    return value
-
-
-# ---------------------------------------------------------------------------
 # Helpers: a failed browser sign-in goes back to the login screen
 # ---------------------------------------------------------------------------
 
@@ -127,7 +107,7 @@ def _login_failure_for_browser(request: Request, exc: HTTPException) -> Redirect
     code = exc.detail.get("error") if isinstance(exc.detail, dict) else None
     if not isinstance(code, str):
         return None
-    return RedirectResponse(url=f"{_DEFAULT_RETURN_TO}?{urlencode({_LOGIN_ERROR_PARAM: code})}", status_code=303)
+    return RedirectResponse(url=f"{DEFAULT_RETURN_TO}?{urlencode({_LOGIN_ERROR_PARAM: code})}", status_code=303)
 
 
 # ---------------------------------------------------------------------------
@@ -376,7 +356,6 @@ async def _begin_oidc_flow(
     code_verifier, code_challenge = oidc.make_pkce()
     state_value = oidc.gen_state()
     nonce = oidc.gen_nonce()
-    safe_return_to = _safe_return_to(return_to)
 
     # One redirect URI for both flows: the branch lives in the signed state, so the provider registers one.
     redirect_uri = str(request.url_for("sso_callback", provider_id=provider.id))
@@ -388,7 +367,7 @@ async def _begin_oidc_flow(
         "state": state_value,
         "nonce": nonce,
         "code_verifier": code_verifier,
-        "return_to": safe_return_to,
+        "return_to": safe_return_to(return_to),
     }
     if extra_state:
         state_payload.update(extra_state)
@@ -542,7 +521,7 @@ async def _complete_oidc_flow(
     resolved_provider_id = state_payload.get("provider_id")
     nonce = state_payload.get("nonce")
     code_verifier = state_payload.get("code_verifier")
-    return_to = _safe_return_to(state_payload.get("return_to"))
+    return_to = safe_return_to(state_payload.get("return_to"))
     mode = state_payload.get("mode")
     if not isinstance(resolved_provider_id, str) or not isinstance(code_verifier, str):
         raise _reject(400, "invalid_state")

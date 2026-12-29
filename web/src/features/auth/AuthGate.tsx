@@ -7,6 +7,7 @@ import { Banner, Button, Skeleton, useToastStore } from "@/components/ui";
 import { useDrafts } from "@/features/studio/drafts";
 import { usePreferences } from "@/stores/preferences";
 import { useAuth } from "./useAuth";
+import { leaveFor, readReturnTo } from "./return-to";
 import type { AuthStatus, Capabilities } from "@/api/types";
 
 // The gated screens load on demand: an authenticated install never pays
@@ -59,6 +60,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // per-session state: a session end or a logout clears it so the next
   // sign-in meets the gate's real answer again.
   const [setupSkipped, setSetupSkipped] = useState(false);
+  const [returnTo] = useState(() => readReturnTo());
 
   // The session ended while the console was open (the API client's 401
   // probe confirmed it): drop every cached read, ask the gate again, and
@@ -82,17 +84,22 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // one-time capabilities warm, and the per-user theme restore. A skipped
   // setup counts as ready: the shell unlocks and the stream connects.
   const ready = isReady(auth, setupSkipped);
+  const leaving = ready && returnTo !== null;
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || returnTo === null) return;
+    leaveFor(returnTo);
+  }, [ready, returnTo]);
+  useEffect(() => {
+    if (!ready || leaving) return;
     const disconnect = connectEventStream(queryClient);
     return disconnect;
-  }, [ready, queryClient]);
+  }, [ready, leaving, queryClient]);
 
   useQuery({
     queryKey: queryKeys.capabilities,
     queryFn: ({ signal }) => apiGet<Capabilities>("/capabilities", { signal }),
     staleTime: Infinity,
-    enabled: ready,
+    enabled: ready && !leaving,
   });
 
   useEffect(() => {
@@ -210,7 +217,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         </Suspense>
       );
     }
-    return <>{children}</>;
+    return leaving ? <GateFallback /> : children;
   }
   if (!auth.has_user) {
     return (

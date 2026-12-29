@@ -71,6 +71,9 @@ def _mount_routers(
     # sends no cookie, so a file URL is its own credential. Never in WORKER.
     from primer.api.routers.canvas import canvas_public_router
     app.include_router(canvas_public_router)
+    # Links to stored files, outside /v1 too: a visitor without a session is sent to sign in, so the route checks it itself.
+    from primer.api.routers.stored_files import file_links_router
+    app.include_router(file_links_router)
     # The remote machines' routes: each checks its own credential (join token, machine key or signed ticket), so no auth dependency.
     from primer.api.routers.runners import runners_router
     app.include_router(runners_router, prefix=prefix)
@@ -239,6 +242,8 @@ def _mount_routers(
     app.include_router(workspaces_router.workspace_router, prefix=prefix, dependencies=user_dep)
     app.include_router(workspaces_router.sessions_router, prefix=prefix, dependencies=user_dep)
     app.include_router(workspaces_router.files_router, prefix=prefix, dependencies=user_dep)
+    from primer.api.routers.stored_files import stored_files_router
+    app.include_router(stored_files_router, prefix=prefix, dependencies=user_dep)
     # Collection<->Workspace mounts — import/list/detach a collection into a
     # running workspace; a workspace sub-resource like files => require_user.
     app.include_router(workspaces_router.log_router, prefix=prefix, dependencies=user_dep)

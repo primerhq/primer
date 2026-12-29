@@ -95,6 +95,7 @@ chunked body is counted and cut off. `extensions` carries `code=payload_too_larg
 | Anonymous caller (applied on top of the route's cap) | 1 MiB | `ANONYMOUS_MAX_BODY_BYTES` |
 | `PUT /v1/workspaces/{id}/files` | 128 MiB | `WORKSPACE_FILE_MAX_BODY_BYTES` |
 | Canvas events and ops | 64 KiB and 8 MiB, never above the first row | none |
+| `PUT /v1/workspaces/{id}/stored_files/content`, which passes the body on as it arrives | no cap | none |
 
 A route may apply a tighter cap of its own (the webhook receiver 1 MB, the collection zip import 32 MiB plus entry and
 inflated-size caps, see [knowledge](../subsystems/knowledge.md)).
@@ -188,6 +189,8 @@ unlink) answer 400 `auth_disabled` before touching anything.
   request that accepts `text/html` gets a 303 to the console with a short result code (never the error message), and
   any other client the JSON or problem document. An SSO link-mode refusal stays JSON. The OAuth callback is public
   and bound to the browser that started it by a nonce cookie ([mcp-oauth](../subsystems/mcp-oauth.md)).
+- `return_to` on a sign-in is only followed to a path on this server (`primer/api/return_to.py`); the console applies the same rule
+  to its own `?return_to=` after a password sign-in.
 - An enabled OIDC provider is a button on the sign-in screen, so the router refuses a dead one: a discovery URL that
   is not a full http(s) URL is 422 `discovery_url_invalid`, and enabling a provider, or changing an enabled one's URL,
   fetches the document first (422 `discovery_failed`). A disabled provider saves without a fetch, so an IdP outage
@@ -349,7 +352,8 @@ and by the tools:
 
 **Middleware.** Outermost first: auth, request id, console CSP, security headers, body limit, gzip.
 
-- Gzip is skipped for `/v1/mcp` and `/v1/events/stream`, which buffering would break.
+- Gzip is skipped for `/v1/mcp` and `/v1/events/stream`, which buffering would break, and for stored files, which would
+  lose their length and byte ranges.
 - `X-Request-Id` is honoured when it is at most 100 safe characters, else minted, and always echoed.
 - A client that leaves before a stream's first chunk is answered as an empty 499, not logged as an error.
 - The console gets a strict CSP (no inline or eval scripts). `GET /` redirects to `/console/`. `/metrics` is mounted
@@ -359,7 +363,8 @@ and by the tools:
 reaches no entity route. The global settings (web search and fetch, speech, object store, canvas, MCP exposure)
 are split by verb with `read_write_routers`: reads at the user tier with secrets masked (for a non-admin without the
 last characters or URL userinfo), writes, `find` and tests for admins. Public: health, worker reads, auth, SSO, the
-MCP OAuth callback, webhooks, the canvas frame routes (a signed URL is their credential, [canvas](../subsystems/canvas.md))
+MCP OAuth callback, webhooks, the canvas frame routes (a signed URL is their credential, [canvas](../subsystems/canvas.md)),
+links to stored files (the route sends a visitor without a session to sign in, [stored-files](../subsystems/stored-files.md))
 and the remote machine routes (their own credentials). In `RuntimeMode.WORKER` only health, workers, auth, SSO and the
 OAuth callback mount.
 

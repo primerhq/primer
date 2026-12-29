@@ -57,6 +57,7 @@ SUBSYSTEM_DOCS = [
     "external-tools",
     "python-runner-toolset",
     "object-store",
+    "stored-files",
     "canvas",
     "self-repair",
 ]

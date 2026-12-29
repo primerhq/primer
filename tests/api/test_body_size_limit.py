@@ -51,6 +51,10 @@ def _app(limits: RequestLimitsConfig) -> FastAPI:
     async def put_file(request: Request) -> dict:
         return {"n": len(await request.body())}
 
+    @app.put("/v1/workspaces/{wid}/stored_files/content")
+    async def put_stored_file(request: Request) -> dict:
+        return {"n": sum([len(chunk) async for chunk in request.stream()])}
+
     return app
 
 
@@ -117,6 +121,15 @@ async def test_the_workspace_file_put_has_its_own_cap() -> None:
         other = await c.post("/v1/workspaces/w1/files", content=b"x" * 900)
     assert ok.status_code == 200, ok.text
     _assert_413(big, 1000)
+    _assert_413(other, 100)
+
+
+async def test_an_upload_that_is_passed_on_as_it_arrives_has_no_cap() -> None:
+    async with await _client(_app(_LIMITS)) as c:
+        declared = await c.put("/v1/workspaces/w1/stored_files/content", content=b"x" * 5000)
+        chunked = await c.put("/v1/workspaces/w1/stored_files/content", content=_chunks(50, 100))
+        other = await c.post("/v1/workspaces/w1/stored_files/content", content=b"x" * 101)
+    assert (declared.json(), chunked.json()) == ({"n": 5000}, {"n": 5000})
     _assert_413(other, 100)
 
 
@@ -225,8 +238,9 @@ async def test_anonymous_body_over_the_anonymous_cap_is_refused_before_the_route
     """The reviewer's repro: an anonymous PUT to the 128 MiB
     workspace-files route over the 1 MiB anonymous cap is refused at the
     cap, before the route reads a byte."""
-    r = await raw_client.put(_FILES_PUT, content=b"x" * (_ANON_CAP + 1))
-    _assert_413(r, _ANON_CAP)
+    for path in (_FILES_PUT, "/v1/workspaces/w-1/stored_files/content?path=t.txt"):
+        r = await raw_client.put(path, content=b"x" * (_ANON_CAP + 1))
+        _assert_413(r, _ANON_CAP)
 
 
 @pytest.mark.asyncio
