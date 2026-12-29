@@ -132,6 +132,8 @@ async def test_an_empty_file_keeps_no_bytes(files: StoredFiles, sp: SqliteStorag
         ("text/html\r\nX: 1", "x.bin", "application/octet-stream"),
         (None, "noend", "application/octet-stream"),
         (None, "data:text/html\u010d,x", "application/octet-stream"),
+        (None, "notes.txt.gz", "application/octet-stream"),
+        ("application/octet-stream", "photo.png.gz", "application/octet-stream"),
     ],
 )
 async def test_the_media_type_is_the_one_named_else_the_one_the_name_suggests(
@@ -179,7 +181,7 @@ async def test_a_stranger_is_told_the_workspace_does_not_exist(files: StoredFile
     assert str(hidden.value) == str(missing.value).replace("ws-gone", "ws-1")
 
 
-@pytest.mark.parametrize("path", ["/x", "../x", "a//b", "a\0b", "a\\b", "\ud800", "", pytest.param("x" * 1025, id="too long")])
+@pytest.mark.parametrize("path", ["/x", "../x", "a//b", "a\0b", "a\\b", "\ud800", "", pytest.param("x" * 1025, id="too long"), pytest.param("\u754c" * 342, id="too long in bytes")])
 async def test_a_path_that_is_not_a_plain_relative_path_is_refused(files: StoredFiles, path: str) -> None:
     with pytest.raises(BadRequestError):
         await _write(files, path)
@@ -270,6 +272,22 @@ async def test_a_workspace_that_goes_away_mid_upload_keeps_no_file(files: Stored
 
     assert await _paths(sp) == []
     assert await _held(sp) == {}
+
+
+async def test_a_path_that_is_taken_during_a_long_upload_is_refused(files: StoredFiles, sp: SqliteStorageProvider) -> None:
+    async def source(taken: str) -> AsyncIterator[bytes]:
+        yield b"half"
+        await _write(files, taken)
+        yield b"again"
+
+    with pytest.raises(PathTaken):
+        await files.write(ANN, "ws-1", "a", source("a/b"))
+    with pytest.raises(PathTaken):
+        await files.write(ANN, "ws-1", "c/d", source("c"))
+    with pytest.raises(PathTaken):
+        await files.write(ANN, "ws-1", "e", source("e"), overwrite=False)
+
+    assert await _paths(sp) == ["a/b", "c", "e"]
 
 
 async def test_list_shows_the_files_and_the_folders_of_one_folder(files: StoredFiles) -> None:

@@ -80,15 +80,17 @@ def _checked(path: str) -> str:
         raise BadRequestError("the path is not valid text") from None
     if not safe_relative_path(path):
         raise BadRequestError(f"{path!r} is not a plain relative path such as 'reports/may.pdf'")
-    if len(path) > MAX_PATH_LENGTH:
-        raise BadRequestError(f"the path is longer than {MAX_PATH_LENGTH} characters")
+    if len(path.encode()) > MAX_PATH_LENGTH:
+        raise BadRequestError(f"the path is longer than {MAX_PATH_LENGTH} bytes")
     return path
 
 
 def _media_type(given: str | None, path: str) -> str:
     """The type the caller named, else the one the file's name suggests."""
     named = (given or "").split(";", 1)[0].strip().lower()
-    for media_type in (named, mimetypes.guess_type(path)[0] or ""):   # a guess can echo the name ("data:text/x,y")
+    guess, packed = mimetypes.guess_type(path)
+    # A guess can echo the name ("data:text/x,y"), and for "notes.txt.gz" it is the type of what is packed inside.
+    for media_type in (named, "" if packed or guess is None else guess):
         if media_type != _UNKNOWN and _MEDIA_TYPE.fullmatch(media_type):
             return media_type
     return _UNKNOWN
@@ -178,6 +180,7 @@ class StoredFiles:
             raise
         # From here the object is on record without a holder, so whatever goes wrong the sweep removes it.
         for _ in range(_TRIES):
+            await self._refuse_taken(workspace_id, path, overwrite=overwrite)   # again: an upload can take long
             try:
                 return await self._point(person, workspace_id, path, stored, media_type, overwrite=overwrite)
             except PathTaken:
@@ -256,8 +259,8 @@ class StoredFiles:
         await require_workspace(self._sp, person, workspace_id, AccessLevel.FULL)
         if _checked(dst) == _checked(src) or dst.startswith(f"{src}/"):
             raise BadRequestError(f"{src!r} cannot be moved into itself")
-        await self._refuse_taken(workspace_id, dst, overwrite=False)
         for _ in range(_TRIES):
+            await self._refuse_taken(workspace_id, dst, overwrite=False)
             _, rows = await self._files_at(workspace_id, src)
             with contextlib.suppress(_Changed):
                 await self._move_rows(person, workspace_id, rows, src, dst)

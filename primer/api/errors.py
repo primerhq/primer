@@ -14,6 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.requests import ClientDisconnect
 from primer.common.validation_errors import without_input
 from primer.model.except_ import (
     AccessDeniedError,
@@ -328,6 +329,11 @@ async def _bare_exception_handler(
     )
 
 
+async def _client_left_handler(_request: Request, _exc: Exception) -> Response:
+    """An upload its client gave up is no error of the server; nobody reads this answer."""
+    return Response(status_code=499)
+
+
 def register_error_handlers(app: FastAPI) -> None:
     """Install one handler per row of the error map.
 
@@ -341,6 +347,7 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
     # Replaces Starlette's default, which renders ``{"detail": ...}`` as application/json outside problem+json.
     app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
+    app.add_exception_handler(ClientDisconnect, _client_left_handler)
     # Status-code 500 override; this is what catches unhandled non-PrimerError
     # exceptions inside ServerErrorMiddleware.
     app.add_exception_handler(500, _bare_exception_handler)

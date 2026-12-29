@@ -586,6 +586,8 @@ class WorkspaceRegistry(BusInvalidated):
                 # so deleting the workspace again finishes the job.
                 await delete_workspace_files(self._sp, workspace_id)
                 await self._sp.get_storage(WorkspaceRow).delete(workspace_id)
+                # The mark is lifted when another destroy of it fails, so a file may have come in just before the row went.
+                await delete_workspace_files(self._sp, workspace_id)
             except BaseException as exc:
                 # BaseException: a cancel leaves the teardown as unfinished as an error does; an offline machine changed
                 # nothing.

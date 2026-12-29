@@ -49,24 +49,25 @@ flowchart LR
 | `StoredFile` | `sf-` and a hash of workspace and path | `folder` and `folders` (all parents) for listing, `object_id`, `size`, `sha256`, who and when |
 | `StoredObject` | the object's id | `holders`, `idle_since` (null while held), `removing` |
 
-A path is relative, has no empty, `.` or `..` part, and is at most 1024 characters: S3 takes no longer key, and each row
-repeats its parent folders. The database store takes files up to 64 MiB and holds one in memory while it is
-written or read. The other stores have no limit here and pass the bytes on as they arrive, so the app-wide body limit does not
-apply to an upload by a signed-in caller.
+A path is relative, has no empty, `.` or `..` part, and is at most 1024 bytes, because each row repeats
+its parent folders. The database store takes files up to 64 MiB and holds one in memory while it is written or read. The other
+stores have no limit here and pass the bytes on as they arrive, so the app-wide body limit does not apply to an upload by a
+signed-in caller.
 
 ## 6. Lifecycle
 
 **Write.** Ask for access and refuse a taken path before anything is read, store the bytes, register the object without a
-holder, then in one transaction: lock the file's row, write it, hold the new object, release the old one, and last lock
-the workspace's row and ask for access again. An upload can take long, and the workspace may be gone or the access
-revoked by then. Whatever fails after the bytes were stored, the sweep removes them.
+holder, look once more whether the path is taken, then in one transaction: lock the file's row, write it, hold the new
+object, release the old one, and last lock the workspace's row and ask for access again. An upload can take long, and the workspace may be gone or the access
+revoked by then. Whatever fails after the object is registered, the sweep removes the bytes.
 
 **Move** renames a file or a whole folder in one transaction, and never onto something that exists. No bytes are copied.
 
 **Delete** removes the rows at once and the bytes a day later, so a download that has started can finish.
 
 **Deleting the workspace** marks its row `terminating` first and deletes the files after, right before the row. A write
-that is still running then finds the mark and fails, so no file is left without a workspace.
+that is still running then finds the mark and fails. The mark is lifted when another deletion of the same workspace fails, so the
+files are deleted once more after the row.
 
 **Sweep.** Every hour the leader goes through the objects without a holder, oldest first. It marks one as `removing` with
 its row locked, removes the bytes, then the row. A hold that comes after the mark is refused. A sweep that stopped halfway
@@ -113,7 +114,8 @@ on the same machine only, so elsewhere a PDF is downloaded.
 - Nothing but `StoredFiles` writes `StoredFile` rows. `delete_workspace_files` asks nobody and is for the deletion of the workspace only.
 - `hold` and `release` run inside the caller's transaction, in ascending object id. A new kind of holder needs its own
   prefix; a stored file's holder is `file:<workspace id>`, which a move does not change.
-- An object gets a `StoredObject` row right after its bytes are stored. One without a row is never swept.
+- An object gets a `StoredObject` row right after its bytes are stored. One without a row is never swept, so a process that is killed
+  between the two leaves its bytes in the store.
 - Two first writes of `a` and `a/b` at the same instant can both succeed. Both files can still be opened, moved and deleted.
 
 ## 10. Testing patterns
