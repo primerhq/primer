@@ -11637,7 +11637,7 @@ export interface components {
         };
         /**
          * ResumeFailedSubConfig
-         * @description Resume the sessions that ended because something failed: ``session_id`` and every session below it, at any depth,
+         * @description Resume the sessions that ended ``failed``: ``session_id`` and every session below it, at any depth,
          *     in any workspace, or every session of ``workspace_id``. Exactly one of the two is set.
          */
         ResumeFailedSubConfig: {

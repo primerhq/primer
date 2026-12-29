@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-from primer.agent.cut_reply import CUT_CALL_REFUSAL, CUT_REPLY_NOTICE
+from primer.agent.cut_reply import CUT_CALL_REFUSAL, CUT_REPLY_NOTICE, RESTARTED_NOTICE
 from primer.agent.loop import run_agent_turn
 from primer.agent.soft_compaction import SoftCompactionGuard
 from primer.channel.session_relay import derive_session_final_text
@@ -142,6 +142,7 @@ async def _no_edits(edit, *_):
 async def _drive(
     llm: _ScriptedLLM, turn: _Turn | None = None, *, cap: int | None = None, steps: int = 0, max_turn_seconds: int | None = None,
     autonomous: bool | None = False, response_format: dict | None = None, soft: bool = False,
+    before: list[Message] | None = None,
 ) -> _Turn:
     turn = turn or _Turn()
     agent = Agent(
@@ -157,7 +158,7 @@ async def _drive(
     async def _run() -> None:
         async for event in run_agent_turn(
             agent=agent, llm=llm, llm_model=_model(), tool_manager=turn.manager,
-            prompt=[Message(role="user", parts=[TextPart(text="go")])], messages_out=turn.messages,
+            prompt=[Message(role="user", parts=[TextPart(text="go")]), *(before or [])], messages_out=turn.messages,
             autonomous=autonomous, response_format=response_format, interrupt=llm.stop,
             interrupted_out=turn.interrupted, wall_capped_out=turn.wall_capped, budget=guard,
         ):
@@ -319,3 +320,16 @@ async def test_the_text_a_trigger_answers_with_is_the_whole_reply() -> None:
         written = translate_stream_event(event, state, turn_no=1)
         records += written if isinstance(written, list) else [written] if written else []
     assert derive_session_final_text([record.model_dump(mode="json") for record in records]) == "Hello world"
+
+
+@pytest.mark.asyncio
+async def test_a_turn_that_starts_on_the_models_own_message_is_told_so_and_keeps_no_trace() -> None:
+    """A restart without a message: some providers refuse a prompt that ends on the assistant."""
+    half = Message(role="assistant", parts=[TextPart(text="half a rep")])
+    llm = _ScriptedLLM(_call(ToolCallEnd(id="tc", arguments={}, index=1), reason="tool_use"), _end("Done."))
+    turn = await _drive(llm, before=[half])
+    first, second = (call["messages"] for call in llm.sent)
+    assert first[-2] == half
+    assert (first[-1].role, first[-1].parts[0].text) == ("user", RESTARTED_NOTICE)
+    assert all(m.role != "user" for m in second[1:])
+    assert [m.role for m in turn.messages] == ["assistant", "tool", "assistant"]
