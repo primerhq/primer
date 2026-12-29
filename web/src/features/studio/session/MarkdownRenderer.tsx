@@ -22,6 +22,7 @@ import {
 } from "react";
 import { Check, Copy } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { urlAt, WebLink } from "./links";
 
 // ---- block splitting --------------------------------------------------------
 
@@ -278,9 +279,10 @@ function DocumentLink({
 
 // Render inline markdown into React nodes. Handles `code`, **bold**, *italic*,
 // _italic_ (word-boundary only), ~~strike~~, [links](safe-url) and
-// [links](document/path). No HTML is ever injected; a javascript: URL degrades
-// to plain text.
-export function renderInline(text: string): ReactNode[] {
+// [links](document/path), and web addresses written out. No HTML is ever
+// injected; a javascript: URL degrades to plain text. A link's own label is
+// read with bareLinks off: a link cannot hold another.
+export function renderInline(text: string, bareLinks = true): ReactNode[] {
   const nodes: ReactNode[] = [];
   let literal = "";
   let key = 0;
@@ -321,7 +323,9 @@ export function renderInline(text: string): ReactNode[] {
       if (end > i + 2) {
         flush();
         nodes.push(
-          <strong key={key++}>{renderInline(text.slice(i + 2, end))}</strong>,
+          <strong key={key++}>
+            {renderInline(text.slice(i + 2, end), bareLinks)}
+          </strong>,
         );
         i = end + 2;
         continue;
@@ -334,7 +338,9 @@ export function renderInline(text: string): ReactNode[] {
       if (end > i + 2) {
         flush();
         nodes.push(
-          <del key={key++}>{renderInline(text.slice(i + 2, end))}</del>,
+          <del key={key++}>
+            {renderInline(text.slice(i + 2, end), bareLinks)}
+          </del>,
         );
         i = end + 2;
         continue;
@@ -346,7 +352,11 @@ export function renderInline(text: string): ReactNode[] {
       const end = text.indexOf("*", i + 1);
       if (end > i + 1 && text[end + 1] !== "*") {
         flush();
-        nodes.push(<em key={key++}>{renderInline(text.slice(i + 1, end))}</em>);
+        nodes.push(
+          <em key={key++}>
+            {renderInline(text.slice(i + 1, end), bareLinks)}
+          </em>,
+        );
         i = end + 1;
         continue;
       }
@@ -373,7 +383,9 @@ export function renderInline(text: string): ReactNode[] {
         if (closed > i + 1) {
           flush();
           nodes.push(
-            <em key={key++}>{renderInline(text.slice(i + 1, closed))}</em>,
+            <em key={key++}>
+              {renderInline(text.slice(i + 1, closed), bareLinks)}
+            </em>,
           );
           i = closed + 1;
           continue;
@@ -392,15 +404,9 @@ export function renderInline(text: string): ReactNode[] {
           if (SAFE_URL_RE.test(url)) {
             flush();
             nodes.push(
-              <a
-                key={key++}
-                href={url}
-                target="_blank"
-                rel="noreferrer"
-                className="text-accent underline"
-              >
-                {renderInline(label)}
-              </a>,
+              <WebLink key={key++} url={url}>
+                {renderInline(label, false)}
+              </WebLink>,
             );
             i = closeParen + 1;
             continue;
@@ -410,7 +416,7 @@ export function renderInline(text: string): ReactNode[] {
             flush();
             nodes.push(
               <DocumentLink key={key++} url={url}>
-                {renderInline(label)}
+                {renderInline(label, false)}
               </DocumentLink>,
             );
             i = closeParen + 1;
@@ -418,6 +424,17 @@ export function renderInline(text: string): ReactNode[] {
           }
           // Anything else (javascript:, data:, ...): keep the source as text.
         }
+      }
+    }
+
+    // A web address written out.
+    if (bareLinks && (ch === "h" || ch === "H")) {
+      const url = urlAt(text, i);
+      if (url != null) {
+        flush();
+        nodes.push(<WebLink key={key++} url={url} />);
+        i += url.length;
+        continue;
       }
     }
 
