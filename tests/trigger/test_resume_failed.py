@@ -125,8 +125,7 @@ async def test_a_session_and_everything_below_it_is_resumed_without_a_message(st
     result = await stage.fire(await stage.subscribe(session_id="root"))
     assert stage.restarted == ["child", "grandchild"]
     assert (result["ok"], result["skipped"], result["artefact_id"]) == (True, False, "child")
-    # No text, not as a person, and not as the subscription's owner: the turn stays its own person's.
-    assert all(c["instruction"] is None and c["human_intent"] is False and c.get("by") is None for c in stage.calls)
+    assert all(c["instruction"] is None and c["human_intent"] is False for c in stage.calls)
 
 
 async def test_a_workspace_resumes_only_its_own_and_reads_every_page(stage, monkeypatch):
@@ -208,17 +207,26 @@ async def test_a_refusal_does_not_name_a_workspace_the_reader_may_not_know(stage
     assert "ws-2" not in result["error_message"]
 
 
+async def test_the_turn_stays_the_askers(stage):
+    """An admin's trigger on an admin's session does not run a user's message as the admin."""
+    await stage.session("s-1", by=BOSS)
+    await stage.change("s-1", turn_person=ALICE)
+    await stage.fire(await stage.subscribe(owner=BOSS, session_id="s-1"))
+    assert [call["by"] for call in stage.calls] == [ALICE]
+
+
 async def test_one_that_was_reopened_but_not_started_is_failed_again(stage, monkeypatch):
     await stage.session("s-1")
+    await stage.change("s-1", turn_person=ALICE)
 
     async def _wake_breaks(**kw):
-        await stage.change("s-1", status=SessionStatus.CREATED, ended_reason=None)
+        await stage.change("s-1", status=SessionStatus.CREATED, ended_reason=None, turn_person=None)
         raise RuntimeError("secret detail")
 
     monkeypatch.setattr(rf, "restart_session", _wake_breaks)
     result = await stage.fire(await stage.subscribe(session_id="s-1"))
     row = await stage.sessions.get("s-1")
-    assert (row.status, row.ended_reason) == (SessionStatus.ENDED, "failed")
+    assert (row.status, row.ended_reason, row.turn_person) == (SessionStatus.ENDED, "failed", ALICE)
     assert result["error_code"] == "dispatch_failed" and "secret" not in result["error_message"]
 
 
@@ -248,6 +256,7 @@ async def test_when_nothing_restarts_the_result_tells_a_fault_from_a_wait(stage,
     stage.raises = {"s-1": error}
     result = await stage.fire(await stage.subscribe(session_id="s-1"))
     assert (result["ok"], result["error_code"]) == (ok, code)
+    assert str(error) not in result["error_message"]
 
 
 async def test_it_takes_no_text(stage):

@@ -26,7 +26,7 @@ CUT_REPLY_NOTICE = (
 #: Closes the outgoing prompt of a turn that starts on the model's own last message. Never kept in history.
 RESTARTED_NOTICE = (
     "You were started again without a new message. If your last reply was cut off or work is left, go on from where you "
-    "stopped. If nothing is left, say so in one sentence."
+    "stopped. If nothing is left, give your final answer."
 )
 #: The answer to a tool call the length limit cut before its arguments were whole.
 CUT_CALL_REFUSAL = (
