@@ -88,9 +88,10 @@ def _checked(path: str) -> str:
 def _media_type(given: str | None, path: str) -> str:
     """The type the caller named, else the one the file's name suggests."""
     named = (given or "").split(";", 1)[0].strip().lower()
-    if named != _UNKNOWN and _MEDIA_TYPE.fullmatch(named):
-        return named
-    return mimetypes.guess_type(path)[0] or _UNKNOWN
+    for media_type in (named, mimetypes.guess_type(path)[0] or ""):   # a guess can echo the name ("data:text/x,y")
+        if media_type != _UNKNOWN and _MEDIA_TYPE.fullmatch(media_type):
+            return media_type
+    return _UNKNOWN
 
 
 def _holder(workspace_id: str) -> str:

@@ -109,8 +109,8 @@ class RequestLimitsConfig(BaseModel):
 
     A body over its route's cap answers 413 problem+json, whether the client declares the size
     (Content-Length) or streams it chunked: the bytes actually received are counted. Writing a workspace file
-    has a cap of its own, uploading a stored file has none for a signed-in caller because its body is never
-    held in memory, and every other route gets ``max_body_bytes``.
+    has a cap of its own, uploading a stored file has none for a signed-in caller because its body goes to the
+    object store as it arrives (the database store takes 64 MiB), and every other route gets ``max_body_bytes``.
     """
 
     max_body_bytes: int = Field(

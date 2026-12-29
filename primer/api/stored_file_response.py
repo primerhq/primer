@@ -24,6 +24,7 @@ _SHOWN = re.compile(r"image/(png|jpeg|gif|webp|avif)|application/pdf|text/plain|
 #: Of those, what cannot be shown in a sandbox: a PDF viewer is a plugin, and a player fetches the file again, which from a
 #: sandbox is another site's request without the session.
 _NO_SANDBOX = re.compile(r"application/pdf|(audio|video)/.+")
+_PDF = "application/pdf"
 _POLICY = "default-src 'none'; img-src 'self'; media-src 'self'; object-src 'self'; style-src 'unsafe-inline'"
 
 
@@ -70,8 +71,11 @@ class StoredFileResponse(StreamingResponse):
 
 def answer_file(request: Request, files: StoredFiles, row: StoredFile, *, inline: bool) -> Response:
     """The answer for a stored file: all of it, the part asked for, or that the caller's copy is still good."""
-    shown = inline and _SHOWN.fullmatch(row.mime_type) is not None
-    etag = f'"{row.sha256}"'
+    known = _SHOWN.fullmatch(row.mime_type) is not None
+    # A form in a PDF can post as whoever has it open. The sign-in layer refuses that by a header browsers send over HTTPS and on this machine
+    # only, so without the header a PDF is downloaded.
+    shown = inline and known and (row.mime_type != _PDF or "sec-fetch-dest" in request.headers)
+    etag = f'"{row.sha256}-{row.mime_type}"'
     headers = {
         "ETag": etag,
         "Accept-Ranges": "bytes",
@@ -91,7 +95,8 @@ def answer_file(request: Request, files: StoredFiles, row: StoredFile, *, inline
     return StoredFileResponse(files, row, start=start, end=end, status_code=206 if part else 200, headers={
         **headers,
         **({"Content-Range": f"bytes {start}-{end - 1}/{row.size}"} if part else {}),
-        "Content-Type": "text/plain; charset=utf-8" if row.mime_type == "text/plain" else row.mime_type,
+        # Any other type as plain bytes: a page's script tag ignores that the answer is a download, and would run a stored script.
+        "Content-Type": ("text/plain; charset=utf-8" if row.mime_type == "text/plain" else row.mime_type) if known else "application/octet-stream",
         "Content-Disposition": _disposition("inline" if shown else "attachment", row.path.rsplit("/", 1)[-1]),
         "Content-Length": str(end - start),
     })

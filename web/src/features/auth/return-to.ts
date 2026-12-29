@@ -16,6 +16,8 @@ export function readReturnTo(
   if (url.origin !== window.location.origin) return null;
   if (url.pathname === "/console" || url.pathname.startsWith("/console/"))
     return null;
+  // "/..//host" is this site while it is read as a URL, and what is left of it, "//host", is another one when read again.
+  if (url.pathname.startsWith("//")) return null;
   return url.pathname + url.search + url.hash;
 }
 

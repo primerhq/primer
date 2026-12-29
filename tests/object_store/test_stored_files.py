@@ -131,6 +131,7 @@ async def test_an_empty_file_keeps_no_bytes(files: StoredFiles, sp: SqliteStorag
         ("application/octet-stream", "x.png", "image/png"),
         ("text/html\r\nX: 1", "x.bin", "application/octet-stream"),
         (None, "noend", "application/octet-stream"),
+        (None, "data:text/html\u010d,x", "application/octet-stream"),
     ],
 )
 async def test_the_media_type_is_the_one_named_else_the_one_the_name_suggests(

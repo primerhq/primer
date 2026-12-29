@@ -322,7 +322,7 @@ class AuthMiddleware:
             return None, None, None
 
         token = _read_cookie(scope, config.auth.cookie_name)
-        if not token:
+        if not token or _changes_from_an_embedded_viewer(scope):
             return None, None, None
 
         max_age = config.auth.session_ttl_days * 86400
@@ -459,6 +459,15 @@ class AuthMiddleware:
                     "touch_last_used still failing for %s (suppressed)",
                     token_id,
                 )
+
+
+def _changes_from_an_embedded_viewer(scope) -> bool:
+    """Whether a changing request was sent by a document in the browser's plugin viewer: a form in a PDF posts with the session of whoever has
+    it open. The page's own scripts never look like this.
+    """
+    return scope.get("method") not in (None, "GET", "HEAD", "OPTIONS") and any(
+        name == b"sec-fetch-dest" and value in (b"embed", b"object") for name, value in scope.get("headers", ())
+    )
 
 
 def _read_cookie(scope, name: str) -> str | None:

@@ -47,7 +47,7 @@ _FIXED_CAPS: tuple[tuple[str, str, int], ...] = (
 )
 
 
-# (method, path pattern) for routes that pass the body on as it arrives, never holding it: no cap for a signed-in caller.
+# (method, path pattern) for routes that pass the body on as it arrives: no cap here for a signed-in caller.
 _STREAMED: tuple[tuple[str, str], ...] = (
     ("PUT", rf"^/{API_VERSION}/workspaces/[^/]+/stored_files/content/?$"),
 )

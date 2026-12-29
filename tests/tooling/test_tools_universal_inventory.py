@@ -34,8 +34,8 @@ def test_baseline_pins_the_complete_reviewed_operation_universe(
     # added, removed or made console-only. Each line below records one such change.
     assert path_count == inventory.EXPECTED_PATH_COUNT == 280
     assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 410
-    assert len({row["operation_id"] for row in rows}) == 404
-    assert len({inventory._identity(row) for row in rows}) == 404
+    assert len({row["operation_id"] for row in rows}) == 410
+    assert len({inventory._identity(row) for row in rows}) == 410
     assert len(tools) == len({tool.scoped_id for tool in tools}) == 479
     assert {row["state"] for row in rows} == {"curated", "generated", "skip"}
     assert manifest["base_commit"] == inventory.BASE_COMMIT
