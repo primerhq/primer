@@ -20,7 +20,7 @@ import type {
   CatalogRow,
   PageResp,
   WorkspaceSession,
-  WikiDocRow,
+  WikiDocList,
 } from "@/api/types";
 
 interface PaletteItem {
@@ -148,11 +148,11 @@ export function CommandPalette() {
     })),
   });
 
-  // --- Wiki: at most 10 documents, only while a query is typed. ---
+  // --- Wiki: the paths of its pages, only while a query is typed. ---
   const wiki = useQuery({
     queryKey: [...queryKeys.collections, "system-docs", "palette"],
     queryFn: ({ signal }) =>
-      apiGet<WikiDocRow[]>("/collections/system/documents?limit=10", {
+      apiGet<WikiDocList>("/collections/system/documents?limit=1000", {
         signal,
       }),
     staleTime: 60_000,
@@ -284,18 +284,17 @@ export function CommandPalette() {
 
     // Wiki (only while typing).
     if (needle) {
-      for (const doc of wiki.data ?? []) {
-        const label = doc.title || doc.slug || doc.path || "document";
-        if (!matches(label)) continue;
+      for (const { path } of wiki.data?.documents ?? []) {
+        if (!matches(path)) continue;
         out.push({
-          key: `wiki-${doc.path ?? doc.slug ?? label}`,
+          key: `wiki-${path}`,
           group: "Wiki",
-          label,
+          label: path,
           hint: "Documentation",
           run: () =>
             navigate(
               activeWorkspaceId
-                ? `/studio/w/${encodeURIComponent(activeWorkspaceId)}/wiki/${(doc.path ?? doc.slug ?? "").replace(/^\/+/, "")}`
+                ? `/studio/w/${encodeURIComponent(activeWorkspaceId)}/wiki/${path}`
                 : "/studio",
             ),
         });
