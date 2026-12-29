@@ -1,7 +1,8 @@
 """Reset-same-session: re-open an ENDED session as a fresh invocation. ``reset_session`` transitions the
 scheduler-visible row ENDED -> CREATED, clears the terminal + park bookkeeping, reopens the on-disk slot, and appends an
 "invocation N" divider to the append-only ``messages.jsonl`` so repeated invocations live in one continuous, legible
-stream. It does NOT invoke; ``restart_session`` chains reset + wake.
+stream. It does NOT invoke; ``restart_session`` chains reset + wake, and ``resume_failed_session`` reopens and starts in
+one write.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic_core import to_jsonable_python
 
@@ -31,6 +32,9 @@ from primer.session.responder_attribution import (
     empty_responder_rotation,
 )
 from primer.storage import raw_generation
+
+if TYPE_CHECKING:
+    from primer.session.enqueue import SessionWakeDeps
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +130,7 @@ async def _reopen_ended_locked(
     workspace_write: Callable[[], AbstractAsyncContextManager[None]] | None = None,
     keep_arming: bool = False,
     allow_running: bool = False,
+    start: bool = False,
 ) -> tuple[WorkspaceSession, int] | None:
     """Reopen an ENDED row IN PLACE under the caller's ``session_lifecycle_lock`` (not reentrant, so never re-acquire
     it; per process, so each step is a conditional write). Refuses a ``cancelled`` row no person's message reopens, then
@@ -136,6 +141,9 @@ async def _reopen_ended_locked(
     2. Reopen the slot, append ``INVOCATION_DIVIDER`` at that seq before any USER_INPUT; a failure gives the turn back
        and raises.
     3. A ``patch_if`` fenced on ENDED and ``arming`` sets CREATED and clears terminal, park, phase and ``ended_detail``.
+
+    ``start``: that same write starts the turn instead (RUNNING, ``claimable``) and leaves the person it runs as, so
+    nothing can come between the reopen and the turn; the caller arms the claim.
 
     Returns ``(row, invocation_number)`` or None; publishes no events. ``workspace_write`` wraps only writes INTO the
     workspace.
@@ -195,10 +203,13 @@ async def _reopen_ended_locked(
     # invocation carrying the old turn's responder authority.
     responder_rotation = empty_responder_rotation(reserved_row)
     occurrence_where = ReservationFences.from_session(reserved_row).where()
+    rotation = dict(responder_rotation.patch)
+    if start:
+        del rotation["turn_person"]
     reopened = await sessions.patch_if(
         session_id,
         to_jsonable_python({
-            "status": SessionStatus.CREATED,
+            "status": SessionStatus.RUNNING if start else SessionStatus.CREATED,
             "ended_reason": None,
             "ended_at": None,
             "cancel_requested": False,
@@ -215,7 +226,9 @@ async def _reopen_ended_locked(
             # A stash belongs to the invocation that ended. Reopen does not bump turn_no, so leaving it here would
             # make the first claim of the new invocation apply that old invocation's park.
             "pending_park": None,
-            "turn_status": "arming" if keep_arming else "idle",
+            "turn_status": "claimable" if start else "arming" if keep_arming else "idle",
+            # an old start would make a RUNNING row look stuck before its claim is armed
+            **({"started_at": datetime.now(timezone.utc)} if start else {}),
             # the arm's own stamp stays with a turn the wake goes on to promote; a plain reopen leaves none
             **({} if keep_arming else {"armed_at": None}),
             "turn_started_at": None,
@@ -224,7 +237,7 @@ async def _reopen_ended_locked(
             "agent_phase": None,
             "agent_phase_turn_no": None,
             "agent_phase_stamped_at": None,
-            **responder_rotation.patch,
+            **rotation,
         }),
         set_paths={
             ("metadata", "invocation"): invocation,
@@ -248,7 +261,6 @@ async def reset_session(
     session_id: str,
     deps: SessionResetDeps,
     human_intent: bool,
-    only_ended_as: str | None = None,
 ) -> tuple[WorkspaceSession, int]:
     """Re-open an ENDED session and append an invocation divider. Returns ``(row, invocation_number)``. Raises
     NotFoundError (missing / workspace mismatch) / ConflictError (not ENDED, a non-restartable ``ended_reason``, or a
@@ -268,8 +280,6 @@ async def reset_session(
                 f"Session {session_id!r} is not ENDED (status "
                 f"{row.status.value}); reset only re-opens ended sessions."
             )
-        if only_ended_as is not None and row.ended_reason != only_ended_as:
-            raise ConflictError(f"Session {session_id!r} did not end as {only_ended_as!r}")
 
         done = await _reopen_ended_locked(
             row=row,
@@ -308,17 +318,15 @@ async def restart_session(
     wake_deps,  # primer.session.enqueue.SessionWakeDeps
     peer: PeerAttribution | None = None,
     by: PrincipalRef | None = None,
-    only_ended_as: str | None = None,
 ) -> WorkspaceSession:
     """Reset an ENDED session, then invoke it (a non-ENDED one raises ConflictError); the row is CREATED when
     ``wake_session`` runs, so there is one divider. ``human_intent`` False is refused on a ``cancelled`` session
-    (:class:`OnlyAPersonReopens`). ``peer`` and ``by`` go on to ``wake_session``. ``only_ended_as``: refused, under the
-    lock, for a session that ended for another reason.
+    (:class:`OnlyAPersonReopens`). ``peer`` and ``by`` go on to ``wake_session``.
     """
     from primer.session.enqueue import wake_session
 
     await reset_session(
-        workspace_id=workspace_id, session_id=session_id, deps=reset_deps, human_intent=human_intent, only_ended_as=only_ended_as,
+        workspace_id=workspace_id, session_id=session_id, deps=reset_deps, human_intent=human_intent,
     )
     return await wake_session(
         workspace_id=workspace_id,
@@ -331,6 +339,54 @@ async def restart_session(
     )
 
 
+async def resume_failed_session(judged: WorkspaceSession, *, deps: SessionWakeDeps) -> WorkspaceSession:
+    """Start the ``failed`` session ``judged`` again with no message, as the person its last turn ran as.
+
+    ConflictError when it is no longer the failure the caller judged. Until the one write that starts it lands the
+    session stays ``failed``, so whatever stops this leaves it for the next try.
+    """
+    from primer.int.claim import ClaimKind
+    from primer.model.external_tool import ExternalToolCall
+    from primer.session.external_tools import cancel_pending_external
+
+    sessions = deps.storage_provider.get_storage(WorkspaceSession)
+    async with session_lifecycle_lock().acquire(judged.id):
+        row = await sessions.get(judged.id)
+        if row is None:
+            raise NotFoundError(f"Session {judged.id!r} does not exist")
+        if row.status != SessionStatus.ENDED or row.ended_reason != "failed" or row.ended_at != judged.ended_at:
+            raise ConflictError(f"Session {row.id!r} is no longer the failed session it was")
+        # As the console's Restart: calls the failed run left pending are over.
+        await cancel_pending_external(
+            call_storage=deps.storage_provider.get_storage(ExternalToolCall), session_id=row.id, reason="session restarted",
+        )
+        done = await _reopen_ended_locked(
+            row=row,
+            workspace_id=row.workspace_id,
+            session_id=row.id,
+            sessions=sessions,
+            workspace_registry=deps.workspace_registry,
+            by_a_person=False,
+            allow_running=row.turn_status == "running" and await no_turn_holds(deps.claim_engine, row.id),
+            start=True,
+        )
+        if done is None:
+            raise ConflictError(f"Session {row.id!r} changed while it was being reopened; nothing was started")
+        started, _invocation = done
+        try:
+            await deps.scheduler.enqueue(row.id)
+            await deps.claim_engine.upsert(ClaimKind.SESSION, row.id)
+        except Exception:  # noqa: BLE001 - the turn is claimable: the session-messaging sweep gives it its claim
+            logger.warning("session %s runs again, but its claim could not be armed yet", row.id, exc_info=True)
+    if deps.event_bus is not None:
+        try:
+            await deps.event_bus.publish(f"session:{row.id}:tick", {"seq": started.last_seq})
+            await deps.event_bus.publish(f"session:{row.id}:claimable", {})
+        except Exception:  # noqa: BLE001 -- advisory
+            logger.exception("resume_failed_session: publish failed for %s", row.id)
+    return started
+
+
 __all__ = [
     "OnlyAPersonReopens",
     "SessionResetDeps",
@@ -339,4 +395,5 @@ __all__ = [
     "refuse_a_reopen_it_may_not_make",
     "reset_session",
     "restart_session",
+    "resume_failed_session",
 ]

@@ -407,16 +407,6 @@ async def test_reset_rejects_non_ended():
 
 
 @pytest.mark.asyncio
-async def test_reset_of_only_a_failed_session_leaves_a_finished_one():
-    row = _ended_row(reason="completed")
-    slot = _Slot()
-    deps = SessionResetDeps(storage_provider=_SP(row), workspace_registry=_Registry(_WS(slot)))
-    with pytest.raises(ConflictError):
-        await reset_session(workspace_id="ws-1", session_id="sess-1", deps=deps, human_intent=False, only_ended_as="failed")
-    assert not slot.reopened
-
-
-@pytest.mark.asyncio
 async def test_reset_rejects_workspace_lost():
     """workspace_lost + the workspace row is ALSO gone: still permanent."""
     row = _ended_row(reason="workspace_lost")
