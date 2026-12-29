@@ -1057,10 +1057,11 @@ async def resume_session(
     ``by`` retains the legacy-row behaviour: an all-null responder ledger may still name the first resumer as
     ``turn_person``. A parked turn keeps the person it parked with.
 
-    The write is ONE field-scoped ``patch_if`` of the fields resume changes, fenced on the status it read ALONE. It
-    writes no park field, so a park, the hook's ``parked -> resumable`` flip or a cancel flag committed after the read
-    is never written back over. A rejected write means the status moved: the row is re-read ONCE and the decision taken
-    again. The session is enqueued and its lease upserted only after a write that LANDED.
+    The write is ONE field-scoped ``patch_if`` of the fields resume changes. For a parked session it is fenced on the
+    status it read ALONE: it writes no park field, so the hook's ``parked -> resumable`` flip or a cancel flag committed
+    after the read is never written back over. For any other it also marks the turn ``claimable``, as a message does, and
+    is fenced on there being no park and no wake writing its message. A rejected write means the row moved: it is re-read
+    ONCE and the decision taken again. The session is enqueued and its lease upserted only after a write that LANDED.
     """
     # Serialize against a concurrent cancel/pause on the same session: the
     # status read-modify-write and the lease upsert must not interleave with
@@ -1098,10 +1099,13 @@ async def resume_session(
                 # Backward compatibility for a legacy all-null responder row.
                 # Active epochs get authority only from a durable input source.
                 patch["turn_person"] = by
-            written = await sessions.patch_if(
-                session_id, to_jsonable_python(patch),
-                where={"status": [raw_generation(s, "status")]},
-            )
+            where: dict[str, list[Any]] = {"status": [raw_generation(s, "status")]}
+            if s.parked_status is None and s.turn_status != "arming":
+                # The turn that rested the session may still hold its claim, and its release drops the claim armed below: this mark
+                # makes the pool arm a new one. Not for a park, whose own turn runs, nor over a wake that is writing its message.
+                patch["turn_status"] = "claimable"
+                where = {**where, "parked_status": [None], "turn_status": ["idle", "claimable", "running"]}
+            written = await sessions.patch_if(session_id, to_jsonable_python(patch), where=where)
             if written is not None:
                 await scheduler.enqueue(session_id)
                 if written.parked_status == "parked" and park_has_jobs(written.parked_state):

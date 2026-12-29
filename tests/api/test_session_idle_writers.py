@@ -370,6 +370,7 @@ async def test_resume_from_paused_with_a_resumable_park_still_resumes(
     row = await _stored(sp)
     assert (row.status, row.pause_requested, row.started_at) == (SessionStatus.RUNNING, False, _STARTED)
     assert _park_fields(row) == _park_fields(_row(**resumable))
+    assert row.turn_status == "idle", "the park's own turn runs: a second one would follow it"
     assert enqueued == [SID]
     assert _upserted(app) == [(ClaimKind.SESSION, SID)]
 
