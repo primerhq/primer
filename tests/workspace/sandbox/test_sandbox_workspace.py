@@ -73,8 +73,7 @@ async def test_a_reserved_tree_is_the_same_tree_in_any_letter_case(tmp_path: Pat
         await ws.write_file(f"{name}/x", b"made-up")
 
     # A link to it: the runtime answers with the spelling the link was made with.
-    linked = AsyncMock(return_value=types.SimpleNamespace(path=f"{ws._workspace_root}/{name}/x"))
-    monkeypatch.setattr(sb, "stat", linked)
+    monkeypatch.setattr(sb, "resolve", AsyncMock(return_value=f"{ws._workspace_root}/{name}/x"))
     assert await ws.reserved_tree_of_resolved("link/x") == ".state"
 
 

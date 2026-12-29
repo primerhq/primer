@@ -13,6 +13,7 @@ import struct
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
+from unittest.mock import AsyncMock
 
 import aiohttp
 import pytest
@@ -1129,3 +1130,17 @@ def test_a_link_in_a_listing_is_a_link_and_not_a_file() -> None:
     from primer.workspace.runtime.runtime_client import _parse_file_stat
 
     assert _parse_file_stat({"path": "/workspace/l", "is_dir": False, "mode": stat_mod.S_IFLNK | 0o777}).kind == "symlink"
+
+
+def test_a_name_that_is_no_text_does_not_spoil_its_folder() -> None:
+    """Linux allows such names; the runtime sends the odd byte as half a letter, which no text field takes."""
+    from primer.workspace.runtime.runtime_client import _parse_file_stat
+
+    assert _parse_file_stat({"path": "/workspace/r\udce9sum\udce9.txt", "is_dir": False}).path == "/workspace/r?sum?.txt"
+
+
+async def test_a_runtime_that_does_not_say_where_a_path_leads_is_an_older_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = RuntimeClient(url="ws://unused.invalid/", token="t")
+    for answer, expected in (({"stat": None}, None), ({"stat": None, "resolved": "/workspace/.state/new"}, "/workspace/.state/new")):
+        monkeypatch.setattr(client, "_send_request", AsyncMock(return_value=answer))
+        assert await client.resolve("/workspace/link") == expected

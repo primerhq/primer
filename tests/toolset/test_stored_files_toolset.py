@@ -13,10 +13,11 @@ import pytest
 import primer.workspace  # noqa: F401  (ToolCallContext model_rebuild)
 from primer.api.registries.object_store_registry import ObjectStoreRegistry
 from primer.model.access import Access
-from primer.model.except_ import WorkspaceUnreachableError
+from primer.model.except_ import ConfigError, PrimerError, WorkspaceUnreachableError
 from primer.model.principal import PrincipalRef
 from primer.model.provider import ObjectStoreProvider, SqliteConfig
 from primer.model.workspace import ContainerTemplateConfig, LocalTemplateConfig, Workspace, WorkspaceRuntimeMeta, WorkspaceTemplate
+from primer.model.workspace_refusal import MachineOfflineError
 from primer.model.yield_ import ToolContext
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.toolset import stored_files
@@ -289,7 +290,10 @@ async def test_only_so_many_failures_are_named(world: World) -> None:
     assert (answer["copied"], len(answer["failed"]), answer["failed_total"]) == (0, MAX_FAILED, MAX_FAILED + 3)
 
 
-async def test_a_machine_that_is_away_ends_the_copy_of_a_folder(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("error", [WorkspaceUnreachableError("no answer"), MachineOfflineError("mac", last_seen_at=None)])
+async def test_a_machine_that_is_away_ends_the_copy_of_a_folder(
+    world: World, monkeypatch: pytest.MonkeyPatch, error: PrimerError,
+) -> None:
     (world.root / "out").mkdir()
     for name in ("a", "b"):
         (world.root / "out" / name).write_text("x")
@@ -297,13 +301,22 @@ async def test_a_machine_that_is_away_ends_the_copy_of_a_folder(world: World, mo
 
     async def away(path: str) -> AsyncIterator[bytes]:
         tried.append(path)
-        raise WorkspaceUnreachableError("the machine is away")
+        raise error
         yield b""
 
     monkeypatch.setattr(world.disk, "read_file_stream", away)
 
-    assert await world.refused("copy_from_workspace", src="out", dst="keep") == ("unavailable", "the machine is away")
+    assert await world.refused("copy_from_workspace", src="out", dst="keep") == ("unavailable", error.message)
     assert len(tried) == 1
+
+
+async def test_what_has_to_be_set_right_before_the_disk_can_be_used_is_said(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def get_workspace(_workspace_id: str) -> None:
+        raise ConfigError("share the secret again")
+
+    monkeypatch.setattr(world.disks, "get_workspace", get_workspace)
+
+    assert await world.refused("copy_to_workspace", src="a", dst="b") == ("bad-request", "share the secret again")
 
 
 async def test_a_failure_nobody_foresaw_is_one_failure_of_the_folder(world: World, monkeypatch: pytest.MonkeyPatch) -> None:

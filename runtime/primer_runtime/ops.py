@@ -636,7 +636,8 @@ async def list_dir(
 async def stat(
     args: dict, workspace_root: str, locks: WorkspaceLockTable | None = None
 ) -> dict:
-    """``stat`` op → ``{stat: FileStat | null}``; read-only, takes no lock."""
+    """``stat`` op → ``{stat: FileStat | null, resolved}``; read-only, takes no lock. ``resolved`` is where the path leads with every
+    link followed, also when nothing is there: a write would go to that place."""
     raw_path: str = args.get("path", "")
     resolved = _resolve_safe(raw_path, workspace_root)
 
@@ -651,7 +652,7 @@ async def stat(
         return _stat_to_dict(st, to_wire(resolved), name)
 
     file_stat = await asyncio.to_thread(_stat)
-    return {"stat": file_stat}
+    return {"stat": file_stat, "resolved": to_wire(resolved)}
 
 
 async def delete(args: dict, workspace_root: str, locks: WorkspaceLockTable) -> dict:

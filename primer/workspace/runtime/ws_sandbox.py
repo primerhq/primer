@@ -225,6 +225,10 @@ class WSSandbox(Sandbox):
     async def stat(self, path: str) -> FileStat | None:
         return await self._client.stat(self._resolve(path))
 
+    async def resolve(self, path: str) -> str | None:
+        """See :meth:`RuntimeClient.resolve`."""
+        return await self._client.resolve(self._resolve(path))
+
     async def delete(self, path: str) -> None:
         await self._client.delete(self._resolve(path))
 
