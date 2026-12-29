@@ -116,9 +116,7 @@ export interface CatalogRow {
   description?: string | null;
 }
 
-// A wiki document row from GET /v1/collections/system/documents.
-export interface WikiDocRow {
-  path?: string;
-  slug?: string;
-  title?: string | null;
+// GET /v1/collections/system/documents: the wiki's pages.
+export interface WikiDocList {
+  documents: Array<{ path: string }>;
 }

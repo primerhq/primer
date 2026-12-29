@@ -111,6 +111,31 @@ describe("CommandPalette", () => {
     });
   });
 
+  it("finds commands and wiki pages by what is typed", async () => {
+    vi.mocked(apiGet).mockImplementation(async (path: string) =>
+      path.startsWith("/collections/system/documents")
+        ? {
+            documents: [
+              { path: "workspaces/stored-files" },
+              { path: "triggers/overview" },
+            ],
+            next_after_path: null,
+          }
+        : { items: [], total: 0 },
+    );
+    renderPalette();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await userEvent.type(await screen.findByLabelText("Search"), "stored");
+
+    expect(
+      await screen.findByRole("option", { name: /workspaces\/stored-files/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "Show stored files" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /triggers/ })).toBeNull();
+  });
+
   it("closes cleanly on Escape", async () => {
     renderPalette();
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
