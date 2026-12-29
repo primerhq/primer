@@ -10,11 +10,10 @@ import { ArrowLeft } from "lucide-react";
 import { Banner, Button, EmptyState, Skeleton } from "@/components/ui";
 import { ApiError, apiGet } from "@/api/client";
 import { queryKeys } from "@/api/query-client";
-import { useAuth } from "@/features/auth/useAuth";
 import { useDialogStore } from "@/lib/ui-stores";
 import { useTabsStore, tabIdFor } from "../tabs/tabs-store";
+import { useCanWrite } from "../use-can-write";
 import type {
-  Access,
   SessionPendingYieldItem,
   SessionPendingYieldsResp,
 } from "@/api/types";
@@ -90,7 +89,6 @@ export function SessionView({
   const sid = sidProp ?? params.sid ?? "";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { isAdmin, auth } = useAuth();
 
   const [traceOpen, setTraceOpen] = useState(false);
   // The turn the trace drawer is pinned to: null lets the drawer pick the
@@ -113,24 +111,7 @@ export function SessionView({
   const notFound =
     sessionQuery.error instanceof ApiError && sessionQuery.error.status === 404;
 
-  // Write access: the row's owners plus "full" grants write; admins always
-  // write. Read-only workspaces disable every write action.
-  const accessQuery = useQuery({
-    queryKey: queryKeys.workspaceAccess(wid),
-    queryFn: ({ signal }) =>
-      apiGet<Access>(`/workspaces/${encodeURIComponent(wid)}/access`, {
-        signal,
-      }),
-    enabled: wid !== "" && !isAdmin,
-  });
-  const userId = auth?.principal?.id ?? null;
-  const canWrite =
-    isAdmin ||
-    Boolean(
-      userId != null &&
-        (accessQuery.data?.owners?.includes(userId) ||
-          accessQuery.data?.grants?.[userId] === "full"),
-    );
+  const canWrite = useCanWrite(wid);
 
   const session = sessionQuery.data ?? null;
   const ended = session?.status === "ended";

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, apiDelete, apiGet, apiPost } from "@/api/client";
+import type { AccessView } from "@/api/types";
 import { useAuth } from "@/features/auth/useAuth";
 import { FilesPage } from "./FilesPage";
 import { startUploads } from "./uploads";
@@ -64,10 +65,13 @@ function listing(
 
 /** What the server says is in a folder; tests replace it. */
 let answer: (url: string) => unknown;
+/** The caller's level in the workspace, as the server words it. */
+let level: AccessView["your_level"];
 
 beforeEach(() => {
   vi.clearAllMocks();
   observerCbs = [];
+  level = "read";
   answer = () => listing(["reports"], ["a.txt", "b.txt"]);
   mockApiPost.mockResolvedValue({ moved: 1 });
   mockApiDelete.mockResolvedValue({ deleted: 1 });
@@ -85,7 +89,7 @@ beforeEach(() => {
         total: 2,
       };
     }
-    if (url.endsWith("/access")) return { owners: ["other"], grants: {} };
+    if (url.endsWith("/access")) return { your_level: level };
     if (url.endsWith("/usage")) return { files: 3, bytes: 2048 };
     if (url.includes("/stored_files?under=")) return answer(url);
     throw new Error(`unexpected apiGet: ${url}`);
@@ -212,6 +216,21 @@ describe("FilesPage", () => {
     await act(async () => {}); // the answer is in
     expect(screen.queryByRole("button", { name: "Upload" })).toBeNull();
   });
+
+  it.each(["owner", "full"] as const)(
+    "has the Upload button for somebody with %s access who is no admin",
+    async (given) => {
+      level = given;
+      mockUseAuth.mockReturnValue({
+        isAdmin: false,
+        auth: { principal: { id: "user-1" } },
+      } as never);
+      renderFilesPage("/platform/files/ws-1");
+      expect(
+        await screen.findByRole("button", { name: "Upload" }),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("uploads into the open folder, and says which paths are taken", async () => {
     answer = () => listing([], ["reports/a.txt", "reports/b.txt"]);

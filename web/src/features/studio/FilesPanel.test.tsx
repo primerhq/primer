@@ -39,7 +39,7 @@ beforeEach(() => {
   } as never);
   mockApiGet.mockImplementation((url: string) => {
     if (url.includes("/access")) {
-      return Promise.resolve({ owners: ["user-1"], grants: {} });
+      return Promise.resolve({ your_level: "owner" });
     }
     if (url.includes("path=%2E") || url.includes("path=.")) {
       // Root directory
