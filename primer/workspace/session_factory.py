@@ -1134,6 +1134,9 @@ async def resume_session(
                         f"{workspace_id!r}"
                     )
                 s = fresh
+        fresh = await sessions.get(session_id)
+        if fresh is not None and fresh.status == SessionStatus.RUNNING:
+            return fresh                    # a message started it meanwhile
         raise ConflictError(
             f"Session {session_id!r} changed status twice while resuming; try again"
         )
