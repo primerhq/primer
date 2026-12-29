@@ -115,7 +115,7 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
     manifest = json.loads(Path("scripts/data/tools_universal_m0_manifest.json").read_text())
     expected = {(r["operation_id"], r["method"], r["path"], r["skip_code"])
                 for r in manifest["rows"] if r["state"] == "skip"}
-    assert len(body["skips"]) == 25
+    assert len(body["skips"]) == 31
     assert {(r["operation_id"], r["method"], r["path"], r["skip_code"])
             for r in body["skips"]} == expected
     assert all(row["reason"] == row["skip_code"].replace("_", " ") for row in body["skips"])
@@ -133,8 +133,8 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine"),
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine/leftovers/{workspace_id}"),
     }
-    # 404 operations: 240 generated from the OpenAPI spec, 139 curated,
-    assert body["coverage_counts"] == {"operations": 404, "generated": 240, "curated": 139, "skip": 25}
+    # 410 operations: 240 generated from the OpenAPI spec, 139 curated,
+    assert body["coverage_counts"] == {"operations": 410, "generated": 240, "curated": 139, "skip": 31}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"
     assert items["internal_collections__get_config"]["default_approval"] is None

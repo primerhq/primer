@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, apiGet, apiPost } from "@/api/client";
 import { usePreferences } from "@/stores/preferences";
 import { LoginScreen } from "./AuthScreens";
@@ -35,6 +35,11 @@ beforeEach(() => {
   mockedPost.mockReset();
   usePreferences.setState({ themeChoice: "dark" });
   document.documentElement.dataset.theme = "dark";
+});
+
+afterEach(() => {
+  window.history.replaceState(null, "", "/console/");
+  vi.unstubAllGlobals();
 });
 
 describe("auth screens", () => {
@@ -97,5 +102,36 @@ describe("auth screens", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Invalid operator credentials");
     expect(alert).toHaveClass("primer-auth-shake");
+  });
+
+  it("carries return_to into the single sign-on hand-off", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(
+      null,
+      "",
+      "/console/?return_to=%2Ffiles%2Fws-1%2Fa.txt",
+    );
+    // The test environment does not let location.assign be spied on
+    // directly, so the global location is stubbed whole and the click is
+    // watched on the stub's own assign.
+    const assign = vi.fn();
+    vi.stubGlobal("location", {
+      ...window.location,
+      search: window.location.search,
+      origin: window.location.origin,
+      href: window.location.href,
+      assign,
+    });
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path === "/auth/sso/providers")
+        return [{ id: "okta 1", name: "Okta" }];
+      return [];
+    });
+    renderLogin();
+
+    await user.click(await screen.findByRole("button", { name: "Okta" }));
+    expect(assign).toHaveBeenCalledWith(
+      "/v1/auth/sso/okta%201/login?return_to=%2Ffiles%2Fws-1%2Fa.txt",
+    );
   });
 });

@@ -8,6 +8,7 @@ so chunked bodies are cut too (a Starlette 413, which FastAPI re-raises). An ano
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Sequence
 
 from starlette.exceptions import HTTPException
@@ -46,6 +47,12 @@ _FIXED_CAPS: tuple[tuple[str, str, int], ...] = (
 )
 
 
+# (method, path pattern) for routes that pass the body on as it arrives, never holding it: no cap for a signed-in caller.
+_STREAMED: tuple[tuple[str, str], ...] = (
+    ("PUT", rf"^/{API_VERSION}/workspaces/[^/]+/stored_files/content/?$"),
+)
+
+
 # No auth layer published state (the route caps apply), distinct from None = auth ran and the caller is anonymous.
 _NO_AUTH_LAYER = object()
 
@@ -59,7 +66,7 @@ def body_limit_options(limits: RequestLimitsConfig) -> dict[str, object]:
             (method, pattern, getattr(limits, field)) for method, pattern, field in _OVERRIDES
         ) + tuple(
             (method, pattern, min(cap, limits.max_body_bytes)) for method, pattern, cap in _FIXED_CAPS
-        ),
+        ) + tuple((method, pattern, sys.maxsize) for method, pattern in _STREAMED),
     }
 
 

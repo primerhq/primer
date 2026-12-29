@@ -200,6 +200,7 @@ refactor plan - breaking the cycle is real work and is not recorded here):
   provider entity and registry, the active-config singleton with its fallback chain,
   and the `web` MCP toolset agents call.
 - [object-store](subsystems/object-store.md) - where message media is kept: the database, filesystem and S3 backends, the active store new files go to, and the per-artifact record that keeps older files readable after a switch.
+- [stored-files](subsystems/stored-files.md) - the files people and agents keep with a workspace: paths over the object store, links that open in a browser, and the sweep that removes what nobody needs.
 - [triggers](subsystems/triggers.md) - "do something later, or on a schedule" as a
   first-class primitive: a fire source plus delivery subscriptions, riding the claim
   engine for timing and the park machinery for `subscribe_to_trigger`.

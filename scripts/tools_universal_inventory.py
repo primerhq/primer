@@ -24,13 +24,13 @@ from typing import Any
 
 
 HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "put"})
-EXPECTED_OPERATION_COUNT = 404
-EXPECTED_PATH_COUNT = 276
+EXPECTED_OPERATION_COUNT = 410
+EXPECTED_PATH_COUNT = 280
 EXPECTED_TOOL_COUNT = 479
 #: The reviewed state split of the operations, and the curated operations whose two tools are aggregated under one
 #: review (the "pairs" of the curated annotation). Pinned here, the single place the tests read them from;
 #: validate_manifest checks the manifest against them.
-EXPECTED_STATE_COUNTS = {"generated": 240, "curated": 139, "skip": 25}
+EXPECTED_STATE_COUNTS = {"generated": 240, "curated": 139, "skip": 31}
 EXPECTED_CURATION_PAIR_COUNT = 9
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
@@ -58,6 +58,12 @@ CONSOLE_ONLY_PATHS = frozenset(
         ("GET", "/v1/workspaces/{workspace_id}/files/download"),
         ("POST", "/v1/workspaces/{workspace_id}/files/dir"),
         ("POST", "/v1/workspaces/{workspace_id}/files/move"),
+        ("GET", "/v1/workspaces/{workspace_id}/stored_files"),
+        ("DELETE", "/v1/workspaces/{workspace_id}/stored_files"),
+        ("GET", "/v1/workspaces/{workspace_id}/stored_files/usage"),
+        ("GET", "/v1/workspaces/{workspace_id}/stored_files/content"),
+        ("PUT", "/v1/workspaces/{workspace_id}/stored_files/content"),
+        ("POST", "/v1/workspaces/{workspace_id}/stored_files/move"),
         ("GET", "/v1/workspaces/{workspace_id}/todos"),
         ("GET", "/v1/workspaces/{workspace_id}/log"),
         ("GET", "/v1/workspaces/{workspace_id}/commit/{sha}"),

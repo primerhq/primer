@@ -1,10 +1,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthGate } from "./AuthGate";
 import { useToastStore } from "@/components/ui";
 import type { AuthStatus } from "@/api/types";
+
+// The sign-in round trip leaves through location.replace; the tests only
+// watch the hand-off, so the navigation itself is replaced by a spy.
+vi.mock("./return-to", async (importOriginal) => ({
+  ...(await importOriginal()),
+  leaveFor: vi.fn(),
+}));
+
+import { leaveFor } from "./return-to";
+
+const mockedLeaveFor = vi.mocked(leaveFor);
 
 // The client's reads are the only thing the gate needs from the server.
 vi.mock("@/api/client", async (importOriginal) => {
@@ -61,7 +72,65 @@ function renderGate(auth: AuthStatus) {
 
 beforeEach(() => {
   mockedGet.mockReset();
+  mockedLeaveFor.mockClear();
   useToastStore.setState({ toasts: [] });
+});
+
+afterEach(() => {
+  window.history.replaceState(null, "", "/console/");
+});
+
+describe("the return_to hand-off", () => {
+  it("leaves for the stored path once the gate is satisfied", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/console/?return_to=%2Ffiles%2Fws-1%2Fa.txt",
+    );
+    renderGate(fixture({ authenticated: true, role: "admin" }));
+    await vi.waitFor(() =>
+      expect(mockedLeaveFor).toHaveBeenCalledExactlyOnceWith(
+        "/files/ws-1/a.txt",
+      ),
+    );
+    expect(screen.queryByText("console-ready")).not.toBeInTheDocument();
+  });
+
+  it("stays on the sign-in screen while unauthenticated", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/console/?return_to=%2Ffiles%2Fws-1%2Fa.txt",
+    );
+    renderGate(fixture({ authenticated: false }));
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" }),
+    ).toBeInTheDocument();
+    expect(mockedLeaveFor).not.toHaveBeenCalled();
+  });
+
+  it("does not leave while a forced password change is pending", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/console/?return_to=%2Ffiles%2Fws-1%2Fa.txt",
+    );
+    renderGate(
+      fixture({
+        authenticated: true,
+        role: "admin",
+        must_change_password: true,
+      }),
+    );
+    expect(await screen.findByText("Change your password")).toBeInTheDocument();
+    expect(mockedLeaveFor).not.toHaveBeenCalled();
+  });
+
+  it("opens the console unchanged when there is no return_to", async () => {
+    renderGate(fixture({ authenticated: true, role: "admin" }));
+    expect(await screen.findByText("console-ready")).toBeInTheDocument();
+    expect(mockedLeaveFor).not.toHaveBeenCalled();
+  });
 });
 
 describe("AuthGate", () => {

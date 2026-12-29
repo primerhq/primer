@@ -4479,6 +4479,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/stored_files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a workspace's stored files */
+        get: operations["list_stored_files_v1_workspaces__workspace_id__stored_files_get"];
+        put?: never;
+        post?: never;
+        /** Delete a stored file, or a folder with all in it */
+        delete: operations["delete_stored_file_v1_workspaces__workspace_id__stored_files_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/stored_files/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How much a workspace's stored files take */
+        get: operations["stored_files_usage_v1_workspaces__workspace_id__stored_files_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/stored_files/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a stored file's bytes */
+        get: operations["read_stored_file_v1_workspaces__workspace_id__stored_files_content_get"];
+        /** Write a stored file's bytes */
+        put: operations["write_stored_file_v1_workspaces__workspace_id__stored_files_content_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/stored_files/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move or rename a stored file or folder */
+        post: operations["move_stored_file_v1_workspaces__workspace_id__stored_files_move_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/log": {
         parameters: {
             query?: never;
@@ -8137,6 +8207,17 @@ export interface components {
             fire_at: string;
         };
         /**
+         * DeletedStoredFiles
+         * @description Answer of the deletion: how many files were deleted.
+         */
+        DeletedStoredFiles: {
+            /**
+             * Deleted
+             * @description The number of files deleted.
+             */
+            deleted: number;
+        };
+        /**
          * DiagnosticExecBody
          * @description Body of ``POST /v1/workspaces/{id}/diagnostic``.
          */
@@ -10451,6 +10532,33 @@ export interface components {
             extended?: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * MoveStoredFile
+         * @description Body of ``POST /workspaces/{id}/stored_files/move``.
+         */
+        MoveStoredFile: {
+            /**
+             * Src
+             * @description The path of the file or folder to move.
+             */
+            src: string;
+            /**
+             * Dst
+             * @description The path to move it to.
+             */
+            dst: string;
+        };
+        /**
+         * MovedStoredFiles
+         * @description Answer of the move: how many files moved.
+         */
+        MovedStoredFiles: {
+            /**
+             * Moved
+             * @description The number of files that moved.
+             */
+            moved: number;
         };
         /**
          * NormalizedEventType
@@ -13109,6 +13217,96 @@ export interface components {
              * @enum {string}
              */
             readonly session_state: "waiting" | "running" | "parked" | "ended";
+        };
+        /**
+         * StoredFileInfo
+         * @description A stored file as the API and the tools show it.
+         */
+        StoredFileInfo: {
+            /**
+             * Path
+             * @description The path of the file within the workspace's stored files.
+             */
+            path: string;
+            /**
+             * Size
+             * @description The size of the file in bytes.
+             */
+            size: number;
+            /**
+             * Mime Type
+             * @description The media type of the file.
+             */
+            mime_type: string;
+            /**
+             * Sha256
+             * @description The sha256 digest of the file's bytes, in hex.
+             */
+            sha256: string;
+            /**
+             * Created By
+             * @description Id of the user who created the file, when known.
+             */
+            created_by?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             * @description When the file was created.
+             */
+            created_at: string;
+            /**
+             * Updated By
+             * @description Id of the user who last changed the file, when known.
+             */
+            updated_by?: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             * @description When the file was last changed.
+             */
+            updated_at: string;
+            /**
+             * Link
+             * @description Path of the file's link on this server. It opens for anyone who is signed in and may read the workspace.
+             */
+            link: string;
+        };
+        /**
+         * StoredFileListing
+         * @description One page of a workspace's stored files.
+         */
+        StoredFileListing: {
+            /**
+             * Folders
+             * @description Full paths of the folders directly in the folder listed; on the first page only.
+             */
+            folders?: string[];
+            /**
+             * Files
+             * @description The files, by path.
+             */
+            files?: components["schemas"]["StoredFileInfo"][];
+            /**
+             * Next Cursor
+             * @description Pass it as ``cursor`` for the next page; null on the last.
+             */
+            next_cursor?: string | null;
+        };
+        /**
+         * StoredFilesUsage
+         * @description How much a workspace keeps.
+         */
+        StoredFilesUsage: {
+            /**
+             * Files
+             * @description Number of stored files.
+             */
+            files: number;
+            /**
+             * Bytes
+             * @description Their size together, in bytes.
+             */
+            bytes: number;
         };
         /** SubscriptionCreateBody */
         SubscriptionCreateBody: {
@@ -32299,6 +32497,480 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Model Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Workspace Refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    list_stored_files_v1_workspaces__workspace_id__stored_files_get: {
+        parameters: {
+            query?: {
+                /** @description List the folder's contents, or every file below it with ``recursive``. */
+                under?: string;
+                /** @description List every file below ``under``, not only the direct ones. */
+                recursive?: boolean;
+                /** @description The ``next_cursor`` of the previous page. */
+                cursor?: string | null;
+                /** @description The most files one page answers. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredFileListing"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Model Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    delete_stored_file_v1_workspaces__workspace_id__stored_files_delete: {
+        parameters: {
+            query: {
+                /** @description The file's or folder's path within the workspace. */
+                path: string;
+                /** @description Delete a folder and everything in it. */
+                recursive?: boolean;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedStoredFiles"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Model Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    stored_files_usage_v1_workspaces__workspace_id__stored_files_usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredFilesUsage"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Model Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    read_stored_file_v1_workspaces__workspace_id__stored_files_content_get: {
+        parameters: {
+            query: {
+                /** @description The file's path within the workspace. */
+                path: string;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Model Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    write_stored_file_v1_workspaces__workspace_id__stored_files_content_put: {
+        parameters: {
+            query: {
+                /** @description The file's path within the workspace. */
+                path: string;
+                /** @description Replace a file already at the path. */
+                overwrite?: boolean;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredFileInfo"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Model Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Workspace Refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    move_stored_file_v1_workspaces__workspace_id__stored_files_move_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveStoredFile"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovedStoredFiles"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
