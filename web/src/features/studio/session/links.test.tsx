@@ -23,7 +23,18 @@ const CASES: Array<[string, string[]]> = [
   ["https://x.dev/my_var_name?q=*a*b", ["https://x.dev/my_var_name?q=*a*b"]],
   ["https://x.dev/?to=https://y.dev/a", ["https://x.dev/?to=https://y.dev/a"]],
   ['{"url":"https://x.dev/a"}', ["https://x.dev/a"]],
-  ["https:// and https://... and ftp://x.dev", []],
+  ["\u201chttps://x.dev/a\u201d next", ["https://x.dev/a"]],
+  [
+    "https://x.dev/a\u2026 or https://x.dev/b\u2014see",
+    ["https://x.dev/a", "https://x.dev/b"],
+  ],
+  ["\u89c1https://x.dev/a\u3002\u8c22\u8c22", ["https://x.dev/a"]],
+  ["https://x.dev/caf\u00e9", ["https://x.dev/caf\u00e9"]],
+  ["https://a.dev,https://b.dev", ["https://a.dev", "https://b.dev"]],
+  ["|https://x.dev/a|ok|", ["https://x.dev/a"]],
+  ['{\\"url\\":\\"https://x.dev/a\\"}', ["https://x.dev/a"]],
+  ["http://[::1]:80/a?b=[1]", ["http://[::1]:80/a?b=[1]"]],
+  ["https:// https://... https://{host}/a ftp://x.dev", []],
   ["xhttps://x.dev javascript:alert(1)", []],
 ];
 
@@ -31,6 +42,14 @@ describe("web addresses in text", () => {
   it.each(CASES)("links the addresses in %s", (text, links) => {
     expect(linksOf(linkText(text))).toEqual({ shown: text, links });
     expect(linksOf(renderInline(text))).toEqual({ shown: text, links });
+  });
+
+  it("keeps a markdown link in plain text as two addresses", () => {
+    const text = "[https://x.dev/a](https://x.dev/b)";
+    expect(linksOf(linkText(text))).toEqual({
+      shown: text,
+      links: ["https://x.dev/a", "https://x.dev/b"],
+    });
   });
 
   it("opens them in a new tab without telling where from", () => {

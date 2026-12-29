@@ -1,14 +1,14 @@
 // Web addresses written out in text, as links.
 import type { ReactNode } from "react";
 
-// Quotes, backticks, angle brackets and spaces end an address.
-const URL_RE = /https?:\/\/[^\s<>"`]+/iy;
+// The host starts with a letter, a digit or an IPv6 bracket: "https://..." is
+// no address. Spaces, quotes, pipes, backslashes, dashes wider than a hyphen
+// and East Asian punctuation end one, and so does a comma before the next.
+const URL_RE =
+  /https?:\/\/(?=[\p{L}\p{N}]|\[[\da-f:])(?:(?!,https?:\/\/)[^\s<>"`|\\\u2013\u2014\u2018-\u201f\u2026\u3000-\u303f\uff00-\uffef])+/iuy;
 // The sentence's punctuation, or the markdown around it, not the address's.
 const TRAILING = new Set(".,:;!?'*_~");
 const CLOSERS: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
-
-const count = (text: string, char: string): number =>
-  text.split(char).length - 1;
 
 // The web address that starts at text[at], or null if none does.
 export function urlAt(text: string, at: number): string | null {
@@ -17,22 +17,19 @@ export function urlAt(text: string, at: number): string | null {
   URL_RE.lastIndex = at;
   const url = URL_RE.exec(text)?.[0];
   if (url == null) return null;
-  // How many closing brackets of each kind have no opening one.
-  const extra = Object.fromEntries(
-    Object.entries(CLOSERS).map(([close, open]) => [
-      close,
-      count(url, close) - count(url, open),
-    ]),
-  );
-  let end = url.length;
-  for (; end > 0; end -= 1) {
-    const last = url[end - 1] ?? "";
-    if (TRAILING.has(last)) continue;
-    if ((extra[last] ?? 0) <= 0) break;
-    extra[last] = (extra[last] ?? 0) - 1;
+  // A closing bracket that nothing in the address opened is the text's.
+  const open: Record<string, number> = { "(": 0, "[": 0, "{": 0 };
+  let end = 0;
+  for (; end < url.length; end += 1) {
+    const char = url[end] ?? "";
+    const opener = CLOSERS[char];
+    if (char in open) open[char] = (open[char] ?? 0) + 1;
+    if (opener == null) continue;
+    if (open[opener] === 0) break;
+    open[opener] = (open[opener] ?? 0) - 1;
   }
-  const kept = url.slice(0, end);
-  return /^https?:\/\/[^/?#]/i.test(kept) ? kept : null;
+  while (TRAILING.has(url[end - 1] ?? "")) end -= 1;
+  return url.slice(0, end);
 }
 
 export function WebLink({
