@@ -92,6 +92,17 @@ async def test_spa_history_fallback_serves_index_html(app) -> None:
         assert resp.headers["cache-control"] == "no-cache"
 
 
+@pytest.mark.parametrize("path", [
+    "platform/files/ws-1/node.js", "platform/files/ws-1/pics.png/may", "studio/w/ws-1/files/src/app.js",
+])
+async def test_a_page_whose_address_ends_like_an_asset_is_a_page(app, path) -> None:
+    """A folder or an open file can be called ``node.js``: reloading its page gives the console, not a 404."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        resp = await c.get(f"/console/{path}")
+        assert resp.status_code == 200, resp.text
+        assert "console" in resp.text
+
+
 async def test_missing_asset_is_a_real_404(app) -> None:
     # The fallback must not swallow a genuinely missing static asset: the
     # browser gets a 404 it can log, not a bogus 200 of HTML.

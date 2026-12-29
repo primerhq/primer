@@ -3,6 +3,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthGate } from "./AuthGate";
+import { useAuth } from "./useAuth";
 import { useToastStore } from "@/components/ui";
 import type { AuthStatus } from "@/api/types";
 
@@ -67,6 +68,21 @@ function renderGate(auth: AuthStatus) {
         <p>console-ready</p>
       </AuthGate>
     </QueryClientProvider>,
+  );
+}
+
+function LogOut({ first }: { first: () => void }) {
+  const { logout } = useAuth();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        first();
+        void logout();
+      }}
+    >
+      Log out
+    </button>
   );
 }
 
@@ -223,6 +239,36 @@ describe("AuthGate", () => {
     expect(screen.queryByText("console-ready")).not.toBeInTheDocument();
     await userEvent.click(skip);
     expect(await screen.findByText("console-ready")).toBeInTheDocument();
+  });
+
+  it("shows the sign-in screen at once when somebody inside the console logs out", async () => {
+    let current = fixture({ authenticated: true, role: "admin" });
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path === "/auth/status") return current;
+      if (path === "/auth/sso/providers") return [];
+      return {};
+    });
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <AuthGate>
+          <LogOut
+            first={() => {
+              current = fixture({ authenticated: false });
+            }}
+          />
+        </AuthGate>
+      </QueryClientProvider>,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Log out" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Sign in" }),
+    ).toBeInTheDocument();
   });
 
   it("drops back to login on primer:session-expired", async () => {

@@ -190,12 +190,17 @@ def _resolve_console_dist_dir() -> Path:
 
 # A missing path with one of these extensions (or under assets/) is a real 404; any other is a client-side route.
 _CONSOLE_ASSET_EXTS = frozenset({".js", ".css", ".png", ".svg", ".woff2", ".map", ".json", ".ico"})
+# The console's own pages (web/src/App.tsx). Their addresses can end in the name of a file or a folder, such as "app.js".
+_CONSOLE_PAGES = ("studio/", "platform/", "system/")
 
 
 def _console_looks_like_asset(path: str) -> bool:
     """Whether a /console path names a static asset (vs an SPA route)."""
-    if path.startswith("assets/") or path.startswith("assets" + os.sep):
+    path = path.replace(os.sep, "/")
+    if path.startswith("assets/"):
         return True
+    if path.startswith(_CONSOLE_PAGES):
+        return False
     _, ext = os.path.splitext(path)
     return ext.lower() in _CONSOLE_ASSET_EXTS
 
