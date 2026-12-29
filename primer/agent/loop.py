@@ -31,6 +31,7 @@ from primer.agent.context_edits import _ANCHOR_LEADING, _ANCHOR_TRAILING, strip_
 from primer.agent.cut_reply import (
     CUT_CALL_REFUSAL,
     CUT_REPLY_NOTICE,
+    RESTARTED_NOTICE,
     adds_nothing,
     joined,
     refuse_a_cut_result,
@@ -601,6 +602,9 @@ async def run_agent_turn(
             )
         elif continuations_fired:
             send_prompt = with_closing_user_notice(send_prompt, AFTER_CHECK_NOTE)
+        elif send_prompt and send_prompt[-1].role == "assistant":
+            # Started again with no new message, and the last word is the model's own.
+            send_prompt = with_closing_user_notice(send_prompt, RESTARTED_NOTICE)
         if cut_text:
             # Behind every notice, and never shown to the guard: it numbers messages, and half a reply is none yet.
             send_prompt = [*send_prompt, so_far(cut_text), Message(role="user", parts=[TextPart(text=cut_notice)])]

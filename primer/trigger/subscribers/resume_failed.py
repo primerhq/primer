@@ -1,16 +1,19 @@
-"""resume_failed: restart the sessions that ended because something failed, without adding a message to them.
+"""resume_failed: restart the sessions that ended ``failed``, without adding a message to them.
 
-The restart is the console's Restart with no text. Cancelled, finished, paused and working sessions are left alone.
+The restart is the console's Restart with no text: an agent goes on from its history, a graph runs again from its start.
+The turn runs as the person whose input it still has to answer, never as the subscription's owner.
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
+from primer.authz import may_drive
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.external_tool import ExternalToolCall
-from primer.model.principal import PrincipalRef, person_ref
+from primer.model.principal import PrincipalRef
 from primer.model.storage import CursorPage
 from primer.model.trigger import Subscription
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
@@ -26,8 +29,10 @@ from primer.trigger.subscribers import DispatchDeps, SubscriptionDispatchResult,
 logger = logging.getLogger(__name__)
 
 _PAGE = 200
-#: A session whose workspace was lost can be restarted once that workspace runs again; until then the restart refuses.
-_FAILED_REASONS = ("failed", "workspace_lost")
+# Names no workspace: whoever reads the trigger sees this, and may not know that workspace.
+_NO_ACCESS = "a failed session below the target runs in a workspace the owner of this subscription has no full access to"
+# Not ``workspace_lost``: that ends every session of the workspace, the idle and the paused ones too.
+_FAILED = "failed"
 
 
 @dataclass
@@ -36,7 +41,7 @@ class _Tally:
 
     resumed: list[str] = field(default_factory=list)
     refused: list[str] = field(default_factory=list)    # access or rank
-    not_ready: list[str] = field(default_factory=list)  # changed since it was read, or its workspace is still gone
+    not_ready: list[str] = field(default_factory=list)  # changed since it was read, or its workspace is gone
     broke: list[str] = field(default_factory=list)
 
 
@@ -75,7 +80,7 @@ class ResumeFailedDispatcher:
 
 
 def _is_failed(row: WorkspaceSession) -> bool:
-    return row.status == SessionStatus.ENDED and row.ended_reason in _FAILED_REASONS
+    return row.status == SessionStatus.ENDED and row.ended_reason == _FAILED
 
 
 async def _failed_sessions(sub: Subscription, deps: DispatchDeps) -> list[WorkspaceSession] | None:
@@ -88,7 +93,7 @@ async def _failed_sessions(sub: Subscription, deps: DispatchDeps) -> list[Worksp
         return [row for row in (root, *await descendants(deps.storage_provider, root.id)) if _is_failed(row)]
     query = (
         Q(WorkspaceSession).where("workspace_id", sub.config.workspace_id).where("status", SessionStatus.ENDED.value)
-        .where_in("ended_reason", _FAILED_REASONS).build()
+        .where("ended_reason", _FAILED).build()
     )
     found: list[WorkspaceSession] = []
     cursor: str | None = None
@@ -102,61 +107,70 @@ async def _failed_sessions(sub: Subscription, deps: DispatchDeps) -> list[Worksp
 
 async def _resume_all(sub: Subscription, failed: list[WorkspaceSession], deps: DispatchDeps) -> _Tally:
     tally = _Tally()
-    by = person_ref(await principal_for_fire(sub, deps.storage_provider))
+    fire = await principal_for_fire(sub, deps.storage_provider)
     full: dict[str, bool] = {}
     for row in failed:
         # The sessions below the target may run in other workspaces.
         if row.workspace_id not in full:
             full[row.workspace_id] = await owner_holds_full(sub, deps.storage_provider, row.workspace_id)
-        reason = (
-            await refuse_steer_above_fire(sub, row, deps.storage_provider) if full[row.workspace_id]
-            else f"the owner of this subscription holds no full on workspace {row.workspace_id!r}"
-        )
+        reason = await _refusal(sub, row, fire, deps) if full[row.workspace_id] else _NO_ACCESS
         if reason is not None:
             tally.refused.append(reason)
             continue
         try:
-            await _resume(row, by, deps)
+            await _resume(row, deps)
         except (NotFoundError, ConflictError) as exc:
             logger.info("resume_failed: session %s is left as it is: %s", row.id, exc)
             tally.not_ready.append(str(exc))
         except Exception as exc:  # noqa: BLE001 - the others still get their restart
             logger.exception("resume_failed: session %s could not be restarted", row.id)
-            tally.broke.append(str(exc))
+            tally.broke.append(f"a session could not be restarted ({type(exc).__name__})")  # readers of the trigger see this
         else:
             tally.resumed.append(row.id)
     return tally
 
 
-async def _resume(row: WorkspaceSession, by: PrincipalRef | None, deps: DispatchDeps) -> None:
-    # A restart also reopens a finished session, so one that somebody else restarted meanwhile must not get here.
-    now = await deps.storage_provider.get_storage(WorkspaceSession).get(row.id)
+async def _refusal(sub: Subscription, row: WorkspaceSession, fire: PrincipalRef, deps: DispatchDeps) -> str | None:
+    """Why the fire may not restart ``row``, else None: neither its creator nor the person it still answers may outrank the fire."""
+    reason = await refuse_steer_above_fire(sub, row, deps.storage_provider)
+    if reason is None and row.turn_person is not None and not may_drive(fire, row.turn_person):
+        reason = "the person whose message the session still has to answer outranks this fire"
+    return reason
+
+
+async def _resume(row: WorkspaceSession, deps: DispatchDeps) -> None:
+    sessions = deps.storage_provider.get_storage(WorkspaceSession)
+    # Read again before anything is written: somebody else may have restarted it since.
+    now = await sessions.get(row.id)
     if now is None or not _is_failed(now):
         raise ConflictError(f"session {row.id!r} is no longer a failed session")
     # As the console's Restart: calls the failed run left pending are over.
     await cancel_pending_external(
         call_storage=deps.storage_provider.get_storage(ExternalToolCall), session_id=row.id, reason="session restarted",
     )
-    await restart_session(
-        workspace_id=row.workspace_id,
-        session_id=row.id,
-        instruction=None,
-        human_intent=False,
-        reset_deps=SessionResetDeps(
-            storage_provider=deps.storage_provider,
-            workspace_registry=deps.workspace_registry,
-            event_bus=deps.event_bus,
-            claim_engine=deps.claim_engine,
-        ),
-        wake_deps=SessionWakeDeps(
-            storage_provider=deps.storage_provider,
-            scheduler=deps.scheduler,
-            claim_engine=deps.claim_engine,
-            workspace_registry=deps.workspace_registry,
-            event_bus=deps.event_bus,
-        ),
-        by=by,
-    )
+    shared = {
+        "storage_provider": deps.storage_provider, "workspace_registry": deps.workspace_registry,
+        "event_bus": deps.event_bus, "claim_engine": deps.claim_engine,
+    }
+    try:
+        await restart_session(
+            workspace_id=row.workspace_id,
+            session_id=row.id,
+            instruction=None,
+            human_intent=False,
+            only_ended_as=_FAILED,
+            reset_deps=SessionResetDeps(**shared),
+            wake_deps=SessionWakeDeps(**shared, scheduler=deps.scheduler),
+        )
+    except (NotFoundError, ConflictError):
+        raise
+    except Exception:
+        # Reopened but not started: it is failed again, so the next fire finds it.
+        await sessions.patch_if(
+            row.id, {"status": SessionStatus.ENDED.value, "ended_reason": _FAILED, "ended_at": datetime.now(UTC).isoformat()},
+            where={"status": [SessionStatus.CREATED.value], "turn_status": ["idle"]},
+        )
+        raise
 
 
 def _result(sub: Subscription, tally: _Tally) -> SubscriptionDispatchResult:

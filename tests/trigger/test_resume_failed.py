@@ -61,11 +61,15 @@ class _Stage:
             parent_session_id=parent, turn_status="idle", created_at=NOW + timedelta(seconds=self._made), initiated_by=by,
         ))
 
+    async def change(self, sid: str, **fields) -> None:
+        row = await self.sessions.get(sid)
+        await self.sessions.update(row.model_copy(update=fields))
+
     async def restart(self, **kw) -> None:
         sid = kw["session_id"]
         if sid in self.raises:
             raise self.raises[sid]
-        await self.sessions.patch_if(sid, {"status": "running", "ended_reason": None}, where={})
+        await self.change(sid, status=SessionStatus.RUNNING, ended_reason=None)
         self.restarted.append(sid)
         self.calls.append(kw)
 
@@ -116,12 +120,13 @@ async def _subs(stage: _Stage) -> dict[str, Subscription]:
 async def test_a_session_and_everything_below_it_is_resumed_without_a_message(stage):
     await stage.session("root", reason="completed")
     await stage.session("child", parent="root")
-    await stage.session("grandchild", parent="child", reason="workspace_lost")
+    await stage.session("grandchild", parent="child")
     await stage.session("elsewhere")
     result = await stage.fire(await stage.subscribe(session_id="root"))
     assert stage.restarted == ["child", "grandchild"]
     assert (result["ok"], result["skipped"], result["artefact_id"]) == (True, False, "child")
-    assert all(call["instruction"] is None and call["human_intent"] is False for call in stage.calls)
+    # No text, not as a person, and not as the subscription's owner: the turn stays its own person's.
+    assert all(c["instruction"] is None and c["human_intent"] is False and c.get("by") is None for c in stage.calls)
 
 
 async def test_a_workspace_resumes_only_its_own_and_reads_every_page(stage, monkeypatch):
@@ -135,7 +140,7 @@ async def test_a_workspace_resumes_only_its_own_and_reads_every_page(stage, monk
 
 @pytest.mark.parametrize("target", [{"session_id": "s-1"}, {"workspace_id": "ws-1"}])
 @pytest.mark.parametrize(("status", "reason"), [
-    (SessionStatus.ENDED, "completed"), (SessionStatus.ENDED, "cancelled"), (SessionStatus.ENDED, "force_deleted"),
+    (SessionStatus.ENDED, "completed"), (SessionStatus.ENDED, "cancelled"), (SessionStatus.ENDED, "workspace_lost"),
     (SessionStatus.PAUSED, None), (SessionStatus.WAITING, None), (SessionStatus.RUNNING, None), (SessionStatus.CREATED, None),
 ])
 async def test_what_did_not_fail_is_left_alone(stage, target, status, reason):
@@ -161,7 +166,7 @@ async def test_one_finished_since_it_was_found_is_left_alone(stage, monkeypatch)
 
     async def _then_it_finishes(sub, deps):
         rows = await find(sub, deps)
-        await stage.sessions.patch_if("s-1", {"ended_reason": "completed"}, where={})
+        await stage.change("s-1", ended_reason="completed")
         return rows
 
     monkeypatch.setattr(rf, "_failed_sessions", _then_it_finishes)
@@ -186,17 +191,43 @@ async def test_only_what_the_owner_may_drive_is_resumed(stage):
     assert stage.restarted == ["root", "mine"]
 
 
-async def test_a_fire_that_may_resume_nothing_says_so(stage):
-    await stage.session("above-me", by=BOSS)
-    result = await stage.fire(await stage.subscribe(session_id="above-me"))
+@pytest.mark.parametrize("above", ["creator", "asker"])
+async def test_a_session_above_the_fire_is_refused(stage, above):
+    await stage.session("s-1", by=BOSS if above == "creator" else ALICE)
+    if above == "asker":
+        await stage.change("s-1", turn_person=BOSS)
+    result = await stage.fire(await stage.subscribe(session_id="s-1"))
     assert (result["ok"], result["error_code"], stage.restarted) == (False, "resume_refused", [])
+
+
+async def test_a_refusal_does_not_name_a_workspace_the_reader_may_not_know(stage):
+    await stage.session("root", reason="completed")
+    await stage.session("not-mine", parent="root", wid="ws-2")
+    result = await stage.fire(await stage.subscribe(session_id="root"))
+    assert result["error_code"] == "resume_refused"
+    assert "ws-2" not in result["error_message"]
+
+
+async def test_one_that_was_reopened_but_not_started_is_failed_again(stage, monkeypatch):
+    await stage.session("s-1")
+
+    async def _wake_breaks(**kw):
+        await stage.change("s-1", status=SessionStatus.CREATED, ended_reason=None)
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(rf, "restart_session", _wake_breaks)
+    result = await stage.fire(await stage.subscribe(session_id="s-1"))
+    row = await stage.sessions.get("s-1")
+    assert (row.status, row.ended_reason) == (SessionStatus.ENDED, "failed")
+    assert result["error_code"] == "dispatch_failed" and "secret" not in result["error_message"]
 
 
 @pytest.mark.parametrize("target", [{"session_id": "s-1"}, {"workspace_id": "ws-1"}])
 async def test_an_owner_who_lost_the_workspace_resumes_nothing(stage, target):
     await stage.session("s-1")
     trigger_id = await stage.subscribe(**target)
-    await stage.sp.get_storage(Workspace).patch_if("ws-1", {"access": Access(owners=[BOSS.id]).model_dump(mode="json")}, where={})
+    workspaces = stage.sp.get_storage(Workspace)
+    await workspaces.update((await workspaces.get("ws-1")).model_copy(update={"access": Access(owners=[BOSS.id])}))
     result = await stage.fire(trigger_id)
     assert (result["ok"], result["error_code"], stage.restarted) == (False, "target_out_of_reach", [])
 

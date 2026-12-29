@@ -248,6 +248,7 @@ async def reset_session(
     session_id: str,
     deps: SessionResetDeps,
     human_intent: bool,
+    only_ended_as: str | None = None,
 ) -> tuple[WorkspaceSession, int]:
     """Re-open an ENDED session and append an invocation divider. Returns ``(row, invocation_number)``. Raises
     NotFoundError (missing / workspace mismatch) / ConflictError (not ENDED, a non-restartable ``ended_reason``, or a
@@ -267,6 +268,8 @@ async def reset_session(
                 f"Session {session_id!r} is not ENDED (status "
                 f"{row.status.value}); reset only re-opens ended sessions."
             )
+        if only_ended_as is not None and row.ended_reason != only_ended_as:
+            raise ConflictError(f"Session {session_id!r} did not end as {only_ended_as!r}")
 
         done = await _reopen_ended_locked(
             row=row,
@@ -305,15 +308,17 @@ async def restart_session(
     wake_deps,  # primer.session.enqueue.SessionWakeDeps
     peer: PeerAttribution | None = None,
     by: PrincipalRef | None = None,
+    only_ended_as: str | None = None,
 ) -> WorkspaceSession:
     """Reset an ENDED session, then invoke it (a non-ENDED one raises ConflictError); the row is CREATED when
     ``wake_session`` runs, so there is one divider. ``human_intent`` False is refused on a ``cancelled`` session
-    (:class:`OnlyAPersonReopens`). ``peer`` and ``by`` go on to ``wake_session``.
+    (:class:`OnlyAPersonReopens`). ``peer`` and ``by`` go on to ``wake_session``. ``only_ended_as``: refused, under the
+    lock, for a session that ended for another reason.
     """
     from primer.session.enqueue import wake_session
 
     await reset_session(
-        workspace_id=workspace_id, session_id=session_id, deps=reset_deps, human_intent=human_intent,
+        workspace_id=workspace_id, session_id=session_id, deps=reset_deps, human_intent=human_intent, only_ended_as=only_ended_as,
     )
     return await wake_session(
         workspace_id=workspace_id,

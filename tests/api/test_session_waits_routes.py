@@ -18,7 +18,7 @@ from pydantic import SecretStr
 from primer.model.access import Access
 from primer.model.session_wait import SessionWait
 from primer.model.storage import FieldRef, OffsetPage, Op, Predicate, Value
-from primer.model.trigger import DelayedTriggerConfig, SessionAppendSubConfig, Subscription, Trigger
+from primer.model.trigger import DelayedTriggerConfig, ResumeFailedSubConfig, SessionAppendSubConfig, Subscription, Trigger
 from primer.model.user import User
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 from primer.model.workspace_session import (
@@ -134,7 +134,8 @@ async def test_a_reader_sees_the_list_and_may_cancel_nothing(app, client, world,
     assert [(w["id"], w["can_cancel"]) for w in resp.json()["items"]] == [("wait-1", False)]
 
 
-async def test_a_trigger_that_feeds_the_session_is_listed_and_cancelled_under_the_triggers_rule(app, client, world, cast) -> None:
+@pytest.mark.parametrize("config", [SessionAppendSubConfig(session_id=SID), ResumeFailedSubConfig(session_id=SID)], ids=lambda c: c.kind)
+async def test_a_trigger_that_wakes_the_session_is_listed_and_cancelled_under_the_triggers_rule(app, client, world, cast, config) -> None:
     """carol owns the workspace but holds nothing on the trigger; dave holds full on both."""
     await world.get_storage(Trigger).create(Trigger(
         id="tr-nightly", slug="nightly", name="Nightly report", config=DelayedTriggerConfig(fire_at=NOW),
@@ -142,7 +143,7 @@ async def test_a_trigger_that_feeds_the_session_is_listed_and_cancelled_under_th
     ))
     subs = world.get_storage(Subscription)
     await subs.create(Subscription(
-        id="sb-feed", trigger_id="tr-nightly", config=SessionAppendSubConfig(session_id=SID), created_at=NOW,
+        id="sb-feed", trigger_id="tr-nightly", config=config, created_at=NOW,
     ))
 
     [row] = (await cast.carol.get(f"/v1/sessions/{SID}/waits")).json()["items"]

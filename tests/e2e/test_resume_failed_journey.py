@@ -59,7 +59,7 @@ async def test_a_fire_resumes_a_failed_session(
         await wait_for_records(client, sid, "assistant_token", (ANSWER,))
 
         r = await client.get(f"/v1/sessions/{sid}/messages", params={"limit": 500})
-        asked = [m for m in r.json()["items"] if m["kind"] in ("user_input", "steer")]
+        asked = [m for m in r.json()["items"] if m.get("kind") in ("user_input", "steer")]
         assert [m["payload"]["text"] for m in asked] == [ASKED]
     finally:
         await client.delete(f"/v1/triggers/{tid}")

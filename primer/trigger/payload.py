@@ -8,6 +8,7 @@ from jinja2 import StrictUndefined
 from jinja2.exceptions import TemplateError as JinjaTemplateError, UndefinedError
 
 from primer.common.bounded_template import BoundedSandboxedEnvironment, render_bounded
+from primer.model.except_ import ValidationError
 
 
 class PayloadTemplateError(Exception):
@@ -41,4 +42,10 @@ def render_payload(
         raise PayloadTemplateError(str(exc)) from exc
 
 
-__all__ = ["PayloadTemplateError", "render_payload"]
+def refuse_unused_template(kind: str, template: Any) -> None:
+    """Refuse a payload template on the one kind that sends no text, where it would do nothing."""
+    if kind == "resume_failed" and isinstance(template, str):
+        raise ValidationError("resume_failed sends no text, so it takes no payload_template")
+
+
+__all__ = ["PayloadTemplateError", "refuse_unused_template", "render_payload"]

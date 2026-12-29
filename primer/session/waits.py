@@ -551,14 +551,18 @@ def _wait_view(wait: SessionWait, *, may_cancel: bool) -> SubscriptionView:
     )
 
 
+#: The trigger actions on one named session. ``parked_session`` is not here: its wait is listed instead.
+_WAKING_KINDS = ("session_append", "resume_failed")
+
+
 async def _trigger_views(storage_provider: Any, *, session_id: str, person: Person, may_cancel: bool) -> list[SubscriptionView]:
-    """The enabled ``session_append`` trigger subscriptions that feed the session."""
+    """The enabled trigger subscriptions that name the session and can wake it."""
     from primer.storage.q import Q
     from primer.trigger.service import ServiceDeps, may_delete_subscription
 
     rows = storage_provider.get_storage(Subscription)
     query = (
-        Q(Subscription).where("config.kind", "session_append").where("config.session_id", session_id)
+        Q(Subscription).where_in("config.kind", _WAKING_KINDS).where("config.session_id", session_id)
         .where("enabled", True).build()
     )
     found: list[Subscription] = []
@@ -615,7 +619,7 @@ async def cancel_session_subscription(
     await require_session(storage_provider, person, session_id, AccessLevel.FULL)
     if await _waits(storage_provider).get(subscription_id) is None:
         row = await storage_provider.get_storage(Subscription).get(subscription_id)
-        if row is not None and row.config.kind == "session_append" and row.config.session_id == session_id:
+        if row is not None and row.config.kind in _WAKING_KINDS and row.config.session_id == session_id:
             try:
                 await delete_subscription(
                     trigger_id=row.trigger_id, subscription_id=row.id, person=person,

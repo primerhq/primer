@@ -24,7 +24,7 @@ template, so one trigger can fan out to many destinations with different text.
 | `graph_fresh_session` | `workspace_id`, `graph_id`, `parent_session_id` | starts a graph session; the payload must be a JSON object |
 | `session_append` | `session_id` | the rendered payload becomes a user message on that session |
 | `parked_session` | `session_id`, `tool_call_id`, `parked_at` | wakes a wait or a park; only the subscribe tools write it |
-| `resume_failed` | `session_id` or `workspace_id`, exactly one | resumes the sessions that ended `failed`, or whose workspace was lost and is back; adds no message |
+| `resume_failed` | `session_id` or `workspace_id`, exactly one | restarts the sessions that ended `failed`; adds no message |
 
 Only webhook and channel triggers have `interactive`: somebody is waiting for the answer. `delayed` and `scheduled`
 configs forbid extra fields, so the flag is a 422 on them instead of being silently dropped. With `interactive` off, a
@@ -284,14 +284,19 @@ still fires, without a parent. A stored `report_to_session_id` is read as `paren
 `session_append` and channel replies alike: text that arrives during a turn is queued, never a second user input. It
 answers `woken`, `queued`, `skipped_busy` or `missing`; an operator's Cancel is final.
 
-**Resume failed.** A `resume_failed` subscription resumes existing sessions instead of delivering text: a `session_id`
-config resumes that session and every session below it, a `workspace_id` config all of the workspace. Only sessions
-that ended `failed`, or whose workspace was lost and is back, are resumed; cancelled, finished, paused and working
-ones are left alone. No message is added, so the config takes no `payload_template`. The dispatcher answers `ok` with
-`artefact_id` set to the first session it resumed, `skipped_nothing_failed` when none matched,
-`skipped_session_missing` when a named session is gone, `skipped_not_resumable` while a lost workspace is not back, and
-`resume_refused` when every failed session outranks the fire or runs where the owner has no full access. A session
-waiting to ask its model again has not failed and needs no trigger.
+**Resume failed.** A `resume_failed` subscription restarts sessions instead of delivering text: with a `session_id`,
+that session and every session below it; with a `workspace_id`, all of the workspace. Only sessions that ended `failed`
+are restarted. Cancelled, finished, paused and working ones are left alone, and so is one that ended because its
+workspace was lost: that reason also ends idle sessions. No message is added, so the config takes no
+`payload_template`. An agent goes on from its history; a graph runs again from its Begin node.
+
+The restarted turn runs as the person whose input it still has to answer, not as the subscription's owner. Neither that
+person nor the session's creator may outrank the fire, and the owner needs full access to each session's workspace.
+
+The fire answers `ok` with the first restarted session as `artefact_id`, else `skipped_nothing_failed`,
+`skipped_session_missing`, `skipped_not_resumable` (it changed meanwhile, or its workspace is gone), `resume_refused`
+(access or rank) or `dispatch_failed`. A session that could not be started again stays `failed` for the next fire. A
+session that waits to ask its model again has not failed and needs no trigger.
 
 ### Who a fire runs as
 
