@@ -683,8 +683,7 @@ def _make_lifespan(config: AppConfig):
                 session_retention_sweeper.start(coordinator.leader_elector)
             from primer.bus.scheduler_tasks import WebhookDeliveryRetentionPruner
             webhook_delivery_retention_pruner = WebhookDeliveryRetentionPruner(
-                storage_provider=storage_provider,
-                retention_days=config.webhook_delivery_retention_days,
+                storage_provider=storage_provider, retention_days=config.webhook_delivery_retention_days,
             )
             webhook_delivery_retention_pruner.start(coordinator.leader_elector)
 
@@ -860,6 +859,9 @@ def _make_lifespan(config: AppConfig):
         app.state.object_store_check_task = asyncio.create_task(
             watch_filesystem_object_stores(object_store_registry, _asp_storage, storage_provider),
         )
+        from primer.object_store.sweep import StoredObjectSweeper
+        stored_object_sweeper = StoredObjectSweeper(storage_provider=storage_provider, stores=object_store_registry)
+        stored_object_sweeper.start(coordinator.leader_elector if scheduler is not None else None)
 
         # Fans session ticks out to per-workspace tap subscribers on its own bus subscription. Built before the
         # workspaces toolset so ``workspace_tap`` can capture it.
@@ -1145,10 +1147,8 @@ def _make_lifespan(config: AppConfig):
                 (workspace_event_bridge, "workspace_event_bridge"),
                 (event_retention_pruner, "event_retention_pruner"),
                 (session_retention_sweeper, "session_retention_sweeper"),
-                (
-                    webhook_delivery_retention_pruner,
-                    "webhook_delivery_retention_pruner",
-                ),
+                (webhook_delivery_retention_pruner, "webhook_delivery_retention_pruner"),
+                (stored_object_sweeper, "stored_object_sweeper"),
                 (vector_maintenance, "vector_maintenance"),
                 (event_dispatcher, "event_dispatcher"),
                 (timeout_sweeper, "timeout_sweeper"),

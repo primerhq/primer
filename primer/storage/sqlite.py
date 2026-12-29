@@ -144,6 +144,19 @@ _SQLITE_HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
             "(json_extract(data,'$.provider_id'))",
         ),
     ],
+    "storedfile": [
+        # A folder's own files, and every file of a workspace.
+        ("folder", False, "(json_extract(data,'$.workspace_id'), json_extract(data,'$.folder'))"),
+    ],
+    "storedobject": [
+        # The sweep reads only what nobody holds, oldest first.
+        (
+            "idle_since",
+            False,
+            "(json_extract(data,'$.idle_since'), id) "
+            "WHERE (json_extract(data,'$.idle_since') IS NOT NULL)",
+        ),
+    ],
     # M1: the batched tree walk lists a collection's children with
     # `parent_id IN (...)`; the composite index covers that lookup.
     "document": [

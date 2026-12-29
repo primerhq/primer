@@ -683,6 +683,14 @@ _HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
     "artifactlocation": [
         ("provider_id", False, "((data->>'provider_id'))"),
     ],
+    "storedfile": [
+        # A folder's own files, and every file of a workspace.
+        ("folder", False, "((data->>'workspace_id'), (data->>'folder'))"),
+    ],
+    "storedobject": [
+        # The sweep reads only what nobody holds, oldest first.
+        ("idle_since", False, "((data->>'idle_since'), id) WHERE ((data->>'idle_since') IS NOT NULL)"),
+    ],
     "graph": [
         ("access_members", False, "USING GIN ((data->'access'->'members'))"),
     ],
