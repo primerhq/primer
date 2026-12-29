@@ -13,6 +13,7 @@ from primer.model.provider import SqliteConfig
 from primer.model.stored_file import StoredFile, StoredObject, stored_file_id
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 from primer.object_store.holds import hold, register
+from primer.object_store.stored_files import delete_workspace_files
 from primer.storage.sqlite import SqliteStorageProvider
 
 NOW = datetime(2026, 1, 10, 12, tzinfo=UTC)
@@ -107,6 +108,27 @@ async def test_a_file_that_came_in_just_before_the_workspace_went_goes_too(
     await registry.destroy("ws-1")
 
     assert await _file_and_holders(sp, "ws-1") == (False, [])
+
+
+async def test_a_workspace_that_is_gone_is_deleted_whatever_happens_to_a_late_look_for_files(
+    sp: SqliteStorageProvider, registry: WorkspaceRegistry, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _workspace_with_a_file(sp, "ws-1")
+    calls = 0
+
+    async def fails_the_second_time(sp: SqliteStorageProvider, workspace_id: str) -> int:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("the database is away")
+        return await delete_workspace_files(sp, workspace_id)
+
+    monkeypatch.setattr("primer.object_store.stored_files.delete_workspace_files", fails_the_second_time)
+
+    await registry.destroy("ws-1")
+
+    assert calls == 2
+    assert await sp.get_storage(Workspace).get("ws-1") is None
 
 
 async def test_a_workspace_that_could_not_be_torn_down_keeps_its_files(

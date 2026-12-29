@@ -260,8 +260,8 @@ class StoredFiles:
         if _checked(dst) == _checked(src) or dst.startswith(f"{src}/"):
             raise BadRequestError(f"{src!r} cannot be moved into itself")
         for _ in range(_TRIES):
-            await self._refuse_taken(workspace_id, dst, overwrite=False)
             _, rows = await self._files_at(workspace_id, src)
+            await self._refuse_taken(workspace_id, dst, overwrite=False)    # after the read, which can take long for a big folder
             with contextlib.suppress(_Changed):
                 await self._move_rows(person, workspace_id, rows, src, dst)
                 return len(rows)

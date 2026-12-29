@@ -322,7 +322,7 @@ class AuthMiddleware:
             return None, None, None
 
         token = _read_cookie(scope, config.auth.cookie_name)
-        if not token or _changes_from_an_embedded_viewer(scope):
+        if not token or _is_a_posted_form(scope):
             return None, None, None
 
         max_age = config.auth.session_ttl_days * 86400
@@ -461,12 +461,12 @@ class AuthMiddleware:
                 )
 
 
-def _changes_from_an_embedded_viewer(scope) -> bool:
-    """Whether a changing request was sent by a document in the browser's plugin viewer: a form in a PDF posts with the session of whoever has
-    it open. The page's own scripts never look like this.
+def _is_a_posted_form(scope) -> bool:
+    """Whether a browser says that no script sent this changing request. A form in a PDF, for one, posts with the session of whoever has it
+    open. The console only uses scripts, which browsers mark as ``empty``.
     """
     return scope.get("method") not in (None, "GET", "HEAD", "OPTIONS") and any(
-        name == b"sec-fetch-dest" and value in (b"embed", b"object") for name, value in scope.get("headers", ())
+        name == b"sec-fetch-dest" and value != b"empty" for name, value in scope.get("headers", ())
     )
 
 

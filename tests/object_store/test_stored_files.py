@@ -290,6 +290,21 @@ async def test_a_path_that_is_taken_during_a_long_upload_is_refused(files: Store
     assert await _paths(sp) == ["a/b", "c", "e"]
 
 
+async def test_a_move_refuses_a_path_that_is_taken_while_it_reads(files: StoredFiles, sp: SqliteStorageProvider) -> None:
+    await _write(files, "a.txt")
+    files_at = files._files_at
+
+    async def write_then_read(workspace_id: str, path: str) -> Any:
+        await _write(files, "b/x")
+        return await files_at(workspace_id, path)
+
+    files._files_at = write_then_read
+
+    with pytest.raises(PathTaken):
+        await files.move(ANN, "ws-1", "a.txt", "b")
+    assert await _paths(sp) == ["a.txt", "b/x"]
+
+
 async def test_list_shows_the_files_and_the_folders_of_one_folder(files: StoredFiles) -> None:
     for path in ("top.txt", "a_b/1", "a_b/c/2", "axb/3", "a%/4"):
         await _write(files, path)
