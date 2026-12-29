@@ -11636,6 +11636,22 @@ export interface components {
             to_seq: number;
         };
         /**
+         * ResumeFailedSubConfig
+         * @description Resume the sessions that ended because something failed: ``session_id`` and every session below it, at any depth,
+         *     in any workspace, or every session of ``workspace_id``. Exactly one of the two is set.
+         */
+        ResumeFailedSubConfig: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "resume_failed";
+            /** Session Id */
+            session_id?: string | null;
+            /** Workspace Id */
+            workspace_id?: string | null;
+        };
+        /**
          * RoutingStrategy
          * @description How an aggregated profile picks the member to try first.
          * @enum {string}
@@ -13035,7 +13051,7 @@ export interface components {
         /** SubscriptionCreateBody */
         SubscriptionCreateBody: {
             /** Config */
-            config: components["schemas"]["AgentFreshSubConfig"] | components["schemas"]["GraphFreshSubConfig"] | components["schemas"]["ParkedSessionSubConfig"] | components["schemas"]["SessionAppendSubConfig"];
+            config: components["schemas"]["AgentFreshSubConfig"] | components["schemas"]["GraphFreshSubConfig"] | components["schemas"]["ParkedSessionSubConfig"] | components["schemas"]["SessionAppendSubConfig"] | components["schemas"]["ResumeFailedSubConfig"];
             /** Payload Template */
             payload_template?: string | null;
             /**

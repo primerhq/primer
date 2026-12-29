@@ -459,7 +459,8 @@ DOCS: dict[str, ToolDoc] = {
         when=(
             "Use when mapping a normalized channel event (message.posted / "
             "command.invoked) to a platform action (``config``: "
-            "agent_fresh_session / graph_fresh_session / session_append; "
+            "agent_fresh_session / graph_fresh_session / session_append / "
+            "resume_failed; "
             "``event_matcher`` gates which events fire it). The trigger "
             "must already exist as a channel-kind trigger, and the caller "
             "needs full access to it and read on the channel it fires "
@@ -469,7 +470,9 @@ DOCS: dict[str, ToolDoc] = {
             "owner's access again. ``reply_target`` (source_thread / "
             "source_room / none / explicit channel) is where the started "
             "session posts; a parked_session config is refused here - only "
-            "the subscribe_to_trigger yielding tool creates those."
+            "the subscribe_to_trigger yielding tool creates those. "
+            "``resume_failed`` resumes the sessions that ended failed "
+            "instead of delivering a payload."
         ),
         returns="the created Subscription row.",
         errors=(

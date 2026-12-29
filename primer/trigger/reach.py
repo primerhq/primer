@@ -21,6 +21,7 @@ from primer.model.trigger import (
     AgentFreshSubConfig,
     GraphFreshSubConfig,
     ParkedSessionSubConfig,
+    ResumeFailedSubConfig,
     SessionAppendSubConfig,
     Subscription,
 )
@@ -41,6 +42,20 @@ def _full(level: AccessLevel | None) -> bool:
     return level is not None and LEVEL_RANK[level] >= LEVEL_RANK[AccessLevel.FULL]
 
 
+def _reach_target(config: Any) -> tuple[str | None, str | None] | None:
+    """``(workspace_id, session_id)`` a subscription config is checked on: a workspace target acts as the fresh-session
+    kinds, a session target as ``session_append``. ``None`` for a kind with no rule (refused, fail closed).
+    """
+    if isinstance(config, AgentFreshSubConfig | GraphFreshSubConfig):
+        return config.workspace_id, None
+    if isinstance(config, SessionAppendSubConfig | ParkedSessionSubConfig):
+        return None, config.session_id
+    if isinstance(config, ResumeFailedSubConfig):
+        # The model validator keeps exactly one of the two set.
+        return (config.workspace_id, None) if config.workspace_id is not None else (None, config.session_id)
+    return None
+
+
 def caller_scope(ctx: Any) -> Person | None:
     """The person a trigger tool call acts as (:func:`primer.access.person.person_for_tool`), or ``None`` for an admin (nothing is filtered)."""
     person = person_for_tool(ctx)
@@ -54,17 +69,19 @@ async def _target_refusal(storage_provider: Any, person: Person, config: Any) ->
     """
     from primer.session.peer_messages import REFUSE_NOT_FOUND
 
-    if isinstance(config, AgentFreshSubConfig | GraphFreshSubConfig):
-        if _full(await workspace_level(storage_provider, person, config.workspace_id)):
+    target = _reach_target(config)
+    if target is None:
+        # A kind added later without a rule here is refused until it gets one (fail closed).
+        return f"a {getattr(config, 'kind', '?')} subscription cannot be saved until its kind names a workspace its owner is checked on"
+    workspace_id, session_id = target
+    if workspace_id is not None:
+        if _full(await workspace_level(storage_provider, person, workspace_id)):
             return None
-        return f"Workspace {config.workspace_id!r} does not exist"
-    if isinstance(config, SessionAppendSubConfig | ParkedSessionSubConfig):
-        row = await storage_provider.get_storage(WorkspaceSession).get(config.session_id)
-        if row is not None and _full(await workspace_level(storage_provider, person, row.workspace_id)):
-            return None
-        return REFUSE_NOT_FOUND.format(session_id=config.session_id)
-    # A kind added later without a rule here is refused until it gets one (fail closed).
-    return f"a {getattr(config, 'kind', '?')} subscription cannot be saved until its kind names a workspace its owner is checked on"
+        return f"Workspace {workspace_id!r} does not exist"
+    row = await storage_provider.get_storage(WorkspaceSession).get(session_id)
+    if row is not None and _full(await workspace_level(storage_provider, person, row.workspace_id)):
+        return None
+    return REFUSE_NOT_FOUND.format(session_id=session_id)
 
 
 async def refuse_target_out_of_access(storage_provider: Any, owner: PrincipalRef | None, config: Any) -> str | None:
@@ -88,13 +105,8 @@ async def subscriptions_in_reach(
     """
     if reach is None or not subs:
         return list(subs)
-    session_ids = sorted(
-        {
-            c.session_id
-            for c in (s.config for s in subs)
-            if isinstance(c, SessionAppendSubConfig | ParkedSessionSubConfig)
-        }
-    )
+    targets = [_reach_target(s.config) for s in subs]
+    session_ids = sorted({t[1] for t in targets if t is not None and t[1] is not None})
     session_rows: dict[str, WorkspaceSession] = {}
     if session_ids:
         for start in range(0, len(session_ids), _PAGE):
@@ -105,11 +117,7 @@ async def subscriptions_in_reach(
             )
             session_rows.update({row.id: row for row in page.items})
     ws_ids = sorted(
-        {
-            c.workspace_id
-            for c in (s.config for s in subs)
-            if isinstance(c, AgentFreshSubConfig | GraphFreshSubConfig)
-        }
+        {t[0] for t in targets if t is not None and t[0] is not None}
         | {row.workspace_id for row in session_rows.values()}
     )
     ws_rows: dict[str, Workspace] = {}
@@ -127,16 +135,14 @@ async def subscriptions_in_reach(
         return row is not None and _full(level_of(reach, row.access))
 
     out: list[Subscription] = []
-    for sub in subs:
-        c = sub.config
-        if isinstance(c, AgentFreshSubConfig | GraphFreshSubConfig):
-            keep = _full_on(c.workspace_id)
-        elif isinstance(c, SessionAppendSubConfig | ParkedSessionSubConfig):
-            row = session_rows.get(c.session_id)
-            keep = row is not None and _full_on(row.workspace_id)
-        else:
-            keep = False  # a kind with no rule is refused, as the one-row version fails closed
-        if keep:
+    for sub, target in zip(subs, targets, strict=True):
+        if target is None:
+            continue  # a kind with no rule is refused, as the one-row version fails closed
+        workspace_id, session_id = target
+        if workspace_id is None:
+            row = session_rows.get(session_id)
+            workspace_id = row.workspace_id if row is not None else None
+        if workspace_id is not None and _full_on(workspace_id):
             out.append(sub)
     return out
 
@@ -149,8 +155,9 @@ async def subscription_reaches_outside(storage_provider: Any, reach: Person | No
     if reach is None:
         return False
     config = sub.config
-    if isinstance(config, SessionAppendSubConfig | ParkedSessionSubConfig):
-        if await storage_provider.get_storage(WorkspaceSession).get(config.session_id) is None:
+    target = _reach_target(config)
+    if target is not None and target[1] is not None:
+        if await storage_provider.get_storage(WorkspaceSession).get(target[1]) is None:
             return False
     return await _target_refusal(storage_provider, reach, config) is not None
 
@@ -162,6 +169,17 @@ async def current_person(ref: PrincipalRef, storage_provider: Any) -> Person:
     recorded = person_from_ref(ref)
     role = await resolve_current_role(ref, storage_provider)
     return recorded if role is None else Person(recorded.user_id, "admin" if role == "system" else role)
+
+
+async def owner_holds_full(sub: Subscription, storage_provider: Any, workspace_id: str) -> bool:
+    """Whether ``sub``'s owner now holds full on ``workspace_id``: an admin (system) passes, no owner is False."""
+    owner = sub.owner
+    if owner is None:
+        return False
+    person = await current_person(owner, storage_provider)
+    if person.is_admin:
+        return True
+    return _full(await workspace_level(storage_provider, person, workspace_id))
 
 
 async def _refuse_lost_trigger_access(sub: Subscription, storage_provider: Any) -> str | None:
@@ -211,16 +229,18 @@ async def refuse_fire_out_of_reach(sub: Subscription, storage_provider: Any) -> 
     person = await current_person(owner, storage_provider)
     if person.is_admin:
         return None  # an admin or system owner reaches every workspace, one whose row is gone included (as require_session)
-    config = sub.config
-    if isinstance(config, AgentFreshSubConfig | GraphFreshSubConfig):
-        target: str | None = config.workspace_id
-    elif isinstance(config, SessionAppendSubConfig | ParkedSessionSubConfig):
-        row = await storage_provider.get_storage(WorkspaceSession).get(config.session_id)
-        if row is None:
-            return None
-        target = row.workspace_id
-    else:
+    reach_target = _reach_target(sub.config)
+    if reach_target is None:
         target = None  # a kind with no rule here: refused (fail closed)
+    else:
+        workspace_id, session_id = reach_target
+        if workspace_id is not None:
+            target = workspace_id
+        else:
+            row = await storage_provider.get_storage(WorkspaceSession).get(session_id)
+            if row is None:
+                return None
+            target = row.workspace_id
     level = await workspace_level(storage_provider, person, target) if target is not None else None
     if target is not None and _full(level):
         return None
@@ -237,6 +257,7 @@ async def refuse_fire_out_of_reach(sub: Subscription, storage_provider: Any) -> 
 __all__ = [
     "TARGET_OUT_OF_REACH",
     "caller_scope",
+    "owner_holds_full",
     "refuse_fire_out_of_reach",
     "refuse_target_out_of_access",
     "subscription_in_reach",

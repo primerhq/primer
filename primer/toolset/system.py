@@ -45,6 +45,7 @@ from primer.model.except_ import (
     NotFoundError,
     PrimerError,
 )
+from primer.model.except_ import ValidationError as RefusedValueError
 from primer.model.graph import Graph, GraphThread
 from primer.model.workspace_session import WorkspaceSession
 from primer.model.provider import (
@@ -887,7 +888,8 @@ def build_system_toolset(
             ...,
             description=(
                 "Action discriminated union: agent_fresh_session / "
-                "graph_fresh_session / session_append. A parked_session "
+                "graph_fresh_session / session_append / resume_failed. A "
+                "parked_session "
                 "config answers a validation-error: those rows are only "
                 "created via the subscribe_to_trigger yielding tool."
             ),
@@ -966,6 +968,8 @@ def build_system_toolset(
             # An explicit reply_target that names no channel: the same not-found as set_reply_binding.
             return _err(str(exc), error_type="not-found")
         except ReplyTargetAnchorInvalid as exc:
+            return _err(str(exc), error_type="validation-error")
+        except RefusedValueError as exc:
             return _err(str(exc), error_type="validation-error")
         except NotFoundError as exc:
             return _err(str(exc), error_type="not-found")

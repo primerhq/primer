@@ -18,7 +18,7 @@ from primer.access.policy import level_of, require, visible_predicate
 from primer.access.service import update_keeping_access
 from primer.model.access import LEVEL_RANK, Access, AccessLevel
 from primer.model.event_matcher import validate_text_pattern
-from primer.model.except_ import AccessDeniedError, NotFoundError
+from primer.model.except_ import AccessDeniedError, NotFoundError, ValidationError
 from primer.model.principal import PrincipalRef
 from primer.model.storage import OffsetPage, Op, Predicate
 from primer.model.trigger import (
@@ -516,10 +516,13 @@ async def create_subscription(
     """Create a subscription; needs full on the trigger. Fresh-session runs are attributed to ``owner``.
 
     ``owner`` must hold full on the target (else :class:`SubscriptionTargetNotFound`, nothing stored); every fire rechecks.
-    ``reach`` is not stored. ``parked_session`` comes only from ``subscribe_to_trigger``.
+    ``reach`` is not stored. ``parked_session`` comes only from ``subscribe_to_trigger``. A ``resume_failed`` kind sends
+    no text, so it takes no ``payload_template`` (:class:`ValidationError`).
     """
     if event_matcher is not None:
         validate_text_pattern(event_matcher.text_pattern)
+    if config.kind == "resume_failed" and payload_template is not None:
+        raise ValidationError("resume_failed sends no text, so it takes no payload_template")
     trigger = await _require_trigger(trigger_id, person, AccessLevel.FULL, deps)
     # A named runbook must be readable at save time, else every fire would fail.
     if config.kind == "agent_fresh_session" and config.base_runbook is not None:
@@ -583,6 +586,7 @@ async def update_subscription(
     """Partial update; needs full. The caller becomes the owner and must hold full on the target.
 
     A subscription outside ``reach`` answers as an unknown id. ``_UNSET`` leaves a nullable string; ``None`` clears it.
+    A ``resume_failed`` kind sends no text, so a non-None ``payload_template`` on it is refused.
     """
     if event_matcher is not _UNSET and event_matcher is not None:
         validate_text_pattern(event_matcher.text_pattern)
@@ -594,6 +598,8 @@ async def update_subscription(
         await _validate_explicit_reply_target(reply_target, deps)    # round 2 of #932, item 3: an explicit target names a real channel
     subs_storage = deps.storage_provider.get_storage(Subscription)
     sub = await _subscription_in_reach(trigger_id, subscription_id, reach, deps, person=person, need=AccessLevel.FULL)
+    if sub.config.kind == "resume_failed" and isinstance(payload_template, str):
+        raise ValidationError("resume_failed sends no text, so it takes no payload_template")
     sub.owner = owner
     # The new owner must hold full on the target: an update whose owner does not is
     # refused with the save's own answer, before anything is written.
