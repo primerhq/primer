@@ -58,6 +58,7 @@ ROLE_SESSION_RETENTION = "session-retention"
 ROLE_WEBHOOK_DELIVERY_RETENTION = "webhook-delivery-retention"
 ROLE_WORKSPACE_EVENTS = "workspace-events"
 ROLE_VECTOR_MAINTENANCE = "vector-maintenance"
+ROLE_STORED_OBJECT_SWEEP = "stored-object-sweep"
 
 
 class RateLimiterLease(AbstractAsyncContextManager["RateLimiterLease"]):
@@ -191,6 +192,7 @@ __all__ = [
     "ROLE_COORDINATOR_SWEEPER",
     "ROLE_MCP_BRIDGE",
     "ROLE_SESSION_MESSAGING_SWEEPER",
+    "ROLE_STORED_OBJECT_SWEEP",
     "ROLE_STUCK_SESSION_SWEEPER",
     "ROLE_TIMEOUT_SWEEPER",
     "ROLE_TOOL_WAIT_RECONCILER",
