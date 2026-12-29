@@ -343,7 +343,8 @@ async def resume_failed_session(judged: WorkspaceSession, *, deps: SessionWakeDe
     """Start the ``failed`` session ``judged`` again with no message, as the person its last turn ran as.
 
     ConflictError when it is no longer the failure the caller judged. Until the one write that starts it lands the
-    session stays ``failed``, so whatever stops this leaves it for the next try.
+    session stays ``failed``, so whatever stops this leaves it for a later try (after a crash, once the messaging sweep
+    has given its turn back).
     """
     from primer.int.claim import ClaimKind
     from primer.model.external_tool import ExternalToolCall
@@ -374,8 +375,8 @@ async def resume_failed_session(judged: WorkspaceSession, *, deps: SessionWakeDe
             raise ConflictError(f"Session {row.id!r} changed while it was being reopened; nothing was started")
         started, _invocation = done
         try:
-            await deps.scheduler.enqueue(row.id)
             await deps.claim_engine.upsert(ClaimKind.SESSION, row.id)
+            await deps.scheduler.enqueue(row.id)
         except Exception:  # noqa: BLE001 - the turn is claimable: the session-messaging sweep gives it its claim
             logger.warning("session %s runs again, but its claim could not be armed yet", row.id, exc_info=True)
     if deps.event_bus is not None:
