@@ -167,11 +167,15 @@ async def test_tool_names_are_rewritten_where_they_are_stored(sp):
 
 async def test_a_tool_name_that_only_contains_the_words_is_left_alone(sp):
     agents = sp.get_storage(Agent)
-    await agents.create(Agent(id="a1", tools=["mytools__artifact_storage_report", "misc__hash"]))
+    await agents.create(Agent(id="a1", tools=[
+        "mytools__artifact_storage_report", "misc__hash", "system__set_active_artifact_store",
+    ]))
 
     await M053ObjectStoreRename().apply(sp)
 
-    assert (await agents.get("a1")).tools == ["mytools__artifact_storage_report", "misc__hash"]
+    assert (await agents.get("a1")).tools == [
+        "mytools__artifact_storage_report", "misc__hash", "system__set_active_object_store",
+    ]
 
 
 async def test_running_twice_changes_nothing(sp):
