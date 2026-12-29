@@ -24,6 +24,7 @@ template, so one trigger can fan out to many destinations with different text.
 | `graph_fresh_session` | `workspace_id`, `graph_id`, `parent_session_id` | starts a graph session; the payload must be a JSON object |
 | `session_append` | `session_id` | the rendered payload becomes a user message on that session |
 | `parked_session` | `session_id`, `tool_call_id`, `parked_at` | wakes a wait or a park; only the subscribe tools write it |
+| `resume_failed` | `session_id` or `workspace_id`, exactly one | resumes the sessions that ended `failed`, or whose workspace was lost and is back; adds no message |
 
 Only webhook and channel triggers have `interactive`: somebody is waiting for the answer. `delayed` and `scheduled`
 configs forbid extra fields, so the flag is a 422 on them instead of being silently dropped. With `interactive` off, a
@@ -42,7 +43,7 @@ clock; it is a correlation token, not a stored row.
 - [REST conventions](../architecture/rest-api.md): the REST routes and the `trigger` toolset are thin adapters over
   one service, `primer/trigger/service.py`, so validation and error codes are the same on both.
 - Registries: sources (`get_source`) and subscriber dispatchers (`register` at import; `primer/trigger/dispatch.py`
-  imports all four).
+  imports all five).
 
 ## 4. Code layout
 
@@ -282,6 +283,15 @@ still fires, without a parent. A stored `report_to_session_id` is read as `paren
 **Steering.** `deliver_steer` (`primer/session/steer_delivery.py`) is the one path that puts text on a session, for
 `session_append` and channel replies alike: text that arrives during a turn is queued, never a second user input. It
 answers `woken`, `queued`, `skipped_busy` or `missing`; an operator's Cancel is final.
+
+**Resume failed.** A `resume_failed` subscription resumes existing sessions instead of delivering text: a `session_id`
+config resumes that session and every session below it, a `workspace_id` config all of the workspace. Only sessions
+that ended `failed`, or whose workspace was lost and is back, are resumed; cancelled, finished, paused and working
+ones are left alone. No message is added, so the config takes no `payload_template`. The dispatcher answers `ok` with
+`artefact_id` set to the first session it resumed, `skipped_nothing_failed` when none matched,
+`skipped_session_missing` when a named session is gone, `skipped_not_resumable` while a lost workspace is not back, and
+`resume_refused` when every failed session outranks the fire or runs where the owner has no full access. A session
+waiting to ask its model again has not failed and needs no trigger.
 
 ### Who a fire runs as
 

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated, Any, Literal, get_args
 
-from pydantic import AliasChoices, BaseModel, BeforeValidator, ConfigDict, Field, SecretStr, ValidationInfo, field_validator, model_serializer
+from pydantic import AliasChoices, BaseModel, BeforeValidator, ConfigDict, Field, SecretStr, ValidationInfo, field_validator, model_serializer, model_validator
 
 from primer.model.access import Owned
 from primer.model.common import Identifiable, ReferenceAwareSecret, reading_a_stored_row
@@ -197,6 +197,7 @@ class SubscriptionKind(str, Enum):
     GRAPH_FRESH_SESSION = "graph_fresh_session"
     PARKED_SESSION = "parked_session"
     SESSION_APPEND = "session_append"
+    RESUME_FAILED = "resume_failed"
 
 
 #: Read from the old name too: stored subscriptions hold it.
@@ -257,9 +258,25 @@ class SessionAppendSubConfig(BaseModel):
     session_id: str
 
 
+class ResumeFailedSubConfig(BaseModel):
+    """Resume the sessions that ended because something failed: ``session_id`` and every session below it, at any depth,
+    in any workspace, or every session of ``workspace_id``. Exactly one of the two is set.
+    """
+
+    kind: Literal["resume_failed"] = "resume_failed"
+    session_id: str | None = Field(default=None, min_length=1)
+    workspace_id: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _exactly_one_target(self) -> ResumeFailedSubConfig:
+        if (self.session_id is None) == (self.workspace_id is None):
+            raise ValueError("resume_failed needs session_id or workspace_id, and only one of them")
+        return self
+
+
 SubscriptionConfig = Annotated[
     AgentFreshSubConfig | GraphFreshSubConfig | ParkedSessionSubConfig
-    | SessionAppendSubConfig,
+    | SessionAppendSubConfig | ResumeFailedSubConfig,
     Field(discriminator="kind"),
 ]
 
@@ -329,6 +346,7 @@ ReplyTargetInput = Annotated[
 _OPTIONAL_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
     "agent_fresh_session": ("base_runbook", "priority", "parent_session_id"),
     "graph_fresh_session": ("parent_session_id",),
+    "resume_failed": ("session_id", "workspace_id"),
 }
 
 
@@ -408,6 +426,7 @@ __all__ = [
     "RETIRED_REPLY_TARGETS",
     "ReplyTarget",
     "ReplyTargetInput",
+    "ResumeFailedSubConfig",
     "ScheduledTriggerConfig",
     "SessionAppendSubConfig",
     "Subscription",

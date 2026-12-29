@@ -44,6 +44,7 @@ from primer.trigger.owner import view_for
 from primer.trigger.reach import caller_scope, refuse_target_out_of_access
 from primer.access.policy import level_of
 from primer.model.except_ import AccessDeniedError, ConflictError
+from primer.model.except_ import ValidationError as RefusedValueError
 from primer.trigger.service import (
     ParkedSessionOnlyFromYield,
     ServiceDeps,
@@ -635,6 +636,8 @@ def _make_create_sub_handler(
             return _err(str(exc), error_type="parked_session_only_from_yield")
         except SubscriptionTargetNotFound as exc:
             return _err(str(exc), error_type="not-found")
+        except RefusedValueError as exc:
+            return _err(str(exc), error_type="validation-error")
         return _ok(sub)
 
     return _handler
@@ -682,6 +685,8 @@ def _make_update_sub_handler(
             return _err(str(exc), error_type="forbidden")
         except SubscriptionNotFound as exc:
             return _err(str(exc), error_type="subscription_not_found")
+        except RefusedValueError as exc:
+            return _err(str(exc), error_type="validation-error")
         return _ok(sub)
 
     return _handler
