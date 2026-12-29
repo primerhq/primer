@@ -132,7 +132,7 @@ async def test_a_create_with_one_key_is_refused_naming_the_other(client, app, ke
 
     assert r.status_code == 422, r.text
     ext = r.json()["extensions"]
-    assert (ext["error"], ext["kind"], ext["field"]) == ("artifact_s3_keys_incomplete", "object_store_provider", field)
+    assert (ext["error"], ext["kind"], ext["field"]) == ("object_store_s3_keys_incomplete", "object_store_provider", field)
     assert ext["message"] == "set both access_key and secret_key, or neither to use the server's own credentials"
     assert HALF_KEY not in r.text and HALF_SECRET not in r.text
     assert await app.state.storage_provider.get_storage(ObjectStoreProvider).get("s3-half") is None
@@ -148,7 +148,7 @@ async def test_an_edit_that_blanks_one_key_is_refused_and_keeps_both(client, app
     r = await client.put(f"{COLLECTION}/s3-blank-one", json=served)
 
     assert r.status_code == 422, r.text
-    assert (r.json()["extensions"]["error"], r.json()["extensions"]["field"]) == ("artifact_s3_keys_incomplete", "config.secret_key")
+    assert (r.json()["extensions"]["error"], r.json()["extensions"]["field"]) == ("object_store_s3_keys_incomplete", "config.secret_key")
     stored = (await _stored(app, "s3-blank-one")).config
     assert (stored.access_key.get_secret_value(), stored.secret_key.get_secret_value()) == ("AKIAEXAMPLEKEY1", "secret-example-1")
 

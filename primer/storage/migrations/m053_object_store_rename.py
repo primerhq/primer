@@ -9,14 +9,13 @@ from typing import Any
 
 from pydantic import ConfigDict, Field
 
+from primer.common.toolset_ids import canonical_toolset_id
 from primer.int.storage_provider import StorageProvider
 from primer.model.common import Identifiable
 from primer.model.except_ import ConflictError, NotFoundError
-from primer.storage import raw_generation
 from primer.storage.migrations._rows import iter_rows
 
 _NEW_ACTIVE_CONFIG_ID = "_active_object_store_config"
-_MAX_TRIES = 5
 
 
 class _Row(Identifiable):
@@ -97,11 +96,17 @@ async def _move(sp: StorageProvider, old_cls: type[_Row], new_cls: type[_Row], n
             pass  # deleted since the read
 
 
+def _new_name(scoped_id: str) -> str | None:
+    """The new name of a stored tool id, ``None`` when it keeps its own. A retired spelling (``_system``) counts too."""
+    toolset_id, sep, tool_name = scoped_id.partition("__")
+    return TOOL_NAMES.get(f"{canonical_toolset_id(toolset_id)}{sep}{tool_name}")
+
+
 def _renamed(names: list[str]) -> list[str]:
     """``names`` with the old tool names replaced, in order; a duplicate the rename makes is dropped."""
-    if not any(name in TOOL_NAMES for name in names):
+    if not any(_new_name(name) for name in names):
         return names
-    return list(dict.fromkeys(TOOL_NAMES.get(name, name) for name in names))
+    return list(dict.fromkeys(_new_name(name) or name for name in names))
 
 
 def _agent_patch(row: Agent) -> dict[str, Any]:
@@ -113,37 +118,36 @@ def _exposure_patch(row: McpExposure) -> dict[str, Any]:
 
 
 def _policy_patch(row: ToolApprovalPolicy) -> dict[str, Any]:
-    scoped = f"{row.toolset_id}__{row.tool_name}"
-    toolset_id, _, tool_name = TOOL_NAMES.get(scoped, scoped).partition("__")
-    return {"tool_name": tool_name, "toolset_id": toolset_id} if scoped in TOOL_NAMES else {}
+    new_name = _new_name(f"{row.toolset_id}__{row.tool_name}")
+    if new_name is None:
+        return {}
+    toolset_id, _, tool_name = new_name.partition("__")
+    return {"toolset_id": toolset_id, "tool_name": tool_name}
 
 
 def _graph_patch(row: Graph) -> dict[str, Any]:
     return {"nodes": [
-        {**node, "tool_id": TOOL_NAMES[node["tool_id"]]} if node.get("tool_id") in TOOL_NAMES else node
+        {**node, "tool_id": _new_name(node["tool_id"]) or node["tool_id"]} if isinstance(node.get("tool_id"), str) else node
         for node in row.nodes
     ]}
 
 
+def _changes(row: _Row, patch: dict[str, Any]) -> bool:
+    return any(getattr(row, field) != value for field, value in patch.items())
+
+
 async def _rewrite(sp: StorageProvider, model: type[_Row], patch_of: Callable[[Any], dict[str, Any]]) -> None:
-    """Write ``patch_of(row)`` to every row it changes, guarded on the patch's fields. A refused write reads the row
-    again and computes the patch anew, so an edit made meanwhile is kept.
+    """Write ``patch_of(row)`` to every row it changes. The row is read again under a lock, so an edit made meanwhile is
+    kept.
     """
     rows = sp.get_storage(model)
     async for found in iter_rows(rows):
-        row: Any = found
-        for _ in range(_MAX_TRIES):
-            patch = {} if row is None else patch_of(row)
-            if all(getattr(row, field) == value for field, value in patch.items()):
-                break
-            try:
-                if await rows.patch_if(row.id, patch, where={f: [raw_generation(row, f)] for f in patch}) is not None:
-                    break
-            except NotFoundError:
-                break  # deleted since the read
-            row = await rows.get(row.id)
-        else:
-            raise RuntimeError(f"migration 53: {model.__name__} {found.id!r} kept changing; start primer again")
+        if not _changes(found, patch_of(found)):
+            continue
+        async with sp.locking_transaction(models=(model,)) as conn:
+            row = await rows.get_for_update(found.id, conn=conn)
+            if row is not None and _changes(row, patch := patch_of(row)):
+                await rows.update(row.model_copy(update=patch), conn=conn)
 
 
 class M053ObjectStoreRename:

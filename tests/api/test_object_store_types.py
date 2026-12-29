@@ -172,7 +172,7 @@ async def test_the_filesystem_label_and_help(client) -> None:
 async def test_the_s3_label_and_help(client) -> None:
     """The S3 store is built, and the form says how the prefix is used, when the endpoint is needed, and that the keys
     go together
-    (a half pair is refused with ``artifact_s3_keys_incomplete``; both blank use the server's own credentials)."""
+    (a half pair is refused with ``object_store_s3_keys_incomplete``; both blank use the server's own credentials)."""
     meta = (await _types(client))["s3"]
     fields = {f["key"]: f for f in meta["config_fields"]}
 

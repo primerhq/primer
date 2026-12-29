@@ -147,9 +147,9 @@ admin.
 
 | When | Status | Code | Tool type |
 |------|--------|------|-----------|
-| the reserved row is given another kind | 422 | `artifact_default_must_be_db` | `validation-error` |
-| an S3 row has one key and not the other | 422 | `artifact_s3_keys_incomplete` | `validation-error` |
-| a folder cannot be prepared or used | 422 | `artifact_root_unusable` | `validation-error` |
+| the reserved row is given another kind | 422 | `object_store_default_must_be_db` | `validation-error` |
+| an S3 row has one key and not the other | 422 | `object_store_s3_keys_incomplete` | `validation-error` |
+| a folder cannot be prepared or used | 422 | `object_store_root_unusable` | `validation-error` |
 | masked keys are sent back with another `endpoint_url` | 422 | | `validation-error` |
 | the edit would move a store that holds files | 409 | `object_store_provider_holds_artifacts` | `conflict` |
 | the reserved row is deleted | 403 | `reserved_id_protected` | `forbidden` |

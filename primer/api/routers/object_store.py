@@ -58,7 +58,7 @@ def _refuse_an_unbuildable_default(entity: ObjectStoreProvider) -> None:
 
 
 async def _prepare(entity: ObjectStoreProvider, existing: ObjectStoreProvider | None = None) -> None:
-    """Prepare a new filesystem root (and its marker), or check the one the stored row already names: 422 ``artifact_root_unusable`` naming
+    """Prepare a new filesystem root (and its marker), or check the one the stored row already names: 422 ``object_store_root_unusable`` naming
     ``config.root`` when it is unusable."""
     try:
         await prepare_object_store_provider(entity, existing)

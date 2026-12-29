@@ -156,7 +156,7 @@ A provider whose backend needs its location made ready before it is used prepare
 check refuses prepares nothing. The `filesystem` object store is the one case: `prepare_object_store_provider` (`primer/object_store/checks.py`)
 creates a NEW root and writes its `.primer-artifact-root` marker on a create and on an edit that changes the root (an edit that keeps it only
 checks it), through the REST route and the system tools alike, and
-answers 422 `artifact_root_unusable` naming `config.root` when it cannot. Building a backend does no IO: `initialize` checks the location in
+answers 422 `object_store_root_unusable` naming `config.root` when it cannot. Building a backend does no IO: `initialize` checks the location in
 the process that uses it (see [object-store](../subsystems/object-store.md)).
 
 A cached live instance is built from the row as it was read, so a backend whose row names a LOCATION says whether it still serves a row:

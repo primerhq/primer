@@ -33,7 +33,7 @@ def test_the_default_must_stay_db(kind) -> None:
     with pytest.raises(EntityCheckError) as info:
         _check(_row(kind))
 
-    assert (info.value.kind, info.value.field, info.value.code) == ("validation", "provider", "artifact_default_must_be_db")
+    assert (info.value.kind, info.value.field, info.value.code) == ("validation", "provider", "object_store_default_must_be_db")
     assert repr(kind) in info.value.message and DEFAULT_OBJECT_STORE_ID in info.value.message
 
 
@@ -121,7 +121,7 @@ async def test_prepare_maps_an_unusable_root_to_config_root(tmp_path) -> None:
     with pytest.raises(EntityCheckError) as info:
         await prepare_object_store_provider(row)
 
-    assert (info.value.kind, info.value.code, info.value.field) == ("validation", "artifact_root_unusable", "config.root")
+    assert (info.value.kind, info.value.code, info.value.field) == ("validation", "object_store_root_unusable", "config.root")
     assert info.value.tool_message().startswith("config.root: artifact root ") and "is not a directory" in info.value.message
 
 
@@ -178,7 +178,7 @@ async def test_an_update_that_keeps_the_root_checks_it_and_never_prepares(tmp_pa
     with pytest.raises(EntityCheckError) as info:
         await checks.prepare_object_store_provider(row, row)
 
-    assert (info.value.code, info.value.field) == ("artifact_root_unusable", "config.root")
+    assert (info.value.code, info.value.field) == ("object_store_root_unusable", "config.root")
     assert list((tmp_path / "bare").iterdir()) == []
 
 

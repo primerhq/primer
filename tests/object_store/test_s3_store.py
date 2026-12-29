@@ -121,7 +121,7 @@ def test_one_key_without_the_other_is_refused(keys: dict, field: str) -> None:
     with pytest.raises(EntityCheckError) as info:
         check_object_store_provider_write(_s3_row("s3-half", **keys))
 
-    assert (info.value.kind, info.value.code, info.value.field) == ("validation", "artifact_s3_keys_incomplete", field)
+    assert (info.value.kind, info.value.code, info.value.field) == ("validation", "object_store_s3_keys_incomplete", field)
     assert info.value.message == "set both access_key and secret_key, or neither to use the server's own credentials"
 
 

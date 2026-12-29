@@ -16,7 +16,7 @@ from primer.model.provider import ObjectStoreProvider
 COLLECTION = "/v1/object_store_providers"
 URL = f"{COLLECTION}/{DEFAULT_OBJECT_STORE_ID}"
 # A root no test may write to: since the filesystem store ships, a create or an update prepares its root (last, after the reserved-row check).
-# Were the order wrong, preparing this root would fail as artifact_root_unusable instead of writing to a shared folder.
+# Were the order wrong, preparing this root would fail as object_store_root_unusable instead of writing to a shared folder.
 FILESYSTEM = {"id": DEFAULT_OBJECT_STORE_ID, "provider": "filesystem", "config": {"root": "/nonexistent/primer-artifacts"}}
 S3 = {"id": DEFAULT_OBJECT_STORE_ID, "provider": "s3", "config": {"bucket": "b"}}
 DB = {"id": DEFAULT_OBJECT_STORE_ID, "provider": "db", "config": {}}
@@ -30,7 +30,7 @@ def _assert_refused_as_not_db(r, kind: str) -> None:
     assert r.status_code == 422, r.text
     assert r.headers["content-type"] == "application/problem+json", r.headers
     extensions = r.json()["extensions"]
-    assert extensions["error"] == "artifact_default_must_be_db", extensions
+    assert extensions["error"] == "object_store_default_must_be_db", extensions
     assert extensions["field"] == "provider", extensions
     assert extensions["kind"] == "object_store_provider", extensions
     assert repr(kind) in extensions["message"], extensions
