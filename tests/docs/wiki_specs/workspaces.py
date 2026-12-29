@@ -1,8 +1,8 @@
 """The workspaces pages.
 
-Eight feature pages: what a workspace is, create and delete, the files and
+Nine feature pages: what a workspace is, create and delete, the files and
 the log from outside a session, templates, providers (admin), the seven
-in-session file tools, agents.md, and the prime workspace.
+in-session file tools, agents.md, the prime workspace, and stored files.
 ``list_workspace_provider_choices`` is conditional on the templates page: it
 is shown when live.
 """
@@ -56,4 +56,10 @@ SPECS = (
              tools=scoped("system", "reset_prime_instructions"),
              related=("workspaces/agents-md", "sessions/find-sessions", "cookbook/run-a-task-through-prime"),
              must=("prime", "tasks/", "reserved_workspace")),
+    PageSpec("workspaces/stored-files", "Stored files",
+             "Keep files with a workspace apart from its disk, give the user a link to them, and copy files between the two.",
+             "feature", 10,
+             tools=scoped("stored_files", "list_files read_file write_file copy_from_workspace copy_to_workspace move_file delete_file get_file_link"),
+             related=("workspaces/files-and-log", "workspaces/in-session-file-tools", "providers/object-store"),
+             must=("signed in", "`overwrite: false`", "/files/<workspace_id>/<path>", "64 MiB")),
 )

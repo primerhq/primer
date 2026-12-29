@@ -17,6 +17,7 @@ from primer.toolset._system_common import SYSTEM_TOOLSET_ID
 from primer.toolset.canvas import CANVAS_TOOLSET_ID
 from primer.toolset.collections import COLLECTIONS_TOOLSET_ID
 from primer.toolset.crud import CRUD_TOOLSET_ID
+from primer.toolset.stored_files import STORED_FILES_TOOLSET_ID
 from primer.toolset.trigger import TRIGGER_TOOLSET_ID
 from primer.toolset.workspace_ext import WORKSPACE_EXT_TOOLSET_ID
 from primer.toolset.workspaces import WORKSPACES_TOOLSET_ID
@@ -83,6 +84,8 @@ CONFIRMED_NOT_INTERRUPTIBLE = {
     # Workspace.write_file of prime's agents.md, which a local workspace runs in a thread under its scope lock (the
     # hazard of write_workspace_file above)
     (SYSTEM_TOOLSET_ID, "reset_prime_instructions"),
+    # A folder goes in several transactions
+    (STORED_FILES_TOOLSET_ID, "delete_file"),
 }
 
 EXAMINED_AND_INTERRUPTIBLE = {
@@ -112,6 +115,12 @@ EXAMINED_AND_INTERRUPTIBLE = {
     (WORKSPACES_TOOLSET_ID, "list_my_sessions"),
     # revamp 09 (Tasks 4-7): one read of the setting row
     (SYSTEM_TOOLSET_ID, "get_active_object_store"),
+    # One transaction, after bytes that a sweep removes when nothing came to name them
+    (STORED_FILES_TOOLSET_ID, "write_file"),
+    (STORED_FILES_TOOLSET_ID, "move_file"),
+    # A copy can take long, so a Stop must not wait for it: each file arrives whole or not at all, and the ones before it stay
+    (STORED_FILES_TOOLSET_ID, "copy_from_workspace"),
+    (STORED_FILES_TOOLSET_ID, "copy_to_workspace"),
 }
 
 

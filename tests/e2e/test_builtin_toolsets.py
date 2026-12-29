@@ -19,6 +19,7 @@ _FIXED_BUILTIN_IDS = [
     "trigger",
     "workspace_ext",
     "crud",
+    "stored_files",
     "canvas",
     "diagnostics",
 ]
@@ -158,7 +159,7 @@ async def test_tools_are_listed_again_after_a_change_and_an_invalidate(
 
 @pytest.mark.asyncio
 async def test_the_builtin_catalogue_lists_every_wired_toolset_with_its_tools(client: httpx.AsyncClient) -> None:
-    """The ten fixed built-in toolsets in their order, then the generated REST ones sorted."""
+    """The eleven fixed built-in toolsets in their order, then the generated REST ones sorted."""
     ids = [it["id"] for it in (await client.get("/v1/toolsets/builtin")).json()["items"]]
     reviewed_generated = _reviewed_generated_tools()
     generated_ids = sorted(reviewed_generated)
@@ -166,7 +167,7 @@ async def test_the_builtin_catalogue_lists_every_wired_toolset_with_its_tools(cl
     assert len(generated_ids) == 56
     assert sum(map(len, reviewed_generated.values())) == 240
     assert ids == [*_FIXED_BUILTIN_IDS, *generated_ids]
-    assert len(ids) == len(set(ids)) == 66
+    assert len(ids) == len(set(ids)) == 67
     grouped = {it["id"]: it for it in (await client.get("/v1/tools")).json()["items"]}
     for tid in ids:
         assert grouped[tid]["builtin"] is True, grouped[tid]

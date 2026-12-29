@@ -26,7 +26,7 @@ from typing import Any
 HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "put"})
 EXPECTED_OPERATION_COUNT = 410
 EXPECTED_PATH_COUNT = 280
-EXPECTED_TOOL_COUNT = 479
+EXPECTED_TOOL_COUNT = 487
 #: The reviewed state split of the operations, and the curated operations whose two tools are aggregated under one
 #: review (the "pairs" of the curated annotation). Pinned here, the single place the tests read them from;
 #: validate_manifest checks the manifest against them.
@@ -272,6 +272,7 @@ async def _enumerate_builtin_catalogue(storage: Any) -> list[ToolRecord]:
     from primer.toolset.crud import build_crud_toolset
     from primer.toolset.diagnostics import build_diagnostics_toolset
     from primer.toolset.misc import build_misc_toolset
+    from primer.toolset.stored_files import build_stored_files_toolset
     from primer.toolset.system import build_system_toolset
     from primer.toolset.trigger import build_trigger_toolset_provider
     from primer.toolset.web import build_web_toolset
@@ -314,6 +315,9 @@ async def _enumerate_builtin_catalogue(storage: Any) -> list[ToolRecord]:
     )
     registry._crud_toolset_provider = build_crud_toolset(storage_provider=storage)  # noqa: SLF001
     registry._canvas_toolset_provider = build_canvas_toolset(storage_provider=storage)  # noqa: SLF001
+    registry._stored_files_toolset_provider = build_stored_files_toolset(  # noqa: SLF001
+        storage_provider=storage, object_store_registry=object(), workspace_registry=workspace_registry,
+    )
     registry._diagnostics_toolset_provider = build_diagnostics_toolset(  # noqa: SLF001
         config=AppConfig(),
         storage_provider=storage,

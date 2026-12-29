@@ -527,6 +527,7 @@ async def test_registry_uses_one_fixed_and_generated_provider_mapping(monkeypatc
         "workspace_ext_toolset_provider": fixed,
         "crud_toolset_provider": fixed,
         "canvas_toolset_provider": fixed,
+        "stored_files_toolset_provider": fixed,
     }
     registry = ProviderRegistry(
         _FakeStorageProvider(),
@@ -544,6 +545,7 @@ async def test_registry_uses_one_fixed_and_generated_provider_mapping(monkeypatc
         "workspace_ext",
         "crud",
         "canvas",
+        "stored_files",
         "dispatch_probe",
     }
     async def broken_optional_settings() -> frozenset[str]:

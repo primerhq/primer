@@ -41,6 +41,7 @@ flowchart LR
 | `primer/api/routers/stored_files.py` | the routes and the links |
 | `primer/api/stored_file_response.py` | ranges, caching and what a browser may show |
 | `primer/api/return_to.py` | coming back to a link after signing in |
+| `primer/toolset/stored_files.py` | the tools for agents |
 
 ## 5. Data model
 
@@ -109,6 +110,19 @@ send that header over HTTPS and on the same machine only, so elsewhere a PDF is 
 | there is no such file, or its bytes are missing from the store | 404 |
 | the byte range is outside the file | 416 |
 
+**The `stored_files` toolset** gives agents the same service, with the rights of the person behind the run asked at every call.
+`list_files`, `read_file` and `get_file_link` need read, the others full. The workspace is the run's own unless the call names one.
+
+- `copy_from_workspace` and `copy_to_workspace` pass bytes between the disk and the store as a stream, so they never reach the model.
+  A folder copy goes on when one file fails and names the first 50 failures; a machine that is away ends it. Symbolic links and
+  primer's own trees are left out. Known gap: on a local disk, a subfolder primer may not open is left out without being named.
+- `read_file` answers text by lines, 40 KiB as JSON at most, so the whole answer stays below the size at which
+  a tool's output is cut. It refuses what is not UTF-8.
+- A file that lands on the disk wakes the sessions that watch it, as any other write does.
+- A Stop cancels a copy, since each file arrives whole or not at all, but not a delete, which runs in several transactions.
+
+An agent works on the disk and stores what a person should keep or open: only stored files have links and outlive the machine.
+
 ## 9. Internal contracts
 
 - Nothing but `StoredFiles` writes `StoredFile` rows. `delete_workspace_files` asks nobody and is for the deletion of the workspace only.
@@ -123,8 +137,11 @@ send that header over HTTPS and on the same machine only, so elsewhere a PDF is 
 - `tests/object_store/test_holds.py`, `test_stored_files.py` and `test_sweep.py` run on a real SQLite database, races included.
 - `tests/api/test_stored_files_routes.py` covers the routes and the links through the real sign-in, body limit and gzip layers;
   `tests/ui_e2e/test_console_stored_file_links_journey.py` plays a recording from its link in a browser.
+- `tests/toolset/test_stored_files_toolset.py` runs the tools on a real local workspace, `tests/workspace/test_file_streams.py` the streams to and
+  from a disk, and `tests/e2e/test_stored_files_journey.py` all of it on a live server.
 
 ## 11. Historical decisions
 
+- The toolset is called `stored_files`, not `files`: an install may have a tool server named `files`, which a built-in id would hide.
 - Holders are rows of their own, not counted from the files, so other things than files can hold an object.
 - The bytes go a day after their last holder, not at once: a reader never loses a file it is reading.

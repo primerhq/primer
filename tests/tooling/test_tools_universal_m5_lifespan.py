@@ -42,7 +42,7 @@ async def test_full_lifespan_validates_fixed_tools_and_builds_their_reference_pa
         assert len(checked_providers) == 1
         assert {
             "system", "crud", "collections", "workspaces", "trigger",
-            "canvas", "misc", "web", "workspace_ext", "diagnostics",
+            "canvas", "misc", "web", "workspace_ext", "diagnostics", "stored_files",
         } <= checked_providers[0]
         entries = await collect_tool_entries(app.state.provider_registry.builtin_toolset_providers())
         live_ids = {entry.scoped_id for entry in entries}

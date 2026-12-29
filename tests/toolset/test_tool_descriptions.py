@@ -37,6 +37,7 @@ from primer.workspace.local.tools.exec_ import Exec
 from primer.api.registries import ProviderRegistry, WorkspaceRegistry
 from primer.toolset.canvas import CANVAS_TOOLSET_ID, build_canvas_toolset
 from primer.toolset.misc import MISC_TOOLSET_ID, build_misc_toolset
+from primer.toolset.stored_files import STORED_FILES_TOOLSET_ID, build_stored_files_toolset
 from primer.toolset.trigger import TRIGGER_TOOLSET_ID, build_trigger_toolset_provider
 from primer.toolset.workspaces import WORKSPACES_TOOLSET_ID, build_workspaces_toolset
 from primer.toolset.workspace_ext import (
@@ -98,6 +99,7 @@ def _build_providers():
         ),
         # canvas: the longest descriptions of any toolset, so the anatomy is worth holding it to.
         build_canvas_toolset(storage_provider=_FakeStorageProvider()),
+        build_stored_files_toolset(storage_provider=_FakeStorageProvider(), object_store_registry=MagicMock()),
         build_system_toolset(
             storage_provider=system_sp,  # type: ignore[arg-type]
             provider_registry=system_pr,
@@ -133,6 +135,7 @@ async def test_every_internal_toolset_conforms():
         WORKSPACE_EXT_TOOLSET_ID,
         CANVAS_TOOLSET_ID,
         SYSTEM_TOOLSET_ID,
+        STORED_FILES_TOOLSET_ID,
         "web",
     }
     assert seen_ids == expected_ids, f"toolset coverage gap: {expected_ids ^ seen_ids}"
