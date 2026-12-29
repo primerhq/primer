@@ -12,17 +12,19 @@ import asyncio
 import contextlib
 import errno
 import functools
+import hashlib
 import json
 import logging
 import os
 import secrets
 import stat
 import tempfile
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, BinaryIO, ClassVar
 
 from primer.object_store.ids import is_backend_artifact_id, new_backend_artifact_id
-from primer.int.object_store import ArtifactBlob, ObjectStore
+from primer.int.object_store import READ_CHUNK, ArtifactBlob, ObjectInfo, ObjectStore, StoredBytes
 from primer.model.except_ import ConfigError
 from primer.model.providers.object_store import ObjectStoreProvider, ObjectStoreProviderType
 
@@ -227,16 +229,22 @@ def _shard_dir(root: str, path: Path, *, create: bool) -> Path | None:
     return current
 
 
-def _read_nofollow(path: Path) -> bytes:
+def _open_nofollow(path: Path) -> BinaryIO:
     try:
         fd = os.open(path, _OPEN_READ)
     except OSError as exc:
         if exc.errno == errno.ELOOP:
             raise UnsafeArtifactPath(f"{str(path)!r} is a link; artifact files are never read through a link") from exc
         raise
-    with os.fdopen(fd, "rb") as handle:
-        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-            raise UnsafeArtifactPath(f"{str(path)!r} is not a regular file")
+    handle = os.fdopen(fd, "rb")
+    if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+        handle.close()
+        raise UnsafeArtifactPath(f"{str(path)!r} is not a regular file")
+    return handle
+
+
+def _read_nofollow(path: Path) -> bytes:
+    with _open_nofollow(path) as handle:
         return handle.read()
 
 
@@ -274,15 +282,15 @@ def _parse_sidecar(raw: bytes) -> tuple[str, str | None, int]:
     return mime_type, filename, size
 
 
-def _read_files(root: str, path: Path) -> ArtifactBlob | None:
-    """The blob, or ``None`` when a file is missing, unsafe or unreadable or the size disagrees with the sidecar: a
-    damaged artifact is never served.
+def _open_checked(root: str, path: Path) -> tuple[BinaryIO, ObjectInfo] | None:
+    """The open file and its facts, or ``None`` when a file is missing, unsafe or unreadable or the size disagrees with
+    the sidecar: a damaged artifact is never served. The caller closes the file.
     """
     try:
         if _shard_dir(root, path, create=False) is None:
             return None
         sidecar = _read_nofollow(_sidecar_of(path))
-        data = _read_nofollow(path)
+        handle = _open_nofollow(path)
     except FileNotFoundError:
         return None
     except UnsafeArtifactPath as exc:
@@ -291,14 +299,35 @@ def _read_files(root: str, path: Path) -> ArtifactBlob | None:
     try:
         mime_type, filename, size = _parse_sidecar(sidecar)
     except ValueError as exc:                   # a JSON or UTF-8 decode error is a ValueError too
+        handle.close()
         logger.warning("filesystem object store: the sidecar of %s cannot be read (%s); the artifact reads as missing", path.name, exc)
         return None
-    if len(data) != size:
+    found = os.fstat(handle.fileno()).st_size
+    if found != size:
+        handle.close()
         logger.warning(
-            "filesystem object store: %s holds %d bytes but its sidecar says %d; the artifact reads as missing", path.name, len(data), size,
+            "filesystem object store: %s holds %d bytes but its sidecar says %d; the artifact reads as missing", path.name, found, size,
         )
         return None
-    return ArtifactBlob(data=data, mime_type=mime_type, filename=filename)
+    return handle, ObjectInfo(id=path.name, size=size, mime_type=mime_type, filename=filename)
+
+
+def _read_files(root: str, path: Path) -> ArtifactBlob | None:
+    opened = _open_checked(root, path)
+    if opened is None:
+        return None
+    handle, info = opened
+    with handle:
+        return ArtifactBlob(data=handle.read(), mime_type=info.mime_type, filename=info.filename)
+
+
+def _stat_files(root: str, path: Path) -> ObjectInfo | None:
+    opened = _open_checked(root, path)
+    if opened is None:
+        return None
+    handle, info = opened
+    handle.close()
+    return info
 
 
 def _remove_files(root: str, path: Path) -> None:
@@ -318,6 +347,63 @@ def _cleanup_done(task: asyncio.Task[None]) -> None:
     _PENDING_CLEANUPS.discard(task)
     if not task.cancelled() and task.exception() is not None:
         logger.warning("filesystem object store: removing the files of a cancelled put failed: %s", task.exception())
+
+
+class _StreamFile:
+    """The file a streamed put grows next to its target. Every method runs in a thread, one at a time."""
+
+    def __init__(self, root: str, path: Path) -> None:
+        self._root, self._path = root, path
+        self._tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+        self._handle: BinaryIO | None = None
+
+    def begin(self) -> None:
+        _require_marker(self._root)
+        _shard_dir(self._root, self._path, create=True)
+        self._handle = os.fdopen(os.open(self._tmp, _OPEN_NEW, 0o666), "wb")
+
+    def write(self, chunk: bytes) -> None:
+        assert self._handle is not None
+        self._handle.write(chunk)
+
+    def commit(self, sidecar: bytes) -> None:
+        assert self._handle is not None
+        self._handle.flush()
+        os.fsync(self._handle.fileno())
+        self._handle.close()
+        os.replace(self._tmp, self._path)
+        _write_atomic(_sidecar_of(self._path), sidecar)
+        _fsync_dir(self._path.parent)
+
+    def discard(self) -> None:
+        if self._handle is not None:
+            with contextlib.suppress(OSError):  # a full disk fails the flush in close
+                self._handle.close()
+        for written in (_sidecar_of(self._path), self._path, self._tmp):
+            with contextlib.suppress(OSError):
+                os.unlink(written)
+
+
+async def _in_thread(fn: Callable[..., None], *args: Any) -> None:
+    """Run ``fn`` in a thread. A cancel is raised only once the thread is done, so a cleanup never races it."""
+    work = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+    try:
+        await asyncio.shield(work)
+    except asyncio.CancelledError:
+        await asyncio.wait([work])
+        if not work.cancelled():
+            work.exception()   # retrieve it: the cancel is what the caller sees
+        raise
+
+
+async def _iter_file(handle: BinaryIO, start: int, stop: int) -> AsyncIterator[bytes]:
+    await asyncio.to_thread(handle.seek, start)
+    while start < stop:
+        chunk = await asyncio.to_thread(handle.read, min(READ_CHUNK, stop - start))
+        if not chunk:
+            return
+        start += len(chunk)
+        yield chunk
 
 
 class FilesystemObjectStore(ObjectStore):
@@ -377,6 +463,45 @@ class FilesystemObjectStore(ObjectStore):
         cleanup = asyncio.ensure_future(asyncio.to_thread(_remove_files, self._root, path))
         _PENDING_CLEANUPS.add(cleanup)
         cleanup.add_done_callback(_cleanup_done)
+
+    async def put_stream(
+        self, chunks: AsyncIterator[bytes], *, mime_type: str, filename: str | None = None,
+    ) -> StoredBytes:
+        artifact_id = new_backend_artifact_id()
+        file = _StreamFile(self._root, self.path_for(artifact_id))
+        digest = hashlib.sha256()
+        size = 0
+        try:
+            await _in_thread(file.begin)
+            async for chunk in chunks:
+                digest.update(chunk)
+                size += len(chunk)
+                await _in_thread(file.write, chunk)
+            sidecar = json.dumps({"mime_type": mime_type, "filename": filename, "size": size}, ensure_ascii=False)
+            await _in_thread(file.commit, sidecar.encode("utf-8"))
+        except BaseException:
+            await _in_thread(file.discard)
+            raise
+        return StoredBytes(id=artifact_id, size=size, sha256=digest.hexdigest())
+
+    @contextlib.asynccontextmanager
+    async def open(
+        self, artifact_id: str, *, start: int = 0, end: int | None = None,
+    ) -> AsyncIterator[AsyncIterator[bytes] | None]:
+        path = self._path_or_none(artifact_id, "read")
+        opened = None if path is None else await asyncio.to_thread(_open_checked, self._root, path)
+        if opened is None:
+            yield None
+            return
+        handle, info = opened
+        try:
+            yield _iter_file(handle, start, info.size if end is None else min(end, info.size))
+        finally:
+            await asyncio.to_thread(handle.close)
+
+    async def stat(self, artifact_id: str) -> ObjectInfo | None:
+        path = self._path_or_none(artifact_id, "read")
+        return None if path is None else await asyncio.to_thread(_stat_files, self._root, path)
 
     async def get(self, artifact_id: str) -> ArtifactBlob | None:
         path = self._path_or_none(artifact_id, "read")

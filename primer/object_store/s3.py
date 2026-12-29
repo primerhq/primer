@@ -9,13 +9,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 import os
+from collections.abc import AsyncIterator, Coroutine
 from typing import Any, ClassVar, Literal
 from urllib.parse import quote, unquote
 
 from primer.object_store.ids import is_backend_artifact_id, new_backend_artifact_id
-from primer.int.object_store import ArtifactBlob, ObjectStore
+from primer.int.object_store import READ_CHUNK, ArtifactBlob, ObjectInfo, ObjectStore, StoredBytes
 from primer.model.except_ import ConfigError
 from primer.model.providers.object_store import (
     S3_KEYS_INCOMPLETE_MESSAGE,
@@ -26,6 +28,10 @@ from primer.model.providers.object_store import (
 
 logger = logging.getLogger(__name__)
 
+#: The first part size of a multipart upload (S3's minimum is 5 MiB). An upload has at most 10,000 parts, so the size
+#: doubles after every ``_PARTS_PER_SIZE`` of them.
+S3_PART = 8 * 1024 * 1024
+_PARTS_PER_SIZE = 1000
 #: The error codes S3 answers for a key that is not there (``NoSuchKey`` for a read, ``404`` / ``NotFound`` for a head).
 _MISSING_CODES = frozenset({"NoSuchKey", "404", "NotFound"})
 _FILENAME_META = "filename"
@@ -107,6 +113,27 @@ def _never_sent(exc: BaseException) -> bool:
     from botocore.exceptions import NoCredentialsError, ParamValidationError, PartialCredentialsError
 
     return isinstance(exc, (NoCredentialsError, PartialCredentialsError, ParamValidationError))
+
+
+async def _parts(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    """The same bytes as upload parts: each full except the last; nothing for an empty source."""
+    held = bytearray()
+    size, sent = S3_PART, 0
+    async for chunk in chunks:
+        held += chunk
+        while len(held) >= size:
+            yield bytes(held[:size])
+            del held[:size]
+            sent += 1
+            if sent % _PARTS_PER_SIZE == 0:
+                size *= 2
+    if held:
+        yield bytes(held)
+
+
+async def _empty() -> AsyncIterator[bytes]:
+    return
+    yield b""
 
 
 class S3ObjectStore(ObjectStore):
@@ -205,28 +232,109 @@ class S3ObjectStore(ObjectStore):
     async def put(self, *, data: bytes, mime_type: str, filename: str | None = None) -> str:
         client = await self._ready()
         artifact_id = new_backend_artifact_id()
-        key = self.key_for(artifact_id)
-        request: dict[str, Any] = {"Bucket": self.bucket, "Key": key, "Body": data, "ContentType": mime_type}
+        await self._put_object(client, self._facts(self.key_for(artifact_id), mime_type, filename), data)
+        return artifact_id
+
+    def _facts(self, key: str, mime_type: str, filename: str | None) -> dict[str, Any]:
+        """What a request that creates an object says about it."""
+        facts: dict[str, Any] = {"Bucket": self.bucket, "Key": key, "ContentType": mime_type}
         if filename is not None:
-            request["Metadata"] = {_FILENAME_META: filename_metadata(filename)}
-        write = asyncio.ensure_future(client.put_object(**request))
+            facts["Metadata"] = {_FILENAME_META: filename_metadata(filename)}
+        return facts
+
+    async def _put_object(self, client: Any, facts: dict[str, Any], body: bytes) -> None:
+        write = asyncio.ensure_future(client.put_object(**facts, Body=body))
         try:
             await asyncio.shield(write)
         except asyncio.CancelledError:
             # The caller went away, but the request may still complete and no one will get this id: remove what it wrote
             # once it settles.
-            self._remove_when_settled(client, write, key)
+            self._remove_when_settled(client, write, facts["Key"])
             raise
         except Exception as exc:
             if not _never_sent(exc):
-                self._remove_when_settled(client, write, key)
+                self._remove_when_settled(client, write, facts["Key"])
             raise
-        return artifact_id
 
-    def _remove_when_settled(self, client: Any, write: asyncio.Future[Any], key: str) -> None:
-        task = asyncio.ensure_future(self._remove_after(client, write, key))
+    async def put_stream(
+        self, chunks: AsyncIterator[bytes], *, mime_type: str, filename: str | None = None,
+    ) -> StoredBytes:
+        client = await self._ready()
+        artifact_id = new_backend_artifact_id()
+        facts = self._facts(self.key_for(artifact_id), mime_type, filename)
+        digest = hashlib.sha256()
+        size = 0
+
+        async def counted() -> AsyncIterator[bytes]:
+            nonlocal size
+            async for chunk in chunks:
+                digest.update(chunk)
+                size += len(chunk)
+                yield chunk
+
+        parts = _parts(counted())
+        first = await anext(parts, b"")
+        second = await anext(parts, None)
+        if second is None:
+            await self._put_object(client, facts, first)
+        else:
+            await self._put_multipart(client, facts, first, second, parts)
+        return StoredBytes(id=artifact_id, size=size, sha256=digest.hexdigest())
+
+    async def _put_multipart(
+        self, client: Any, facts: dict[str, Any], first: bytes, second: bytes, rest: AsyncIterator[bytes],
+    ) -> None:
+        target = {"Bucket": facts["Bucket"], "Key": facts["Key"]}
+        created = asyncio.ensure_future(client.create_multipart_upload(**facts))
+        completed: asyncio.Future[Any] | None = None
+        sent: list[dict[str, Any]] = []
+
+        async def send(body: bytes) -> None:
+            number = len(sent) + 1
+            answer = await client.upload_part(**target, UploadId=upload_id, PartNumber=number, Body=body)
+            sent.append({"ETag": answer["ETag"], "PartNumber": number})
+
+        try:
+            upload_id = (await asyncio.shield(created))["UploadId"]
+            await send(first)
+            await send(second)
+            async for body in rest:
+                await send(body)
+            completed = asyncio.ensure_future(
+                client.complete_multipart_upload(**target, UploadId=upload_id, MultipartUpload={"Parts": sent}),
+            )
+            await asyncio.shield(completed)
+        except BaseException:
+            self._in_background(self._undo_multipart(client, target, created, completed))
+            raise
+
+    async def _undo_multipart(
+        self, client: Any, target: dict[str, Any], created: asyncio.Future[Any], completed: asyncio.Future[Any] | None,
+    ) -> None:
+        """Abort an upload that did not complete for its caller, once its open requests settle, and remove the object if
+        the completion was sent: it may have been made.
+        """
+        await asyncio.wait([created])
+        if created.cancelled() or created.exception() is not None:
+            return
+        if completed is not None:
+            await self._remove_after(client, completed, target["Key"])
+            if not completed.cancelled() and completed.exception() is None:
+                return
+        try:
+            await client.abort_multipart_upload(**target, UploadId=created.result()["UploadId"])
+        except Exception as exc:  # noqa: BLE001 - best effort: the put already failed for its caller
+            logger.warning(
+                "S3 object store on bucket %r: aborting the upload of %r failed: %s", self.bucket, target["Key"], exc,
+            )
+
+    def _in_background(self, work: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.ensure_future(work)
         self._pending.add(task)
         task.add_done_callback(self._pending.discard)
+
+    def _remove_when_settled(self, client: Any, write: asyncio.Future[Any], key: str) -> None:
+        self._in_background(self._remove_after(client, write, key))
 
     async def _remove_after(self, client: Any, write: asyncio.Future[Any], key: str) -> None:
         await asyncio.wait([write])
@@ -275,25 +383,77 @@ class S3ObjectStore(ObjectStore):
             filename=unquote(filename) if filename is not None else None,
         )
 
-    async def exists(self, artifact_id: str) -> bool:
-        """Whether the object is there, by ``HEAD``. Missing reads as False, like :meth:`get` (a least-privilege
-        policy's 403 included); an outage or a refused read is raised.
-        """
+    @contextlib.asynccontextmanager
+    async def open(
+        self, artifact_id: str, *, start: int = 0, end: int | None = None,
+    ) -> AsyncIterator[AsyncIterator[bytes] | None]:
         key = self._key_or_none(artifact_id, "read")
         if key is None:
-            return False
+            yield None
+            return
+        if end is not None and end <= start:            # a range S3 has no way to ask for
+            yield None if await self.stat(artifact_id) is None else _empty()
+            return
+        client = await self._ready()
+        wanted = {} if start == 0 and end is None else {"Range": f"bytes={start}-{'' if end is None else end - 1}"}
+        from botocore.exceptions import ClientError
+
+        try:
+            response = await client.get_object(Bucket=self.bucket, Key=key, **wanted)
+        except ClientError as exc:
+            if _error_code(exc) == "InvalidRange":      # it starts at or past the end
+                response = None
+            elif await self._read_error_is_missing(client, exc, key):
+                yield None
+                return
+            else:
+                raise
+        if response is None:
+            yield _empty()
+            return
+        body = response["Body"]
+        try:
+            yield body.iter_chunks(READ_CHUNK)
+        finally:
+            body.close()
+
+    async def _read_error_is_missing(self, client: Any, exc: BaseException, key: str) -> bool:
+        """Whether a failed read means the key is not there: the missing codes, or a 403 that only a least-privilege
+        policy answers with a missing key (see :meth:`_cannot_list`). Anything else is an outage and is raised.
+        """
+        code = _error_code(exc)
+        if code in _MISSING_CODES:
+            return True
+        if code in ("AccessDenied", "403") and await self._cannot_list(client, key):
+            return True
+        return False
+
+    async def stat(self, artifact_id: str) -> ObjectInfo | None:
+        key = self._key_or_none(artifact_id, "read")
+        if key is None:
+            return None
         client = await self._ready()
         from botocore.exceptions import ClientError
 
         try:
-            await client.head_object(Bucket=self.bucket, Key=key)
+            response = await client.head_object(Bucket=self.bucket, Key=key)
         except ClientError as exc:
-            if _error_code(exc) in _MISSING_CODES:
-                return False
-            if _error_code(exc) in ("AccessDenied", "403") and await self._cannot_list(client, key):
-                return False
+            if await self._read_error_is_missing(client, exc, key):
+                return None
             raise
-        return True
+        filename = (response.get("Metadata") or {}).get(_FILENAME_META)
+        return ObjectInfo(
+            id=artifact_id,
+            size=response["ContentLength"],
+            mime_type=response.get("ContentType") or "application/octet-stream",
+            filename=unquote(filename) if filename is not None else None,
+        )
+
+    async def exists(self, artifact_id: str) -> bool:
+        """Whether the object is there, by ``HEAD``. Missing reads as False, like :meth:`get` (a least-privilege
+        policy's 403 included); an outage or a refused read is raised.
+        """
+        return await self.stat(artifact_id) is not None
 
     async def _cannot_list(self, client: Any, key: str) -> bool:
         """True when these credentials lack ``s3:ListBucket``, so S3 answers a MISSING key with 403 instead of 404;

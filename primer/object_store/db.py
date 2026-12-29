@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
+from collections.abc import AsyncIterator
 from typing import ClassVar
 
-from primer.int.object_store import ArtifactBlob, ObjectStore
+from primer.int.object_store import READ_CHUNK, ArtifactBlob, ObjectInfo, ObjectStore, ObjectTooLarge, StoredBytes
 from primer.int.storage_provider import StorageProvider
 from primer.model.artifact import Artifact
 from primer.model.except_ import NotFoundError
+
+#: The most bytes ``put_stream`` takes: a row, and so the file, is held in memory whole.
+MAX_DB_OBJECT_BYTES = 64 * 1024 * 1024
 
 
 class DbObjectStore(ObjectStore):
@@ -48,8 +53,46 @@ class DbObjectStore(ObjectStore):
         with contextlib.suppress(NotFoundError):
             await self._sp.get_storage(Artifact).delete(artifact_id)
 
+    async def put_stream(
+        self, chunks: AsyncIterator[bytes], *, mime_type: str, filename: str | None = None,
+    ) -> StoredBytes:
+        held = bytearray()
+        async for chunk in chunks:
+            held += chunk
+            if len(held) > MAX_DB_OBJECT_BYTES:
+                raise ObjectTooLarge(
+                    "a file kept in the database can hold at most 64 MiB; ask an admin to select a filesystem or S3 object store",
+                    limit=MAX_DB_OBJECT_BYTES,
+                )
+        artifact_id = await self.put(data=bytes(held), mime_type=mime_type, filename=filename)
+        return StoredBytes(id=artifact_id, size=len(held), sha256=hashlib.sha256(held).hexdigest())
+
+    def open(self, artifact_id: str, *, start: int = 0, end: int | None = None):
+        return self._open(artifact_id, start=start, end=end)
+
+    @contextlib.asynccontextmanager
+    async def _open(self, artifact_id: str, *, start: int, end: int | None):
+        row = await self._sp.get_storage(Artifact).get(artifact_id)
+        if row is None:
+            yield None
+            return
+
+        async def chunks() -> AsyncIterator[bytes]:
+            data = row.data
+            stop = len(data) if end is None else min(end, len(data))
+            for offset in range(start, stop, READ_CHUNK):
+                yield data[offset:offset + READ_CHUNK]
+
+        yield chunks()
+
+    async def stat(self, artifact_id: str) -> ObjectInfo | None:
+        row = await self._sp.get_storage(Artifact).get(artifact_id)
+        if row is None:
+            return None
+        return ObjectInfo(id=artifact_id, size=row.size, mime_type=row.mime_type, filename=row.filename)
+
     async def aclose(self) -> None:
         return None
 
 
-__all__ = ["DbObjectStore"]
+__all__ = ["MAX_DB_OBJECT_BYTES", "DbObjectStore"]

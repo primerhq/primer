@@ -7,11 +7,19 @@ Callers use ``ObjectStoreRegistry.get_default()`` (a routing store), never a bac
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 
+from primer.model.except_ import BadRequestError
+
 if TYPE_CHECKING:
     from primer.model.provider import ObjectStoreProvider
+
+
+#: How much a store reads from its backend at a time.
+READ_CHUNK = 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -21,6 +29,33 @@ class ArtifactBlob:
     data: bytes
     mime_type: str
     filename: str | None = None
+
+
+@dataclass(frozen=True)
+class ObjectInfo:
+    """What a store knows about one object without reading its bytes."""
+
+    id: str
+    size: int
+    mime_type: str
+    filename: str | None = None
+
+
+@dataclass(frozen=True)
+class StoredBytes:
+    """What :meth:`ObjectStore.put_stream` wrote."""
+
+    id: str
+    size: int
+    sha256: str
+
+
+class ObjectTooLarge(BadRequestError):
+    """The store cannot hold an object this big; ``limit`` is the most bytes it takes."""
+
+    def __init__(self, message: str, *, limit: int) -> None:
+        super().__init__(message)
+        self.limit = limit
 
 
 class ObjectStore(ABC):
@@ -52,6 +87,26 @@ class ObjectStore(ABC):
         """Return the stored blob, or None when the id is unknown."""
 
     @abstractmethod
+    async def put_stream(
+        self, chunks: AsyncIterator[bytes], *, mime_type: str, filename: str | None = None,
+    ) -> StoredBytes:
+        """Store what ``chunks`` yields, never holding it whole (the database store excepted: it raises
+        :class:`ObjectTooLarge` past its limit). A source that raises, or a cancel, leaves nothing behind.
+        """
+
+    @abstractmethod
+    def open(
+        self, artifact_id: str, *, start: int = 0, end: int | None = None,
+    ) -> AbstractAsyncContextManager[AsyncIterator[bytes] | None]:
+        """The bytes from ``start`` up to, not including, ``end`` (``None``: to the end), in chunks; ``None`` for an
+        unknown id. A range past the end is cut to what is there.
+        """
+
+    @abstractmethod
+    async def stat(self, artifact_id: str) -> ObjectInfo | None:
+        """The object's facts without its bytes, or None when the id is unknown."""
+
+    @abstractmethod
     async def delete(self, artifact_id: str) -> None:
         """Remove ``artifact_id``. No-op when it does not exist."""
 
@@ -60,4 +115,4 @@ class ObjectStore(ABC):
         """Release connections / resources. Idempotent."""
 
 
-__all__ = ["ArtifactBlob", "ObjectStore"]
+__all__ = ["READ_CHUNK", "ArtifactBlob", "ObjectInfo", "ObjectStore", "ObjectTooLarge", "StoredBytes"]
