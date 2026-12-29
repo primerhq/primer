@@ -1,10 +1,10 @@
-"""run_agent_turn(artifact_storage=...) hydrates artifact-backed parts
+"""run_agent_turn(object_store=...) hydrates artifact-backed parts
 (image/document attachments) to inline data before each llm.stream() call.
 
 This is the one shared choke point every executor funnels through
 (the base agent executor, the graph agent node, and the subagent runner
 all call run_agent_turn) -- see _observe_llm_call's docstring in
-primer.agent.loop. artifact_storage=None (the default) must be a total
+primer.agent.loop. object_store=None (the default) must be a total
 no-op so every existing caller that doesn't pass one keeps today's
 behaviour byte-for-byte.
 """
@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from primer.int.artifact_storage import ArtifactBlob
+from primer.int.object_store import ArtifactBlob
 
 from primer.agent.loop import run_agent_turn
 from primer.model.agent import Agent, AgentModel
@@ -98,7 +98,7 @@ async def test_artifact_backed_part_is_hydrated_before_stream() -> None:
     await _drain(run_agent_turn(
         agent=_agent(), llm=llm, llm_model=_model(),
         tool_manager=_NoToolManager(), prompt=prompt,
-        artifact_storage=arts,
+        object_store=arts,
     ))
 
     assert len(llm.calls) == 1
@@ -113,8 +113,8 @@ async def test_artifact_backed_part_is_hydrated_before_stream() -> None:
 
 
 @pytest.mark.asyncio
-async def test_no_artifact_storage_is_a_total_noop() -> None:
-    """Every existing caller omits artifact_storage. It must behave exactly
+async def test_no_object_store_is_a_total_noop() -> None:
+    """Every existing caller omits object_store. It must behave exactly
     as before: the artifact-backed part rides through unresolved."""
     llm = _CapturingLLM()
     prompt = [
@@ -134,7 +134,7 @@ async def test_no_artifact_storage_is_a_total_noop() -> None:
 
 
 @pytest.mark.asyncio
-async def test_text_only_prompt_unaffected_by_artifact_storage() -> None:
+async def test_text_only_prompt_unaffected_by_object_store() -> None:
     arts = _MemArtifacts()
     llm = _CapturingLLM()
     prompt = [Message(role="user", parts=[TextPart(text="hello")])]
@@ -142,7 +142,7 @@ async def test_text_only_prompt_unaffected_by_artifact_storage() -> None:
     await _drain(run_agent_turn(
         agent=_agent(), llm=llm, llm_model=_model(),
         tool_manager=_NoToolManager(), prompt=prompt,
-        artifact_storage=arts,
+        object_store=arts,
     ))
 
     assert llm.calls[0][0].parts[0].text == "hello"

@@ -21,7 +21,7 @@ from pydantic import SecretStr
 from primer.bus.in_memory import InMemoryEventBus
 from primer.channel.media import MediaConfig
 from primer.channel.telegram.adapter import TelegramChannelAdapter
-from primer.int.artifact_storage import ArtifactBlob
+from primer.int.object_store import ArtifactBlob
 from primer.model.agent import Agent
 from primer.model.channel import (
     Channel, ChannelProvider, ChannelProviderType,
@@ -35,7 +35,7 @@ from primer.model.provider import SqliteConfig
 
 
 class _MemArtifacts:
-    """Minimal ArtifactStorage stand-in."""
+    """Minimal ObjectStore stand-in."""
 
     def __init__(self):
         self.blobs: dict[str, ArtifactBlob] = {}

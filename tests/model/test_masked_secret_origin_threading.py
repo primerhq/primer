@@ -14,7 +14,7 @@ from pydantic import AnyUrl, BaseModel, SecretStr
 
 from primer.model.common import preserve_masked_secrets, refuse_served_masks
 from primer.model.except_ import ValidationError as PrimerValidationError
-from primer.model.providers.artifact import S3ArtifactConfig
+from primer.model.providers.object_store import S3ObjectStoreConfig
 from primer.model.providers.toolset import HttpConfig
 
 STORED = "tok-live-abcdef0123456789"
@@ -104,8 +104,8 @@ def test_the_refusal_names_the_dict_key_and_no_secret() -> None:
 
 def test_an_endpoint_that_goes_away_is_a_moved_origin() -> None:
     """The twin of ``test_an_endpoint_that_appears_where_there_was_none_is_a_moved_origin``: an S3 store pointed at its own server, sent back with no endpoint (AWS) and the key masks."""
-    stored = S3ArtifactConfig(bucket="b", endpoint_url="https://minio.home.example", access_key=STORED, secret_key=STORED)
-    sent = S3ArtifactConfig(bucket="b", access_key=BARE, secret_key=BARE)
+    stored = S3ObjectStoreConfig(bucket="b", endpoint_url="https://minio.home.example", access_key=STORED, secret_key=STORED)
+    sent = S3ObjectStoreConfig(bucket="b", access_key=BARE, secret_key=BARE)
 
     with pytest.raises(PrimerValidationError, match="re-enter the secret"):
         preserve_masked_secrets(sent, stored)

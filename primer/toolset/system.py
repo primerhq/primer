@@ -33,7 +33,7 @@ from primer.common.log import redact_credentials
 from primer.model.chat import Tool, ToolCallResult, ToolTurnCapReached, TurnStreamFailure, TurnWallClockReached
 from primer.toolset._describe import make_tool
 from primer.toolset._system_access import access_tools
-from primer.toolset._system_artifact import artifact_store_tools
+from primer.toolset._system_object_store import object_store_tools
 from primer.toolset._system_canvas import canvas_settings_tools
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.model.collection import Collection, Document
@@ -49,7 +49,7 @@ from primer.model.except_ import ValidationError as RefusedValueError
 from primer.model.graph import Graph, GraphThread
 from primer.model.workspace_session import WorkspaceSession
 from primer.model.provider import (
-    ArtifactStorageProvider,
+    ObjectStoreProvider,
     CrossEncoderProvider,
     EmbeddingProvider,
     LLMProvider,
@@ -90,11 +90,11 @@ from primer.session.mutation_lock import session_lifecycle_lock
 from primer.session.waits import cancel_session_subscription, session_subscriptions
 from primer.toolset._system_guards import AGENT_GUARDS, GRAPH_GUARDS, CrudGuards, ToolReference, toolset_guards
 from primer.storage.references import MODEL_PROFILE_GRAPH_REFERENCE
-from primer.artifact.checks import (
-    check_artifact_provider_delete,
-    check_artifact_provider_update,
-    check_artifact_provider_write,
-    prepare_artifact_provider,
+from primer.object_store.checks import (
+    check_object_store_provider_delete,
+    check_object_store_provider_update,
+    check_object_store_provider_write,
+    prepare_object_store_provider,
 )
 from primer.channel.checks import channel_for_binding, check_channel_on_create, check_channel_on_update, check_channel_provider_secrets
 from primer.model_profile.checks import check_profile_on_create, check_profile_on_update
@@ -169,7 +169,7 @@ from primer.toolset._system_wiki import (
 if TYPE_CHECKING:
     from primer.api.registries import ProviderRegistry
     from primer.api.registries.channel_registry import ChannelRegistry
-    from primer.api.registries.artifact_storage_registry import ArtifactStorageRegistry
+    from primer.api.registries.object_store_registry import ObjectStoreRegistry
     from primer.api.registries.semantic_search_registry import SemanticSearchRegistry
     from primer.api.registries.workspace_registry import WorkspaceRegistry
     from primer.common.secret_box import SecretBox
@@ -235,7 +235,7 @@ def build_system_toolset(
     workspace_registry: "WorkspaceRegistry | None" = None,
     toolset_id: str = SYSTEM_TOOLSET_ID,
     approval_resolver: "ApprovalResolver | None" = None,
-    artifact_storage_registry: "ArtifactStorageRegistry | None" = None,
+    object_store_registry: "ObjectStoreRegistry | None" = None,
     channel_registry: "ChannelRegistry | None" = None,
     secret_registries: "Callable[[], Mapping[str, Any]] | None" = None,
     mcp_oauth: "ToolsetOAuthService | None" = None,
@@ -247,7 +247,7 @@ def build_system_toolset(
     adapters as the REST routers do.
 
     ``approval_resolver`` is the app's own, so ``/invalidate`` reaches the meta-dispatch gate (``None`` builds a private
-    one). ``artifact_storage_registry.invalidate`` publishes on the invalidation bus, so every process drops the cached
+    one). ``object_store_registry.invalidate`` publishes on the invalidation bus, so every process drops the cached
     store. ``secret_registries`` answers what a secret change evicts from, by ``app.state`` name (some are built after
     this toolset; without it only the ones passed here). ``mcp_oauth`` forgets a toolset's sign-in on a URL or OAuth
     change and on delete. ``None`` (standalone builders) leaves that part alone. ``binding_deps`` gives a binding delete
@@ -289,8 +289,8 @@ def build_system_toolset(
 
     async def _inv_asp(eid: str) -> None:
         # The registry publishes on the invalidation bus once the lifespan bound it, so this reaches every process; unbound it evicts here.
-        if artifact_storage_registry is not None:
-            await artifact_storage_registry.invalidate(eid)
+        if object_store_registry is not None:
+            await object_store_registry.invalidate(eid)
 
     from primer.int.coordinator import InvalidationTopic
 
@@ -312,7 +312,7 @@ def build_system_toolset(
         await provider_registry.invalidate_aggregated_llm(eid)
 
     # Guards the REST routers carry. Imported here: the registries import toolsets, so a module-level import is a cycle.
-    from primer.api.registries.artifact_storage_registry import DEFAULT_ARTIFACT_PROVIDER_ID
+    from primer.api.registries.object_store_registry import DEFAULT_OBJECT_STORE_ID
     from primer.api.registries.provider_registry import (
         RESERVED_CROSS_ENCODER_IDS,
         RESERVED_EMBEDDER_IDS,
@@ -351,8 +351,8 @@ def build_system_toolset(
             kind="semantic_search_provider", reserved_create_ids=RESERVED_SSP_IDS, reserved_delete_ids=RESERVED_SSP_IDS,
             validate=ssp_save_violation,        # the HNSW settings pgvector refuses
         ),
-        "artifact_storage_provider": CrudGuards(
-            kind="artifact_storage_provider", reserved_delete_ids=frozenset({DEFAULT_ARTIFACT_PROVIDER_ID}),
+        "object_store_provider": CrudGuards(
+            kind="object_store_provider", reserved_delete_ids=frozenset({DEFAULT_OBJECT_STORE_ID}),
         ),
         "channel_provider": CrudGuards(
             kind="channel_provider", references=(ToolReference("channel", Channel, "provider_id"),),
@@ -452,7 +452,7 @@ def build_system_toolset(
         registries = secret_registries() if secret_registries is not None else {
             "provider_registry": provider_registry,
             "channel_registry": channel_registry,
-            "artifact_storage_registry": artifact_storage_registry,
+            "object_store_registry": object_store_registry,
             "workspace_registry": workspace_registry,
             "semantic_search_registry": semantic_search_registry,
         }
@@ -521,27 +521,27 @@ def build_system_toolset(
     _graph_pre_create.takes_person = True  # type: ignore[attr-defined]
     _graph_pre_update.takes_person = True  # type: ignore[attr-defined]
 
-    async def _artifact_provider_pre_create(entity: ArtifactStorageProvider, *, person: Any = None) -> None:
+    async def _object_store_provider_pre_create(entity: ObjectStoreProvider, *, person: Any = None) -> None:
         # The reserved default must name a kind the factory can build. The location is prepared last, so a refused write
         # prepares nothing (both as in the REST route).
-        check_artifact_provider_write(entity)
+        check_object_store_provider_write(entity)
         if person is not None:
             # A credential may only name a secret the saver can use, checked before the location is prepared.
             await check_secret_references(entity, person=person, provider=secret_provider)
             entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
-        await prepare_artifact_provider(entity)
+        await prepare_object_store_provider(entity)
 
-    async def _artifact_provider_pre_update(entity: ArtifactStorageProvider, existing: ArtifactStorageProvider, *, person: Any = None) -> None:
-        check_artifact_provider_write(entity)
+    async def _object_store_provider_pre_update(entity: ObjectStoreProvider, existing: ObjectStoreProvider, *, person: Any = None) -> None:
+        check_object_store_provider_write(entity)
         if person is not None:
             # On the restored value, before the write moves any store that holds artifacts.
             await check_secret_references(entity, person=person, provider=secret_provider)
             entity.secret_referrer = secret_referrer_after_write(entity, existing, person.user_id)
-        await check_artifact_provider_update(storage_provider, entity, existing)
-        await prepare_artifact_provider(entity, existing)
+        await check_object_store_provider_update(storage_provider, entity, existing)
+        await prepare_object_store_provider(entity, existing)
 
-    _artifact_provider_pre_create.takes_person = True  # type: ignore[attr-defined]
-    _artifact_provider_pre_update.takes_person = True  # type: ignore[attr-defined]
+    _object_store_provider_pre_create.takes_person = True  # type: ignore[attr-defined]
+    _object_store_provider_pre_update.takes_person = True  # type: ignore[attr-defined]
 
     # The other provider-config rows: a credential field may only name a secret the saver can use. Update hooks run
     # after the masks are restored; the referrer stamp records who put a reference in the row.
@@ -584,7 +584,7 @@ def build_system_toolset(
         "semantic_search_provider": _reference_checks(record_acting=True),
         "channel": (_channel_pre_create, _channel_pre_update),
         "channel_provider": (_channel_provider_pre_create, _channel_provider_pre_update),
-        "artifact_storage_provider": (_artifact_provider_pre_create, _artifact_provider_pre_update),
+        "object_store_provider": (_object_store_provider_pre_create, _object_store_provider_pre_update),
         "secret": (_secret_pre_create, _secret_pre_update_capturing),
     }
 
@@ -608,7 +608,7 @@ def build_system_toolset(
         ("document", "documents", Document, None, None, None, "user", False),
         ("graph_thread", "graph_threads", GraphThread, None, None, None, "user", False),
         ("semantic_search_provider", "semantic_search_providers", SemanticSearchProvider, None, _inv_ssp, _inv_ssp, "admin", False),
-        ("artifact_storage_provider", "artifact_storage_providers", ArtifactStorageProvider, None, _inv_asp, _inv_asp, "admin", False),
+        ("object_store_provider", "object_store_providers", ObjectStoreProvider, None, _inv_asp, _inv_asp, "admin", False),
         ("tool_approval_policy", "tool_approval_policies", ToolApprovalPolicy, None, _inv_policy, _inv_policy, "admin", False),
         ("channel_provider", "channel_providers", ChannelProvider, _channel_provider_changed, _channel_provider_changed, _channel_provider_changed, "admin", False),
         ("channel", "channels", Channel, _channel_changed, _channel_changed, _channel_changed, "user", True),
@@ -635,11 +635,11 @@ def build_system_toolset(
         )
         return None
 
-    async def _artifact_provider_pre_delete(existing: ArtifactStorageProvider) -> None:
-        await check_artifact_provider_delete(storage_provider, existing.id)
+    async def _object_store_provider_pre_delete(existing: ObjectStoreProvider) -> None:
+        await check_object_store_provider_delete(storage_provider, existing.id)
 
     pre_deletes_by_label: dict[str, Any] = {
-        "artifact_storage_provider": _artifact_provider_pre_delete,
+        "object_store_provider": _object_store_provider_pre_delete,
         "collection": _collection_pre_delete,
         "secret": _secret_pre_delete_capturing,
         "toolset": _toolset_pre_delete,
@@ -1097,7 +1097,7 @@ def build_system_toolset(
 
     # Probes store nothing; the draft configs' ${secret:NAME} references resolve as the acting person.
     registry.update(probe_tools(secret_provider=secret_provider))
-    registry.update(artifact_store_tools(storage_provider=storage_provider))
+    registry.update(object_store_tools(storage_provider=storage_provider))
     # Sharing: the twins of GET / PUT /v1/{plural}/{id}/access and GET /v1/users/lookup.
     registry.update(access_tools(storage_provider=storage_provider))
     # Twins of GET / PUT /v1/canvas_settings (admin), not in the canvas toolset, which keeps its three tools.

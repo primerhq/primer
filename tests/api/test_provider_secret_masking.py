@@ -13,8 +13,8 @@ from pydantic import SecretStr
 from primer.model.common import dump_for_storage
 from primer.model.provider import (
     AnthropicConfig,
-    ArtifactStorageProvider,
-    ArtifactStorageProviderType,
+    ObjectStoreProvider,
+    ObjectStoreProviderType,
     CrossEncoderModel,
     CrossEncoderProvider,
     CrossEncoderProviderType,
@@ -23,7 +23,7 @@ from primer.model.provider import (
     LLMProvider,
     LLMProviderType,
     McpConfig,
-    S3ArtifactConfig,
+    S3ObjectStoreConfig,
     StdioConfig,
     Toolset,
     ToolsetProviderType,
@@ -124,33 +124,33 @@ async def test_toolset_env_dict_masked_values_preserved(client, app):
 
 
 @pytest.mark.asyncio
-async def test_artifact_storage_provider_masked_secret_pair_preserved(client, app):
+async def test_object_store_provider_masked_secret_pair_preserved(client, app):
     """Plain (tail-less) SecretStr shape: access_key / secret_key."""
-    provider = ArtifactStorageProvider(
+    provider = ObjectStoreProvider(
         id="s3-mask-1",
         description="s3 test",
-        provider=ArtifactStorageProviderType.S3,
-        config=S3ArtifactConfig(
+        provider=ObjectStoreProviderType.S3,
+        config=S3ObjectStoreConfig(
             bucket="b",
             access_key=SecretStr("AKIA-real"),
             secret_key=SecretStr("s3cret-real"),
         ),
     )
     r = await client.post(
-        "/v1/artifact_storage_providers", json=dump_for_storage(provider),
+        "/v1/object_store_providers", json=dump_for_storage(provider),
     )
     assert r.status_code == 201, r.text
 
-    got = await client.get("/v1/artifact_storage_providers/s3-mask-1")
+    got = await client.get("/v1/object_store_providers/s3-mask-1")
     fetched = got.json()
     assert fetched["config"]["access_key"] == "**********"
     assert fetched["config"]["secret_key"] == "**********"
 
     put_body = {**fetched, "description": "s3 renamed"}
-    put = await client.put("/v1/artifact_storage_providers/s3-mask-1", json=put_body)
+    put = await client.put("/v1/object_store_providers/s3-mask-1", json=put_body)
     assert put.status_code == 200, put.text
 
-    stored = await _stored(app, ArtifactStorageProvider, "s3-mask-1")
+    stored = await _stored(app, ObjectStoreProvider, "s3-mask-1")
     assert stored.config.access_key.get_secret_value() == "AKIA-real"
     assert stored.config.secret_key.get_secret_value() == "s3cret-real"
 

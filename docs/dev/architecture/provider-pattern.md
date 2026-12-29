@@ -138,43 +138,43 @@ paged filtering (`PK_usePagedFilter`), and a unified register overlay
 render into the register overlay through the shared form (`ui/components/provider-form.jsx`);
 it carries no field table of its own, so a new provider type becomes usable in the UI
 the moment its enum and its `_types` entry land together.
-The classes that serve it are llm, embedding, cross_encoder, stt, tts, web_search, web_fetch, artifact_storage and
+The classes that serve it are llm, embedding, cross_encoder, stt, tts, web_search, web_fetch, object_store and
 ssp (`ssp/_types`); `channel_providers` and `workspace_providers` have panels of their own and serve none. The
-artifact-storage entry (`primer/api/routers/artifact_storage.py`, `artifact_storage_helpers_router`, mounted before
-the CRUD router) lists `db`, `filesystem` and `s3`, and its labels say what is true: every kind is built (`build_artifact_storage`;
+object-store entry (`primer/api/routers/object_store.py`, `object_store_helpers_router`, mounted before
+the CRUD router) lists `db`, `filesystem` and `s3`, and its labels say what is true: every kind is built (`build_object_store`;
 `s3` needs the `s3` extra, and without it the build is refused naming the extra), so no label says "not implemented". A kind the factory had
 no builder for would have to say "not implemented yet: stored, never used" in its label.
-Which store is used is not the row's choice: every consumer goes through the routing store (`ArtifactStorageRegistry.get_default()`), which writes to the
-ACTIVE provider (the reserved `artifact-storage-default` database until another is selected with `PUT /v1/artifact_storage_active_config`), so a `db` or
+Which store is used is not the row's choice: every consumer goes through the routing store (`ObjectStoreRegistry.get_default()`), which writes to the
+ACTIVE provider (the reserved `artifact-storage-default` database until another is selected with `PUT /v1/object_store_active_config`), so a `db` or
 `filesystem` row registered from the menu is not used until it is selected. The `filesystem` label and its `root` help say that the root is one folder that
 every server pod mounts at the same path; the `s3` help says how the prefix is used, when an endpoint is needed, and that the two keys go
-together (both, or neither for the server's own credentials). `tests/api/test_artifact_storage_types.py` holds the
-served fields to the config models in `primer/model/providers/artifact.py`, builds a row of each kind through the
+together (both, or neither for the server's own credentials). `tests/api/test_object_store_types.py` holds the
+served fields to the config models in `primer/model/providers/object_store.py`, builds a row of each kind through the
 factory to keep the labels true, and builds a row from what the form is told to ask for.
 
 A provider whose backend needs its location made ready before it is used prepares it in the shared pre-write check, LAST, so a write another
-check refuses prepares nothing. The `filesystem` artifact store is the one case: `prepare_artifact_provider` (`primer/artifact/checks.py`)
+check refuses prepares nothing. The `filesystem` object store is the one case: `prepare_object_store_provider` (`primer/object_store/checks.py`)
 creates a NEW root and writes its `.primer-artifact-root` marker on a create and on an edit that changes the root (an edit that keeps it only
 checks it), through the REST route and the system tools alike, and
 answers 422 `artifact_root_unusable` naming `config.root` when it cannot. Building a backend does no IO: `initialize` checks the location in
-the process that uses it (see [artifact-storage](../subsystems/artifact-storage.md)).
+the process that uses it (see [object-store](../subsystems/object-store.md)).
 
 A cached live instance is built from the row as it was read, so a backend whose row names a LOCATION says whether it still serves a row:
-`ArtifactStorage.serves(row)` (`primer/int/artifact_storage.py`, default True). The routing store asks it at the re-read after a put writes
+`ObjectStore.serves(row)` (`primer/int/object_store.py`, default True). The routing store asks it at the re-read after a put writes
 its location record; a store that no longer serves the row (the location moved while the put was in flight) has its bytes and record
 removed and the put answers 409. The filesystem store compares the row's kind and `root` as the `Path` it writes under; the S3 store compares
 its kind, `bucket`, `prefix`, `endpoint_url` and `region` with the values it was built from (the four that say where its objects are; new
 keys or another addressing style reach the same objects).
 
-A backend that holds a client is closed by the registry that cached it, and never under a call in flight. The artifact-storage registry
-counts LEASES: every `ArtifactStorageRegistry.get_provider` takes one on the store it returns, and the caller returns it with
+A backend that holds a client is closed by the registry that cached it, and never under a call in flight. The object-store registry
+counts LEASES: every `ObjectStoreRegistry.get_provider` takes one on the store it returns, and the caller returns it with
 `release_provider` when its call is over (the routing store holds it for the whole put, get or delete, the clean-up after a failed put
 included; the boot check returns it after the check). An eviction (an edit of the row) or a flush (a bus reconnect) closes an idle store at
 once and RETIRES a leased one, which is closed when its last lease returns; a store built while an eviction raced its build is retired from
 birth. The registry's `aclose` closes every cached and retired store. So an edit never fails a read or a write in flight, and a put whose row
 moved meanwhile can still remove its object.
 
-An optional backend imports its SDK only where it opens the client (`primer/artifact/s3.py` imports aiobotocore in `initialize`), its
+An optional backend imports its SDK only where it opens the client (`primer/object_store/s3.py` imports aiobotocore in `initialize`), its
 builder calls `require_extra` first, and the module joins the import-linter "core layers" forbidden list, so a core install imports the app
 and builds the row's object without the extra.
 
@@ -185,7 +185,7 @@ upstream failure). Mount it with the `_types` router, BEFORE the CRUD router, or
 answers 405. The classes that serve one are embedding and cross_encoder (`primer/api/routers/providers.py`: the models an
 openai or gemini server lists, or the Hub check of a Hugging Face one; see `docs/dev/subsystems/model-providers.md`), stt and
 tts (`speech.py`), web_search and web_fetch, and ssp (`ssp/_test`). The LLM class has no `_test`: its draft is probed by
-`POST /v1/llm_providers/_discover_models`. artifact_storage serves one too (`POST /v1/artifact_storage_providers/_test`, a live
+`POST /v1/llm_providers/_discover_models`. object_store serves one too (`POST /v1/object_store_providers/_test`, a live
 round trip that first prepares a new filesystem root, as the save would), and the console offers its Test button on it;
 `channel_providers` and `workspace_providers` serve none. The
 console offers a Test button only on a class that serves one, so a Test that answers 405 is never on screen.

@@ -1,5 +1,5 @@
 """Resolve artifact-backed chat parts to inline bytes. Split out of ``primer.channel.media``: the logic touches only
-``Message``/``Part`` and the ``ArtifactStorage`` interface, so it belongs below ``primer.channel`` in the dependency
+``Message``/``Part`` and the ``ObjectStore`` interface, so it belongs below ``primer.channel`` in the dependency
 graph -- agent/worker may not import primer.channel.
 """
 
@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from primer.int.artifact_storage import ArtifactStorage
+from primer.int.object_store import ObjectStore
 from primer.model.chat import Message, Part, TextPart
 
 
@@ -18,14 +18,14 @@ logger = logging.getLogger(__name__)
 _FETCH_CONCURRENCY = 8
 
 
-async def hydrate_part(artifact_storage: ArtifactStorage, part: Part) -> Part:
+async def hydrate_part(object_store: ObjectStore, part: Part) -> Part:
     """Return a copy of ``part`` with inline ``data`` populated from its ``artifact_id`` (when set and ``data`` is
     empty), clearing ``artifact_id`` on the copy. Parts without an ``artifact_id`` pass through unchanged.
     """
     aid = getattr(part, "artifact_id", None)
     if not aid or getattr(part, "data", None):
         return part
-    blob = await artifact_storage.get(aid)
+    blob = await object_store.get(aid)
     if blob is None:
         logger.warning("hydrate_part: artifact %s not found", aid)
         return part
@@ -36,13 +36,13 @@ async def hydrate_part(artifact_storage: ArtifactStorage, part: Part) -> Part:
 
 
 async def hydrate_prompt_parts(
-    artifact_storage: ArtifactStorage | None, messages: list[Message],
+    object_store: ObjectStore | None, messages: list[Message],
 ) -> list[Message]:
     """Resolve every part's ``artifact_id`` to inline ``data`` across a whole prompt, so an LLM adapter (which only
-    reads ``data``/``url``/``file_id``) sees real bytes. ``artifact_storage=None`` returns ``messages`` unchanged;
+    reads ``data``/``url``/``file_id``) sees real bytes. ``object_store=None`` returns ``messages`` unchanged;
     messages with no binary parts are returned as the SAME object, so this is cheap to call unconditionally.
     """
-    if artifact_storage is None:
+    if object_store is None:
         return messages
     # Every distinct artifact the prompt names is fetched once, all at once (bounded) (L5). A part whose artifact is not
     # found and has no url or file_id is replaced by a type-naming note (GX-8).
@@ -58,7 +58,7 @@ async def hydrate_prompt_parts(
 
         async def fetch(aid: str) -> None:
             async with gate:
-                blobs[aid] = await artifact_storage.get(aid)
+                blobs[aid] = await object_store.get(aid)
 
         await asyncio.gather(*(fetch(aid) for aid in wanted))
     out: list[Message] = []

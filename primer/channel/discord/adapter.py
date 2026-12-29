@@ -306,7 +306,7 @@ class DiscordChannelAdapter(ChannelAdapter):
     ) -> tuple[list, str]:
         """Artifact-backed chat Parts from Discord attachments; ``text`` gains a note for each rejected one.
 
-        No parts without an artifact store and a storage provider.
+        No parts without an object store and a storage provider.
         """
         from primer.channel.media import MediaError, store_inbound_media
 
@@ -315,7 +315,7 @@ class DiscordChannelAdapter(ChannelAdapter):
         try:
             store = await self._artifacts.get_default()
         except Exception:
-            logger.exception("discord: artifact store unavailable; skipping media")
+            logger.exception("discord: object store unavailable; skipping media")
             return [], text
         from primer.channel.media import ATTACHMENT_CONCURRENCY, declared_size_refused
 

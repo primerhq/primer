@@ -174,7 +174,7 @@ A `Grantable` row has no owners; a `read` grant means *use*, and `public` opens 
 
 ### Global settings
 
-Web search and fetch, speech, artifact storage, canvas and MCP exposure settings are readable by full users and writable by admins only (probes too). A non-admin read masks keys completely and drops URL userinfo (`serve_global_settings`). The MCP catalogue of exposable tools stays admin.
+Web search and fetch, speech, object store, canvas and MCP exposure settings are readable by full users and writable by admins only (probes too). A non-admin read masks keys completely and drops URL userinfo (`serve_global_settings`). The MCP catalogue of exposable tools stays admin.
 
 ### The acting person
 

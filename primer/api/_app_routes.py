@@ -151,21 +151,21 @@ def _mount_routers(
         semantic_search_provider_helpers_router, prefix=prefix, dependencies=admin_dep,
     )
     app.include_router(semantic_search_router, prefix=prefix, dependencies=admin_dep)
-    from primer.api.routers.artifact_storage import (
-        artifact_storage_active_config_read_router,
-        artifact_storage_active_config_write_router,
-        artifact_storage_helpers_read_router,
-        artifact_storage_helpers_write_router,
-        artifact_storage_read_router,
-        artifact_storage_write_router,
+    from primer.api.routers.object_store import (
+        object_store_active_config_read_router,
+        object_store_active_config_write_router,
+        object_store_helpers_read_router,
+        object_store_helpers_write_router,
+        object_store_read_router,
+        object_store_write_router,
     )
     # Global settings: read parts at the user tier (secrets masked), writes admin; helpers before CRUD, as above.
-    app.include_router(artifact_storage_helpers_read_router, prefix=prefix, dependencies=settings_read_dep)
-    app.include_router(artifact_storage_read_router, prefix=prefix, dependencies=settings_read_dep)
-    app.include_router(artifact_storage_active_config_read_router, prefix=prefix, dependencies=settings_read_dep)
-    app.include_router(artifact_storage_helpers_write_router, prefix=prefix, dependencies=admin_dep)
-    app.include_router(artifact_storage_write_router, prefix=prefix, dependencies=admin_dep)
-    app.include_router(artifact_storage_active_config_write_router, prefix=prefix, dependencies=admin_dep)
+    app.include_router(object_store_helpers_read_router, prefix=prefix, dependencies=settings_read_dep)
+    app.include_router(object_store_read_router, prefix=prefix, dependencies=settings_read_dep)
+    app.include_router(object_store_active_config_read_router, prefix=prefix, dependencies=settings_read_dep)
+    app.include_router(object_store_helpers_write_router, prefix=prefix, dependencies=admin_dep)
+    app.include_router(object_store_write_router, prefix=prefix, dependencies=admin_dep)
+    app.include_router(object_store_active_config_write_router, prefix=prefix, dependencies=admin_dep)
     # web_search and web_fetch settings: the same split, with both helper routers before their CRUD parts.
     app.include_router(web_search_providers_helpers_read_router, prefix=prefix, dependencies=settings_read_dep)
     app.include_router(web_search_providers_read_router, prefix=prefix, dependencies=settings_read_dep)

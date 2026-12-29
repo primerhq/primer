@@ -207,7 +207,7 @@ class _MemArtifacts:
         self.blobs: dict[str, "Any"] = {}
 
     async def put(self, *, data, mime_type, filename=None):
-        from primer.int.artifact_storage import ArtifactBlob
+        from primer.int.object_store import ArtifactBlob
         aid = f"art-{len(self.blobs) + 1}"
         self.blobs[aid] = ArtifactBlob(data=data, mime_type=mime_type, filename=filename)
         return aid
@@ -242,7 +242,7 @@ class TestAttachmentHydration:
                 llm_model=_model(),
                 tool_manager=mgr,
                 session=session,
-                artifact_storage=arts,  # type: ignore[arg-type]
+                object_store=arts,  # type: ignore[arg-type]
             )
             await _drain(executor.invoke([
                 Message(role="user", parts=[
@@ -261,10 +261,10 @@ class TestAttachmentHydration:
             await backend.aclose()
 
     @pytest.mark.asyncio
-    async def test_no_artifact_storage_leaves_part_unhydrated(
+    async def test_no_object_store_leaves_part_unhydrated(
         self, tmp_path: Path
     ) -> None:
-        """Every executor constructed without artifact_storage (today's
+        """Every executor constructed without object_store (today's
         default for every non-vision-attachment call site) keeps behaving
         exactly as before: an artifact-backed part rides through as-is."""
         backend, _, session = await _build_session(tmp_path)

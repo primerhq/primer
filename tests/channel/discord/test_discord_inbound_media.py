@@ -11,7 +11,7 @@ from pydantic import SecretStr
 
 from primer.bus.in_memory import InMemoryEventBus
 from primer.channel.discord.adapter import DiscordChannelAdapter
-from primer.int.artifact_storage import ArtifactBlob
+from primer.int.object_store import ArtifactBlob
 from primer.model.agent import Agent
 from primer.model.channel import (
     Channel, ChannelProvider, ChannelProviderType,
@@ -22,7 +22,7 @@ from primer.storage.sqlite import SqliteStorageProvider
 
 
 class _MemArtifacts:
-    """Minimal ArtifactStorage backend for tests."""
+    """Minimal ObjectStore backend for tests."""
 
     def __init__(self):
         self.blobs = {}
@@ -46,7 +46,7 @@ class _MemArtifacts:
 
 
 class _StubArtifactRegistry:
-    """Stand-in for ArtifactStorageRegistry exposing get_default()."""
+    """Stand-in for ObjectStoreRegistry exposing get_default()."""
 
     def __init__(self, store):
         self._store = store

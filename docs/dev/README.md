@@ -199,7 +199,7 @@ refactor plan - breaking the cycle is real work and is not recorded here):
 - [web-search](subsystems/web-search.md) - live web retrieval for agents: the search
   provider entity and registry, the active-config singleton with its fallback chain,
   and the `web` MCP toolset agents call.
-- [artifact-storage](subsystems/artifact-storage.md) - where message media is kept: the database, filesystem and S3 backends, the active store new files go to, and the per-artifact record that keeps older files readable after a switch.
+- [object-store](subsystems/object-store.md) - where message media is kept: the database, filesystem and S3 backends, the active store new files go to, and the per-artifact record that keeps older files readable after a switch.
 - [triggers](subsystems/triggers.md) - "do something later, or on a schedule" as a
   first-class primitive: a fire source plus delivery subscriptions, riding the claim
   engine for timing and the park machinery for `subscribe_to_trigger`.

@@ -92,22 +92,22 @@ def mark_self_repair_patches_stale(config: AppConfig) -> None:
         )
 
 
-async def seed_default_artifact_provider(asp_storage) -> None:
-    """Seed the reserved DB-backed artifact provider; idempotent, as a concurrent boot may race the create."""
-    from primer.api.registries.artifact_storage_registry import (
-        DEFAULT_ARTIFACT_PROVIDER_ID,
+async def seed_default_object_store_provider(asp_storage) -> None:
+    """Seed the reserved DB-backed object store provider; idempotent, as a concurrent boot may race the create."""
+    from primer.api.registries.object_store_registry import (
+        DEFAULT_OBJECT_STORE_ID,
     )
-    from primer.model.provider import ArtifactStorageProvider
+    from primer.model.provider import ObjectStoreProvider
     try:
-        if await asp_storage.get(DEFAULT_ARTIFACT_PROVIDER_ID) is None:
-            await asp_storage.create(ArtifactStorageProvider(
-                id=DEFAULT_ARTIFACT_PROVIDER_ID, provider="db",
+        if await asp_storage.get(DEFAULT_OBJECT_STORE_ID) is None:
+            await asp_storage.create(ObjectStoreProvider(
+                id=DEFAULT_OBJECT_STORE_ID, provider="db",
             ))
             logger.info(
-                "bootstrap: created reserved default artifact provider (db)",
+                "bootstrap: created reserved default object store provider (db)",
             )
     except Exception:
-        logger.exception("seeding default artifact provider failed")
+        logger.exception("seeding default object store provider failed")
 
 
 #: How long the startup check waits for one filesystem store. A root on a mount that does not answer is reported and the check moves on.
@@ -117,21 +117,21 @@ FILESYSTEM_STORE_CHECK_TIMEOUT_S = 30.0
 _STORE_CHECK_PAGE = 200
 
 
-async def check_filesystem_artifact_stores(
+async def check_filesystem_object_stores(
     registry,
     provider_storage,
     *,
     timeout: float = FILESYSTEM_STORE_CHECK_TIMEOUT_S,
 ) -> list[str]:
-    """Log every filesystem artifact store this process cannot use, and return their ids.
+    """Log every filesystem object store this process cannot use, and return their ids.
 
     Resolving each through ``registry.get_provider`` checks its root and marker, so a pod without the shared volume is
     named at boot. Never raises; a store that does not answer within ``timeout`` is reported and skipped.
     """
-    from primer.model.provider import ArtifactStorageProviderType
+    from primer.model.provider import ObjectStoreProviderType
     from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 
-    filesystem_rows = Predicate(left=FieldRef(name="provider"), op=Op.EQ, right=Value(value=ArtifactStorageProviderType.FILESYSTEM.value))
+    filesystem_rows = Predicate(left=FieldRef(name="provider"), op=Op.EQ, right=Value(value=ObjectStoreProviderType.FILESYSTEM.value))
     unusable: list[str] = []
     offset = 0
     while True:
@@ -141,10 +141,10 @@ async def check_filesystem_artifact_stores(
                 filesystem_rows, OffsetPage(offset=offset, length=_STORE_CHECK_PAGE, want_total=False), order_by=[OrderBy(field="id", direction="asc")],
             )
         except Exception:
-            logger.exception("startup check of the filesystem artifact stores: the provider rows could not be read")
+            logger.exception("startup check of the filesystem object stores: the provider rows could not be read")
             return unusable
         for row in page.items:
-            if row.provider is not ArtifactStorageProviderType.FILESYSTEM:
+            if row.provider is not ObjectStoreProviderType.FILESYSTEM:
                 continue
             try:
                 store = await asyncio.wait_for(registry.get_provider(row.id), timeout)
@@ -156,7 +156,7 @@ async def check_filesystem_artifact_stores(
             else:
                 continue
             logger.error(
-                "artifact store %r (filesystem, root %r) is not usable in this process: %s",
+                "object store %r (filesystem, root %r) is not usable in this process: %s",
                 row.id, row.config.root, reason,
             )
             unusable.append(row.id)

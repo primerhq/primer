@@ -10,7 +10,7 @@ from pydantic import SecretStr
 from primer.api.app import create_app
 from primer.api.config import AppConfig
 from primer.api.registries._per_row import PerRowRegistry
-from primer.api.registries.artifact_storage_registry import ArtifactStorageRegistry
+from primer.api.registries.object_store_registry import ObjectStoreRegistry
 from primer.api.registries.provider_registry import ProviderRegistry
 from primer.api.registries.web_fetch_registry import WebFetchRegistry
 from primer.api.registries.web_search_registry import WebSearchRegistry
@@ -18,12 +18,12 @@ from primer.model.except_ import ConfigError
 from primer.model.model_profile import ModelProfileConfig
 from primer.model.provider import (
     AnthropicConfig,
-    ArtifactStorageProvider,
-    ArtifactStorageProviderType,
+    ObjectStoreProvider,
+    ObjectStoreProviderType,
     Limits,
     LLMProvider,
     LLMProviderType,
-    S3ArtifactConfig,
+    S3ObjectStoreConfig,
     Toolset,
 )
 from primer.model.providers.toolset import (
@@ -200,7 +200,7 @@ async def test_a_web_search_api_key_placeholder_resolves_at_build(
 
 
 class _NoopStorage:
-    """A stand-in artifact store: get_provider only builds, initialises and caches."""
+    """A stand-in object store: get_provider only builds, initialises and caches."""
 
     async def initialize(self) -> None:
         return None
@@ -210,28 +210,28 @@ class _NoopStorage:
 
 
 @pytest.mark.asyncio
-async def test_an_artifact_storage_credential_placeholder_resolves_at_build(
+async def test_an_object_store_credential_placeholder_resolves_at_build(
     fake_storage_provider,
 ) -> None:
     sp = fake_storage_provider
     secret = _FakeSecretProvider({"AK": "ak-1", "SK": "sk-1"})
-    sp.get_storage(ArtifactStorageProvider)._data["s3-1"] = ArtifactStorageProvider(
+    sp.get_storage(ObjectStoreProvider)._data["s3-1"] = ObjectStoreProvider(
         id="s3-1",
-        provider=ArtifactStorageProviderType.S3,
-        config=S3ArtifactConfig(
+        provider=ObjectStoreProviderType.S3,
+        config=S3ObjectStoreConfig(
             bucket="b",
             access_key=SecretStr("${secret:AK}"),
             secret_key=SecretStr("${secret:SK}"),
         ),
     )
-    captured: list[ArtifactStorageProvider] = []
+    captured: list[ObjectStoreProvider] = []
 
     def factory(row, storage_provider) -> _NoopStorage:
         captured.append(row)
         return _NoopStorage()
 
-    await ArtifactStorageRegistry(
-        storage=sp.get_storage(ArtifactStorageProvider),
+    await ObjectStoreRegistry(
+        storage=sp.get_storage(ObjectStoreProvider),
         storage_provider=sp,
         factory=factory,
         secret_provider=secret,
@@ -242,7 +242,7 @@ async def test_an_artifact_storage_credential_placeholder_resolves_at_build(
     assert captured[0].config.secret_key.get_secret_value() == "sk-1"
     assert sorted(name for name, _ in secret.calls) == ["AK", "SK"]
     # The stored row keeps the placeholders.
-    stored = await sp.get_storage(ArtifactStorageProvider).get("s3-1")
+    stored = await sp.get_storage(ObjectStoreProvider).get("s3-1")
     assert stored.config.access_key.get_secret_value() == "${secret:AK}"
 
 

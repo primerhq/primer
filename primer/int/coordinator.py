@@ -40,7 +40,7 @@ class InvalidationTopic(str, Enum):
     WEB_FETCH_PROVIDER = "web_fetch_provider"
     TEXT_TO_SPEECH_PROVIDER = "text_to_speech_provider"
     SPEECH_TO_TEXT_PROVIDER = "speech_to_text_provider"
-    ARTIFACT_STORAGE_PROVIDER = "artifact_storage_provider"
+    OBJECT_STORE_PROVIDER = "object_store_provider"
     TOOL_APPROVAL_POLICY = "tool_approval_policy"
 
 

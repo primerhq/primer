@@ -45,7 +45,7 @@ async def test_transcript_is_returned_when_stt_is_configured():
     stt = _StubSTT()
     transcript, note = await transcribe_voice_parts(
         parts=[_Part(mime_type="audio/ogg", filename="n.ogg", data=b"OggS")],
-        artifact_storage=None,
+        object_store=None,
         stt=stt,
     )
     assert transcript == "please summarise the deck"
@@ -56,7 +56,7 @@ async def test_transcript_is_returned_when_stt_is_configured():
 async def test_no_stt_attaches_as_is_with_a_note():
     transcript, note = await transcribe_voice_parts(
         parts=[_Part(mime_type="audio/ogg", filename="n.ogg", data=b"OggS")],
-        artifact_storage=None,
+        object_store=None,
         stt=None,
     )
     assert transcript is None
@@ -66,7 +66,7 @@ async def test_no_stt_attaches_as_is_with_a_note():
 async def test_a_failing_provider_degrades_to_the_note():
     transcript, note = await transcribe_voice_parts(
         parts=[_Part(mime_type="audio/ogg", filename="n.ogg", data=b"OggS")],
-        artifact_storage=None,
+        object_store=None,
         stt=_BrokenSTT(),
     )
     assert transcript is None
@@ -76,7 +76,7 @@ async def test_a_failing_provider_degrades_to_the_note():
 async def test_no_audio_means_no_fork_at_all():
     transcript, note = await transcribe_voice_parts(
         parts=[_Part(mime_type="image/png", filename="a.png", data=b"PNG")],
-        artifact_storage=None,
+        object_store=None,
         stt=_StubSTT(),
     )
     assert transcript is None

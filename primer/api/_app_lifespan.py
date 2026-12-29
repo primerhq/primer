@@ -20,7 +20,7 @@ from primer.api._app_bootstrap import (
     _bootstrap_web_search,
 )
 from primer.api._app_lifespan_phases import (
-    check_filesystem_artifact_stores,
+    check_filesystem_object_stores,
     mark_self_repair_patches_stale,
     recover_ic_bootstrap,
     recover_interrupted_indexing,
@@ -29,7 +29,7 @@ from primer.api._app_lifespan_phases import (
     recover_webhook_deliveries,
     run_first_boot_bootstrap,
     sample_claim_gauges,
-    seed_default_artifact_provider,
+    seed_default_object_store_provider,
     sweep_orphaned_tool_call_tasks,
 )
 from primer.api._app_mcp import _start_mcp_mount
@@ -201,19 +201,19 @@ def _make_lifespan(config: AppConfig):
 
         app.state.indexing_jobs = IndexingJobs()
 
-        # Artifact storage: seed the reserved DB-backed provider so media works with no operator config. Idempotent.
-        from primer.api.registries.artifact_storage_registry import (
-            ArtifactStorageRegistry,
+        # Object store: seed the reserved DB-backed provider so media works with no operator config. Idempotent.
+        from primer.api.registries.object_store_registry import (
+            ObjectStoreRegistry,
         )
-        from primer.model.provider import ArtifactStorageProvider
-        _asp_storage = storage_provider.get_storage(ArtifactStorageProvider)
-        artifact_storage_registry = ArtifactStorageRegistry(
+        from primer.model.provider import ObjectStoreProvider
+        _asp_storage = storage_provider.get_storage(ObjectStoreProvider)
+        object_store_registry = ObjectStoreRegistry(
             storage=_asp_storage,
             storage_provider=storage_provider,
             secret_provider=secret_provider,
         )
-        app.state.artifact_storage_registry = artifact_storage_registry
-        await seed_default_artifact_provider(_asp_storage)
+        app.state.object_store_registry = object_store_registry
+        await seed_default_object_store_provider(_asp_storage)
 
         from primer.agent.approval import ApprovalResolver
         from primer.model.tool_approval import ToolApprovalPolicy
@@ -247,7 +247,7 @@ def _make_lifespan(config: AppConfig):
             inbox=channel_inbox,
             storage_provider=storage_provider,
             event_bus=getattr(app.state, "event_bus", None),
-            artifact_registry=artifact_storage_registry,
+            artifact_registry=object_store_registry,
             secret_provider=secret_provider,
         )
         channel_dispatcher = ChannelDispatcher(registry=channel_registry)
@@ -325,8 +325,8 @@ def _make_lifespan(config: AppConfig):
             workspace_registry=workspace_registry,
             # The shared app-level resolver: the policy invalidate endpoint clears THIS instance.
             approval_resolver=approval_resolver,
-            # A tool's update or delete of an artifact-storage provider evicts the cached store in every process.
-            artifact_storage_registry=artifact_storage_registry,
+            # A tool's update or delete of an object-store provider evicts the cached store in every process.
+            object_store_registry=object_store_registry,
             mcp_oauth=mcp_oauth,
             # The git collection sync/push tools resolve source.secret_id through it,
             # like the REST sync/push doors.
@@ -599,9 +599,9 @@ def _make_lifespan(config: AppConfig):
             )
             logger.info("lifespan: claim engine constructed (%s)", type(claim_engine).__name__)
             await provider_registry.bind_invalidation_bus(coordinator.invalidation_bus)
-            # The artifact-storage registry is a second cache on the same bus: an edit of a provider row in ANY process (a REST edit on the API, a tool
+            # The object-store registry is a second cache on the same bus: an edit of a provider row in ANY process (a REST edit on the API, a tool
             # in a worker) drops this process's cached store too.
-            await artifact_storage_registry.bind_invalidation_bus(coordinator.invalidation_bus)
+            await object_store_registry.bind_invalidation_bus(coordinator.invalidation_bus)
             # The provider caches are per process: a row edited in the API must reach the worker, and a worker tool's
             # the API.
             for _registry in (
@@ -855,10 +855,10 @@ def _make_lifespan(config: AppConfig):
             listener_owner.start(coordinator.leader_elector if scheduler is not None else None)
         app.state.chat_channel_warm_task = listener_owner
 
-        # Log every filesystem artifact store this process cannot use, in the BACKGROUND (a hung mount must not hold the
+        # Log every filesystem object store this process cannot use, in the BACKGROUND (a hung mount must not hold the
         # boot) and after the invalidation bus is bound, so a later edit evicts what it caches.
-        app.state.artifact_store_check_task = asyncio.create_task(
-            check_filesystem_artifact_stores(artifact_storage_registry, _asp_storage),
+        app.state.object_store_check_task = asyncio.create_task(
+            check_filesystem_object_stores(object_store_registry, _asp_storage),
         )
 
         # Fans session ticks out to per-workspace tap subscribers on its own bus subscription. Built before the
@@ -1050,7 +1050,7 @@ def _make_lifespan(config: AppConfig):
                 approval_resolver=approval_resolver,
                 channel_dispatcher=channel_dispatcher,
                 event_bus=event_bus,
-                artifact_storage_registry=artifact_storage_registry,
+                object_store_registry=object_store_registry,
                 secret_provider=secret_provider,
                 engine=claim_engine,
             )
@@ -1250,15 +1250,15 @@ def _make_lifespan(config: AppConfig):
                 await semantic_search_registry.aclose()
             except Exception:
                 logger.exception("semantic_search_registry.aclose failed")
-            store_check = getattr(app.state, "artifact_store_check_task", None)
+            store_check = getattr(app.state, "object_store_check_task", None)
             if store_check is not None and not store_check.done():
                 store_check.cancel()
             try:
-                asr = getattr(app.state, "artifact_storage_registry", None)
+                asr = getattr(app.state, "object_store_registry", None)
                 if asr is not None:
                     await asr.aclose()
             except Exception:
-                logger.exception("artifact_storage_registry.aclose failed")
+                logger.exception("object_store_registry.aclose failed")
             try:
                 await workspace_registry.aclose()
             except Exception:

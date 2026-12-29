@@ -2,7 +2,7 @@
 
 Three admin feature pages. ``semantic-search`` is the vector-store family
 (the ``invalidate_`` tool is a live tool, not a conditional one).
-``artifact-storage`` lists the probe and the active-store pair as
+``object-store`` lists the probe and the active-store pair as
 conditional: they are shown when live. ``web-search-and-fetch`` has no
 unconditional tools: the four active-config tools and the two egress
 allowlist tools are conditional, and the page documents them when they are
@@ -18,12 +18,12 @@ SPECS = (
              audience="admin",
              tools=scoped("system", "list_semantic_search_providers get_semantic_search_provider create_semantic_search_provider update_semantic_search_provider delete_semantic_search_provider find_semantic_search_providers invalidate_semantic_search_provider"),
              related=("providers/embedding", "knowledge/search")),
-    PageSpec("providers/artifact-storage", "Artifact storage",
+    PageSpec("providers/object-store", "Object store",
              "Admin: choose where message media is stored, and probe a store before using it.",
              "feature", 6,
              audience="admin",
-             tools=scoped("system", "list_artifact_storage_providers get_artifact_storage_provider create_artifact_storage_provider update_artifact_storage_provider delete_artifact_storage_provider find_artifact_storage_providers"),
-             tools_if_present=scoped("system", "test_artifact_storage_provider get_active_artifact_store set_active_artifact_store"),
+             tools=scoped("system", "list_object_store_providers get_object_store_provider create_object_store_provider update_object_store_provider delete_object_store_provider find_object_store_providers"),
+             tools_if_present=scoped("system", "test_object_store_provider get_active_object_store set_active_object_store"),
              related=("workspaces/what-a-workspace-is",)),
     PageSpec("providers/web-search-and-fetch", "Web search and fetch settings",
              "Admin: which provider answers web searches and which fetcher reads pages. Agents use the web tools.",

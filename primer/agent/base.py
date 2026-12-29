@@ -74,7 +74,7 @@ if TYPE_CHECKING:
     from primer.agent.loop import PromptGuard, SteerSource
     from primer.model.chat import Tool
 
-    from primer.int.artifact_storage import ArtifactStorage
+    from primer.int.object_store import ObjectStore
     from primer.int.llm import LLM
     from primer.model.agent import Agent
     from primer.model.yield_ import ToolWaitPark, YieldToWorker
@@ -177,7 +177,7 @@ class _BaseAgentExecutor(ABC):
         tool_manager: ToolExecutionManager,
         compaction: CompactionStrategy | None = None,
         principal: str | None = None,
-        artifact_storage: "ArtifactStorage | None" = None,
+        object_store: "ObjectStore | None" = None,
         turn_no: int | None = None,
         tool_calls_as_claims_enabled: bool = False,
     ) -> None:
@@ -202,7 +202,7 @@ class _BaseAgentExecutor(ABC):
         self._principal = principal
         # Forwarded to run_agent_turn so artifact-backed parts (image/document attachments) resolve to inline bytes
         # before the LLM sees them. None is a no-op -- see hydrate_prompt_parts.
-        self._artifact_storage = artifact_storage
+        self._object_store = object_store
         # The enclosing session turn's own turn number, set once per executor instance and forwarded to run_agent_turn
         # so the tool-dispatch seam can scope any ToolCallTask rows it creates. None is a no-op for callers that haven't
         # opted into tool_calls_as_claims.
@@ -212,7 +212,7 @@ class _BaseAgentExecutor(ABC):
         # subagent turn has no session row of its own to park on.
         self._tool_calls_as_claims_enabled = tool_calls_as_claims_enabled
         # The per-turn closure that resolves a raw provider tool-call id into (scoped_id, record_seq) for the
-        # claim-based dispatch seam. Unlike turn_no/artifact_storage/the flag above, this CANNOT be
+        # claim-based dispatch seam. Unlike turn_no/object_store/the flag above, this CANNOT be
         # constructor-injected: it closes over the dispatch loop's _CoalesceState, which does not exist yet at
         # executor-build time. None is the correct default for every caller that hasn't opted into tool_calls_as_claims;
         # set via bind_scoped_call_resolver once the caller has a coalesce_state in hand.
@@ -1043,7 +1043,7 @@ class _BaseAgentExecutor(ABC):
                 response_format=response_format,
                 principal=self._principal,
                 messages_out=full_turn_messages,
-                artifact_storage=self._artifact_storage,
+                object_store=self._object_store,
                 turn_no=self._turn_no,
                 tool_calls_as_claims_enabled=self._tool_calls_as_claims_enabled,
                 resolve_scoped_call=self._resolve_scoped_call,

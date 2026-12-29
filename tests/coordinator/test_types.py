@@ -30,7 +30,7 @@ def test_invalidation_topic_members():
     assert InvalidationTopic.SEMANTIC_SEARCH_PROVIDER.value == "semantic_search_provider"
     assert InvalidationTopic.CHANNEL_PROVIDER.value == "channel_provider"
     assert InvalidationTopic.WORKSPACE_PROVIDER.value == "workspace_provider"
-    assert InvalidationTopic.ARTIFACT_STORAGE_PROVIDER.value == "artifact_storage_provider"
+    assert InvalidationTopic.OBJECT_STORE_PROVIDER.value == "object_store_provider"
 
 
 def test_role_constants_distinct():

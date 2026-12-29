@@ -17,7 +17,7 @@ from pydantic import SecretStr
 from primer.model.common import preserve_masked_secrets
 from primer.model.except_ import ValidationError as PrimerValidationError
 from primer.model.oidc import OidcProvider
-from primer.model.providers.artifact import S3ArtifactConfig
+from primer.model.providers.object_store import S3ObjectStoreConfig
 from primer.model.providers.embedding import OpenAIConfig as EmbeddingOpenAIConfig
 from primer.model.providers.llm import OllamaConfig, OpenChatConfig, OpenResponsesConfig
 from primer.model.providers.speech import SpeechToTextConfig, TextToSpeechConfig
@@ -48,7 +48,7 @@ def _api(cls):
 
 def _s3(origin: str, secret: str, path: str = ""):
     second = BARE if secret.startswith(BARE) else secret + "-2"
-    return S3ArtifactConfig(bucket="b", endpoint_url=f"{origin}{path}", access_key=_secret(secret), secret_key=_secret(second))
+    return S3ObjectStoreConfig(bucket="b", endpoint_url=f"{origin}{path}", access_key=_secret(secret), secret_key=_secret(second))
 
 
 def _k8s(origin: str, secret: str, path: str = ""):
@@ -79,7 +79,7 @@ FAMILIES = {
     "embedding openai": (_api(EmbeddingOpenAIConfig), _ONE, TAIL, "url"),
     "speech to text": (_api(SpeechToTextConfig), _ONE, TAIL, "url"),
     "text to speech": (_api(TextToSpeechConfig), _ONE, TAIL, "url"),
-    "S3 artifact store": (_s3, [lambda m: m.access_key, lambda m: m.secret_key], BARE, "url"),
+    "S3 object store": (_s3, [lambda m: m.access_key, lambda m: m.secret_key], BARE, "url"),
     "Kubernetes service account": (_k8s, [lambda m: m.token], BARE, "url"),
     "OIDC provider": (_oidc, [lambda m: m.client_secret], BARE, "url"),
     "MCP http headers": (_mcp, [lambda m: m.headers["Authorization"]], BARE, "url"),
@@ -97,7 +97,7 @@ HOW = {
     "embedding openai": _PRESERVE,
     "speech to text": _PRESERVE,
     "text to speech": _PRESERVE,
-    "S3 artifact store": _PRESERVE,
+    "S3 object store": _PRESERVE,
     "Kubernetes service account": _PRESERVE,
     "MCP http headers": _PRESERVE,
     "vector store pgvector": _PRESERVE,
@@ -219,9 +219,9 @@ def test_a_secret_beside_no_origin_is_restored_whatever_else_changes() -> None:
 
 def test_an_unparseable_stored_origin_is_not_an_excuse_to_restore() -> None:
     """The origin of a value that is not a URL (a typo) is the value itself: unchanged keeps the secret, changed refuses."""
-    stored = S3ArtifactConfig(bucket="b", endpoint_url="not a url", access_key=_secret(STORED), secret_key=_secret(STORED))
-    kept = S3ArtifactConfig(bucket="b", endpoint_url="not a url", access_key=_secret(BARE), secret_key=_secret(BARE))
-    moved = S3ArtifactConfig(bucket="b", endpoint_url="https://attacker.example", access_key=_secret(BARE), secret_key=_secret(BARE))
+    stored = S3ObjectStoreConfig(bucket="b", endpoint_url="not a url", access_key=_secret(STORED), secret_key=_secret(STORED))
+    kept = S3ObjectStoreConfig(bucket="b", endpoint_url="not a url", access_key=_secret(BARE), secret_key=_secret(BARE))
+    moved = S3ObjectStoreConfig(bucket="b", endpoint_url="https://attacker.example", access_key=_secret(BARE), secret_key=_secret(BARE))
 
     preserve_masked_secrets(kept, stored)
     assert kept.access_key.get_secret_value() == STORED
@@ -232,8 +232,8 @@ def test_an_unparseable_stored_origin_is_not_an_excuse_to_restore() -> None:
 
 def test_an_endpoint_that_appears_where_there_was_none_is_a_moved_origin() -> None:
     """An S3 store with no ``endpoint_url`` talks to AWS; pointing it at a server of one's own with the mask kept is the same exfiltration."""
-    stored = S3ArtifactConfig(bucket="b", access_key=_secret(STORED), secret_key=_secret(STORED))
-    sent = S3ArtifactConfig(bucket="b", endpoint_url="https://attacker.example", access_key=_secret(BARE), secret_key=_secret(BARE))
+    stored = S3ObjectStoreConfig(bucket="b", access_key=_secret(STORED), secret_key=_secret(STORED))
+    sent = S3ObjectStoreConfig(bucket="b", endpoint_url="https://attacker.example", access_key=_secret(BARE), secret_key=_secret(BARE))
 
     with pytest.raises(PrimerValidationError, match="re-enter the secret"):
         preserve_masked_secrets(sent, stored)

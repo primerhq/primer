@@ -100,7 +100,7 @@ async def _build_executor(
     agents: dict[str, Agent] | None = None,
     tool_manager_resolver=None,
     graph_resolver=None,
-    artifact_storage=None,
+    object_store=None,
     tool_calls_as_claims_enabled=False,
 ) -> WorkspaceGraphExecutor:
     if agents is None:
@@ -120,7 +120,7 @@ async def _build_executor(
         graph_session_id=graph_session_id,
         tool_manager_resolver=tool_manager_resolver,
         graph_resolver=graph_resolver,
-        artifact_storage=artifact_storage,
+        object_store=object_store,
         tool_calls_as_claims_enabled=tool_calls_as_claims_enabled,
     )
 

@@ -309,7 +309,7 @@ class _AgentNodeMixin:
                 wall_capped_out=wall_capped,
                 interrupt=current_interrupt(),
                 interrupted_out=interrupted,
-                artifact_storage=self._artifact_storage,
+                object_store=self._object_store,
                 turn_no=self._turn_no,
                 # _node_dispatch.py's own `except ToolWaitPark` arm catches whatever this raises. Without that arm a
                 # park would fall into the dispatch loop's `except BaseException` and fail the node silently.
@@ -597,7 +597,7 @@ class _AgentNodeMixin:
                 wall_capped_out=wall_capped,
                 interrupt=current_interrupt(),
                 interrupted_out=interrupted,
-                artifact_storage=self._artifact_storage,
+                object_store=self._object_store,
                 turn_no=self._turn_no,
                 # resume_from_checkpoint's own `except ToolWaitPark` arms (ay_pending and tw_pending loops) catch
                 # whatever this raises.

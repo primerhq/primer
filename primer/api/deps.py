@@ -107,18 +107,18 @@ def get_semantic_search_storage(
     return storage_provider.get_storage(SemanticSearchProvider)
 
 
-def get_optional_artifact_storage_registry(request: Request):
-    """The per-process ArtifactStorageRegistry stored on app.state, or ``None`` for routes that need artifacts only
+def get_optional_object_store_registry(request: Request):
+    """The per-process ObjectStoreRegistry stored on app.state, or ``None`` for routes that need artifacts only
     sometimes.
     """
-    return getattr(request.app.state, "artifact_storage_registry", None)
+    return getattr(request.app.state, "object_store_registry", None)
 
 
-def get_artifact_storage_provider_storage(
+def get_object_store_provider_storage(
     storage_provider=Depends(get_storage_provider),
 ) -> "Storage":
-    from primer.model.provider import ArtifactStorageProvider
-    return storage_provider.get_storage(ArtifactStorageProvider)
+    from primer.model.provider import ObjectStoreProvider
+    return storage_provider.get_storage(ObjectStoreProvider)
 
 
 def get_event_subscription_storage(

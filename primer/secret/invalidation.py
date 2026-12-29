@@ -24,7 +24,7 @@ _BUILDS: dict[str, tuple[str, str]] = {
     "channel_providers": ("channel_registry", "changed"),
     "web_search_providers": ("web_search_registry", "invalidate"),
     "web_fetch_providers": ("web_fetch_registry", "invalidate"),
-    "artifact_storage_providers": ("artifact_storage_registry", "invalidate"),
+    "object_store_providers": ("object_store_registry", "invalidate"),
     "workspace_providers": ("workspace_registry", "invalidate"),
     "semantic_search_providers": ("semantic_search_registry", "invalidate"),
     "stt_providers": ("stt_registry", "invalidate"),

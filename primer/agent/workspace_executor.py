@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from primer.agent.context_edits import HistoryEdit
     from primer.agent.loop import PromptGuard
     from primer.agent.soft_compaction import SoftCompactionGuard
-    from primer.int.artifact_storage import ArtifactStorage
+    from primer.int.object_store import ObjectStore
     from primer.int.llm import LLM
     from primer.model.agent import Agent
     from primer.model.principal import PrincipalRef
@@ -121,7 +121,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
         compaction: CompactionStrategy | None = None,
         principal: str | None = None,
         identity: "PrincipalRef | None" = None,
-        artifact_storage: "ArtifactStorage | None" = None,
+        object_store: "ObjectStore | None" = None,
         turn_no: int | None = None,
         tool_calls_as_claims_enabled: bool = False,
         workspace_instructions: str | None = None,
@@ -154,7 +154,7 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             tool_manager=tool_manager,
             compaction=compaction,
             principal=principal,
-            artifact_storage=artifact_storage,
+            object_store=object_store,
             turn_no=turn_no,
             tool_calls_as_claims_enabled=tool_calls_as_claims_enabled,
         )

@@ -109,7 +109,7 @@ class _BinarySourceMixin(BaseModel):
         default=None,
         description=(
             "Reference to a stored artifact (chat media bytes) in the "
-            "ArtifactStorage backend. The bytes are rehydrated into ``data`` "
+            "ObjectStore backend. The bytes are rehydrated into ``data`` "
             "at turn time and at outbound-relay time; LLM provider adapters "
             "never see this field."
         ),

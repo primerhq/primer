@@ -37,18 +37,18 @@ async def test_artifact_backed_part_is_written_under_the_fire_inbox():
     paths = await land_media_in_workspace(
         workspace=ws, fire_id="fire-1",
         parts=[_Part(artifact_id="a1", filename="note.ogg")],
-        artifact_storage=_FakeArtifacts({"a1": b"OggS"}),
+        object_store=_FakeArtifacts({"a1": b"OggS"}),
     )
     assert paths == ["media/fire-1/note.ogg"]
     assert ws.files["media/fire-1/note.ogg"] == b"OggS"
 
 
-async def test_inline_part_needs_no_artifact_store():
+async def test_inline_part_needs_no_object_store():
     ws = _FakeWorkspace()
     paths = await land_media_in_workspace(
         workspace=ws, fire_id="fire-2",
         parts=[_Part(data=b"PNG", filename="shot.png")],
-        artifact_storage=None,
+        object_store=None,
     )
     assert paths == ["media/fire-2/shot.png"]
 
@@ -58,7 +58,7 @@ async def test_unnamed_and_escaping_filenames_are_made_safe():
     paths = await land_media_in_workspace(
         workspace=ws, fire_id="fire-3",
         parts=[_Part(data=b"x", filename="../../etc/passwd"), _Part(data=b"y")],
-        artifact_storage=None,
+        object_store=None,
     )
     assert paths == ["media/fire-3/passwd", "media/fire-3/attachment-1"]
 
@@ -68,7 +68,7 @@ async def test_unresolvable_part_is_skipped():
     paths = await land_media_in_workspace(
         workspace=ws, fire_id="fire-4",
         parts=[_Part(artifact_id="missing", filename="gone.bin")],
-        artifact_storage=_FakeArtifacts({}),
+        object_store=_FakeArtifacts({}),
     )
     assert paths == []
     assert ws.files == {}

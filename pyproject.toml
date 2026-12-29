@@ -78,7 +78,7 @@ channels = [
     # that member is what exposed the missing declaration.
     "pillow>=11.0.0",
 ]
-# S3 and S3-compatible (MinIO) artifact storage (primer/artifact/s3.py imports
+# S3 and S3-compatible (MinIO) object store (primer/object_store/s3.py imports
 # it only when a store is initialized).
 s3 = ["aiobotocore>=3.10.0"]
 # Everything: the batteries-included install.
@@ -360,7 +360,7 @@ forbidden_modules = [
     "primer.vector.lance",
     "primer.workspace.container",
     "primer.workspace.k8s",
-    "primer.artifact.s3",
+    "primer.object_store.s3",
 ]
 allow_indirect_imports = true
 

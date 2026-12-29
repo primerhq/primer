@@ -165,7 +165,7 @@ field (a user id): the person the row's references resolve as, stamped by
 the write that adds or changes the reference (see 6). The kinds are the
 ones `_ROW_KINDS` (`primer/secret/usage.py`) names: the LLM, embedding,
 cross-encoder, semantic search, speech-to-text, text-to-speech, web search,
-web fetch, artifact storage, workspace and channel providers, toolsets,
+web fetch, object store, workspace and channel providers, toolsets,
 channels, workspace templates, OIDC providers and triggers.
 
 ## 6. Lifecycle

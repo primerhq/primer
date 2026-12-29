@@ -15,7 +15,7 @@ interface SpeechActiveConfig {
   tts_voice?: string | null;
 }
 
-// The active artifact store singleton: GET/PUT /artifact_storage_active_config.
+// The active object store singleton: GET/PUT /object_store_active_config.
 interface ArtifactActiveConfig {
   provider_id?: string | null;
 }
@@ -166,14 +166,14 @@ export function ActiveSpeechBar({
   );
 }
 
-// The artifact-store active bar: reads and saves the
-// artifact_storage_active_config singleton (the provider_id for new writes).
-export function ActiveArtifactStoreBar({ providers }: { providers: Row[] }) {
+// The object-store active bar: reads and saves the
+// object_store_active_config singleton (the provider_id for new writes).
+export function ActiveObjectStoreBar({ providers }: { providers: Row[] }) {
   const queryClient = useQueryClient();
   const activeQuery = useQuery({
     queryKey: ["platform", "artifact-active-config"],
     queryFn: ({ signal }) =>
-      apiGet<ArtifactActiveConfig>("/artifact_storage_active_config", {
+      apiGet<ArtifactActiveConfig>("/object_store_active_config", {
         signal,
       }),
     staleTime: 30_000,
@@ -190,17 +190,17 @@ export function ActiveArtifactStoreBar({ providers }: { providers: Row[] }) {
 
   const save = useMutation({
     mutationFn: () =>
-      apiPut<ArtifactActiveConfig>("/artifact_storage_active_config", {
+      apiPut<ArtifactActiveConfig>("/object_store_active_config", {
         provider_id: providerId === NONE_VALUE ? null : providerId,
       }),
     onSuccess: () => {
-      notifySuccess("Active artifact store saved");
+      notifySuccess("Active object store saved");
       queryClient.invalidateQueries({
         queryKey: ["platform", "artifact-active-config"],
       });
     },
     onError: (err: unknown) => {
-      notifyError(err, "Could not save the active artifact store");
+      notifyError(err, "Could not save the active object store");
     },
   });
 
@@ -214,13 +214,13 @@ export function ActiveArtifactStoreBar({ providers }: { providers: Row[] }) {
     >
       <div className="min-w-[220px]">
         <p className="mb-1 text-[12px] uppercase tracking-wide text-text-muted">
-          Active artifact store
+          Active object store
         </p>
         <Select
           options={options}
           value={providerId}
           onValueChange={setProviderId}
-          aria-label="Active artifact store"
+          aria-label="Active object store"
         />
       </div>
       <Button

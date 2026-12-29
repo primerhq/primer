@@ -78,7 +78,7 @@ const TYPES: Record<string, Record<string, object>> = {
   "/ssp": { pgvector: PG, lance: { config_fields: [text("path")] } },
   "/web_search_providers": { tavily: { config_fields: ["api_key"] } },
   "/web_fetch_providers": { jina: { config_fields: ["api_key"] } },
-  "/artifact_storage_providers": {
+  "/object_store_providers": {
     s3: {
       config_fields: [
         text("bucket"),
@@ -303,7 +303,7 @@ const DISCORD: Full<Schemas["ChannelProvider"]> = {
   config: { bot_token: MASK, enable_dms: true },
 };
 
-const S3: Full<Schemas["ArtifactStorageProvider"]> = {
+const S3: Full<Schemas["ObjectStoreProvider"]> = {
   id: "art-s3",
   provider: "s3",
   config: {
@@ -374,7 +374,7 @@ const CASES = [
   channel(SLACK),
   channel(TELEGRAM),
   channel(DISCORD),
-  at("Artifact Storage", "/artifact_storage_providers", S3),
+  at("Object Store", "/object_store_providers", S3),
   at("TTS", "/tts_providers", TTS),
   at("ASR", "/stt_providers", STT),
 ];

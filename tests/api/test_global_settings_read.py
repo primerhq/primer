@@ -3,7 +3,7 @@
 The install-wide settings a user benefits from knowing are readable by any
 full user, with every secret served masked: the web-search and web-fetch
 providers plus their active configs, the speech (STT/TTS) providers plus
-the active speech config, the artifact-storage providers plus the active
+the active speech config, the object-store providers plus the active
 store, canvas settings, and the MCP exposure singleton (not its ``/available`` catalogue, which is exposure administration and
 stays admin-only). Restricted users
 still get nothing, unauthenticated callers get 401, and every write
@@ -31,9 +31,9 @@ from primer.model.provider import (
     TextToSpeechConfig,
     TextToSpeechProvider,
 )
-from primer.model.providers.artifact import (
-    ArtifactStorageProvider,
-    S3ArtifactConfig,
+from primer.model.providers.object_store import (
+    ObjectStoreProvider,
+    S3ObjectStoreConfig,
 )
 from primer.model.user import User
 from primer.model.web_fetch import JinaFetchConfig, WebFetchProvider
@@ -68,10 +68,10 @@ READ_ROUTES = [
     "GET /v1/tts_providers/tts-1",
     "GET /v1/tts_providers/_types",
     "GET /v1/speech_active_config",
-    "GET /v1/artifact_storage_providers",
-    "GET /v1/artifact_storage_providers/as-s3-1",
-    "GET /v1/artifact_storage_providers/_types",
-    "GET /v1/artifact_storage_active_config",
+    "GET /v1/object_store_providers",
+    "GET /v1/object_store_providers/as-s3-1",
+    "GET /v1/object_store_providers/_types",
+    "GET /v1/object_store_active_config",
     "GET /v1/canvas_settings",
     "GET /v1/mcp_exposure",
 ]
@@ -96,7 +96,7 @@ WRITE_CALLS = [
     ("PUT", "/v1/web_fetch_active_config",
      {"config": {"mode": "single", "provider_id": "wf-jina-1"}}),
     ("PUT", "/v1/speech_active_config", {"stt_provider_id": "stt-1"}),
-    ("PUT", "/v1/artifact_storage_active_config", {"provider_id": "as-s3-1"}),
+    ("PUT", "/v1/object_store_active_config", {"provider_id": "as-s3-1"}),
     ("PUT", "/v1/canvas_settings", {}),
     ("PUT", "/v1/mcp_exposure", {"enabled": True}),
 ]
@@ -174,11 +174,11 @@ async def gs(client, app):
             limits=Limits(max_concurrency=1),
         )
     )
-    await storage.get_storage(ArtifactStorageProvider).create(
-        ArtifactStorageProvider(
+    await storage.get_storage(ObjectStoreProvider).create(
+        ObjectStoreProvider(
             id="as-s3-1",
             provider="s3",
-            config=S3ArtifactConfig(
+            config=S3ObjectStoreConfig(
                 bucket="gs-bucket",
                 endpoint_url=S3_ENDPOINT,
                 access_key=SecretStr(SECRETS["as-s3-1"][0]),
@@ -224,7 +224,7 @@ async def test_user_reads_every_global_setting_with_secrets_masked(gs, app, clie
     assert stt["config"]["url"] == "http://asr.local:8006/v1"
     tts = bodies["GET /v1/tts_providers/tts-1"]
     assert tts["config"]["api_key"] == "**********"
-    asp = bodies["GET /v1/artifact_storage_providers/as-s3-1"]
+    asp = bodies["GET /v1/object_store_providers/as-s3-1"]
     assert asp["config"]["access_key"] == "**********"
     assert asp["config"]["secret_key"] == "**********"
     assert asp["config"]["endpoint_url"] == "http://minio.local:9000"
@@ -294,7 +294,7 @@ async def test_admin_reads_and_writes_are_unchanged(gs, client) -> None:
     # An admin's view is unchanged: a key's tail, a URL password masked, the S3 endpoint as typed.
     stt = (await client.get("/v1/stt_providers/stt-1")).json()["config"]
     assert stt["api_key"] == _mask_tail(SECRETS["stt-1"]) and stt["url"] == "http://svc:**********@asr.local:8006/v1"
-    asp = (await client.get("/v1/artifact_storage_providers/as-s3-1")).json()["config"]
+    asp = (await client.get("/v1/object_store_providers/as-s3-1")).json()["config"]
     assert asp["endpoint_url"] == S3_ENDPOINT
 
     # Create / update / delete a provider row, as an admin.
@@ -333,11 +333,11 @@ async def test_admin_reads_and_writes_are_unchanged(gs, client) -> None:
     assert resp.status_code == 200, resp.text
     # The active store switch must name a store this process can use: the
     # one already active (the seeded DB default), which the check accepts.
-    active = await client.get("/v1/artifact_storage_active_config")
+    active = await client.get("/v1/object_store_active_config")
     assert active.status_code == 200, active.text
     current = active.json()["provider_id"]
     resp = await client.put(
-        "/v1/artifact_storage_active_config",
+        "/v1/object_store_active_config",
         json={"provider_id": current},
     )
     assert resp.status_code == 200, resp.text

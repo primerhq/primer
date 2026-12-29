@@ -26,7 +26,7 @@ async def test_channel_write_explains_listener_ownership_and_retries(world, enti
     "tool_id",
     [
         "update_llm_provider", "delete_llm_provider", "update_toolset", "update_embedding_provider", "update_agent", "delete_agent",
-        "update_artifact_storage_provider", "delete_artifact_storage_provider",
+        "update_object_store_provider", "delete_object_store_provider",
     ],
 )
 @pytest.mark.asyncio

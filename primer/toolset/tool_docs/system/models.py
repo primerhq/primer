@@ -1,6 +1,6 @@
 """The models batch of the ``system`` toolset docs: the curated model-provider tools (batch 4).
 
-The 47 tools the CRUD factory in ``primer/toolset/_system_crud.py`` builds for six entity kinds (LLM, embedding, cross-encoder, semantic-search, artifact-storage and model-profile providers: create, get, list, find, update and delete each, plus the three ``fetch_*_models`` live listings), the draft probes in ``primer/toolset/_system_probes.py`` (``check_huggingface_models``, ``test_embedding_provider``, ``test_cross_encoder_provider``), the artifact-store tools in ``primer/toolset/_system_artifact.py`` (``test_artifact_storage_provider``, ``get_active_artifact_store``, ``set_active_artifact_store``), ``list_model_profile_choices`` in ``primer/toolset/_system_model_profile_choices.py`` and ``invalidate_semantic_search_provider`` in ``primer/toolset/system.py``.
+The 47 tools the CRUD factory in ``primer/toolset/_system_crud.py`` builds for six entity kinds (LLM, embedding, cross-encoder, semantic-search, object-store and model-profile providers: create, get, list, find, update and delete each, plus the three ``fetch_*_models`` live listings), the draft probes in ``primer/toolset/_system_probes.py`` (``check_huggingface_models``, ``test_embedding_provider``, ``test_cross_encoder_provider``), the object-store tools in ``primer/toolset/_system_object_store.py`` (``test_object_store_provider``, ``get_active_object_store``, ``set_active_object_store``), ``list_model_profile_choices`` in ``primer/toolset/_system_model_profile_choices.py`` and ``invalidate_semantic_search_provider`` in ``primer/toolset/system.py``.
 
 Each doc is written from the handler: the returns and the error types are what the handlers really answer. Where a generated route twin of the same operation exists (the ``*_providers__find`` tools and ``semantic_search_providers__list``), its name is in the near miss with the arg-shape difference.
 """
@@ -977,12 +977,12 @@ DOCS: dict[str, ToolDoc] = {
             ),
         ),
     ),
-    # ---- Artifact-storage providers --------------------------------------
-    "create_artifact_storage_provider": ToolDoc(
+    # ---- Object-store providers --------------------------------------
+    "create_object_store_provider": ToolDoc(
         purpose=(
-            "Create an artifact-storage provider row (db, filesystem or s3) "
+            "Create an object-store provider row (db, filesystem or s3) "
             "from the full entity body. The id is optional; an omitted one is "
-            "assigned artifact-storage-provider-<hex>."
+            "assigned object-store-provider-<hex>."
         ),
         when=(
             "Use when registering a new store for chat media bytes. The "
@@ -990,12 +990,12 @@ DOCS: dict[str, ToolDoc] = {
             "every artifact without a location record is read from, so it "
             "must keep provider db (a create or update that changes it is "
             "refused); to store new files elsewhere, register another "
-            "provider and select it with set_active_artifact_store. An s3 "
+            "provider and select it with set_active_object_store. An s3 "
             "row takes both access_key and secret_key, or neither to use the "
             "server's own credentials. A new filesystem root is prepared "
             "before the write, and a root no process can write to refuses "
             "the create. Not for overwriting a stored row (use "
-            "update_artifact_storage_provider). Admin role."
+            "update_object_store_provider). Admin role."
         ),
         returns=(
             "the stored row: id, provider, config (db: nothing; filesystem: "
@@ -1017,7 +1017,7 @@ DOCS: dict[str, ToolDoc] = {
             ToolExample(
                 args={
                     "entity": {
-                        "id": "artifact-storage-1",
+                        "id": "object-store-1",
                         "provider": "s3",
                         "config": {
                             "bucket": "primer-artifacts",
@@ -1029,23 +1029,23 @@ DOCS: dict[str, ToolDoc] = {
                     }
                 },
                 returns=(
-                    '{"id": "artifact-storage-1", "provider": "s3", '
+                    '{"id": "object-store-1", "provider": "s3", '
                     '"config": {"bucket": "primer-artifacts", "prefix": "chat/", '
                     '"region": "eu-central-1", "access_key": "**********EKEY", ...}}'
                 ),
             ),
         ),
     ),
-    "get_artifact_storage_provider": ToolDoc(
+    "get_object_store_provider": ToolDoc(
         purpose=(
-            "Read one stored artifact-storage provider row by id; secret "
+            "Read one stored object-store provider row by id; secret "
             "fields come back masked."
         ),
         when=(
-            "Use when you need the stored config of one artifact store. Not "
-            "for browsing (use list_artifact_storage_providers), not for a "
-            "field filter (use find_artifact_storage_providers), not for the "
-            "store selected for new writes (use get_active_artifact_store). "
+            "Use when you need the stored config of one object store. Not "
+            "for browsing (use list_object_store_providers), not for a "
+            "field filter (use find_object_store_providers), not for the "
+            "store selected for new writes (use get_active_object_store). "
             "Admin role."
         ),
         returns=(
@@ -1053,46 +1053,46 @@ DOCS: dict[str, ToolDoc] = {
         ),
         examples=(
             ToolExample(
-                args={"id": "artifact-storage-1"},
+                args={"id": "object-store-1"},
                 returns=(
-                    '{"id": "artifact-storage-1", "provider": "s3", '
+                    '{"id": "object-store-1", "provider": "s3", '
                     '"config": {"bucket": "primer-artifacts", ...}}'
                 ),
             ),
         ),
     ),
-    "list_artifact_storage_providers": ToolDoc(
-        purpose="List artifact-storage provider rows as a page object.",
+    "list_object_store_providers": ToolDoc(
+        purpose="List object-store provider rows as a page object.",
         when=(
-            "Use when you need to browse or page through the artifact-storage "
-            f"provider rows. Not for one known id (use get_artifact_storage_provider) "
-            f"or a field filter (use find_artifact_storage_providers). "
+            "Use when you need to browse or page through the object-store "
+            f"provider rows. Not for one known id (use get_object_store_provider) "
+            f"or a field filter (use find_object_store_providers). "
             f"{_PAGE_ARGS_NOTE} Admin role."
         ),
         returns=_PAGE_RETURNS,
         examples=(
             ToolExample(
                 args={"limit": 20},
-                returns="a page of artifact-storage provider rows (secrets masked)",
+                returns="a page of object-store provider rows (secrets masked)",
             ),
         ),
     ),
-    "find_artifact_storage_providers": ToolDoc(
+    "find_object_store_providers": ToolDoc(
         purpose=(
-            "Find artifact-storage provider rows matching a predicate tree; "
-            "same paging as list_artifact_storage_providers."
+            "Find object-store provider rows matching a predicate tree; "
+            "same paging as list_object_store_providers."
         ),
         when=(
-            "Use when you need the artifact-storage provider rows that match "
+            "Use when you need the object-store provider rows that match "
             "field values, such as the backend kind in provider. Not for an "
-            "unfiltered page (use list_artifact_storage_providers). A null "
+            "unfiltered page (use list_object_store_providers). A null "
             "predicate matches every row. The generated "
-            "artifact_storage_providers__find tool runs the same query through "
+            "object_store_providers__find tool runs the same query through "
             "the REST surface but wraps it in a body with a page object "
             "inside; this tool takes predicate, limit, offset, cursor and "
             "order_by at the top level. Admin role."
         ),
-        returns="the same page object as list_artifact_storage_providers.",
+        returns="the same page object as list_object_store_providers.",
         examples=(
             ToolExample(
                 args={
@@ -1108,9 +1108,9 @@ DOCS: dict[str, ToolDoc] = {
             ),
         ),
     ),
-    "update_artifact_storage_provider": ToolDoc(
+    "update_object_store_provider": ToolDoc(
         purpose=(
-            "Replace a stored artifact-storage provider row: pass id and the "
+            "Replace a stored object-store provider row: pass id and the "
             "full entity. A full replace, not a patch."
         ),
         when=(
@@ -1122,10 +1122,10 @@ DOCS: dict[str, ToolDoc] = {
             "the new settings can read one held artifact. The reserved "
             "artifact-storage-default row must keep provider db (to store "
             "new files elsewhere, register another provider and select it "
-            "with set_active_artifact_store), and an s3 row keeps its key "
+            "with set_active_object_store), and an s3 row keeps its key "
             "pair whole. A successful write invalidates the cached artifact "
             "store in every process. Not for adding a row (use "
-            "create_artifact_storage_provider). Admin role."
+            "create_object_store_provider). Admin role."
         ),
         returns="the updated row, secrets masked.",
         errors=(
@@ -1149,9 +1149,9 @@ DOCS: dict[str, ToolDoc] = {
         examples=(
             ToolExample(
                 args={
-                    "id": "artifact-storage-1",
+                    "id": "object-store-1",
                     "entity": {
-                        "id": "artifact-storage-1",
+                        "id": "object-store-1",
                         "provider": "s3",
                         "config": {
                             "bucket": "primer-artifacts",
@@ -1166,12 +1166,12 @@ DOCS: dict[str, ToolDoc] = {
             ),
         ),
     ),
-    "delete_artifact_storage_provider": ToolDoc(
-        purpose="Delete a stored artifact-storage provider row by id.",
+    "delete_object_store_provider": ToolDoc(
+        purpose="Delete a stored object-store provider row by id.",
         when=(
-            "Use when removing an artifact-storage provider row. The delete is "
+            "Use when removing an object-store provider row. The delete is "
             "refused with conflict while the store is the active artifact "
-            "store (select another with set_active_artifact_store first) and "
+            "store (select another with set_active_object_store first) and "
             "while it still holds files (the message gives the count: the "
             "files are read from it, so it can be deleted once they are "
             "gone). The reserved artifact-storage-default row cannot be "
@@ -1187,27 +1187,27 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="conflict",
                 meaning=(
-                    "the store is the active artifact store, or it still "
+                    "the store is the active object store, or it still "
                     "holds files"
                 ),
             ),
         ),
         examples=(
             ToolExample(
-                args={"id": "artifact-storage-1"},
-                returns='{"deleted": true, "id": "artifact-storage-1"}',
+                args={"id": "object-store-1"},
+                returns='{"deleted": true, "id": "object-store-1"}',
             ),
         ),
     ),
-    "test_artifact_storage_provider": ToolDoc(
+    "test_object_store_provider": ToolDoc(
         purpose=(
-            "Test a stored artifact-storage provider with a live round trip: "
+            "Test a stored object-store provider with a live round trip: "
             "build the store, write a temporary object, read it back and "
             "delete it. It leaves no bytes."
         ),
         when=(
             "Use when validating a stored provider before selecting it with "
-            "set_active_artifact_store. It checks what every process will "
+            "set_active_object_store. It checks what every process will "
             "find: a stored filesystem root is not re-prepared. A failure is "
             "the answer {ok: false, step, error} with the configured keys "
             "redacted, not a tool error. Admin role."
@@ -1220,16 +1220,16 @@ DOCS: dict[str, ToolDoc] = {
         ),
         examples=(
             ToolExample(
-                args={"id": "artifact-storage-1"},
+                args={"id": "object-store-1"},
                 returns="{ok: true}",
             ),
         ),
     ),
-    "get_active_artifact_store": ToolDoc(
-        purpose="Read the artifact store selected for new artifact writes.",
+    "get_active_object_store": ToolDoc(
+        purpose="Read the object store selected for new artifact writes.",
         when=(
             "Use when you need to know where new artifact bytes are written, "
-            "before set_active_artifact_store or before deleting a provider "
+            "before set_active_object_store or before deleting a provider "
             "(a delete is refused while the provider is the active store). "
             "It takes no arguments. Admin role."
         ),
@@ -1245,15 +1245,15 @@ DOCS: dict[str, ToolDoc] = {
             ),
         ),
     ),
-    "set_active_artifact_store": ToolDoc(
+    "set_active_object_store": ToolDoc(
         purpose=(
-            "Probe an artifact-storage provider and select it for new "
+            "Probe an object-store provider and select it for new "
             "artifact writes."
         ),
         when=(
             "Use when switching where new artifact bytes are written, after "
             "the provider is registered and, ideally, tested with "
-            "test_artifact_storage_provider. The probe is a live round trip "
+            "test_object_store_provider. The probe is a live round trip "
             "(up to 20 seconds), so an unknown or unusable provider is "
             "refused with the current selection unchanged, as is a provider "
             "deleted while it was checked or a selection someone else made "
@@ -1280,8 +1280,8 @@ DOCS: dict[str, ToolDoc] = {
         ),
         examples=(
             ToolExample(
-                args={"provider_id": "artifact-storage-1"},
-                returns='{"provider_id": "artifact-storage-1", "provider": "s3"}',
+                args={"provider_id": "object-store-1"},
+                returns='{"provider_id": "object-store-1", "provider": "s3"}',
             ),
         ),
     ),
