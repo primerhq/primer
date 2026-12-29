@@ -5,6 +5,7 @@ import { ApiError, apiDelete, apiGet, MACHINE_OFFLINE } from "@/api/client";
 import { queryKeys } from "@/api/query-client";
 import type { Workspace } from "@/api/types";
 import { Banner, Button } from "@/components/ui";
+import { useStoredFilesUsage } from "@/features/platform/files/use-stored-files";
 import { ConfirmDialog } from "@/features/platform/shared/ConfirmDialog";
 import { useProviderChoices } from "@/features/platform/shared/use-provider-choices";
 import { formatClock } from "@/lib/format-date";
@@ -101,6 +102,7 @@ export function MachineOfflineBanner({ workspaceId }: { workspaceId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const offline = useOfflineMachine(workspaceId);
+  const kept = useStoredFilesUsage(workspaceId, confirming).data?.files;
 
   if (offline == null) return null;
 
@@ -144,7 +146,11 @@ export function MachineOfflineBanner({ workspaceId }: { workspaceId: string }) {
         open={confirming}
         onOpenChange={setConfirming}
         title="Forget this workspace?"
-        description={`Primer drops the workspace and its sessions. The files stay on ${offline.machine}.`}
+        description={`Primer drops the workspace and its sessions. The files stay on ${offline.machine}.${
+          kept === 0
+            ? ""
+            : ` Its stored files${kept == null ? "" : ` (${kept})`} are deleted too.`
+        }`}
         confirmLabel="Forget"
         busy={busy}
         error={error}

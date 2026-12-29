@@ -17,8 +17,9 @@ import {
   Skeleton,
   useToastStore,
 } from "@/components/ui";
-import { useAuth } from "@/features/auth/useAuth";
-import type { Access, FileEntry } from "@/api/types";
+import { formatSize } from "@/lib/format-size";
+import { useCanWrite } from "@/features/studio/use-can-write";
+import type { FileEntry } from "@/api/types";
 
 interface FilesPage {
   items: FileEntry[];
@@ -44,8 +45,7 @@ function FilesPanelInner({ workspaceId }: { workspaceId: string }) {
   const [renameValue, setRenameValue] = useState("");
   const queryClient = useQueryClient();
   const pushToast = useToastStore((s) => s.push);
-  const { isAdmin, auth } = useAuth();
-  const userId = auth?.principal?.id ?? null;
+  const canWrite = useCanWrite(workspaceId);
 
   const toggleDir = (dirPath: string): void => {
     setExpanded((prev) => {
@@ -58,24 +58,6 @@ function FilesPanelInner({ workspaceId }: { workspaceId: string }) {
       return next;
     });
   };
-
-  // Write access, cached 60s: the row's owners plus "full" grants write;
-  // admins always write. Read-only workspaces disable every write action.
-  const access = useQuery({
-    queryKey: queryKeys.workspaceAccess(workspaceId),
-    queryFn: ({ signal }) =>
-      apiGet<Access>(`/workspaces/${encodeURIComponent(workspaceId)}/access`, {
-        signal,
-      }),
-    staleTime: 60_000,
-  });
-  const canWrite =
-    isAdmin ||
-    Boolean(
-      userId &&
-        (access.data?.owners?.includes(userId) ||
-          access.data?.grants?.[userId] === "full"),
-    );
 
   const invalidate = (): void => {
     void queryClient.invalidateQueries({ queryKey: ["files", workspaceId] });
@@ -517,10 +499,4 @@ function parentPath(path: string): string {
   const trimmed = path.replace(/\/+$/, "");
   const idx = trimmed.lastIndexOf("/");
   return idx <= 0 ? "." : trimmed.slice(0, idx);
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

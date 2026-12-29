@@ -455,6 +455,54 @@ export function apiDelete<T>(
   return apiFetch<T>("DELETE", path, undefined, opts);
 }
 
+/**
+ * Send a file as the body of a PUT, and say how much of it is sent (0 to 1).
+ * XMLHttpRequest, because fetch does not report the progress of an upload.
+ */
+export function apiUpload<T>(
+  path: string,
+  file: Blob,
+  opts: { signal?: AbortSignal; onProgress?: (sent: number) => void } = {},
+): Promise<T> {
+  const url = resolvePath(path);
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) {
+        opts.onProgress?.(e.loaded / e.total);
+      }
+    };
+    xhr.onload = () => {
+      const res = new Response(xhr.responseText, {
+        status: xhr.status,
+        statusText: xhr.statusText,
+      });
+      if (res.ok) {
+        resolve(res.json() as Promise<T>);
+        return;
+      }
+      // Signed out, a large body is refused for its size before anybody asks who sent it.
+      if (res.status === 401 || res.status === 413) noticeUnauthorized(url);
+      parseEnvelope(res).then((env) => reject(new ApiError(env)), reject);
+    };
+    xhr.onerror = () =>
+      reject(
+        new ApiError({
+          type: "/errors/network-error",
+          title: "Network error",
+          detail: "The connection broke before the file was sent.",
+          status: 0,
+        }),
+      );
+    xhr.onabort = () =>
+      reject(new DOMException("The upload was cancelled.", "AbortError"));
+    opts.signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+    xhr.send(file);
+  });
+}
+
 export interface ConsoleConfig {
   docs_url: string;
   version: string;

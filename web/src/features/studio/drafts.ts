@@ -2,6 +2,7 @@
 // built anew whenever their tab or session is shown again. Nothing here survives
 // a reload, so the browser asks first while a file is unsaved.
 import { create } from "zustand";
+import { leaveGuard } from "@/lib/leave-guard";
 
 /** A file's editor buffer. Both panes of a split show the same one. */
 export interface FileBuffer {
@@ -93,17 +94,5 @@ export const useDrafts = create<DraftsState>((set) => ({
     ),
 }));
 
-function askBeforeLeaving(event: BeforeUnloadEvent): void {
-  event.preventDefault();
-  event.returnValue = "";
-}
-
-// Listening only while there is something to lose.
-let asking = false;
-useDrafts.subscribe(({ files }) => {
-  const unsaved = Object.values(files).some(isUnsaved);
-  if (unsaved === asking) return;
-  asking = unsaved;
-  if (unsaved) window.addEventListener("beforeunload", askBeforeLeaving);
-  else window.removeEventListener("beforeunload", askBeforeLeaving);
-});
+const guard = leaveGuard();
+useDrafts.subscribe(({ files }) => guard(Object.values(files).some(isUnsaved)));

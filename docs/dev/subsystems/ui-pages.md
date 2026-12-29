@@ -27,7 +27,7 @@ mobile bottom navigation. The three areas are route groups:
   session started by another sits under it, to any depth), the session document
   (transcript, composer, approvals), tabs, panels, canvas, terminal, viewers.
 - `/platform/*` - the management area: providers, agents, graphs, profiles,
-  channels, triggers, web settings, approvals, secrets, and the capability
+  channels, triggers, web settings, stored files, approvals, secrets, and the capability
   banners; one page per entity kind over a shared list/CRUD kit.
 - `/system/*` - dashboard, users, activity, API keys, internal collections,
   MCP, SSO, self-repair, profile.

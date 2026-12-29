@@ -210,6 +210,12 @@ export function CommandPalette() {
         label: "Switch to Platform",
         run: () => navigate("/platform"),
       },
+      {
+        key: "action-stored-files",
+        group: "Actions",
+        label: "Show stored files",
+        run: () => navigate("/platform/files"),
+      },
     ];
     if (isAdmin) {
       actions.push({

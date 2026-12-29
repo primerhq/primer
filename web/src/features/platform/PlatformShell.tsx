@@ -5,6 +5,7 @@ import {
   BookOpen,
   Bot,
   Boxes,
+  FolderOpen,
   Globe,
   Hammer,
   KeyRound,
@@ -21,7 +22,7 @@ import { Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { SectionSwitcher } from "@/features/shell/SectionSwitcher";
 
-// The Platform area: a clean 4-group, 13-item sidebar. Every surface is
+// The Platform area: a clean 4-group, 14-item sidebar. Every surface is
 // lazy-loaded so the cold-boot entry bundle stays small; the fallback is
 // a skeleton, never a bare "Loading..." string.
 const GROUPS: Array<{
@@ -44,6 +45,7 @@ const GROUPS: Array<{
       { slug: "tools", label: "Tools", icon: Hammer },
       { slug: "collections", label: "Collections", icon: Boxes },
       { slug: "templates", label: "Workspace Templates", icon: BookOpen },
+      { slug: "files", label: "Stored Files", icon: FolderOpen },
     ],
   },
   {
@@ -103,6 +105,9 @@ const TemplatesPage = lazy(() =>
   import("./capabilities/TemplatesPage").then((m) => ({
     default: m.TemplatesPage,
   })),
+);
+const FilesPage = lazy(() =>
+  import("./files/FilesPage").then((m) => ({ default: m.FilesPage })),
 );
 const ChannelsPage = lazy(() =>
   import("./connections/ChannelsPage").then((m) => ({
@@ -216,6 +221,7 @@ export function PlatformShell() {
                   <Route path="tools/*" element={<ToolsPage />} />
                   <Route path="collections/*" element={<CollectionsPage />} />
                   <Route path="templates/*" element={<TemplatesPage />} />
+                  <Route path="files/*" element={<FilesPage />} />
                   <Route path="channels/*" element={<ChannelsPage />} />
                   <Route path="triggers/*" element={<TriggersPage />} />
                   <Route path="web" element={<WebSettingsPage />} />
