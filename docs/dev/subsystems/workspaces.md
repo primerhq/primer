@@ -100,6 +100,7 @@ The session reconcile (`reconcile_sessions_to_workspace_lost`) reads every open 
 - **Writes to the reserved trees are refused** on the normalised path (400); only `write_state_file` skips it. The session's `write` and `edit` also refuse the state repo's git internals.
 - **Non-admins cannot read them through the API or the `workspaces` toolset** (403 or `forbidden`; listings drop them; commit diffs are hidden). Unknown callers are not admins (`_caller_is_admin`). A tool call with no `ToolContext` is ranked by `mcp.server.current_actor`, which only the MCP gate sets; a spawned task inherits it, so pass a context.
 - The session's own tools are not guarded: the sandbox is the boundary.
+- **Big files** go through `read_file_stream` and `write_file_stream`, 1 MiB at a time. A write puts the pieces in a new file next to the target and renames it, so the file appears whole or not at all. A read refuses `.state` and `.tmp`, also behind a link, since it is for copies out of the workspace. In a container or pod, commands in the workspace (`sh`, `cat`, `mv`) add the pieces, and a runtime without ranged reads sends a file whole. A file that changes while it is read can come out as a mix of old and new.
 - The runtime's `.runtime.ready` marker is hidden at the root. Tree listings cap at 5,000 entries with `truncated`.
 
 ### To-do lists

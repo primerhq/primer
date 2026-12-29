@@ -24,6 +24,9 @@ if TYPE_CHECKING:
     from primer.workspace.tool import WorkspaceTool
     from primer.workspace.files import FileResolvers
 
+#: How much of a file is moved at a time.
+STREAM_CHUNK = 1 << 20
+
 
 class Workspace(ABC):
     """One materialised sandbox + ``.state`` + ``.tmp`` + session registry.
@@ -138,6 +141,11 @@ class Workspace(ABC):
         """
         return (await self.read_file(path))[offset:]
 
+    async def read_file_stream(self, path: str) -> AsyncIterator[bytes]:
+        """The file in pieces of :data:`STREAM_CHUNK`, so a big one is never held in memory. For copies out of the workspace, so
+        a file in ``.state`` or ``.tmp`` is refused, also behind a link. This default reads the file whole and checks nothing."""
+        yield await self.read_file(path)
+
     @abstractmethod
     def download_archive(
         self,
@@ -154,6 +162,12 @@ class Workspace(ABC):
     @abstractmethod
     async def write_file(self, path: str, content: bytes) -> None:
         """Create or replace, with parents; ``BadRequestError`` for an invalid path (null byte, escape, a directory)."""
+
+    async def write_file_stream(self, path: str, chunks: AsyncIterator[bytes]) -> int:
+        """:meth:`write_file` from pieces; returns the size. The file appears whole or not at all. This default collects the pieces."""
+        content = b"".join([chunk async for chunk in chunks])
+        await self.write_file(path, content)
+        return len(content)
 
     @abstractmethod
     async def make_dir(self, path: str) -> None:

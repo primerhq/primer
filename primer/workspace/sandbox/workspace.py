@@ -5,15 +5,17 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import secrets
 import stat
 import time
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import TYPE_CHECKING, Literal
 
 from primer.int.sandbox import FileStat, Sandbox
-from primer.int.workspace import Workspace
+from primer.int.workspace import STREAM_CHUNK, Workspace
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError
 from primer.model.workspace_session import (
     AgentBinding,
@@ -28,6 +30,9 @@ from primer.model.workspace import (
     WorkspaceTemplate,
 )
 from primer.session.write_clock import locked_for_write
+from primer.storage._locking import drain_cleanup
+from primer.workspace.runtime.runtime_client import ConnectionLost
+from primer.workspace.runtime.runtime_client import RuntimeError as RuntimeOpError
 from primer.workspace.sandbox.cache import SandboxTruncationStore
 from primer.workspace.sandbox.state import SandboxStateRepo
 from primer.workspace.sandbox.tools import (
@@ -68,6 +73,31 @@ _INSPECT_TO_STATUS: dict[str, str] = {
 # How long a listing reuses the last session-id list, and how long an id without a slot is left alone.
 _SESSION_IDS_TTL_SECONDS = 5.0
 _SLOTLESS_TTL_SECONDS = 300.0
+
+
+async def _pieces(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    """The same bytes in pieces of ``STREAM_CHUNK``; the last may be shorter, and there is always one."""
+    held = bytearray()
+    async for chunk in chunks:
+        held += chunk
+        while len(held) > STREAM_CHUNK:
+            yield bytes(held[:STREAM_CHUNK])
+            del held[:STREAM_CHUNK]
+    yield bytes(held)
+
+
+_DISCARD_SECONDS = 5.0
+
+
+@contextlib.contextmanager
+def _said_by_the_runtime(doing: str) -> Iterator[None]:
+    """A refusal of the runtime (no permission, disk full) as an error the caller reads. A lost connection stays what it is."""
+    try:
+        yield
+    except ConnectionLost:
+        raise
+    except RuntimeOpError as exc:
+        raise BadRequestError(f"cannot {doing}: {exc.message}") from exc
 
 
 class SandboxWorkspace(Workspace):
@@ -369,8 +399,14 @@ class SandboxWorkspace(Workspace):
     async def reserved_tree_of_resolved(self, path: str) -> str | None:
         """The reserved tree ``path`` reaches once the RUNTIME resolves it (links followed), else ``None``.
 
-        The string check alone misses a link into the state tree. A path that does not exist yet resolves from its
-        nearest ancestor; one outside the workspace is refused by the runtime itself.
+        The string check alone misses a link into the state tree.
+        """
+        resolved = await self._resolved(path)
+        return None if resolved is None else self._reserved_tree_at(resolved)
+
+    async def _resolved(self, path: str) -> str | None:
+        """``path`` below the root, once the RUNTIME resolves it. One that does not exist yet resolves from its nearest
+        ancestor. ``None`` outside the workspace, which the runtime itself refuses.
         """
         probe = self._resolve_path(path)
         rest: list[str] = []
@@ -382,25 +418,30 @@ class SandboxWorkspace(Workspace):
                 return None
             probe, _, leaf = probe.rpartition("/")
             rest.insert(0, leaf)
-        resolved = info.path
-        root = self._workspace_root.rstrip("/")
-        if resolved == root or resolved in ("", "."):
-            rel = ""
-        elif resolved.startswith(root + "/"):
-            rel = resolved[len(root) + 1:]
-        elif not resolved.startswith("/"):
-            rel = resolved.strip("/")
-        else:
-            return None
-        rel = "/".join(part for part in [rel, *rest] if part)
-        return self._reserved_tree_at(rel)
+        found = self._below_root(info)
+        return None if found is None else "/".join(part for part in [found, *rest] if part)
 
-    async def _refuse_reserved_resolved(self, path: str) -> None:
-        """:meth:`_refuse_reserved` for the path as the runtime resolves it (a symlink into a reserved tree is refused too)."""
+    def _below_root(self, info: FileStat) -> str | None:
+        """The path below the root the runtime resolved an entry to, empty for the root itself; ``None`` outside."""
+        root = self._workspace_root.rstrip("/")
+        if info.path in (root, "", "."):
+            return ""
+        if info.path.startswith(root + "/"):
+            return info.path[len(root) + 1:]
+        return None if info.path.startswith("/") else info.path.strip("/")
+
+    async def _refuse_reserved_resolved(self, path: str) -> str:
+        """:meth:`_refuse_reserved` for the path as the runtime resolves it (a symlink into a reserved tree is refused too).
+        Returns that path, absolute.
+        """
         self._refuse_reserved(path)
-        r = await self.reserved_tree_of_resolved(path)
+        resolved = await self._resolved(path)
+        if resolved is None:
+            return self._resolve_path(path)
+        r = self._reserved_tree_at(resolved)
         if r is not None:
             raise BadRequestError(f"refusing to mutate path inside reserved tree {r!r}: {path!r}")
+        return f"{self._workspace_root.rstrip('/')}/{resolved}".rstrip("/")
 
     def _refuse_reserved(self, path: str) -> None:
         # Classify the RESOLVED path, never the raw string.
@@ -440,13 +481,11 @@ class SandboxWorkspace(Workspace):
 
         out: list[FileEntry] = []
         if recursive:
-            skip = (
-                frozenset(
-                    f"{self._workspace_root.rstrip('/')}/{r.replace(chr(92), '/').strip('/')}"
-                    for r in (self._template.state_path, self._template.tmp_path) if r
-                )
-                if skip_reserved else frozenset()
-            )
+            # As the walk names them: below ``path``, which can be a link to a folder that holds the trees.
+            real = self._below_root(info)
+            above = f"{real}/" if real else ""
+            trees = [r.replace("\\", "/").strip("/") for r in (self._template.state_path, self._template.tmp_path) if r]
+            skip = frozenset(f"{target}/{tree[len(above):]}" for tree in trees if skip_reserved and tree.startswith(above))
             await self._walk(target, out, max_entries=max_entries, skip=skip)
             out.sort(key=lambda fe: fe.path)
             return out
@@ -473,7 +512,8 @@ class SandboxWorkspace(Workspace):
             if fs.kind == "dir":
                 await self._walk(child, out, max_entries=max_entries, skip=skip)
 
-    async def read_file(self, path: str) -> bytes:
+    async def _readable(self, path: str) -> str:
+        """The absolute path of a file that can be read, links followed."""
         target = self._resolve_path(path)
         info = await self._sandbox.stat(target)
         if info is None:
@@ -485,24 +525,33 @@ class SandboxWorkspace(Workspace):
         if not stat.S_ISREG(info.mode):
             kind = "a FIFO" if stat.S_ISFIFO(info.mode) else "not a regular file (a socket or a device)"
             raise BadRequestError(f"{path!r} is {kind} and cannot be read")
-        return await self._sandbox.read_file(target)
+        real = self._below_root(info)
+        return f"{self._workspace_root.rstrip('/')}/{real}" if real else target
+
+    async def read_file(self, path: str) -> bytes:
+        return await self._sandbox.read_file(await self._readable(path))
 
     async def read_file_from(self, path: str, offset: int) -> bytes:
         """:meth:`read_file` from byte ``offset``: the same checks, then the sandbox's ranged read (a runtime at protocol 1.5 sends only the tail)."""
-        target = self._resolve_path(path)
-        info = await self._sandbox.stat(target)
-        if info is None:
-            raise NotFoundError(f"{path!r} not found")
-        if info.kind != "file":
-            raise BadRequestError(f"{path!r} is not a file")
-        if not stat.S_ISREG(info.mode):
-            kind = "a FIFO" if stat.S_ISFIFO(info.mode) else "not a regular file (a socket or a device)"
-            raise BadRequestError(f"{path!r} is {kind} and cannot be read")
-        return await self._sandbox.read_file_from(target, offset)
+        return await self._sandbox.read_file_from(await self._readable(path), offset)
 
-    async def write_file(self, path: str, content: bytes) -> None:
-        await self._refuse_reserved_resolved(path)
-        target = self._resolve_path(path)
+    async def read_file_stream(self, path: str) -> AsyncIterator[bytes]:
+        with _said_by_the_runtime(f"read {path!r}"):
+            target = await self._readable(path)
+            if self._reserved_tree_at(target.removeprefix(f"{self._workspace_root.rstrip('/')}/")) is not None:
+                raise BadRequestError(f"{path!r} is inside primer's own files")
+            read = getattr(self._sandbox, "read_file_range", None)
+            if read is None or getattr(self._sandbox, "supports_range_read", True) is False:
+                yield await self._sandbox.read_file(target)     # an older runtime sends the whole file whatever is asked
+                return
+            offset = 0
+            while chunk := await read(target, offset, STREAM_CHUNK):
+                yield chunk
+                offset += len(chunk)
+
+    async def _writable(self, path: str) -> tuple[str, FileStat | None]:
+        """The absolute path of a file that can be written, links followed, and what is there now."""
+        target = await self._refuse_reserved_resolved(path)
         info = await self._sandbox.stat(target)
         if info is not None and stat.S_ISFIFO(info.mode):
             raise BadRequestError(
@@ -512,7 +561,50 @@ class SandboxWorkspace(Workspace):
             raise BadRequestError(
                 f"{path!r} is a directory; cannot overwrite with file content"
             )
+        return target, info
+
+    async def write_file(self, path: str, content: bytes) -> None:
+        target, _ = await self._writable(path)
         await self._sandbox.write_file(target, content)
+
+    async def write_file_stream(self, path: str, chunks: AsyncIterator[bytes]) -> int:
+        """The runtime replaces a file in one step but cannot add to one, so commands in the workspace put a bigger one together next to
+        the target. It needs ``sh``, ``cat`` and ``mv`` there.
+        """
+        with _said_by_the_runtime(f"write {path!r}"):
+            target, old = await self._writable(path)
+            pieces = _pieces(chunks)
+            first = await anext(pieces)
+            if len(first) < STREAM_CHUNK:
+                await self._sandbox.write_file(target, first)
+                return len(first)
+            temp = f"{target.rpartition('/')[0]}/.{secrets.token_hex(6)}.tmp"
+            size = len(first)
+            try:
+                await self._sandbox.write_file(temp, first, mode=stat.S_IMODE(old.mode) if old else None)
+                async for piece in pieces:
+                    await self._shell('cat >> "$1"', temp, stdin=piece)
+                    size += len(piece)
+                await self._shell('if [ -d "$2" ]; then echo "a folder is there now" >&2; exit 1; fi; mv -f "$1" "$2"', temp, target)
+            except BaseException:
+                await drain_cleanup(self._discard(temp))
+                raise
+        return size
+
+    async def _shell(self, script: str, *paths: str, stdin: bytes | None = None) -> None:
+        """Run a small script on files of this workspace. They are its arguments, relative to the root, so no name is read as code."""
+        relative = [f"./{path[len(self._workspace_root) + 1:]}" for path in paths]
+        result = await self._sandbox.exec(
+            ["sh", "-c", script, "sh", *relative], workdir=self._workspace_root, stdin=stdin, writes=list(paths),
+        )
+        if result.exit_code != 0:
+            raise BadRequestError(f"cannot write the file: {result.stderr.strip() or 'the command failed'}")
+
+    async def _discard(self, path: str) -> None:
+        # No longer than this: when the connection is gone, a Stop would wait with it until it comes back.
+        with contextlib.suppress(Exception):    # it may not be there, and the failure to report is the write's own
+            async with asyncio.timeout(_DISCARD_SECONDS):
+                await self._sandbox.delete(path)
 
     async def make_dir(self, path: str) -> None:
         await self._refuse_reserved_resolved(path)

@@ -258,8 +258,10 @@ def append(root: Path, path: str | os.PathLike[str], data: bytes, *, end_previou
         out.write(data)
 
 
-def write(root: Path, path: str | os.PathLike[str], data: bytes, *, mode: int | None = None, fsync: bool = False) -> None:
-    """Replace a file in one step (temp file renamed over it): never seen half written, a link replaced, not followed.
+@contextlib.contextmanager
+def replacing(root: Path, path: str | os.PathLike[str], *, mode: int | None = None, fsync: bool = False) -> Iterator[BinaryIO]:
+    """A new file to write that takes the place of ``path`` in one step when the block ends (temp file renamed over it): never seen half
+    written, and nothing changes when the block fails. A link is replaced, not followed.
 
     An existing file keeps its mode unless ``mode`` says otherwise.
     """
@@ -273,7 +275,7 @@ def write(root: Path, path: str | os.PathLike[str], data: bytes, *, mode: int | 
         handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW | _BINARY, 0o666, dir_fd=fd)
         try:
             with os.fdopen(handle, "wb") as out:
-                out.write(data)
+                yield out
                 out.flush()
                 if mode is not None and hasattr(os, "fchmod"):
                     with contextlib.suppress(OSError):  # a mode is best effort
@@ -285,6 +287,12 @@ def write(root: Path, path: str | os.PathLike[str], data: bytes, *, mode: int | 
             with contextlib.suppress(OSError):
                 os.unlink(temp, dir_fd=fd)
             raise
+
+
+def write(root: Path, path: str | os.PathLike[str], data: bytes, *, mode: int | None = None, fsync: bool = False) -> None:
+    """Replace a file in one step, see :func:`replacing`."""
+    with replacing(root, path, mode=mode, fsync=fsync) as out:
+        out.write(data)
 
 
 def makedirs(root: Path, path: str | os.PathLike[str], *, exist_ok: bool = True) -> None:
