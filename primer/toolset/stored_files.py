@@ -25,12 +25,14 @@ from primer.model.chat import Tool, ToolCallResult
 from primer.model.except_ import (
     AccessDeniedError,
     BadRequestError,
+    ConfigError,
     ConflictError,
     NotFoundError,
     PrimerError,
     WorkspaceUnreachableError,
 )
 from primer.model.stored_file import StoredFile, StoredFileInfo
+from primer.model.workspace_refusal import MachineOfflineError, WorkspaceRefusedError
 from primer.object_store.stored_files import StoredFiles
 from primer.toolset._describe import make_tool
 from primer.toolset._system_common import _err, _err_from_validation
@@ -59,8 +61,8 @@ _SHOWN = {"path", "size", "mime_type", "updated_at", "link"}
 _LINE = re.compile(r"[^\n]*\n|[^\n]+")
 #: What the model is told in the error's own words. The last is a container or a machine refusing, such as a link that leads out.
 _ERROR_TYPES = (
-    (NotFoundError, "not-found"), (AccessDeniedError, "forbidden"), (ConflictError, "conflict"), (BadRequestError, "bad-request"),
-    (WorkspaceUnreachableError, "unavailable"), (RuntimeOpError, "bad-request"),
+    (NotFoundError, "not-found"), (AccessDeniedError, "forbidden"), (MachineOfflineError, "unavailable"), (ConflictError, "conflict"),
+    (BadRequestError, "bad-request"), (WorkspaceUnreachableError, "unavailable"), (RuntimeOpError, "bad-request"),
 )
 
 #: A stored path that may be a folder, where a slash at the end changes nothing.
@@ -177,7 +179,7 @@ async def _each(copies: AsyncIterator[tuple[str, Awaitable[Any]]]) -> dict[str, 
         try:
             await copy
             copied += 1
-        except WorkspaceUnreachableError:
+        except (WorkspaceUnreachableError, WorkspaceRefusedError):
             raise       # none of the others would get through either
         except Exception as exc:  # noqa: BLE001 - whatever it is, the answer must say which files are there and which are not
             failed += 1
@@ -221,7 +223,10 @@ class _Tools:
         await require_workspace(self._sp, person, workspace_id, AccessLevel.FULL)
         if self._workspaces is None:
             raise BadRequestError("workspaces are not available here")
-        return await self._workspaces.get_workspace(workspace_id)
+        try:
+            return await self._workspaces.get_workspace(workspace_id)
+        except ConfigError as exc:      # it says what to set right, and is not about the store
+            raise BadRequestError(exc.message) from exc
 
     async def list_files(self, args: _ListArgs, person: Person, workspace_id: str) -> dict[str, Any]:
         page = await self._files.list(

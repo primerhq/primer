@@ -405,10 +405,14 @@ class SandboxWorkspace(Workspace):
         return None if resolved is None else self._reserved_tree_at(resolved)
 
     async def _resolved(self, path: str) -> str | None:
-        """``path`` below the root, once the RUNTIME resolves it. One that does not exist yet resolves from its nearest
-        ancestor. ``None`` outside the workspace, which the runtime itself refuses.
+        """``path`` below the root, once the RUNTIME resolves it, whether or not it exists. ``None`` outside the workspace, which
+        the runtime itself refuses. An older runtime cannot say where a link to nothing leads, and it counts as a new file.
         """
         probe = self._resolve_path(path)
+        resolve = getattr(self._sandbox, "resolve", None)
+        real = await resolve(probe) if resolve is not None else None
+        if real is not None:
+            return await self._below_root(real)
         rest: list[str] = []
         while True:
             info = await self._sandbox.stat(probe)
@@ -418,17 +422,21 @@ class SandboxWorkspace(Workspace):
                 return None
             probe, _, leaf = probe.rpartition("/")
             rest.insert(0, leaf)
-        found = self._below_root(info)
+        found = await self._below_root(info.path)
         return None if found is None else "/".join(part for part in [found, *rest] if part)
 
-    def _below_root(self, info: FileStat) -> str | None:
-        """The path below the root the runtime resolved an entry to, empty for the root itself; ``None`` outside."""
+    async def _below_root(self, real: str) -> str | None:
+        """What the runtime resolved a path to, below the root: empty for the root itself, ``None`` outside."""
         root = self._workspace_root.rstrip("/")
-        if info.path in (root, "", "."):
+        if real.startswith("/") and not f"{real}/".startswith(f"{root}/"):
+            # The root can be a link itself, and the runtime answers from where that leads.
+            top = await self._sandbox.stat(self._workspace_root)
+            root = top.path.rstrip("/") if top is not None else root
+        if real in (root, "", "."):
             return ""
-        if info.path.startswith(root + "/"):
-            return info.path[len(root) + 1:]
-        return None if info.path.startswith("/") else info.path.strip("/")
+        if real.startswith(root + "/"):
+            return real[len(root) + 1:]
+        return None if real.startswith("/") else real.strip("/")
 
     async def _refuse_reserved_resolved(self, path: str) -> str:
         """:meth:`_refuse_reserved` for the path as the runtime resolves it (a symlink into a reserved tree is refused too).
@@ -447,10 +455,7 @@ class SandboxWorkspace(Workspace):
         # Classify the RESOLVED path, never the raw string.
         r = self.reserved_tree_of(path)
         if r is not None:
-            raise BadRequestError(
-                f"refusing to mutate path inside reserved tree {r!r}: "
-                f"{path!r}"
-            )
+            raise BadRequestError(f"refusing to mutate path inside reserved tree {r!r}: {path!r}")
 
     def _file_entry_from_stat(
         self, fs: FileStat, abs_path: str,
@@ -482,7 +487,7 @@ class SandboxWorkspace(Workspace):
         out: list[FileEntry] = []
         if recursive:
             # As the walk names them: below ``path``, which can be a link to a folder that holds the trees.
-            real = self._below_root(info)
+            real = await self._below_root(info.path)
             above = f"{real}/" if real else ""
             trees = [r.replace("\\", "/").strip("/") for r in (self._template.state_path, self._template.tmp_path) if r]
             skip = frozenset(f"{target}/{tree[len(above):]}" for tree in trees if skip_reserved and tree.startswith(above))
@@ -525,7 +530,7 @@ class SandboxWorkspace(Workspace):
         if not stat.S_ISREG(info.mode):
             kind = "a FIFO" if stat.S_ISFIFO(info.mode) else "not a regular file (a socket or a device)"
             raise BadRequestError(f"{path!r} is {kind} and cannot be read")
-        real = self._below_root(info)
+        real = await self._below_root(info.path)
         return f"{self._workspace_root.rstrip('/')}/{real}" if real else target
 
     async def read_file(self, path: str) -> bytes:
@@ -554,13 +559,9 @@ class SandboxWorkspace(Workspace):
         target = await self._refuse_reserved_resolved(path)
         info = await self._sandbox.stat(target)
         if info is not None and stat.S_ISFIFO(info.mode):
-            raise BadRequestError(
-                f"{path!r} is a FIFO and cannot be overwritten with file content"
-            )
+            raise BadRequestError(f"{path!r} is a FIFO and cannot be overwritten with file content")
         if info is not None and info.kind == "dir":
-            raise BadRequestError(
-                f"{path!r} is a directory; cannot overwrite with file content"
-            )
+            raise BadRequestError(f"{path!r} is a directory; cannot overwrite with file content")
         return target, info
 
     async def write_file(self, path: str, content: bytes) -> None:

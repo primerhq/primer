@@ -90,7 +90,8 @@ def _parse_file_stat(raw: dict[str, Any]) -> FileStat:
     else:
         modified_at = datetime.now(tz=timezone.utc)
     return FileStat(
-        path=raw["path"],
+        # Linux allows names that are no text. One of those must not make its whole folder unreadable.
+        path=raw["path"].encode("utf-8", "replace").decode(),
         kind="dir" if is_dir else "symlink" if stat.S_ISLNK(mode) else "file",
         size_bytes=int(raw.get("size", 0)),
         mode=mode,
@@ -340,6 +341,10 @@ class RuntimeClient:
         result = await self._send_request(OpName.STAT, {"path": path})
         raw = result.get("stat")
         return _parse_file_stat(raw) if raw is not None else None
+
+    async def resolve(self, path: str) -> str | None:
+        """Where ``path`` leads with every link followed, also when nothing is there; ``None`` when the runtime is too old to say."""
+        return (await self._send_request(OpName.STAT, {"path": path})).get("resolved")
 
     async def delete(self, path: str) -> None:
         await self._send_request(OpName.DELETE, {"path": path})

@@ -383,6 +383,19 @@ async def test_stat_nonexistent_returns_null(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_stat_says_where_a_link_to_nothing_leads(tmp_path):
+    """A write through it goes there, and the server decides on that place."""
+    try:
+        (tmp_path / "link").symlink_to(tmp_path / "hidden" / "new")
+    except OSError:
+        pytest.skip("this disk does not allow links")
+
+    for path, leads_to in (("link", "hidden/new"), ("link/below", "hidden/new/below"), ("plain", "plain")):
+        result = await stat({"path": path}, str(tmp_path))
+        assert result == {"stat": None, "resolved": to_wire(tmp_path.resolve() / leads_to)}
+
+
+@pytest.mark.asyncio
 async def test_delete_file(tmp_path):
     """delete removes an existing file."""
     f = tmp_path / "todelete.txt"

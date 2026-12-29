@@ -637,11 +637,14 @@ class FakeSandbox(Sandbox):
             return None
         # The runtime's ``stat`` follows links and answers the RESOLVED path: the platform classifies reserved trees on it.
         info = self._stat_from_path(host.resolve(), self._root)
+        return info.model_copy(update={"path": await self.resolve(path)})
+
+    async def resolve(self, path: str) -> str:
+        real = self._host_path(path).resolve()
         try:
-            resolved = host.resolve().relative_to(self._root.resolve()).as_posix() or "."
+            return real.relative_to(self._root.resolve()).as_posix()
         except ValueError:
-            resolved = host.resolve().name
-        return info.model_copy(update={"path": resolved})
+            return real.name
 
     def _stat_from_path(self, host: Path, anchor: Path) -> FileStat:
         st = host.lstat()

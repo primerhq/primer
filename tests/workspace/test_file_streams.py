@@ -254,6 +254,47 @@ async def test_a_file_of_primer_s_own_is_not_read_also_behind_a_link(ws) -> None
             await _drain(handle.read_file_stream(path))
 
 
+async def test_a_link_to_nothing_is_no_way_into_primer_s_own_files(ws) -> None:
+    """A write through such a link makes what it points to."""
+    handle, root = ws
+    (root / ".state").mkdir(exist_ok=True)
+    (root / "file").symlink_to(".state/planted")
+    (root / "folder").symlink_to(".state/planted-folder")
+
+    for path in ("file", "folder/x"):
+        with pytest.raises(BadRequestError):
+            await handle.write_file_stream(path, _split(b"x"))
+        with pytest.raises(BadRequestError):
+            await handle.write_file(path, b"x")
+
+    assert not (root / ".state/planted").exists()
+    assert not (root / ".state/planted-folder").exists()
+
+
+async def test_a_root_that_is_a_link_keeps_primer_s_own_files_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The runtime then answers every path from where the link leads."""
+    sandbox = FakeSandbox(root=tmp_path)
+    handle = await SandboxWorkspace.materialise(
+        workspace_id="ws-1", template=_sandbox_template(), sandbox=sandbox, backend_kind="container", runtime_meta=_runtime_meta(),
+    )
+    resolve = sandbox.resolve
+
+    async def from_elsewhere(path: str) -> str:
+        return f"/data/ws/{await resolve(path)}".removesuffix("/.")
+
+    monkeypatch.setattr(sandbox, "resolve", from_elsewhere)     # its stat answers the same path
+    (tmp_path / ".state").mkdir(exist_ok=True)
+    (tmp_path / ".state/log.jsonl").write_bytes(b"{}")
+    (tmp_path / "log").symlink_to(".state/log.jsonl")
+
+    with pytest.raises(BadRequestError, match="primer's own files"):
+        await _drain(handle.read_file_stream("log"))
+    with pytest.raises(BadRequestError, match="reserved tree"):
+        await handle.write_file("log", b"x")
+    await handle.write_file("mine", b"x")
+    assert (tmp_path / "mine").read_bytes() == b"x"
+
+
 async def test_a_write_through_a_link_changes_the_file_and_keeps_the_link(ws) -> None:
     handle, root = ws
     (root / "real.bin").write_bytes(b"old")
