@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPost } from "@/api/client";
 import { queryKeys } from "@/api/query-client";
 import type { AuthStatus } from "@/api/types";
@@ -20,7 +20,11 @@ export function useAuth() {
     (auth.sign_in_method === "auth_disabled" || auth.role === "admin");
 
   const afterSignOut = async (): Promise<void> => {
-    queryClient.clear();
+    // The gate watches the status query, so that one stays and is asked again:
+    // a query that is removed tells nobody, and the console would stay open.
+    queryClient.removeQueries({
+      predicate: ({ queryHash }) => queryHash !== hashKey(queryKeys.authStatus),
+    });
     await queryClient.invalidateQueries({ queryKey: queryKeys.authStatus });
   };
 
