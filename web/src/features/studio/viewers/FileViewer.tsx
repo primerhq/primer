@@ -33,14 +33,14 @@ import {
 } from "@/components/ui";
 import { ApiError, apiGet, apiPut, readRefusal } from "@/api/client";
 import { UNANNOUNCED_POLL_MS } from "@/api/event-stream";
-import { useAuth } from "@/features/auth/useAuth";
+import { formatSize } from "@/lib/format-size";
+import { useCanWrite } from "../use-can-write";
 import { MarkdownRenderer } from "../session/MarkdownRenderer";
 import { useTabsStore, tabIdFor } from "../tabs/tabs-store";
 import { fileKey, isUnsaved, useDrafts } from "../drafts";
 import { isTodoPath } from "../todos/todo-format";
 import { TodoFileView } from "../todos/TodoFileView";
 import { useToolResultRefresh } from "../todos/use-tool-result-refresh";
-import type { Access } from "@/api/types";
 
 interface FileReadResponse {
   path: string;
@@ -142,29 +142,10 @@ export interface FileViewerProps {
 }
 
 export function FileViewer({ wid, path }: FileViewerProps) {
-  const { isAdmin, auth } = useAuth();
   const ext = extOf(path);
   const isImage = IMAGE_EXTS.has(ext);
   const isTodo = isTodoPath(path);
-
-  // Write access, the same rule the files panel uses: owners plus "full"
-  // grants write; admins always write.
-  const accessQuery = useQuery({
-    queryKey: ["workspaces", wid, "access"],
-    queryFn: ({ signal }) =>
-      apiGet<Access>(`/workspaces/${encodeURIComponent(wid)}/access`, {
-        signal,
-      }),
-    enabled: !isAdmin,
-  });
-  const userId = auth?.principal?.id ?? null;
-  const canWrite =
-    isAdmin ||
-    Boolean(
-      userId != null &&
-        (accessQuery.data?.owners?.includes(userId) ||
-          accessQuery.data?.grants?.[userId] === "full"),
-    );
+  const canWrite = useCanWrite(wid);
 
   // The read: images always go base64; text files try UTF-8 and fall back to
   // base64 when the server answers 400 (the bytes are not valid UTF-8).
@@ -256,7 +237,7 @@ export function FileViewer({ wid, path }: FileViewerProps) {
             {path}
           </span>
           <span className="text-[12px] tabular-nums text-text-muted">
-            {formatBytes(data.sizeBytes)}
+            {formatSize(data.sizeBytes)}
           </span>
           <a
             href={downloadUrl}
@@ -285,7 +266,7 @@ export function FileViewer({ wid, path }: FileViewerProps) {
             {path} is not text, so there is nothing to edit here.
           </p>
           <p className="mt-1 text-[13px] tabular-nums text-text-muted">
-            {formatBytes(data.sizeBytes)}
+            {formatSize(data.sizeBytes)}
           </p>
           <a
             href={downloadUrl}
@@ -655,10 +636,4 @@ function TextEditor({
       </div>
     </div>
   );
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

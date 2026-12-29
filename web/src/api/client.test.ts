@@ -1,4 +1,4 @@
-import { ApiError, apiFetch, readRefusal } from "@/api/client";
+import { ApiError, apiFetch, apiUpload, readRefusal } from "@/api/client";
 
 // Minimal Response stand-in: apiFetch only reads status/ok/statusText/json.
 function fakeResponse(status: number, body: unknown): Response {
@@ -191,6 +191,94 @@ describe("apiFetch", () => {
     vi.stubGlobal("fetch", fetchMock);
     await expect(apiFetch("GET", "/v1/agents")).rejects.toThrow(ApiError);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("apiUpload", () => {
+  class FakeRequest {
+    static last: FakeRequest;
+    upload: { onprogress?: (e: unknown) => void } = {};
+    onload?: () => void;
+    onerror?: () => void;
+    onabort?: () => void;
+    status = 0;
+    statusText = "";
+    responseText = "";
+    open = vi.fn();
+    setRequestHeader = vi.fn();
+    send = vi.fn();
+    abort = vi.fn(() => this.onabort?.());
+    constructor() {
+      FakeRequest.last = this;
+    }
+    answer(status: number, body: unknown) {
+      this.status = status;
+      this.responseText = JSON.stringify(body);
+      this.onload?.();
+    }
+  }
+  const file = new Blob(["hello"]);
+
+  beforeEach(() => {
+    vi.stubGlobal("XMLHttpRequest", FakeRequest);
+  });
+
+  test("sends the file, says how far it is, and answers with the JSON", async () => {
+    const onProgress = vi.fn();
+    const done = apiUpload("/files?path=a", file, { onProgress });
+    const { last } = FakeRequest;
+    expect(last.open).toHaveBeenCalledWith("PUT", "/v1/files?path=a");
+    expect(last.send).toHaveBeenCalledWith(file);
+
+    last.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 4 });
+    last.upload.onprogress?.({ lengthComputable: false, loaded: 2, total: 0 });
+    expect(onProgress.mock.calls).toEqual([[0.25]]);
+
+    last.answer(200, { path: "a" });
+    await expect(done).resolves.toEqual({ path: "a" });
+  });
+
+  test("a refusal is an ApiError with the server's words", async () => {
+    const done = apiUpload("/files?path=a", file);
+    FakeRequest.last.answer(409, {
+      status: 409,
+      title: "Conflict",
+      detail: "That path is taken.",
+    });
+    await expect(done).rejects.toMatchObject({
+      status: 409,
+      detail: "That path is taken.",
+    });
+  });
+
+  test.each([401, 413])(
+    "a %i asks whether the person is still signed in",
+    async (status) => {
+      const fetched = vi.fn(async () =>
+        fakeResponse(200, { authenticated: true }),
+      );
+      vi.stubGlobal("fetch", fetched);
+      const done = apiUpload("/files?path=a", file);
+      FakeRequest.last.answer(status, { status, title: "No" });
+      await expect(done).rejects.toMatchObject({ status });
+      expect(fetched).toHaveBeenCalledWith(
+        "/v1/auth/status",
+        expect.anything(),
+      );
+      await new Promise((tick) => setTimeout(tick, 0)); // the probe is over
+    },
+  );
+
+  test("a broken connection is an ApiError, a cancelled upload an AbortError", async () => {
+    const broken = apiUpload("/files?path=a", file);
+    FakeRequest.last.onerror?.();
+    await expect(broken).rejects.toBeInstanceOf(ApiError);
+
+    const stop = new AbortController();
+    const cancelled = apiUpload("/files?path=a", file, { signal: stop.signal });
+    stop.abort();
+    expect(FakeRequest.last.abort).toHaveBeenCalled();
+    await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
   });
 });
 

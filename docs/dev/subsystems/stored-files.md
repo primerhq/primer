@@ -123,6 +123,11 @@ send that header over HTTPS and on the same machine only, so elsewhere a PDF is 
 
 An agent works on the disk and stores what a person should keep or open: only stored files have links and outlive the machine.
 
+**The console page** is `/platform/files/<workspace>/<folder>` (`web/src/features/platform/files/`), so a folder can be linked to.
+Uploads live in a store outside the page (`uploads.ts`) and go on while the person looks at another one; a finished one leaves
+the list. A name that is taken is never written over without asking: the list the page has read says so first, and the 409
+of a PUT without `overwrite` says it for the rest. Closing the browser tab ends the uploads.
+
 ## 9. Internal contracts
 
 - Nothing but `StoredFiles` writes `StoredFile` rows. `delete_workspace_files` asks nobody and is for the deletion of the workspace only.
@@ -139,6 +144,7 @@ An agent works on the disk and stores what a person should keep or open: only st
   `tests/ui_e2e/test_console_stored_file_links_journey.py` plays a recording from its link in a browser.
 - `tests/toolset/test_stored_files_toolset.py` runs the tools on a real local workspace, `tests/workspace/test_file_streams.py` the streams to and
   from a disk, and `tests/e2e/test_stored_files_journey.py` all of it on a live server.
+- `tests/ui_e2e/test_console_stored_files_page_journey.py` uploads, replaces, moves and deletes on the page, and scrolls a folder of 450 files.
 
 ## 11. Historical decisions
 

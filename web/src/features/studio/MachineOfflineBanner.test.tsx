@@ -231,6 +231,24 @@ describe("a workspace on an offline machine", () => {
     expect(usePreferences.getState().activeWorkspaceId).toBeNull();
   });
 
+  it.each([
+    [3, /Its stored files \(3\) are deleted too\./],
+    [0, /The files stay on office-pc\.$/],
+  ])("says what happens to %i stored files", async (files, words) => {
+    serve(
+      () => {
+        throw offline(null);
+      },
+      "remote",
+      { "/workspaces/ws-1/stored_files/usage": () => ({ files, bytes: 9 }) },
+    );
+    renderStudio();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Forget this workspace" }),
+    );
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
   it("keeps the dialog and shows why when forgetting is refused", async () => {
     serve(() => {
       throw offline(null);
