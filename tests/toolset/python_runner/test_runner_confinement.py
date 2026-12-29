@@ -5,6 +5,7 @@ Characterization tests run at every isolation level and pass before and after. T
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import shutil
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+import time
 
 import pytest
 
@@ -184,9 +186,11 @@ async def test_a_python_tool_cannot_read_another_programs_environment(kern_id):
     try:
         control_ns: dict = {}
         exec(compile(_READ_MARKER_TOOL, "<control>", "exec"), control_ns)
-        assert control_ns["run"](target.pid, kern_id, needle) is True, (
-            f"the control read itself failed for kern_id={kern_id}"
-        )
+        # A process that has only just been made still has this one's environment, until it starts its own program.
+        deadline = time.monotonic() + 10
+        while not (seen := control_ns["run"](target.pid, kern_id, needle)) and time.monotonic() < deadline:
+            await asyncio.sleep(0.05)
+        assert seen is True, f"the control read itself failed for kern_id={kern_id}"
 
         value = await _run(_READ_MARKER_TOOL, {"pid": target.pid, "kern_id": kern_id, "needle": needle})
         assert value is False, "a confined python tool could read another program's environment"
