@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthGate } from "./AuthGate";
@@ -94,6 +94,28 @@ describe("the return_to hand-off", () => {
       ),
     );
     expect(screen.queryByText("console-ready")).not.toBeInTheDocument();
+  });
+
+  it("opens the console when the path was a download and the page stayed", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/console/?return_to=%2Ffiles%2Fws-1%2Fa.zip",
+    );
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderGate(fixture({ authenticated: true, role: "admin" }));
+      await vi.waitFor(() =>
+        expect(mockedLeaveFor).toHaveBeenCalledExactlyOnceWith(
+          "/files/ws-1/a.zip",
+        ),
+      );
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByText("console-ready")).toBeInTheDocument();
+      expect(mockedLeaveFor).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stays on the sign-in screen while unauthenticated", async () => {

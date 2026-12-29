@@ -60,7 +60,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // per-session state: a session end or a logout clears it so the next
   // sign-in meets the gate's real answer again.
   const [setupSkipped, setSetupSkipped] = useState(false);
-  const [returnTo] = useState(() => readReturnTo());
+  const [returnTo, setReturnTo] = useState(() => readReturnTo());
 
   // The session ended while the console was open (the API client's 401
   // probe confirmed it): drop every cached read, ask the gate again, and
@@ -88,6 +88,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!ready || returnTo === null) return;
     leaveFor(returnTo);
+    // A file that is downloaded leaves this page where it is: go on to the console.
+    const stayed = window.setTimeout(() => setReturnTo(null), 3000);
+    return () => window.clearTimeout(stayed);
   }, [ready, returnTo]);
   useEffect(() => {
     if (!ready || leaving) return;

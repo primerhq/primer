@@ -116,6 +116,30 @@ async def test_an_upload_may_come_in_pieces(people: People) -> None:
     assert (await _get(people.ann, "big.bin")).content == b"".join([bytes([n]) * 65_536 for n in range(48)])
 
 
+async def test_an_upload_its_client_gives_up_keeps_nothing_and_is_no_server_error(
+    app: FastAPI, people: People, caplog: pytest.LogCaptureFixture,
+) -> None:
+    cookies = "; ".join(f"{name}={value}" for name, value in people.ann.cookies.items())
+    parts = iter([{"type": "http.request", "body": b"half", "more_body": True}])
+    sent: list[Any] = []
+
+    async def receive() -> Any:
+        return next(parts, {"type": "http.disconnect"})
+
+    async def send(message: Any) -> None:
+        sent.append(message)
+
+    await app({
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "PUT", "scheme": "http", "server": ("test", 80),
+        "client": ("127.0.0.1", 1), "root_path": "", "path": CONTENT, "raw_path": CONTENT.encode(), "query_string": b"path=a.txt",
+        "headers": [(b"host", b"test"), (b"cookie", cookies.encode())],
+    }, receive, send)
+
+    assert [message["status"] for message in sent if message["type"] == "http.response.start"] in ([], [499])
+    assert not [record for record in caplog.records if record.levelname == "ERROR"]
+    assert (await _get(people.ann, "a.txt")).status_code == 404
+
+
 @pytest.mark.parametrize(
     ("wanted", "status", "data", "content_range"),
     [

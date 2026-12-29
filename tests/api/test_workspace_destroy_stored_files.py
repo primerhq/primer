@@ -88,6 +88,27 @@ async def test_its_files_go_with_it_and_no_others(sp: SqliteStorageProvider, reg
     assert await _file_and_holders(sp, "ws-2") == (True, ["file:ws-2"])
 
 
+async def test_a_file_that_came_in_just_before_the_workspace_went_goes_too(
+    sp: SqliteStorageProvider, registry: WorkspaceRegistry, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _workspace_with_a_file(sp, "ws-1")
+    file = await sp.get_storage(StoredFile).get(stored_file_id("ws-1", "a.txt"))
+    workspaces = sp.get_storage(Workspace)
+    delete = workspaces.delete
+
+    async def write_then_delete(workspace_id: str) -> None:
+        async with sp.locking_transaction(models=(StoredFile, StoredObject)) as conn:
+            await sp.get_storage(StoredFile).create(file, conn=conn)
+            assert await hold(sp, file.object_id, "file:ws-1", conn=conn)
+        await delete(workspace_id)
+
+    monkeypatch.setattr(workspaces, "delete", write_then_delete)
+
+    await registry.destroy("ws-1")
+
+    assert await _file_and_holders(sp, "ws-1") == (False, [])
+
+
 async def test_a_workspace_that_could_not_be_torn_down_keeps_its_files(
     sp: SqliteStorageProvider, registry: WorkspaceRegistry, backend: Backend,
 ) -> None:

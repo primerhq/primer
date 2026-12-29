@@ -21,7 +21,13 @@ export function readReturnTo(
   return url.pathname + url.search + url.hash;
 }
 
-/** Leave the console for `path`, without keeping the sign-in page in the history. */
+/** Leave the console for `path`, without keeping the sign-in page in the history. A file that is downloaded leaves this page open, so
+ *  its address forgets `path` first: a reload would download the file again. */
 export function leaveFor(path: string): void {
+  window.history.replaceState(
+    window.history.state,
+    "",
+    window.location.pathname,
+  );
   window.location.replace(path);
 }
