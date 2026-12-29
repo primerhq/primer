@@ -562,15 +562,15 @@ async def test_a_stale_marker_does_not_swallow_a_crash_takeover(world):
 
 
 @pytest.mark.asyncio
-async def test_a_stale_marker_and_a_resume_at_rest_make_no_model_call(world):
-    """A session at rest (its turn answered, WAITING, idle) with a stale marker, then /resume: nothing to answer, so
-    no model call (before the guard this re-ran the last turn)."""
+async def test_a_stale_marker_and_a_claim_at_rest_make_no_model_call(world):
+    """A session at rest (its turn answered, idle) with a stale marker, claimed with no turn asked for: nothing to
+    answer, so no model call (before the guard this re-ran the last turn)."""
     await world.create_session()
     await world.steer("first")
     assert await world.claim_and_run(world.pool("wrk-a")) == 1
     row = await world.row()
     await world.sessions.update(row.model_copy(update={"completed_turn_no": row.turn_no}))   # stale
-    async with session_lifecycle_lock().acquire(SID):        # what POST .../resume does to a WAITING row
+    async with session_lifecycle_lock().acquire(SID):        # what boot recovery does to a RUNNING row
         row = await world.row()
         await world.sessions.update(row.model_copy(update={"status": SessionStatus.RUNNING}))
         await world.engine.upsert(ClaimKind.SESSION, SID)

@@ -1569,8 +1569,8 @@ class WorkerPool:
         lingering "claimable" is a steer that landed during or just after the turn, or unanswered input found by the
         completed-turn no-op path.
 
-        No-op when the session ended (a restart is required) or is not RUNNING/WAITING: a parked one is re-armed by its
-        resume event, and re-arming here would race the resumable-park dispatch.
+        Nothing is armed when the session ended (a restart is required) or is not RUNNING/WAITING: a parked one is re-armed
+        by its resume event, and re-arming here would race the resumable-park dispatch. A PAUSED one loses its mark.
         """
         if self._storage is None:
             return
@@ -1583,6 +1583,17 @@ class WorkerPool:
             )
             return
         if fresh is None or fresh.parked_status is not None:
+            return
+        if fresh.status == SessionStatus.PAUSED and fresh.turn_status == "claimable":
+            # The pause won over a turn that nobody started. A message resumes a paused session, but would queue behind that turn.
+            # ``/resume`` sets the mark again. The fence keeps the mark of a session that another process resumed since.
+            try:
+                await session_storage.patch_if(
+                    session_id, {"turn_status": "idle"},
+                    where={"status": [SessionStatus.PAUSED.value], "turn_status": ["claimable"], "parked_status": [None]},
+                )
+            except Exception:
+                logger.exception("_maybe_rearm_session: could not take back the turn of paused session %s", session_id)
             return
         if fresh.status not in (SessionStatus.RUNNING, SessionStatus.WAITING):
             return
