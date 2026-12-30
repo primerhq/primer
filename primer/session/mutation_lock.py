@@ -12,6 +12,8 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from primer.coordinator.outage import without_waiting
+
 __all__ = ["IN_LOCK_IO_TIMEOUT_S", "KeyedLock", "session_lifecycle_lock"]
 
 
@@ -47,6 +49,16 @@ class KeyedLock:
                 self._locks.pop(key, None)
 
 
+class _LifecycleLock(KeyedLock):
+    """Nothing waits for an outage to end while it holds this lock: a Stop needs it."""
+
+    @asynccontextmanager
+    async def acquire(self, key: str) -> AsyncIterator[None]:
+        async with super().acquire(key):
+            with without_waiting():
+                yield
+
+
 #: How long workspace I/O may take under a session's lifecycle lock, for every writer that appends to its log: a dropped
 #: connection blocks a write until it reconnects, maybe never, with every Cancel, Stop, steer, pause, resume and switch
 #: queued behind. Read as ``mutation_lock.IN_LOCK_IO_TIMEOUT_S`` at the call, so a test can shorten it.
@@ -55,7 +67,7 @@ IN_LOCK_IO_TIMEOUT_S: float = 10.0
 # Process-wide lock guarding session lifecycle transitions. resume / pause / cancel acquire it on the session id before
 # reading-and-writing the row + its claim lease, so two concurrent control-plane calls cannot interleave into a stuck
 # RUNNING-without-lease orphan. See the module docstring.
-_SESSION_LIFECYCLE_LOCK = KeyedLock()
+_SESSION_LIFECYCLE_LOCK = _LifecycleLock()
 
 
 def session_lifecycle_lock() -> KeyedLock:

@@ -12,7 +12,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from primer.model.except_ import ConfigError, NotFoundError
+from primer.model.except_ import ConfigError, NotFoundError, WorkspaceUnreachableError
 from primer.model.runner import CreateResult
 from primer.model.workspace import (
     ContainerConnectionSocket,
@@ -49,7 +49,7 @@ _MAX_ANSWER_CHARS = 500
 _DOCKER_CONNECT_STATUS = 900
 
 
-def _no_docker(exc: BaseException) -> bool:
+def _no_docker(exc: BaseException | None) -> bool:
     """Whether *exc* is the engine being unreachable, by TYPE only: a daemon that answers with an error IS up."""
     if type(exc).__name__ == "DockerError" and getattr(exc, "status", None) == _DOCKER_CONNECT_STATUS:
         return True
@@ -155,11 +155,16 @@ class DockerKindDriver:
         await self._close_engine()
 
     def _raise_or_reraise(self, exc: BaseException) -> None:
-        """Unreachable -> ``KindUnavailable``, an engine answer -> ``ConfigError``, else re-raised."""
+        """Unreachable -> ``KindUnavailable``, an engine answer or a silent container -> ``ConfigError``, else
+        re-raised.
+        """
         if isinstance(exc, KindUnavailable):
             raise exc
-        if _no_docker(exc):
+        silent = isinstance(exc, WorkspaceUnreachableError)
+        if _no_docker(exc) or (silent and _no_docker(exc.__cause__)):
             raise KindUnavailable(_ENGINE_DOWN) from exc
+        if silent:
+            raise ConfigError(_SILENT_CONTAINER) from exc
         answer = _engine_answer(exc)
         if answer is not None:
             raise ConfigError(answer) from exc
@@ -283,6 +288,7 @@ class DockerKindDriver:
         backend = await self._get_backend()
         try:
             ws = await backend.get(workspace_id, template=self._record_template(record))
+            url = await backend.runtime_url(ws) if ws is not None and ws.runtime_meta is not None else ""
         except Exception as exc:
             self._raise_or_reraise(exc)
             raise
@@ -294,7 +300,7 @@ class DockerKindDriver:
         token = meta.token.get_secret_value()
         if not token:
             raise NotFoundError(f"workspace {workspace_id!r} has no runtime token on this machine")
-        return meta.url, token
+        return url, token
 
     async def available(self) -> str | None:
         """``None`` when Docker can run here, else the reason it cannot (the machine's ``kinds()`` report)."""

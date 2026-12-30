@@ -162,6 +162,11 @@ class WorkspaceRegistry(BusInvalidated):
             subprocess_timeout_seconds, remote
         )
         self._cache: dict[str, "WorkspaceBackend"] = {}
+        # The provider row, secrets filled in, that each cached backend was built from, and how many flushes there had
+        # been when it was last read: after another one, an edit may have been missed.
+        self._built_from: dict[str, WorkspaceProvider] = {}
+        self._read_at: dict[str, int] = {}
+        self._flushes = 0
         self._lock = asyncio.Lock()
         self._retirement = AdapterRetirement()                 # only a bus-reconnect flush retires; an edit still closes the backend at once
         self._init_invalidation(InvalidationTopic.WORKSPACE_PROVIDER)
@@ -186,7 +191,8 @@ class WorkspaceRegistry(BusInvalidated):
         """
         async with self._lock:
             cached = self._cache.get(provider_id)
-            if cached is not None:
+            flushes = self._flushes
+            if cached is not None and self._read_at.get(provider_id, 0) == flushes:
                 return cached
             row = await self._sp.get_storage(WorkspaceProvider).get(provider_id)
             if row is None:
@@ -201,9 +207,16 @@ class WorkspaceRegistry(BusInvalidated):
                 site=f"workspace provider {provider_id!r}",
             )
             self._local_policy.check_provider(row)
-            backend = self._factory(row)             # not instrumented: a flush retires it after the idle period alone
+            if cached is not None:
+                if row == self._built_from.get(provider_id):
+                    self._read_at[provider_id] = flushes
+                    return cached
+                self._retirement.retire(self._cache.pop(provider_id))
+            backend = self._factory(row)             # not instrumented: it is retired after the idle period alone
             await backend.initialize()
             self._cache[provider_id] = backend
+            self._built_from[provider_id] = row
+            self._read_at[provider_id] = flushes
             return backend
 
     async def check_workspace_allowed(self, workspace_id: str) -> None:
@@ -228,10 +241,10 @@ class WorkspaceRegistry(BusInvalidated):
             await backend.aclose()
 
     def _flush_local(self) -> None:
-        """A bus reconnect may have dropped evictions: retire every cached backend (calls in flight finish), so the next get rebuilds."""
-        backends, self._cache = list(self._cache.values()), {}
-        for backend in backends:
-            self._retirement.retire(backend)
+        """A bus reconnect may have dropped evictions: the next get of each backend looks whether its row has changed. The
+        connection is lost whenever the database is, and closing a backend cuts the turns that run in its workspaces.
+        """
+        self._flushes += 1
 
     async def aclose(self) -> None:
         await self._unbind_invalidation_bus()

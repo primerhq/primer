@@ -186,6 +186,10 @@ class ServerError(ProviderError):
     """Provider encountered an internal error (5xx)."""
 
 
+class StorageUnreachableError(ServerError):
+    """The database is down, restarting, full or cut off: the same call can work later, so a turn waits for it."""
+
+
 class ProviderTimeoutError(ProviderError):
     """No stream event within ``Limits.request_timeout_seconds``: the turn fails and frees its concurrency slot."""
 

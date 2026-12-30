@@ -3,11 +3,13 @@
 import asyncio
 from contextvars import Context
 
+import asyncpg
 import pytest
 import pytest_asyncio
 
+from primer.coordinator.outage import TurnOutage, turn_outage
 from primer.model.common import Identifiable
-from primer.model.except_ import ConfigError
+from primer.model.except_ import ConfigError, StorageUnreachableError
 from primer.model.provider import PostgresConfig, SqliteConfig
 from primer.storage.postgres import PostgresStorageProvider
 from primer.storage.sqlite import SqliteStorageProvider
@@ -148,6 +150,22 @@ async def test_inherited_postgres_routing_refuses_before_driver(pg_driver, opera
             assert trace == before
             raise ValueError("parent rollback")
     assert trace == ["owner-acquire", "begin", "rollback", "reset-start", "reset-done"]
+
+
+async def test_a_transaction_that_loses_its_connection_says_that_the_database_is_away(pg_driver):
+    storage, trace, _, _ = pg_driver
+
+    async def nothing(*_):
+        return None
+
+    outage = TurnOutage(stop=asyncio.Event(), report=nothing, revive=nothing)
+    turn_outage.set(outage)
+    with pytest.raises(StorageUnreachableError):
+        async with storage.locking_transaction(models=(BoundaryThing,)):
+            assert turn_outage.get() is None        # it holds a connection and locks: nothing in here waits
+            raise asyncpg.ConnectionDoesNotExistError("connection was closed in the middle of operation")
+    assert trace[-1] == "reset-done"
+    assert turn_outage.get() is outage
 
 
 async def test_clean_release_preserves_first_and_repeated_cancellation(pg_driver):

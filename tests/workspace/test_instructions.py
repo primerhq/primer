@@ -19,9 +19,10 @@ from datetime import UTC, datetime
 import pytest
 
 import primer.workspace.instructions as instructions_module
+from primer.coordinator.outage import TurnOutage, turn_outage
 from primer.agent.prompt_render import render_system_prompt
 from primer.model.agent import Agent, AgentModel
-from primer.model.except_ import BadRequestError, NotFoundError
+from primer.model.except_ import BadRequestError, NotFoundError, WorkspaceUnreachableError
 from primer.model.graph import build_execution_context
 from primer.model.workspace import FileEntry
 from primer.workspace.instructions import (
@@ -62,7 +63,7 @@ class _Ws:
     ``Workspace.read_file``: ``file_info`` reports the stored size (``NotFoundError`` for a path it does not hold),
     ``read_file`` returns the stored bytes or raises the stored exception.
 
-    ``sizes`` overrides the size ``file_info`` reports (a big file without allocating it), ``info_errors`` makes
+    It answers a ping. ``sizes`` overrides the size ``file_info`` reports (a big file without allocating it), ``info_errors`` makes
     ``file_info`` raise, ``hang`` names, per path, the call that never returns (a FIFO, a stuck mount), and ``delay``
     is how long ``read_file`` takes."""
 
@@ -84,6 +85,9 @@ class _Ws:
         self._delay = delay
         self.infos: list[str] = []
         self.reads: list[str] = []
+
+    async def ping(self) -> bool:
+        return True
 
     async def file_info(self, path: str) -> FileEntry:
         self.infos.append(path)
@@ -532,3 +536,58 @@ def test_an_agent_that_opted_out_gets_no_part_for_a_file_that_is_only_a_closing_
 
 def test_an_agent_that_did_not_opt_out_gets_the_part():
     assert workspace_instructions_parts(_agent(use_workspace_instructions=True), "rules") == [workspace_instructions_part("rules")]
+
+
+# ---- a workspace that is away ----------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def no_wait(monkeypatch):
+    monkeypatch.setattr("primer.coordinator.outage.outage_wait", lambda failures: 0.0)
+
+
+async def _load_in_a_turn(ws) -> str | None:
+    async def nothing(*_: object) -> None:
+        return None
+
+    token = turn_outage.set(TurnOutage(stop=asyncio.Event(), report=nothing, revive=nothing))
+    try:
+        async with asyncio.timeout(10):
+            return await load_workspace_instructions(ws)
+    finally:
+        turn_outage.reset(token)
+
+
+async def test_a_turn_waits_for_a_workspace_that_is_away(no_wait):
+    ws = _Ws({"agents.md": b"be kind"})
+    size, away = ws.file_info, [WorkspaceUnreachableError("away"), WorkspaceUnreachableError("away")]
+
+    async def file_info(path):
+        if away:
+            raise away.pop()
+        return await size(path)
+
+    ws.file_info = file_info
+    assert await _load_in_a_turn(ws) == "be kind"
+
+
+@pytest.mark.parametrize("answers", [True, False], ids=["answers-a-ping", "answers-nothing"])
+async def test_a_slow_file_is_skipped_only_when_its_workspace_answers(no_wait, quick_timeout, answers):
+    ws = _Ws({"agents.md": b"be kind"}, hang={"agents.md": "read_file"})
+    pings = 0
+
+    async def ping() -> bool:
+        nonlocal pings
+        pings += 1
+        ws._hang = {}            # the next read is answered
+        return answers
+
+    ws.ping = ping
+    assert await _load_in_a_turn(ws) == (None if answers else "be kind")
+    assert pings == 1
+
+
+async def test_a_workspace_that_is_away_is_not_one_without_the_file():
+    """A turn's first build runs before the turn waits for anything: the error makes it wait and build again."""
+    with pytest.raises(WorkspaceUnreachableError):
+        await load_workspace_instructions(_Ws({}, info_errors={"agents.md": WorkspaceUnreachableError("away")}))

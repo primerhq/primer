@@ -87,7 +87,7 @@ describe("ActiveStreamingTurn live indicator", () => {
     });
     renderIndicator(wid, sid);
     expect(screen.getByTestId("turn-activity-indicator")).toHaveTextContent(
-      "The model did not answer, retrying...",
+      "No answer, retrying...",
     );
   });
 

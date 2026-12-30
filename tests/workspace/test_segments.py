@@ -14,6 +14,7 @@ from primer.workspace.segments import (
     SessionLog,
     StateRepoSource,
     WorkspaceSource,
+    log_holds,
     ordered,
     parse_segment,
     segment_name,
@@ -279,3 +280,10 @@ async def test_a_state_repo_without_a_directory_listing_is_probed_and_a_missing_
     assert [s.name for s in await SessionLog(StateRepoSource(repo), "sessions/s1").segments()] == list(files)
     assert await SessionLog(StateRepoSource(_repo({})), "sessions/s1").read_all() == b""
     assert await SessionLog(WorkspaceSource(_workspace({})), ".state/sessions/s1").size() == 0
+
+
+async def test_a_log_is_asked_whether_it_holds_lines_across_its_segments():
+    log, _source = _log({LOG_NAME: _record(1) + _record(2), "messages.0001.jsonl": _record(3)})
+    assert await log_holds(log, _record(2) + _record(3))
+    assert not await log_holds(log, _record(4))
+    assert not await log_holds(_log({})[0], _record(1))

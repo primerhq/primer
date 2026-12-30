@@ -26,6 +26,7 @@ from primer.int.event_bus import EventBus
 from primer.int.storage_provider import StorageProvider
 import primer.observability.metrics as _metrics
 from primer.model.envelope import RELAY_EVERY_TURN_KEY
+from primer.coordinator.outage import TurnOutage, cannot_be_reached, ends_the_turn, turn_outage
 from primer.model.except_ import (
     NetworkError,
     NotFoundError,
@@ -33,6 +34,7 @@ from primer.model.except_ import (
     ProviderTimeoutError,
     RateLimitError,
     ServerError,
+    StorageUnreachableError,
 )
 from primer.model.workspace_refusal import WorkspaceRefusedError
 from primer.model.workspace import Workspace
@@ -319,7 +321,14 @@ async def run_one_session_turn(
     # the streaming try/except below, so an escaping exception would leave the session stuck RUNNING forever. Converge
     # to ENDED/failed here so the row always reaches a terminal state and the lease drops.
     try:
-        executor = await deps.build_executor(session)
+        try:
+            executor = await deps.build_executor(session)
+        except Exception as away:
+            # A machine that is offline pauses the session below, and its return resumes it. Any other workspace that
+            # cannot be reached is waited for.
+            if isinstance(away, WorkspaceRefusedError) or not cannot_be_reached(away):
+                raise
+            executor = await _build_when_reachable(deps, session, away)
     except WorkspaceRefusedError as refused:
         # The deployment refuses this session's workspace. That is not a failure of the session: its workspace is intact
         # and usable once moved, so the turn fails and the session stays resumable instead of ending ``failed``.
@@ -363,6 +372,8 @@ async def run_one_session_turn(
             await _clear_interrupt_requested(session_storage, session_id)
             await _clear_turn_running(session_storage, session_id)
         return ReleaseOutcome(success=False, drop_lease=True)
+    if executor is _STOPPED:
+        return await _finish_despite_cancel(land_stopped_round(deps, session))
     if executor is None:
         logger.warning("executor builder returned None for session %s", session_id)
         await record_turn_refusal(
@@ -476,12 +487,16 @@ async def run_one_session_turn(
     _entered_cancelling = _task_now.cancelling() if _task_now is not None else 0
 
     cancel_event = asyncio.Event()
+    outage = _outage_of(deps, session, cancel_event, lambda: _agent_phase)
     cancel_task = asyncio.create_task(
         _cancel_watcher(
-            deps.event_bus, session_id, cancel_event, session_storage=session_storage,
+            deps.event_bus, session_id, cancel_event, session_storage=session_storage, outage=outage,
         ),
         name=f"sess-cancel-{session_id}",
     )
+    # What this turn reads and writes waits for a workspace or a database that is away, until a Stop or the turn's end.
+    # Set after the watcher has begun, which must see a Stop during an outage and so waits for nothing.
+    turn_outage.set(outage)
     # An executor that takes the Stop event (agent and graph) races it against every wait
     # for the model and decides where the turn stops, so a Stop reaches a model that has not
     # produced its first token and a tool batch's results are never cut short. Dispatch then
@@ -560,7 +575,23 @@ async def run_one_session_turn(
                 "session %s: could not persist the output streamed before the %s", session_id, what,
             )
 
+    async def _tell_of_the_park(park: YieldToWorker | ToolWaitPark, rec: SessionMessageRecord) -> ReleaseOutcome | None:
+        """Write the park's record. A Stop while that waits for the workspace lands here, before the turn has parked:
+        its outcome, else None."""
+        try:
+            await _flush_and_tick(deps, writer, session_id, rec, stop=cancel_event)
+        except Exception as exc:
+            if not (cancel_event.is_set() and ends_the_turn(exc)):
+                raise
+            outage.end()
+            executor.stopped_park = park        # as when the agent loop ends it: its pending external call is cancelled
+            return await _finish_despite_cancel(_land_cancelled_turn(
+                deps, session, executor=executor, writer=writer, turn_log=turn_log, started_at=_turn_started_at,
+            ))
+        return None
+
     async def _end_turn_failed(exc: BaseException) -> ReleaseOutcome:
+        outage.end()
         # Build the ProblemDetails envelope once and reuse it for BOTH the structured turn-log event and the
         # messages.jsonl ERROR record. Operators looking at the Messages tab see the real exception type/title/detail
         # (matching what the Turn log tab shows) instead of a generic string.
@@ -798,8 +829,8 @@ async def run_one_session_turn(
                 seq=0, ts=_now(), turn_no=session.turn_no,
                 phase=_agent_phase,
             ))
-        rec = _yielded_record(park)
-        await _flush_and_tick(deps, writer, session_id, rec)
+        if (stopped := await _tell_of_the_park(park, _yielded_record(park))) is not None:
+            return stopped
         await _event_recorder(deps).emit(
             "session.parked",
             workspace_id=session.workspace_id,
@@ -1019,8 +1050,8 @@ async def run_one_session_turn(
                 phase=_agent_phase,
             ))
 
-        rec = _tool_wait_yielded_record(tool_wait)
-        await _flush_and_tick(deps, writer, session_id, rec)
+        if (stopped := await _tell_of_the_park(tool_wait, _tool_wait_yielded_record(tool_wait))) is not None:
+            return stopped
         await _event_recorder(deps).emit(
             "session.parked",
             workspace_id=session.workspace_id,
@@ -1191,6 +1222,7 @@ async def run_one_session_turn(
         # Cancel is this turn's to land. A lost lease (``CANCEL_REASON_PREEMPTED``) propagates even on a flagged row, as
         # the session may belong to another worker; a drain timeout on a flagged row is landed. The row must have
         # ``cancel_requested`` and not be ENDED, and an unreadable row decides nothing.
+        outage.end()
         if preempt.args[:1] == (CANCEL_REASON_PREEMPTED,):
             # A lost lease: the session may belong to another worker now. Mark the cancel unlanded so the finally does
             # not write idle over the row on the way out, then re-raise as before.
@@ -1222,9 +1254,25 @@ async def run_one_session_turn(
         logger.info("session %s: a Cancel preempted the stream; landing the cancelled exit", session_id)
 
     except Exception as exc:
-        return await _end_turn_failed(exc)
+        if cancel_event.is_set() and ends_the_turn(exc):
+            # Stopped while it waited for its workspace: what it could not save there is lost.
+            cancel_requested = True
+            terminal_block_clears_running = True
+        elif isinstance(exc, StorageUnreachableError):
+            # The database went away under a statement, which may not be repeated. The row stays as a crash leaves it
+            # (the pool hands the lease back), so the turn runs again from its last saved point.
+            outage.end()
+            unlanded_cancel = True
+            raise
+        else:
+            return await _end_turn_failed(exc)
 
     finally:
+        # A turn that ended well still has its last records to write: until then a wait, and the look-out for a Stop,
+        # go on.
+        still_writes = terminal_block_clears_running and not cancel_requested
+        if not still_writes:
+            outage.end()
         # Close the turn's event stream explicitly and first - a graph session's generator chain (_run_superstep_loop)
         # cancels any still-in-flight fan-out node tasks in ITS OWN finally, which only runs once this aclose() actually
         # reaches it. See turn_events' own comment above for why relying on implicit GC-driven closure instead would
@@ -1236,6 +1284,9 @@ async def run_one_session_turn(
                 "session %s: turn_events.aclose() raised during cleanup",
                 session_id,
             )
+        except BaseException:
+            cancel_task.cancel()        # nothing after this runs, and it would look out for a Stop for ever
+            raise
         if cancel_requested:
             # Output the model had already streamed when the Stop/Cancel landed is still only in the
             # coalesce buffers (it becomes a record at a tool call or at Done). Make it durable now,
@@ -1245,11 +1296,9 @@ async def run_one_session_turn(
         _metrics.sessions_active.labels(session.workspace_id).dec()
         _metrics.drop_idle_sessions_active(session.workspace_id)
         reset_delegation_sink(_delegation_token)
-        cancel_task.cancel()
-        try:
-            await cancel_task
-        except (asyncio.CancelledError, Exception):
-            pass
+        if not still_writes:
+            cancel_task.cancel()
+            await asyncio.gather(cancel_task, return_exceptions=True)
         if delta_buffer is not None:
             await delta_buffer.aclose()
         # Exits from inside the try have done their terminal writes, so the turn goes back to ``idle`` here; the
@@ -1274,6 +1323,22 @@ async def run_one_session_turn(
             if late is not None and late.cancel_requested and late.status != SessionStatus.ENDED:
                 cancel_requested = True
 
+        # Clean completion. An agent turn's DONE record is written by translate_stream_event. A graph run's records all
+        # carry a node_id, so none ends its turn: its node-less end record (``primer.session.graph_end``) is appended
+        # here, after everything the stream wrote. Then flush and final tick.
+        last_done_reason = getattr(executor, "last_done_reason", None)
+        if not cancel_requested:
+            try:
+                await _flush_and_tick(
+                    deps, writer, session_id, graph_end_for(last_done_reason, executor), stop=cancel_event,
+                )
+            except Exception as exc:
+                if not (cancel_event.is_set() and ends_the_turn(exc)):
+                    raise
+                cancel_requested = True         # stopped while it waited to write its last records
+        # From here on writes happen under the lifecycle lock, which a Stop needs too: nothing waits any more.
+        outage.end()
+
         # ------------------------------------------------------------------
         # 5b. Cancel path: write CANCELLED record, transition row to ENDED
         # ------------------------------------------------------------------
@@ -1283,12 +1348,7 @@ async def run_one_session_turn(
                 started_at=_turn_started_at,
             ))
 
-        # 6. Clean completion. An agent turn's DONE record is written by translate_stream_event. A graph run's records
-        #    all carry a node_id, so none ends its turn: its node-less end record (``primer.session.graph_end``) is
-        #    appended here, after everything the stream wrote. Then flush, final tick and the row transition.
-        last_done_reason = getattr(executor, "last_done_reason", None)
-        await _flush_and_tick(deps, writer, session_id, graph_end_for(last_done_reason, executor))
-
+        # 6. Clean completion: the row transition.
         agent_status = await _read_agent_session_status(executor)
         new_status, ended_reason = _post_turn_status(
             last_done_reason, agent_status,
@@ -1344,9 +1404,14 @@ async def run_one_session_turn(
         # except above lands it.
         raise
     except BaseException:
+        outage.end()
         async with session_lifecycle_lock().acquire(session_id):
             await _clear_turn_running(session_storage, session_id)
         raise
+    finally:
+        outage.end()
+        cancel_task.cancel()
+        await asyncio.gather(cancel_task, return_exceptions=True)
 
     assert written is not None   # the only other branch above returned
     # The row was ended by something else while the turn finished (a force-delete, the pool's preempt
@@ -1524,6 +1589,47 @@ async def run_one_session_turn(
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+
+#: What :func:`_build_when_reachable` answers when the turn was stopped before its workspace came back.
+_STOPPED = object()
+
+
+async def _build_when_reachable(deps: SessionDispatchDeps, session: WorkspaceSession, away: Exception) -> Any:
+    """The executor of a turn whose workspace was away when it was to begin, once that is back."""
+    async with resume_stop(deps, session) as stop:
+        outage = turn_outage.get()
+        try:
+            return await outage.ride_out(lambda: deps.build_executor(session), away)
+        except Exception as exc:
+            if stop.is_set() and ends_the_turn(exc):
+                return _STOPPED
+            raise
+
+
+def _outage_of(
+    deps: SessionDispatchDeps, session: WorkspaceSession, stop: asyncio.Event, phase: Callable[[], str | None],
+) -> TurnOutage:
+    """The outages of ``session``'s turn: its phase is ``retrying`` while one lasts, and ``phase()`` after it."""
+    from primer.tap.delta import publish_phase_frame
+
+    session_storage = deps.storage_provider.get_storage(WorkspaceSession)
+
+    async def report(waiting: bool) -> None:
+        shown = "retrying" if waiting else phase()
+        await _write_agent_phase(session_storage, session.id, session.turn_no, shown)
+        if deps.event_bus is None:
+            return
+        try:
+            await publish_phase_frame(_delta_publish(deps), session_id=session.id, phase=shown, turn_no=session.turn_no)
+        except Exception:  # noqa: BLE001 - the row says it too
+            logger.warning("session %s: its phase %s could not be published", session.id, shown, exc_info=True)
+
+    async def revive() -> None:
+        if deps.workspace_registry is not None:
+            await deps.workspace_registry.get_workspace(session.workspace_id)
+
+    return TurnOutage(stop=stop, report=report, revive=revive)
 
 
 async def _final_text_source(deps: SessionDispatchDeps, session: WorkspaceSession) -> Any:
@@ -2029,18 +2135,20 @@ async def _row_holds_a_cancel(session_storage: Any, session_id: str) -> bool:
 
 async def _flush_and_tick(
     deps: "SessionDispatchDeps", writer: "WorkspaceMessageWriter", session_id: str,
-    record: "SessionMessageRecord | None" = None,
+    record: "SessionMessageRecord | None" = None, *, stop: asyncio.Event | None = None,
 ) -> int:
     """Make everything the writer holds durable, THEN tick the tap, which reads the durable log only when a tick wakes
     it; returns that seq. ``record`` is appended first UNDER THE SAME CATCH as the flush: a park arm appends it inside
     an except handler that catches nothing, and the append can meet a dead batch. A park whose record is lost still
-    parks.
+    parks, unless ``stop`` is set: the caller lands that Stop.
     """
     try:
         if record is not None:
             await writer.append(record)
         await writer.flush()
     except WorkspaceWriteTimeout:
+        if stop is not None and stop.is_set():
+            raise
         logger.warning(
             "session %s: the turn's last records were not made durable (the workspace is not accepting writes); the exit carries on",
             session_id,
@@ -2054,8 +2162,9 @@ async def _write_cancelled_record(
     writer: "WorkspaceMessageWriter", session_id: str, reason: str,
 ) -> int | None:
     """Write the CANCELLED record, bounded, for a caller holding the lifecycle lock; returns its seq, or None after
-    ``_CANCELLED_RECORD_WRITE_TIMEOUT_S``. A lost record is logged, as the row still says how the turn ended and an
-    unreachable workspace must not hold the lock. Other failures raise, and a cancel of the caller passes through.
+    ``_CANCELLED_RECORD_WRITE_TIMEOUT_S`` or when the workspace is away. A lost record is logged, as the row still says
+    how the turn ended and an unreachable workspace must not hold the lock. Other failures raise, and a cancel of the
+    caller passes through.
     """
     try:
         async with asyncio.timeout(_CANCELLED_RECORD_WRITE_TIMEOUT_S):
@@ -2067,6 +2176,14 @@ async def _write_cancelled_record(
             "session %s: the CANCELLED(%s) record was not confirmed within %gs (the workspace is not "
             "accepting writes); finishing the cancelled exit without it",
             session_id, reason, _CANCELLED_RECORD_WRITE_TIMEOUT_S,
+        )
+        return None
+    except Exception as exc:
+        if not cannot_be_reached(exc):
+            raise
+        logger.warning(
+            "session %s: the CANCELLED(%s) record could not be written (%s); finishing the cancelled exit without it",
+            session_id, reason, exc,
         )
         return None
 
@@ -3003,18 +3120,27 @@ async def clear_interrupt_for_resume(session_storage, session_id: str) -> None:
 
 
 @contextlib.asynccontextmanager
-async def resume_stop(event_bus: EventBus, session_id: str, session_storage: Any) -> AsyncIterator[asyncio.Event]:
+async def resume_stop(deps: SessionDispatchDeps, session: WorkspaceSession) -> AsyncIterator[asyncio.Event]:
     """Watch for a Stop (or Cancel) while a park is resumed: what the resume runs reads it as ``current_interrupt()``,
-    as a turn's tool calls do. Yields the event.
+    as a turn's tool calls do. Yields the event. Until then the resume waits for a workspace or a database that is away,
+    as a turn does.
     """
     stop = asyncio.Event()
+    outage = _outage_of(deps, session, stop, lambda: "thinking")
     watcher = asyncio.create_task(
-        _cancel_watcher(event_bus, session_id, stop, session_storage=session_storage), name=f"resume-stop-{session_id}",
+        _cancel_watcher(
+            deps.event_bus, session.id, stop, session_storage=deps.storage_provider.get_storage(WorkspaceSession),
+            outage=outage,
+        ),
+        name=f"resume-stop-{session.id}",
     )
+    token = turn_outage.set(outage)
     try:
         with stop_scope(stop):
             yield stop
     finally:
+        outage.end()
+        turn_outage.reset(token)
         watcher.cancel()
         await asyncio.gather(watcher, return_exceptions=True)
 
@@ -3425,6 +3551,7 @@ async def _cancel_watcher(
     cancel_event: asyncio.Event,
     *,
     session_storage: Any | None = None,
+    outage: TurnOutage | None = None,
 ) -> None:
     """Set ``cancel_event`` on a Stop or Cancel: the bus key ``session:{sid}:cancel`` (fast) or the row's
     ``interrupt_requested``, polled every ``_INTERRUPT_POLL_S`` (first read immediate), since the bus is not durable and
@@ -3440,7 +3567,7 @@ async def _cancel_watcher(
     if session_storage is not None:
         watchers.append(
             asyncio.create_task(
-                _poll_row_for_interrupt(session_storage, session_id, cancel_event),
+                _poll_row_for_interrupt(session_storage, session_id, cancel_event, outage),
                 name=f"sess-cancel-poll-{session_id}",
             )
         )
@@ -3485,7 +3612,7 @@ def _paused_while_retrying(row: WorkspaceSession) -> bool:
 
 
 async def _poll_row_for_interrupt(
-    session_storage: Any, session_id: str, cancel_event: asyncio.Event,
+    session_storage: Any, session_id: str, cancel_event: asyncio.Event, outage: TurnOutage | None,
 ) -> None:
     first_read = True
     while True:
@@ -3502,8 +3629,9 @@ async def _poll_row_for_interrupt(
                 session_id, exc,
             )
         else:
-            if row is not None and _paused_while_retrying(row):
-                # A turn that waits for its model has no end of its own for the pause to act at.
+            if row is not None and _paused_while_retrying(row) and not (outage is not None and outage.waiting):
+                # A turn that waits for its model has no end of its own for the pause to act at. One that waits for an
+                # outage has: ended now, it would lose the results it could not save yet.
                 cancel_event.set()
                 return
             if row is not None and row.interrupt_requested:

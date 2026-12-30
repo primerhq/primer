@@ -30,6 +30,7 @@ from primer.model.access import AccessLevel, LEVEL_RANK
 from primer.model.agent import Agent
 from primer.model.model_profile import ModelProfile
 from primer.common.log import redact_credentials
+from primer.coordinator.outage import until_reachable
 from primer.model.chat import Tool, ToolCallResult, ToolTurnCapReached, TurnStreamFailure, TurnWallClockReached
 from primer.toolset._describe import make_tool
 from primer.toolset._system_access import access_tools
@@ -1186,7 +1187,8 @@ def build_system_toolset(
         if workspace_id is None or workspace_registry is None:
             return None
         try:
-            workspace = await workspace_registry.get_workspace(workspace_id)
+            workspace = await until_reachable(lambda: workspace_registry.get_workspace(workspace_id))
+            return await load_workspace_instructions(workspace)
         except Exception as exc:  # noqa: BLE001 - a lookup that fails must not stop the subagent
             logger.warning(
                 "invoke_agent: workspace %s could not be resolved for its instructions; "
@@ -1194,7 +1196,6 @@ def build_system_toolset(
                 workspace_id, exc,
             )
             return None
-        return await load_workspace_instructions(workspace)
 
     async def _invoke_agent_handler(
         arguments: dict[str, Any], *, ctx: ToolContext | None = None,

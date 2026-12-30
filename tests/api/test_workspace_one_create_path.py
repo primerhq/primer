@@ -201,9 +201,9 @@ async def test_the_first_good_probe_makes_a_new_workspace_running(client, toolse
 
 
 @pytest.mark.asyncio
-async def test_a_new_workspace_that_never_answers_is_failed_and_its_sessions_end(client, sp, wsr) -> None:  # noqa: F811
-    """``pending`` counts probe misses like ``running`` (three misses: failed, its open sessions ended
-    ``workspace_lost``); a ``pending`` workspace whose runtime died before its first good probe no longer stays ``pending`` for ever."""
+async def test_a_new_workspace_that_never_answers_is_failed_and_keeps_its_sessions(client, sp, wsr) -> None:  # noqa: F811
+    """``pending`` counts probe misses like ``running`` (three misses: failed), so a ``pending`` workspace whose runtime
+    died before its first good probe does not stay ``pending`` for ever. Its runtime is still there, so its sessions stay."""
     from datetime import datetime, timezone
 
     from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
@@ -228,7 +228,7 @@ async def test_a_new_workspace_that_never_answers_is_failed_and_its_sessions_end
     row = await sp.get_storage(Workspace).get("ws-dead")
     assert row.phase == "failed" and row.failure_reason
     session = await sp.get_storage(WorkspaceSession).get("sess-1")
-    assert (session.status, session.ended_reason) == (SessionStatus.ENDED, "workspace_lost")
+    assert (session.status, session.ended_reason) == (SessionStatus.RUNNING, None)
 
 
 # ---- a template whose provider is gone -----------------------------------------------------------

@@ -172,14 +172,14 @@ row), never `workspace_lost`: the workspace is intact on the machine. When the
 machine reconnects, the owner resumes each paused session that holds a refusal,
 unless a person also asked for it to pause.
 
-A link that drops in the middle of a turn is waited for, briefly. The turn's
-records are written through the worker's IO shim, which asks again every second
-for up to 20 s when the machine was seen within the last 45 s. The runner redials
+A link that drops in the middle of a turn is waited for. The turn's records are
+written through the worker's IO shim, which asks again every second for up to
+20 s when the machine was seen within the last 45 s. The runner redials
 after 1, 2, 4 and 8 s and then every 15 s, each spread randomly between half and
 one and a half times that. Only a running turn waits; an API request is answered
 at once. Back in time, the turn goes on and its agent sees the error of whatever was
-running. Not back, the turn ends `failed` with `ended_detail` `machine_offline`,
-and the session can be restarted.
+running. Not back, the turn waits at the write that failed until the machine is there
+([sessions](../subsystems/sessions.md), "An outage"); it does not fail.
 
 A request on a workspace handle that a process already holds waits for the
 client's reconnect for the same 20 s, then fails with `ConnectionLost`, saying it

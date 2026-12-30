@@ -16,7 +16,8 @@ from typing import Any, Literal
 
 from primer.common.log import REDACTED
 from primer.int.sandbox import Sandbox
-from primer.model.except_ import ConfigError
+from primer.model.except_ import ConfigError, WorkspaceUnreachableError
+from primer.model.runner import RECONNECT_WAIT_SECONDS
 from primer.model.workspace import (
     DEFAULT_WORKSPACE_ROOT,
     DOCKER_RUNTIME_IMAGE,
@@ -51,6 +52,7 @@ _WORKDIR_INIT_TIMEOUT_S = 10.0
 _READINESS_DIAGNOSTIC_TIMEOUT_S = 2.0
 _READINESS_LOG_TAIL_LINES = 20
 _READINESS_LOG_MAX_CHARS = 4096
+_SILENT_RUNTIME = "the workspace's container runs but does not answer"
 
 
 def _silent_runtime_message(image: str) -> str:
@@ -392,7 +394,11 @@ async def _make_ws_sandbox(
     """
     await _wait_for_ready(container, workspace_root=workspace_root)
     mapped_host_port: int | None = None
+    find_url = None
     if isinstance(reachability, ContainerReachabilityHostPort):
+        async def find_url() -> str:
+            return f"ws://{reachability.bind_host}:{await _discover_host_port(container, _RUNTIME_PORT)}/"
+
         mapped_host_port = await _discover_host_port(container, _RUNTIME_PORT)
         url = f"ws://{reachability.bind_host}:{mapped_host_port}/"
     elif isinstance(reachability, ContainerReachabilityBridge):
@@ -401,7 +407,7 @@ async def _make_ws_sandbox(
         raise ValueError(
             f"Unknown container reachability kind: {reachability.kind!r}"
         )
-    runtime_client = RuntimeClient(url=url, token=token)
+    runtime_client = RuntimeClient(url=url, token=token, find_url=find_url, connect_wait_s=RECONNECT_WAIT_SECONDS)
     try:
         await runtime_client.connect()
         handle = _DockerContainerHandle(container)
@@ -417,8 +423,10 @@ async def _make_ws_sandbox(
         # A failure or cancel between connect() and the return leaves a session open that nothing holds: release it.
         await close_shielded(runtime_client, what="docker runtime client")
         raise
-    # The mapped port (host_port mode only) is kept for build_runtime_url.
+    # The mapped port (host_port mode only) is kept for build_runtime_url, and how to find it once the container has
+    # started again for ContainerWorkspaceBackend.runtime_url.
     sandbox.mapped_host_port = mapped_host_port  # type: ignore[attr-defined]
+    sandbox.find_url = find_url  # type: ignore[attr-defined]
     return sandbox
 
 
@@ -835,26 +843,13 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
     async def get_sandbox(self, name: str) -> Sandbox | None:
         """Re-attach to a workspace container by name (another process, or after a restart); token from its env.
 
-        A stopped or never-started container is started first. ``None`` when it is absent, in a state a start cannot fix
-        (paused, dead, removing, restarting), will not start, or has no token.
+        A stopped or never-started container is started first. ``None`` when it is absent or has no token;
+        :class:`WorkspaceUnreachableError` when it is there and cannot be used now.
         """
-        assert self._docker is not None
-        try:
-            container = await self._docker.containers.get(name)
-        except Exception as exc:  # noqa: BLE001
-            if "404" in str(exc):
-                return None
-            raise
-        info = await container.show()
-        state = info.get("State", {}).get("Status")
-        if state not in ("running", "exited", "created"):
-            logger.warning(
-                "get_sandbox(%s): container is %s; cannot reconnect runtime "
-                "to a non-running container. Returning None.",
-                name,
-                state,
-            )
+        found = await self._inspect(name)
+        if found is None:
             return None
+        container, info = found
         token = _token_from_inspect(info)
         if token is None:
             logger.warning(
@@ -863,15 +858,9 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
                 name,
             )
             return None
+        await self._start(container, name, info)
         workspace_root = _workspace_root_from_inspect(info)
         reachability = self._reachability_for_reattach()
-        if state != "running":
-            try:
-                await container.start()
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("get_sandbox(%s): could not start the %s container: %s", name, state, exc)
-                return None
-            logger.info("get_sandbox(%s): started the %s container", name, state)
         try:
             sandbox = await _make_ws_sandbox(
                 self._docker, container, name, token,
@@ -882,14 +871,51 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
             logger.warning(
                 "get_sandbox(%s): runtime reconnect failed: %s", name, exc,
             )
-            return None
+            raise WorkspaceUnreachableError(_SILENT_RUNTIME) from exc
         # The recovered token is kept so the backend can set ``runtime_meta`` on re-attach.
         sandbox.recovered_token = token  # type: ignore[attr-defined]
         return sandbox
 
+    async def _inspect(self, name: str) -> tuple[Any, dict] | None:
+        """The container and what the daemon says of it; ``None`` when there is none."""
+        assert self._docker is not None
+        try:
+            container = await self._docker.containers.get(name)
+            return container, await container.show()
+        except Exception as exc:
+            if _is_not_found(exc):
+                return None
+            logger.warning("%s: the Docker daemon could not be asked for it: %s", name, exc)
+            raise WorkspaceUnreachableError("Docker does not answer for the workspace's container") from exc
+
+    async def _start(self, container, name: str, info: dict) -> None:
+        """Start a container that has stopped or was never started; a running one is left alone."""
+        state = info.get("State", {}).get("Status")
+        if state == "running":
+            return
+        if state not in ("exited", "created"):      # paused, restarting, removing, dead: a start does not help
+            raise WorkspaceUnreachableError(f"the workspace's container is {state}")
+        try:
+            await container.start()
+        except Exception as exc:
+            logger.warning("%s: could not start the %s container: %s", name, state, exc)
+            raise WorkspaceUnreachableError("the workspace's container has stopped and could not be started") from exc
+        logger.info("%s: started the %s container", name, state)
+
+    async def start_stopped(self, name: str) -> None:
+        """Start a stopped container for those who hold its sandbox, and wait until its runtime is ready."""
+        found = await self._inspect(name)
+        if found is None:
+            return                                  # removed meanwhile: the next look finds it absent
+        container, info = found
+        await self._start(container, name, info)
+        try:
+            await _wait_for_ready(container, workspace_root=_workspace_root_from_inspect(info))
+        except TimeoutError as exc:
+            raise WorkspaceUnreachableError(_SILENT_RUNTIME) from exc
+
     async def container_state(self, name: str) -> str | None:
-        """The daemon's ``State.Status``, ``"absent"`` on a 404 (the backend evicts any non-running state), else
-        ``None``.
+        """The daemon's ``State.Status``, ``"absent"`` on a 404 (the backend evicts that one alone), else ``None``.
 
         ``None`` (an inspect or transport failure) keeps the handle: a transient daemon error must not evict a live one.
         """

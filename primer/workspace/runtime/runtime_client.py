@@ -64,13 +64,15 @@ class ConnectionLost(RuntimeError, WorkspaceUnreachableError):
     """The connection dropped under a command, download or request, so how it ended is not known.
 
     Also a :class:`~primer.model.except_.WorkspaceUnreachableError`: an unhandled one is a tool error or a 503, not a
-    bare 500 or a result that reads as finished.
+    bare 500 or a result that reads as finished. ``final``: the client was closed and never connects again, so nobody
+    may wait for it.
     """
 
     __str__ = Exception.__str__
 
-    def __init__(self, message: str) -> None:
+    def __init__(self, message: str, *, final: bool = False) -> None:
         super().__init__(ErrorCode.EPROTOCOL, message)
+        self.final = final
 
 
 # The requests that ask for a change: one whose answer never came may still have been carried out.
@@ -139,7 +141,9 @@ class RuntimeClient:
     """A WebSocket client of the runtime protocol at ``url`` with bearer ``token``, or through ``dial``.
 
     ``dial`` (a remote machine) is called before the first connect and every reconnect; ``NotFoundError`` from it means
-    the workspace is gone, any other error is retried.
+    the workspace is gone, any other error is retried. ``find_url`` is asked for the address instead of ``url`` at each
+    connect: a container that started again has another host port. ``is_gone`` is asked whether a 404 on a reconnect
+    means that the workspace is gone; without it, it does.
     """
 
     _HEARTBEAT_INTERVAL_S: float = 15.0
@@ -156,11 +160,15 @@ class RuntimeClient:
         token: str,
         protocol_version: str = PROTOCOL_VERSION,
         dial: Callable[[], Awaitable[Any]] | None = None,
+        find_url: Callable[[], Awaitable[str]] | None = None,
+        is_gone: Callable[[], Awaitable[bool]] | None = None,
         connect_wait_s: float | None = None,
     ) -> None:
         self._url = url
         self._token = token
         self._dial = dial
+        self._find_url = find_url
+        self._is_gone = is_gone
         #: How long a request waits for a dropped connection to come back; ``None``: until it does or the client closes.
         self._connect_wait_s = connect_wait_s
         #: When the wait for the current outage ends (loop time); ``None`` while nothing has had to wait for it.
@@ -779,7 +787,7 @@ class RuntimeClient:
                     return await fut
                 except ConnectionLost as lost:
                     may = "; the change it asked for may still have been made" if op in _CHANGES else ""
-                    raise ConnectionLost(f"{lost}: the {op.value} request got no answer{may}") from lost
+                    raise ConnectionLost(f"{lost}: the {op.value} request got no answer{may}", final=lost.final) from lost
         finally:
             self._pending.pop(req_id, None)
             if fut.done() and not fut.cancelled():
@@ -793,7 +801,7 @@ class RuntimeClient:
         sent.
         """
         if self._closed:
-            raise ConnectionLost("Client closed")
+            raise ConnectionLost("Client closed", final=True)
         if self._connected.is_set():
             return
         wait = None
@@ -810,7 +818,7 @@ class RuntimeClient:
             connected.cancel()
             closed.cancel()
         if self._closed:
-            raise ConnectionLost("Client closed")
+            raise ConnectionLost("Client closed", final=True)
         if not done:
             raise ConnectionLost(
                 f"The connection to the workspace did not come back in {self._connect_wait_s:g} s: "
@@ -1020,7 +1028,7 @@ class RuntimeClient:
         self._close_all_streams()
 
     def _fail_all_pending(self, message: str) -> None:
-        exc = ConnectionLost(message)
+        exc = ConnectionLost(message, final=self._closed)
         for fut in list(self._pending.values()):
             if not fut.done():
                 fut.set_exception(exc)
@@ -1068,7 +1076,7 @@ class RuntimeClient:
                 except Exception as exc:  # noqa: BLE001
                     outcome.set_exception(exc)
                     self._attempt = None
-                    if self._is_workspace_gone(exc):
+                    if self._is_workspace_gone(exc) and (self._is_gone is None or await self._is_gone()):
                         logger.info(
                             "Workspace gone (404 on reconnect to %s); "
                             "stopping reconnect loop and evicting client",
@@ -1094,8 +1102,9 @@ class RuntimeClient:
         else:
             if self._session is None or self._session.closed:
                 self._session = aiohttp.ClientSession()
+            url = await self._find_url() if self._find_url is not None else self._url
             self._ws = await self._session.ws_connect(
-                self._url, headers={"Authorization": f"Bearer {self._token}"}, max_msg_size=_MAX_WS_MSG_SIZE
+                url, headers={"Authorization": f"Bearer {self._token}"}, max_msg_size=_MAX_WS_MSG_SIZE
             )
 
         try:

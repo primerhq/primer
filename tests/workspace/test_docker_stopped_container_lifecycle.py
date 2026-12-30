@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 import primer.workspace.runtime.docker as docker_mod
+from primer.model.except_ import WorkspaceUnreachableError
 from primer.model.workspace import ContainerConnectionSocket, ContainerReachabilityHostPort, ContainerWorkspaceConfig
 from primer.workspace.runtime.docker import DockerRuntimeAdapter
 
@@ -67,10 +68,11 @@ async def test_a_running_container_is_reconnected_without_a_start(monkeypatch) -
 
 
 @pytest.mark.parametrize("state", ["paused", "dead", "removing", "restarting"])
-async def test_a_container_in_a_state_a_start_cannot_fix_is_not_handed_out(monkeypatch, state) -> None:
+async def test_a_container_in_a_state_a_start_cannot_fix_is_unreachable(monkeypatch, state) -> None:
     adapter, container = _with_container(state)
     made = _recording_reconnect(monkeypatch, container)
-    assert await adapter.get_sandbox("workspace-ws-1") is None
+    with pytest.raises(WorkspaceUnreachableError, match=state):
+        await adapter.get_sandbox("workspace-ws-1")
     assert made == []
     container.start.assert_not_awaited()
 
@@ -87,10 +89,11 @@ async def test_a_stopped_container_is_started_then_reconnected(monkeypatch, stat
     assert made == [("tok", 1)], "started once, before the reconnect"
 
 
-async def test_a_stopped_container_that_will_not_start_is_not_handed_out(monkeypatch) -> None:
+async def test_a_stopped_container_that_will_not_start_is_unreachable(monkeypatch) -> None:
     adapter, container = _with_container("exited", start_error=RuntimeError("500 port is already allocated"))
     made = _recording_reconnect(monkeypatch, container)
-    assert await adapter.get_sandbox("workspace-ws-1") is None
+    with pytest.raises(WorkspaceUnreachableError, match="could not be started"):
+        await adapter.get_sandbox("workspace-ws-1")
     assert made == []
 
 

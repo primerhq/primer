@@ -1,9 +1,10 @@
 """The workspace health probe: an API-process task that pings each ``pending``, ``running`` or ``failed`` workspace
 about every 30s and moves its ``phase``.
 
-One good ping promotes ``pending``; three misses in a row fail a ``pending`` or ``running`` one (ending its sessions
-``workspace_lost``); three hits bring a ``failed`` one back; a stale ``terminating`` mark is failed. The first tick
-waits one interval. The probe keeps the streak counters.
+One good ping promotes ``pending``; three misses in a row fail a ``pending`` or ``running`` one; three hits bring a
+``failed`` one back; a stale ``terminating`` mark is failed. The sessions of a failed workspace end ``workspace_lost``
+only once its container or pod is gone: while it just does not answer they stay, and a running turn waits for it. The
+first tick waits one interval. The probe keeps the streak counters.
 """
 
 from __future__ import annotations
@@ -211,6 +212,7 @@ class WorkspaceProbeTask:
     async def _probe_one(self, storage: Any, ws: Any) -> None:
         """Ping one workspace and update its row with the result."""
         ok = False
+        gone = False
         fail_reason: str | None = None
         # Each ping, the handle resolve included, is bounded: an unreachable runtime would stop the whole tick.
         timeout = max(self._interval, _MIN_PING_TIMEOUT_S)
@@ -226,6 +228,7 @@ class WorkspaceProbeTask:
         except TimeoutError:
             fail_reason = f"the runtime did not answer within {timeout:g}s"
         except Exception as exc:  # noqa: BLE001 -- treat as a miss
+            gone = isinstance(exc, NotFoundError)
             fail_reason = f"{type(exc).__name__}: {exc}"
 
         if ok and ws.provider_id in self._remote_provider_ids:
@@ -276,8 +279,8 @@ class WorkspaceProbeTask:
             logger.info("workspace probe: %s changed while it was pinged (phase %r as read); its result is dropped", ws.id, ws.phase)
             return
 
-        # On failed, end the sessions still on it, or they stay orphaned for ever (no worker can re-attach).
-        if updates.get("phase") == "failed":
+        # Failed and gone: end the sessions still on it, or they stay orphaned for ever (no worker can re-attach).
+        if gone and updates.get("phase", ws.phase) == "failed":
             await reconcile_sessions_to_workspace_lost(self._sp, ws.id)
 
 

@@ -20,7 +20,7 @@ from pydantic_core import to_jsonable_python
 
 from primer.int.claim import ClaimKind
 from primer.model.chat import TextPart
-from primer.model.except_ import ConflictError, NotFoundError, PrimerError
+from primer.model.except_ import ConflictError, NotFoundError, PrimerError, WorkspaceUnreachableError
 from primer.model.principal import PrincipalRef, person_ref
 from primer.model.workspace_session import (
     CANVAS_DIGEST_PAYLOAD_KEY,
@@ -47,6 +47,7 @@ from primer.session.responder_wake_intent import (
     prepared_arm_where,
     promotion_patch,
 )
+from primer.session import mutation_lock
 from primer.session.mutation_lock import session_lifecycle_lock
 from primer.session.persistence import WorkspaceMessageWriter, WorkspaceWriteTimeout
 from primer.session.reset import OnlyAPersonReopens, _reopen_ended_locked, no_turn_holds, refuse_a_reopen_it_may_not_make
@@ -255,6 +256,17 @@ async def _workspace_write(
             workspace_id, what, type(exc).__name__, exc,
         )
         raise NotFoundError(f"workspace {workspace_id!r} was removed while {what}") from exc
+
+
+@asynccontextmanager
+async def _in_time(limit: float | None) -> AsyncIterator[None]:
+    try:
+        async with asyncio.timeout(limit) as clock:
+            yield
+    except TimeoutError as exc:
+        if not clock.expired():
+            raise
+        raise WorkspaceUnreachableError(f"the workspace did not take the message within {limit:g} seconds") from exc
 
 
 async def wake_session(
@@ -544,7 +556,11 @@ async def wake_session(
             #    earlier read).
             user_input_seq: int | None = None
             if instruction:
-                ws = await deps.workspace_registry.get_workspace(workspace_id)
+                # A running turn that waits for this workspace holds the log's lock, and a Stop needs the one held here:
+                # give up after a while.
+                limit = mutation_lock.IN_LOCK_IO_TIMEOUT_S if row.turn_status == "running" else None
+                async with _in_time(limit):
+                    ws = await deps.workspace_registry.get_workspace(workspace_id)
                 # The canvas changes the agent has not read ride this instruction as one more text part, and the record
                 # keeps what they were (without what the user entered). The pause hold above writes no instruction, so a
                 # held message gets its digest when it is realized.
@@ -556,7 +572,7 @@ async def wake_session(
                 # ``_workspace_write`` maps that to NotFoundError rather than an unhandled 500.
                 async with _workspace_write(
                     deps, workspace_id=workspace_id, what=f"writing session {session_id!r}'s instruction",
-                ):
+                ), _in_time(limit):
                     # A row made without its slot (the main operator session of an install that predates its allocation
                     # at creation) gets it HERE, before the instruction: the turn's history is read from the slot, and
                     # an instruction appended to nothing never reaches it.

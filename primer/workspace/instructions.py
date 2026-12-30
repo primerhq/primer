@@ -13,7 +13,8 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any
 
-from primer.model.except_ import NotFoundError
+from primer.coordinator.outage import cannot_be_reached, until_reachable
+from primer.model.except_ import NotFoundError, WorkspaceUnreachableError
 
 
 if TYPE_CHECKING:
@@ -50,22 +51,37 @@ async def load_workspace_instructions(workspace: Any) -> str | None:
     """The workspace's ``agents.md`` (or ``AGENTS.md``) for the prompt, or ``None``.
 
     Absent is silent. Unreadable, too large or too slow logs one warning and does NOT try the other name. Past
-    :data:`AGENTS_MD_MAX_BYTES` the text is cut and says so.
+    :data:`AGENTS_MD_MAX_BYTES` the text is cut and says so. A turn waits for a workspace that is away, and
+    elsewhere that raises: no model must run without the text because of it.
     """
     for name in AGENTS_MD_NAMES:
         try:
-            raw = await asyncio.wait_for(_read(workspace, name), timeout=AGENTS_MD_READ_TIMEOUT_S)
+            raw = await until_reachable(lambda: _read_in_time(workspace, name))
         except NotFoundError:
             continue
-        except TimeoutError as exc:
-            # A backend or mount can still stall, and a thread blocked in I/O cannot be cancelled: stop waiting for it.
-            _skip(workspace, name, str(exc) or f"the read did not finish within {AGENTS_MD_READ_TIMEOUT_S:g} seconds")
-            return None
         except Exception as exc:  # noqa: BLE001 - an unreadable file must never fail the turn
+            if cannot_be_reached(exc):
+                raise
             _skip(workspace, name, exc)
             return None
         return _decode(name, raw)
     return None
+
+
+async def _read_in_time(workspace: Any, name: str) -> bytes:
+    """``name``'s bytes. A backend or mount can still stall, and a thread blocked in I/O cannot be cancelled: stop
+    waiting for it. The workspace counts as away only when it does not answer a ping either.
+    """
+    try:
+        return await asyncio.wait_for(_read(workspace, name), timeout=AGENTS_MD_READ_TIMEOUT_S)
+    except TimeoutError as exc:
+        slow = str(exc) or f"the read did not finish within {AGENTS_MD_READ_TIMEOUT_S:g} seconds"
+    try:
+        async with asyncio.timeout(AGENTS_MD_READ_TIMEOUT_S):
+            answers = await workspace.ping()
+    except Exception:  # noqa: BLE001 - no answer, whatever it is
+        answers = False
+    raise ValueError(slow) if answers else WorkspaceUnreachableError(slow)
 
 
 async def _read(workspace: Any, name: str) -> bytes:

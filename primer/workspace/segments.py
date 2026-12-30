@@ -64,6 +64,18 @@ class SegmentSource(Protocol):
     async def read_tail(self, rel: str, max_bytes: int) -> tuple[bytes, bool]: ...
 
 
+#: How far behind the end of a log :func:`log_holds` looks: what others may have written since.
+_WRITTEN_SINCE_BYTES = 256 * 1024
+
+
+async def log_holds(log: "SessionLog", lines: bytes) -> bool:
+    """Whether ``lines`` are near the end of ``log``: a write whose answer was lost may have landed. Records carry a
+    seq, so equal bytes are the same ones.
+    """
+    tail, _whole = await log.read_tail(len(lines) + _WRITTEN_SINCE_BYTES)
+    return lines in tail
+
+
 # ---- adapters ---------------------------------------------------------------------------------------------------------------------------------
 
 
@@ -440,5 +452,5 @@ def segment_bytes_default() -> int:
 
 __all__ = [
     "DEFAULT_SEGMENT_BYTES", "LOG_NAME", "LinesSource", "SEGMENT_RE", "SegmentGap", "SegmentInfo", "SegmentSource", "SessionLog", "ShimSource", "StateRepoSource", "WorkspaceSource",
-    "ordered", "parse_segment", "read_active_segment", "segment_bytes_default", "segment_name", "session_log_for", "set_segment_bytes_default",
+    "log_holds", "ordered", "parse_segment", "read_active_segment", "segment_bytes_default", "segment_name", "session_log_for", "set_segment_bytes_default",
 ]

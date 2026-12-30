@@ -1,8 +1,9 @@
-"""A workspace that never answers must not hold a turn's exit at its last flush.
+"""A workspace that stops answering: a turn waits for it with its last records, and one that failed or was stopped does
+not.
 
-The turn's last records are made durable within a bound: a dead batch must not hold the lease release and the session's
-lifecycle. Here the workspace stops answering and every exit is run through ``run_one_session_turn``: it must land,
-within the bound, with the loss logged and the tick published.
+The records of a turn that goes on are never given up: the turn waits, however long the workspace stays silent, and
+then lands with every record written once. A dead batch must not hold a failed or a stopped turn: it lands within the
+writer's bound, with the loss logged and the tick published.
 """
 
 from __future__ import annotations
@@ -124,8 +125,17 @@ def _deps(storage, io, bus, executor, **extra: Any) -> SessionDispatchDeps:
     )
 
 
+async def _answer_again(io: _Workspace) -> None:
+    """The workspace answers again once a write has waited far past the writer's bound."""
+    while not io.hung_calls:
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(WRITE_BOUND_S * 5)
+    io.hung = False
+    io.release.set()
+
+
 @pytest.mark.parametrize("exit_kind", ["done", "failed", "parked", "parked_after_a_tool_call"])
-async def test_a_turn_exit_lands_when_the_workspace_never_answers_its_last_flush(
+async def test_a_turn_exit_waits_for_a_silent_workspace_unless_the_turn_failed(
     seeded_session, fake_event_bus, fake_storage_provider, bounded_writes, caplog, exit_kind,
 ) -> None:
     """``parked_after_a_tool_call`` is the NORMAL park shape: the tool_call record is buffered when the tool starts and
@@ -142,12 +152,15 @@ async def test_a_turn_exit_lands_when_the_workspace_never_answers_its_last_flush
         "parked_after_a_tool_call": [TextDelta(text="hello", index=0), *tool_call, _let_the_buffer_age, _park(sid)],
     }[exit_kind]
     deps = _deps(fake_storage_provider, io, fake_event_bus, _StopAwareExecutor(script))
+    back = None if exit_kind == "failed" else asyncio.create_task(_answer_again(io))
     try:
         async with asyncio.timeout(HARD_BOUND_S):
             with caplog.at_level(logging.WARNING):
                 outcome = await run_one_session_turn(_make_lease(sid), deps)
     finally:
         io.release.set()
+        if back is not None:
+            back.cancel()
 
     assert io.hung_calls >= 1, "the turn never tried to flush: the test is not in its situation"
     row = await fake_storage_provider.get_storage(WorkspaceSession).get(sid)
@@ -159,7 +172,7 @@ async def test_a_turn_exit_lands_when_the_workspace_never_answers_its_last_flush
         assert outcome.success and row.status != SessionStatus.RUNNING
     assert f"session:{sid}:tick" in published.keys, "the exit never published the tick that follows its flush"
     text = " | ".join(r.getMessage() for r in caplog.records)
-    assert "did not accept" in text, f"the lost records were not logged: {text}"
+    assert ("did not accept a batch" in text) == (exit_kind == "failed"), text
 
 
 class _Claims:
@@ -167,7 +180,7 @@ class _Claims:
         return None
 
 
-async def test_a_tool_wait_park_lands_when_the_workspace_stops_answering_after_the_tool_call_was_flushed(
+async def test_a_tool_wait_park_waits_when_the_workspace_stops_answering_after_the_tool_call_was_flushed(
     fake_event_bus, fake_storage_provider, bounded_writes, caplog,
 ) -> None:
     """The claims seam flushes the tool_call record at once (a claim worker reads the log from another process), so the
@@ -192,23 +205,24 @@ async def test_a_tool_wait_park_lands_when_the_workspace_stops_answering_after_t
             raise ToolWaitPark(outstanding_task_ids=["x:tool:0:1"], event_key="tool_wait:x:tool:0:1")
 
     deps = _deps(fake_storage_provider, io, fake_event_bus, _ToolWaitExecutor(), claim_engine=_Claims())
+    back = asyncio.create_task(_answer_again(io))
     try:
         async with asyncio.timeout(HARD_BOUND_S):
             with caplog.at_level(logging.WARNING):
                 outcome = await run_one_session_turn(_make_lease(sid), deps)
     finally:
         io.release.set()
+        back.cancel()
 
     assert io.hung_calls >= 1, "the turn never met the dead workspace: the test is not in its situation"
     assert outcome.park is not None, "the tool_wait park did not land (its release dropped the lease instead)"
-    assert "did not accept" in " | ".join(r.getMessage() for r in caplog.records)
+    assert "did not accept a batch" not in " | ".join(r.getMessage() for r in caplog.records)
 
 
-async def test_a_claims_turn_fails_instead_of_hanging_when_the_workspace_is_dead_before_the_tool_call_can_be_made_durable(
+async def test_a_claims_turn_waits_when_the_workspace_is_dead_before_the_tool_call_can_be_made_durable(
     fake_event_bus, fake_storage_provider, bounded_writes,
 ) -> None:
-    """A flush that MUST be durable does not carry on without it: the turn fails, with the lease
-    released."""
+    """A flush that MUST be durable does not carry on without it: the turn waits there, and goes on after it."""
     io = _Workspace()
     io.hung = True
     sid = "s-claims-dead"
@@ -223,18 +237,21 @@ async def test_a_claims_turn_fails_instead_of_hanging_when_the_workspace_is_dead
         async def invoke(self, messages, **kwargs):
             yield ToolCallStart(id="call_a", name="tool_a", index=0)
             yield ToolCallEnd(id="call_a", arguments={"x": 1}, index=0)
-            await asyncio.sleep(0)
+            went_on.append(io.hung)
 
+    went_on: list[bool] = []
     deps = _deps(fake_storage_provider, io, fake_event_bus, _ClaimsExecutor(), claim_engine=_Claims())
+    back = asyncio.create_task(_answer_again(io))
     try:
         async with asyncio.timeout(HARD_BOUND_S):
             outcome = await run_one_session_turn(_make_lease(sid), deps)
     finally:
         io.release.set()
+        back.cancel()
 
+    assert went_on == [False], "the tool ran before its call was on record"
     row = await fake_storage_provider.get_storage(WorkspaceSession).get(sid)
-    assert row.status == SessionStatus.ENDED and row.ended_reason == "failed"
-    assert outcome.drop_lease
+    assert outcome.success and row.ended_reason != "failed"
 
 
 async def test_a_stopped_turn_fails_its_later_writes_at_once_once_the_writer_has_given_up(

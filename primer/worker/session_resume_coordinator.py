@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from primer.common.log import redact_credentials
+from primer.coordinator.outage import ends_the_turn
 from primer.model.yield_ import YieldToWorker, wait_ends_at, wake_gate_id_of
 
 # Imported for its side effect: registers the ``_external`` resume hook.
@@ -440,7 +441,9 @@ async def inject_resume_and_continue(
         await executor.inject_resume_messages(
             [*rehydrated_assistant, tool_result_msg],
         )
-    except Exception:
+    except Exception as exc:
+        if ends_the_turn(exc):
+            raise
         logger.exception(
             "resume: persist failed for session %s - ending failed",
             session.id,

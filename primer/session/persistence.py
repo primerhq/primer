@@ -18,6 +18,7 @@ from typing import Any, Literal, Protocol
 from pydantic import TypeAdapter
 
 from primer.common.log import redact_credentials
+from primer.coordinator.outage import turn_outage, until_reachable
 from primer.model.chat import (
     Done,
     Error,
@@ -89,6 +90,9 @@ _WRITE_TIMEOUT_S = 30.0
 # original hang again.
 _QUEUE_CAP_FACTOR = 4
 
+# How often a turn whose write is past its bound looks whether it was stopped.
+_LOOK_AGAIN_S = 1.0
+
 
 def stale_arm_grace_seconds() -> float:
     """How long a wake may hold a turn ``arming`` before the session-messaging sweep judges it dead.
@@ -134,6 +138,9 @@ class WorkspaceWriteTimeout(TimeoutError, WorkspaceUnreachableError):
     that FAILS raises as itself and leaves the writer open.
     """
 
+    #: The writer stays closed, so a turn does not wait for it (``primer.coordinator.outage.cannot_be_reached``).
+    final = True
+
     def __init__(self, message: str) -> None:
         WorkspaceUnreachableError.__init__(self, message)
 
@@ -146,6 +153,10 @@ class WorkspaceIO(Protocol):
 
     async def append_message_line(self, session_id: str, line: bytes) -> None:
         """Append a complete jsonl line (with trailing ``\\n``) to the session store."""
+        ...
+
+    async def log_holds(self, session_id: str, lines: bytes) -> bool:
+        """Whether ``lines`` are near the end of the session's log: a write whose answer was lost may have landed."""
         ...
 
     async def append_state_line(
@@ -343,6 +354,10 @@ class WorkspaceMessageWriter:
         A batch unanswered for ``_WRITE_TIMEOUT_S`` is ABANDONED, never cancelled or re-sent: the loss is logged, what
         is buffered behind it dropped, the writer BROKEN and :class:`WorkspaceWriteTimeout` raised, so nothing overtakes
         it. A write that FAILS raises as itself and does not break the writer.
+
+        In a turn neither happens while the workspace is only away: the batch waits for it
+        (:func:`~primer.coordinator.outage.until_reachable`), and one whose answer was lost is looked for in the log
+        before it is sent again. A turn stopped meanwhile loses the batch.
         """
         self._raise_if_broken()
         while self._write is not None and not self._write.done():
@@ -355,10 +370,18 @@ class WorkspaceMessageWriter:
         self._buffer_size = 0
         self._oldest_at = None
         self._buffer_first_seq = 0
+
+        async def send() -> None:
+            await self._io.append_message_line(self._session_id, combined)
+
+        async def send_unless_landed() -> None:
+            if not await self._io.log_holds(self._session_id, combined):
+                await send()
+
         clock = write_clock.WriteClock()
         token = write_clock.bind(clock)          # the append task copies this context, so its backend can report to the clock
         try:
-            write = asyncio.ensure_future(self._io.append_message_line(self._session_id, combined))
+            write = asyncio.ensure_future(until_reachable(send, again=send_unless_landed))
         finally:
             write_clock.unbind(token)
         self._write = write
@@ -374,13 +397,17 @@ class WorkspaceMessageWriter:
         then.
 
         Does not cancel ``write`` when the WAITER is cancelled, and does not raise the write's own error (the caller
-        reads it).
+        reads it). The limit does not hold in a turn that goes on: the write is waiting for the workspace, or for the
+        connection to be found dead, which then makes it fail.
         """
+        outage = turn_outage.get()
         while not write.done():
             remaining = self._limit() - time.monotonic()
             if remaining <= 0:
-                self._break_on(write)
-                self._raise_if_broken()
+                if outage is None or outage.over:
+                    self._break_on(write)
+                    self._raise_if_broken()
+                remaining = _LOOK_AGAIN_S
             await asyncio.wait({write}, timeout=remaining)         # the limit may have moved (the lock was taken): look again
 
     def _limit(self) -> float:

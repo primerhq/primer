@@ -42,6 +42,7 @@ from primer.int.storage_provider import StorageProvider
 from primer.model.common import Identifiable, dump_for_storage, stored_row_context
 from primer.model.event import Event
 from primer.model.system_state import SystemState
+from primer.coordinator.outage import turn_outage, without_waiting
 from primer.model.except_ import (
     BadRequestError,
     ConfigError,
@@ -50,6 +51,7 @@ from primer.model.except_ import (
     ProviderError,
     RowDecodeError,
     ServerError,
+    StorageUnreachableError,
 )
 from primer.model.provider import PostgresConfig
 from primer.model.storage import (
@@ -61,7 +63,14 @@ from primer.model.storage import (
     PageRequest,
     Predicate,
 )
-from primer.storage._pg_pool import BoundedPool, keepalive_init_hook, warn_unenforced_pool_options
+from primer.storage._pg_pool import (
+    BoundedPool,
+    database_is_away,
+    keepalive_init_hook,
+    until_the_database_is_back,
+    warn_unenforced_pool_options,
+    was_cut_off,
+)
 from primer.storage._locking import (
     LockingTransaction, locking_context, current_transaction, drain_cleanup, model_operation,
     prepared_models, require_transaction,
@@ -569,7 +578,8 @@ class PostgresStorageProvider(StorageProvider):
             await transaction.start()
             token = locking_context.set(scope)
             try:
-                yield scope
+                with without_waiting():         # it holds a connection and row locks
+                    yield scope
                 scope.ensure_committable()
             except BaseException:
                 try:
@@ -586,8 +596,10 @@ class PostgresStorageProvider(StorageProvider):
                 # A cancelled/failed COMMIT has an unknown outcome. Pool reset
                 # completes before returning the connection to other callers.
                 await transaction.commit()
-        except BaseException:
+        except BaseException as exc:
             failed = True
+            if was_cut_off(exc):
+                raise StorageUnreachableError(f"the database cannot be reached: {exc}", cause=exc) from exc
             raise
         finally:
             scope.active = False
@@ -852,11 +864,14 @@ class PostgresStorage(Storage[ModelT]):
     # ---------- DDL --------------------------------------------------------
 
     async def _ensure_table(self) -> None:
-        if self._table_ensured:
-            return
+        if not self._table_ensured:
+            await until_the_database_is_back(self._ensure_table_locked, turn_outage.get())
+
+    async def _ensure_table_locked(self) -> None:
         async with self._ensure_lock:
             if not self._table_ensured:
-                await self._ensure_table_once()
+                with without_waiting():         # who holds a connection may wait for this lock
+                    await self._ensure_table_once()
 
     async def _ensure_table_once(self) -> None:
         ddl_table = (
@@ -875,15 +890,17 @@ class PostgresStorage(Storage[ModelT]):
         # ``_maintain_indexes``.
         specs = _hot_index_specs(self._table, self._qualified)
         present: dict[str, bool] = {}
-        existed = False
+        existed = connected = False
 
         async def _unit() -> None:
-            nonlocal present, existed
+            nonlocal present, existed, connected
+            connected = False
             # Every acquire this pass makes while holding the ensure lock is
             # bounded by the pool's acquire timeout: asyncpg's acquire has no
             # default timeout, so an unbounded one here would wait forever for
             # a connection a peer holds inside a transaction (N2-1).
             async with self._provider.pool.acquire(timeout=self._provider.acquire_timeout) as conn:
+                connected = True
                 present = await self._index_state(conn)
                 existed = bool(present)
                 async with conn.transaction():
@@ -910,7 +927,7 @@ class PostgresStorage(Storage[ModelT]):
             # while this handle held the ensure lock (N2-1): fail fast,
             # naming the table, instead of waiting for a connection a peer
             # will never release; the lock is released with the raise.
-            raise ProviderError(
+            raise (ProviderError if connected else StorageUnreachableError)(
                 f"timed out waiting for a pool connection to ensure {self._qualified} "
                 f"(pool acquire timeout {self._provider.acquire_timeout:g} s): the pool is saturated",
                 cause=exc,
@@ -925,6 +942,8 @@ class PostgresStorage(Storage[ModelT]):
                 self._qualified, type(exc).__name__,
             )
         except Exception as exc:
+            if database_is_away(exc):
+                raise self._wrap_db_error(exc) from exc
             raise ProviderError(
                 f"failed to create table {self._qualified}: {exc}",
                 cause=exc,
@@ -958,13 +977,18 @@ class PostgresStorage(Storage[ModelT]):
     async def _build_unique_indexes(self, present: dict[str, bool]) -> None:
         """Inline, before the table counts as ensured: build each missing (or INVALID) UNIQUE hot index of a table that already existed."""
 
+        connected = False
+
         async def _unit() -> None:
+            nonlocal connected
+            connected = False
             # Bounded acquire under the ensure lock (N2-1); a peer holding the
             # pool inside a transaction would otherwise pin this pass forever.
             # The acquire is INSIDE the retried unit: a deadlock aborts it and
             # returns the connection to the pool, so the helper's backoff
             # sleep never holds a connection (or any DDL window) open.
             async with self._provider.pool.acquire(timeout=self._provider.acquire_timeout) as conn:
+                connected = True
                 for name, unique, ddl in _hot_index_specs(self._table, self._qualified):
                     if not unique or present.get(name):
                         continue
@@ -979,7 +1003,7 @@ class PostgresStorage(Storage[ModelT]):
             # _create_unique_index is NOT retried: only a DeadlockDetectedError is.
             await execute_idempotent_ddl(_unit)
         except TimeoutError as exc:
-            raise ProviderError(
+            raise (ProviderError if connected else StorageUnreachableError)(
                 f"timed out waiting for a pool connection to create the unique indexes of {self._qualified} "
                 f"(pool acquire timeout {self._provider.acquire_timeout:g} s): the pool is saturated",
                 cause=exc,
@@ -987,6 +1011,8 @@ class PostgresStorage(Storage[ModelT]):
         except ProviderError:
             raise
         except Exception as exc:
+            if database_is_away(exc):
+                raise self._wrap_db_error(exc) from exc
             raise ProviderError(f"failed to create the unique indexes of {self._qualified}: {exc}", cause=exc) from exc
 
     async def _create_unique_index(self, conn: Any, name: str, ddl: str) -> None:
@@ -1787,6 +1813,8 @@ class PostgresStorage(Storage[ModelT]):
         """Map asyncpg exceptions onto the primer exception hierarchy."""
         if isinstance(exc, asyncpg.UniqueViolationError):
             return ConflictError(str(exc), cause=exc)
+        if database_is_away(exc):
+            return StorageUnreachableError(f"the database cannot be reached: {exc}", cause=exc)
         if isinstance(exc, asyncpg.PostgresError):
             return ServerError(f"Postgres error: {exc}", cause=exc)
         return ProviderError(f"storage backend error: {exc}", cause=exc)
@@ -1805,6 +1833,8 @@ def _wrap_content_error(exc: Exception, *, op: str) -> Exception:
         return ConflictError(
             f"document_content path conflict during {op}: {exc}", cause=exc,
         )
+    if database_is_away(exc):
+        return StorageUnreachableError(f"the database cannot be reached during document_content.{op}: {exc}", cause=exc)
     if isinstance(exc, asyncpg.PostgresError):
         return ServerError(
             f"Postgres error during document_content.{op}: {exc}", cause=exc,

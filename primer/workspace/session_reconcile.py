@@ -3,8 +3,8 @@
 Used whenever a workspace becomes permanently unreachable and every
 non-ENDED session still pointing at it needs to be closed out, or the
 row is orphaned forever (no worker can ever re-attach to a runtime
-that's gone). Two callers today: the health probe (three-strike ping
-failure -> ``phase="failed"``, see :mod:`primer.workspace.probe`) and
+that's gone). Two callers today: the health probe (a ``failed``
+workspace whose runtime is gone, see :mod:`primer.workspace.probe`) and
 :meth:`primer.api.registries.workspace_registry.WorkspaceRegistry.destroy`
 (the workspace row is about to be deleted outright, so there is no
 later probe transition for it to ride on).

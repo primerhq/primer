@@ -104,6 +104,9 @@ class FakeSandbox(Sandbox):
     def id(self) -> str:
         return self._id
 
+    async def ping(self) -> bool:
+        return True
+
     def _host_path(self, sandbox_path: str) -> Path:
         """Map ``/workspace/foo`` and friends to ``<root>/foo``."""
         rel = _strip_leading_slash(sandbox_path)

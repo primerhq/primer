@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from pydantic import TypeAdapter
 
+from primer.coordinator.outage import until_reachable
 from primer.int.state_repo import LogRewrite
 from primer.model.except_ import ConflictError, ValidationError
 from primer.model.workspace import CommitInfo, Op
@@ -167,6 +168,11 @@ def _map_commit_dict(raw: dict, *, with_files: bool = False) -> CommitInfo:
 class SandboxStateRepo:
     """The StateRepo protocol over runtime state ops (no shell access needed); the mutating methods need protocol
     1.1.
+
+    In a turn, a read and a commit of whole files wait for a workspace that is away
+    (:func:`~primer.coordinator.outage.until_reachable`): doing them twice changes nothing. They wait outside
+    ``_commit_lock``, which other sessions share. A log rewrite is not repeated here but by its caller, who has to read
+    the log again.
     """
 
     def __init__(
@@ -382,11 +388,16 @@ class SandboxStateRepo:
                 "(call create_session first)"
             )
 
-        files = dict(files or {})
+        async def write() -> str:
+            return await self._commit(session_id, dict(files or {}), log_rewrite, delete_files, summary, op, tool, call_id, agent_id)
+
+        return await (write() if log_rewrite is not None else until_reachable(write))
+
+    async def _commit(self, session_id, files, log_rewrite, delete_files, summary, op, tool, call_id, agent_id) -> str:
         sandbox = self._state_sandbox()
         async with self._commit_lock:
             if LOG_NAME in files or log_rewrite is not None:
-                names = ordered(await self.list_state_dir(f"sessions/{session_id}"))
+                names = ordered(await self._list_dir(f"sessions/{session_id}"))
                 active = names[-1][1] if names else LOG_NAME
                 if LOG_NAME in files and active != LOG_NAME:
                     raise ConflictError(f"session {session_id!r} has rotated to {active!r}: rewrite its log with log_rewrite, not files")
@@ -398,8 +409,7 @@ class SandboxStateRepo:
                         files[segment_name(names[-1][0] + 1 if names else 1)] = log_rewrite.new
                     else:
                         files[active] = log_rewrite.existing + log_rewrite.new
-            sha = await self._commit_files(session_id, files, delete_files, summary, op, tool, call_id, agent_id, sandbox)
-        return sha
+            return await self._commit_files(session_id, files, delete_files, summary, op, tool, call_id, agent_id, sandbox)
 
     async def _commit_files(self, session_id, files, delete_files, summary, op, tool, call_id, agent_id, sandbox) -> str:
         # Build the file map with paths relative to the state repo root.
@@ -476,14 +486,17 @@ class SandboxStateRepo:
         )
 
         sandbox = self._state_sandbox()
-        async with self._commit_lock:
-            sha = await sandbox.state_commit(
-                files=commit_files,
-                deletes=deletes,
-                message=message,
-                allow_empty=True,
-            )
-        return sha
+
+        async def write() -> str:
+            async with self._commit_lock:
+                return await sandbox.state_commit(
+                    files=commit_files,
+                    deletes=deletes,
+                    message=message,
+                    allow_empty=True,
+                )
+
+        return await until_reachable(write)
 
 
     async def history(
@@ -548,9 +561,7 @@ class SandboxStateRepo:
         _validate_session_id(session_id)
         if not isinstance(self._sandbox, _StateCapableSandbox):
             return None
-        sandbox = self._state_sandbox()
-        result = await sandbox.state_read([f"sessions/{session_id}/session.json"])
-        raw = result.get(f"sessions/{session_id}/session.json")
+        raw = await self._read(f"sessions/{session_id}/session.json")
         if raw is None:
             return None
         info = SessionInfo.model_validate_json(raw)
@@ -563,9 +574,7 @@ class SandboxStateRepo:
         _validate_session_id(session_id)
         if not isinstance(self._sandbox, _StateCapableSandbox):
             return None
-        sandbox = self._state_sandbox()
-        result = await sandbox.state_read([f"sessions/{session_id}/agent.json"])
-        raw = result.get(f"sessions/{session_id}/agent.json")
+        raw = await self._read(f"sessions/{session_id}/agent.json")
         if raw is None:
             return None
         binding = AgentBinding.model_validate_json(raw)
@@ -597,9 +606,7 @@ class SandboxStateRepo:
         _validate_session_id(session_id)
         if not isinstance(self._sandbox, _StateCapableSandbox):
             return None
-        sandbox = self._state_sandbox()
-        result = await sandbox.state_read([f"sessions/{session_id}/waiting.json"])
-        raw = result.get(f"sessions/{session_id}/waiting.json")
+        raw = await self._read(f"sessions/{session_id}/waiting.json")
         if raw is None:
             return None
         return _waiting_state_adapter.validate_json(raw)
@@ -609,13 +616,18 @@ class SandboxStateRepo:
         _validate_relative_path(path)
         if not isinstance(self._sandbox, _StateCapableSandbox):
             return None
+        return await self._read(path)
+
+    async def _read(self, path: str) -> bytes | None:
         sandbox = self._state_sandbox()
-        result = await sandbox.state_read([path])
-        return result.get(path)
+        return (await until_reachable(lambda: sandbox.state_read([path]))).get(path)
 
     async def list_state_dir(self, path: str) -> list[str]:
         """The file names directly under a directory of the state repo, through the sandbox's own ``stat`` and ``list_dir`` (no new runtime
         message); an absent directory lists nothing."""
+        return await until_reachable(lambda: self._list_dir(path))
+
+    async def _list_dir(self, path: str) -> list[str]:
         _validate_relative_path(path)
         directory = f"{self._state_path.rstrip('/')}/{path}"
         stat = getattr(self._sandbox, "stat", None)

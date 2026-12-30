@@ -12,6 +12,7 @@ import logging
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
+from primer.coordinator.outage import ends_the_turn
 from primer.model.yield_ import wait_ends_at, wake_gate_id_of
 from primer.worker.yield_resume_registry import ResumeContext, get_resume_hook
 from primer.worker.yield_runtime import (
@@ -197,10 +198,11 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
         logger.warning("resume: graph session %s does not run: %s; ending failed", sid, refused)
         await _record_refused_run(pool, session, refused)
         return await end_graph(pool, session, reason="failed")
-    except Exception:
+    except Exception as exc:
+        if ends_the_turn(exc):
+            raise
         logger.exception(
-            "resume: failed to build graph executor for session %s -"
-            " ending failed", sid,
+            "resume: failed to build graph executor for session %s - ending failed", sid,
         )
         return await end_graph(pool, session, reason="failed")
     executor = getattr(executor_or_driver, "_executor", executor_or_driver)
@@ -338,7 +340,9 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
                 node_tool_call_seq=node_tool_call_seq,
                 resolved_tool_wait=resolved_tool_wait,
             )
-        except Exception:
+        except Exception as exc:
+            if ends_the_turn(exc):
+                raise
             logger.exception(
                 "resume: graph executor for session %s raised during"
                 " resume drain - ending failed", sid,

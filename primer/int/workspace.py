@@ -231,6 +231,12 @@ class Workspace(ABC):
             f"{type(self).__name__} does not implement append_message_line"
         )
 
+    async def log_holds(self, session_id: str, lines: bytes) -> bool:
+        """Whether ``lines`` are near the end of the session's log (:func:`primer.workspace.segments.log_holds`)."""
+        from primer.workspace.segments import log_holds, session_log_for
+
+        return await log_holds(session_log_for(self, session_id), lines)
+
     @property
     def state_path(self) -> str:
         """The template's ``state_path`` (normally ``.state``); use this, not ``_template``."""

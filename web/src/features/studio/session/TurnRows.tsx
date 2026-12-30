@@ -328,7 +328,7 @@ export function ActiveStreamingTurn() {
         : agentPhase === "responding"
           ? "Responding"
           : agentPhase === "retrying"
-            ? "The model did not answer, retrying"
+            ? "No answer, retrying"
             : agentPhase === "waiting"
               ? "Waiting"
               : turnActiveOptimistic ||

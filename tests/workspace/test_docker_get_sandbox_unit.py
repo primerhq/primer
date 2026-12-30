@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from primer.model.except_ import ConfigError
+from primer.model.except_ import ConfigError, WorkspaceUnreachableError
 from primer.model.workspace import (
     ContainerConnectionSocket,
     ContainerReachabilityBridge,
@@ -192,7 +192,7 @@ async def test_get_sandbox_missing_container_returns_none() -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_sandbox_non_running_returns_none(monkeypatch) -> None:
+async def test_get_sandbox_non_running_is_unreachable(monkeypatch) -> None:
     # A state a start cannot fix: an exited container is started now (test_docker_stopped_container_lifecycle.py).
     info = {
         "State": {"Status": "dead"},
@@ -206,8 +206,19 @@ async def test_get_sandbox_non_running_returns_none(monkeypatch) -> None:
         return MagicMock()
 
     monkeypatch.setattr(docker_mod, "_make_ws_sandbox", _fake_make)
-    assert await adapter.get_sandbox("workspace-ws-1") is None
+    with pytest.raises(WorkspaceUnreachableError, match="dead"):
+        await adapter.get_sandbox("workspace-ws-1")
     assert called["made"] is False
+
+
+@pytest.mark.asyncio
+async def test_get_sandbox_is_unreachable_while_the_daemon_does_not_answer() -> None:
+    docker = MagicMock()
+    docker.containers.get = AsyncMock(side_effect=OSError("connection refused"))
+    adapter = DockerRuntimeAdapter(_cfg(ContainerReachabilityHostPort()))
+    adapter._docker = docker
+    with pytest.raises(WorkspaceUnreachableError, match="Docker does not answer"):
+        await adapter.get_sandbox("workspace-ws-1")
 
 
 @pytest.mark.asyncio
@@ -223,7 +234,7 @@ async def test_get_sandbox_no_token_returns_none(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_sandbox_reconnect_failure_returns_none(monkeypatch) -> None:
+async def test_get_sandbox_reconnect_failure_is_unreachable(monkeypatch) -> None:
     info = {
         "State": {"Status": "running"},
         "Config": {"WorkingDir": "/workspace", "Env": ["PRIMER_RUNTIME_TOKEN=tok"]},
@@ -235,7 +246,8 @@ async def test_get_sandbox_reconnect_failure_returns_none(monkeypatch) -> None:
         raise RuntimeError("ws handshake failed")
 
     monkeypatch.setattr(docker_mod, "_make_ws_sandbox", _boom)
-    assert await adapter.get_sandbox("workspace-ws-1") is None
+    with pytest.raises(WorkspaceUnreachableError, match="does not answer"):
+        await adapter.get_sandbox("workspace-ws-1")
 
 
 @pytest.mark.asyncio

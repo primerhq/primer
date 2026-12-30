@@ -7,21 +7,71 @@ private ``Connection._transport``, which tests pin. The hook never raises: an ``
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import socket
 from collections.abc import Awaitable, Callable
-from typing import Any
+from contextlib import suppress
+from contextvars import Token
+from typing import Any, TypeVar
 
+import asyncpg
+
+from primer.coordinator.outage import TurnOutage, turn_outage
+from primer.model.except_ import StorageUnreachableError
 from primer.model.providers.storage import PoolConfig
 
 logger = logging.getLogger(__name__)
 
 InitHook = Callable[[Any], Awaitable[None]]
+T = TypeVar("T")
+
+#: What Postgres raises while it is down, restarting or shutting down.
+DATABASE_DOWN: tuple[type[BaseException], ...] = (
+    asyncpg.PostgresConnectionError,   # SQLSTATE 08xxx, e.g. ConnectionDoesNotExistError mid-LISTEN
+    asyncpg.CannotConnectNowError,     # 57P03: the server is starting up or shutting down
+    asyncpg.AdminShutdownError,        # 57P01: terminated by a shutdown or pg_terminate_backend
+    asyncpg.CrashShutdownError,        # 57P02: a crash shutdown terminated the connection
+)
+
+
+def was_cut_off(exc: BaseException) -> bool:
+    """Whether ``exc`` says that the connection of a statement was lost."""
+    return isinstance(exc, (*DATABASE_DOWN, ConnectionError)) or (
+        isinstance(exc, asyncpg.InterfaceError) and "connection is closed" in str(exc)
+    )
+
+
+def database_is_away(exc: BaseException) -> bool:
+    """Whether ``exc`` says that the database cannot be reached now, not that it refused the statement. A statement
+    that timed out is no such error: a slow one would make its turn run again for ever.
+    """
+    if isinstance(exc, TimeoutError):       # an OSError too
+        return False
+    return was_cut_off(exc) or isinstance(exc, (asyncpg.TooManyConnectionsError, OSError, StorageUnreachableError))
+
+
+async def until_the_database_is_back(work: Callable[[], Awaitable[T]], outage: TurnOutage | None) -> T:
+    """``await work()``, again while it says that the database is away, until the turn of ``outage`` is over; once
+    outside a turn. Unlike ``until_reachable`` it fetches no workspace meanwhile: the caller may hold the lock that this
+    needs.
+    """
+    delay = 0.5
+    while True:
+        try:
+            return await work()
+        except StorageUnreachableError:
+            if outage is None or outage.over:
+                raise
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, 4.0)
 
 
 class BoundedPool:
     """Bounds every ``acquire()`` that has no timeout of its own (asyncpg would wait for ever on a saturated pool) by
     ``PoolConfig.acquire_timeout``, raising ``TimeoutError``. Everything else goes to the wrapped pool.
+
+    In a turn an ``acquire()`` waits for a database that is down instead (:class:`_WaitingAcquire`).
     """
 
     def __init__(self, pool: Any, timeout: float) -> None:
@@ -29,10 +79,54 @@ class BoundedPool:
         self._timeout = timeout
 
     def acquire(self, *, timeout: float | None = None):
-        return self._pool.acquire(timeout=self._timeout if timeout is None else timeout)
+        timeout = self._timeout if timeout is None else timeout
+        outage = turn_outage.get()
+        if outage is None:
+            return self._pool.acquire(timeout=timeout)
+        return _WaitingAcquire(self._pool, timeout, outage)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._pool, name)
+
+
+class _WaitingAcquire:
+    """``pool.acquire()`` of a running turn: tried again while the database is away, until the turn is over.
+
+    Nothing has been sent yet, so nothing is done twice. A turn whose lease runs out meanwhile is cancelled by its
+    worker, which ends the wait. Nothing waits while it holds a connection: all of a pool's could be held by turns that
+    wait for one more.
+    """
+
+    def __init__(self, pool: Any, timeout: float, outage: TurnOutage) -> None:
+        self._pool = pool
+        self._timeout = timeout
+        self._outage = outage
+        self._connection: Any = None
+        self._token: Token[TurnOutage | None] | None = None
+
+    async def _acquire(self) -> Any:
+        try:
+            return await self._pool.acquire(timeout=self._timeout)
+        except Exception as exc:
+            if not (isinstance(exc, TimeoutError) or database_is_away(exc)):
+                raise
+            raise StorageUnreachableError(str(exc) or "no connection in time", cause=exc) from exc
+
+    def __await__(self):
+        return until_the_database_is_back(self._acquire, self._outage).__await__()
+
+    async def __aenter__(self) -> Any:
+        self._connection = await self
+        self._token = turn_outage.set(None)
+        return self._connection
+
+    async def __aexit__(self, _type: object, exc: BaseException | None, _traceback: object) -> None:
+        with suppress(ValueError):          # left in another context than it was entered in
+            turn_outage.reset(self._token)
+        connection, self._connection = self._connection, None
+        await self._pool.release(connection)
+        if exc is not None and was_cut_off(exc):
+            raise StorageUnreachableError(str(exc), cause=exc) from exc
 
 
 def warn_unenforced_pool_options(pool_cfg: PoolConfig, *, pool_name: str) -> None:

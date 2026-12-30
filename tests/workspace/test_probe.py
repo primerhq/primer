@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from primer.model.except_ import NotFoundError
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
 from primer.workspace.probe import WorkspaceProbeTask
 from tests._support.reconcile_guard import reconcile_query_must_not_fail  # noqa: F401  (autouse: see the module)
@@ -149,14 +150,10 @@ async def test_pending_to_running_on_first_hit() -> None:
 
 
 @pytest.mark.asyncio
-async def test_running_to_failed_reconciles_dependent_sessions() -> None:
-    """When a workspace transitions running -> failed, every non-ENDED
-    session on it MUST be marked ENDED/workspace_lost.
-
-    This is Bug 6 from the diagnostic report — without this sweep, the
-    user is stuck with immortal RUNNING / CREATED / PAUSED rows that
-    can never reach ENDED on their own (worker can't re-attach to the
-    dead runtime, so no turn-completion CAS ever fires)."""
+@pytest.mark.parametrize("gone", [True, False], ids=["gone", "silent"])
+async def test_only_a_workspace_that_is_gone_ends_its_sessions(gone) -> None:
+    """A failed workspace whose container is gone ends every open session on it ``workspace_lost``: no worker can
+    re-attach, so nothing else would. One that just does not answer keeps them: a running turn waits for it."""
     from primer.model.workspace_session import (
         AgentSessionBinding,
         SessionStatus,
@@ -205,7 +202,7 @@ async def test_running_to_failed_reconciles_dependent_sessions() -> None:
     registry = MagicMock()
     handle = MagicMock()
     handle.ping = AsyncMock(return_value=False)
-    registry.get_workspace = AsyncMock(return_value=handle)
+    registry.get_workspace = AsyncMock(return_value=handle, side_effect=NotFoundError("no container") if gone else None)
 
     task = WorkspaceProbeTask(
         storage_provider=sp, registry=registry, interval_seconds=0.01
@@ -214,6 +211,10 @@ async def test_running_to_failed_reconciles_dependent_sessions() -> None:
     for _ in range(3):
         await task.tick()
 
+    assert ws_storage.patch_if.await_args.args[1]["phase"] == "failed"
+    if not gone:
+        sess_storage.patch_if.assert_not_awaited()
+        return
     # The RUNNING session was reconciled to ENDED/workspace_lost, by a field-scoped patch, never a whole-document update.
     sess_storage.update.assert_not_called()
     patch_calls = sess_storage.patch_if.await_args_list
@@ -230,8 +231,8 @@ async def test_running_to_failed_reconciles_dependent_sessions() -> None:
 
 @pytest.mark.asyncio
 async def test_a_pending_workspace_counts_misses_like_a_running_one() -> None:
-    """A pending workspace that never answers is failed after three misses, as a running one is, so its
-    sessions are ended workspace_lost and the console's failed banner shows. One or two misses leave it pending."""
+    """A pending workspace that never answers is failed after three misses, as a running one is, so the console's failed
+    banner shows. One or two misses leave it pending."""
     ws_row = _ws("pending")
     sp, storage = _storage_provider([ws_row])
 

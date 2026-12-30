@@ -121,3 +121,61 @@ def test_every_registry_topic_is_published_and_subscribed_somewhere():
     for topic in ("SEMANTIC_SEARCH_PROVIDER", "WORKSPACE_PROVIDER", "WEB_SEARCH_PROVIDER", "WEB_FETCH_PROVIDER",
                   "TEXT_TO_SPEECH_PROVIDER", "SPEECH_TO_TEXT_PROVIDER"):
         assert f"InvalidationTopic.{topic}" in text, topic
+
+
+async def test_a_bus_that_comes_back_leaves_a_workspace_backend_whose_row_did_not_change():
+    """The bus loses its connection with the database, and closing a backend cuts the turns that run in its workspaces."""
+    sp = _FakeStorageProvider()
+    rows = sp.get_storage(WorkspaceProvider)
+    row = WorkspaceProvider(id="local", provider=WorkspaceProviderType.LOCAL, config=LocalWorkspaceConfig(root_path="/tmp/primer-gx3"))
+    await rows.create(row)
+
+    class _Backend:
+        async def initialize(self) -> None:
+            return None
+
+        async def aclose(self) -> None:
+            return None
+
+    registry = WorkspaceRegistry(sp, factory=lambda p: _Backend())  # type: ignore[arg-type]
+    first = await registry.get_backend("local")
+    registry._flush_local()
+    assert await registry.get_backend("local") is first
+
+    # An edit whose eviction was lost with the connection is seen at the next use.
+    await rows.update(row.model_copy(update={"config": LocalWorkspaceConfig(root_path="/tmp/primer-gx3-moved")}))
+    assert await registry.get_backend("local") is first
+    registry._flush_local()
+    second = await registry.get_backend("local")
+    assert second is not first
+    assert await registry.get_backend("local") is second
+    await registry.aclose()
+
+
+async def test_a_flush_while_a_backend_is_being_built_is_not_lost():
+    """Its row was read before the flush, so an edit may have been missed: the next use reads it again."""
+    sp = _FakeStorageProvider()
+    rows = sp.get_storage(WorkspaceProvider)
+    row = WorkspaceProvider(id="local", provider=WorkspaceProviderType.LOCAL, config=LocalWorkspaceConfig(root_path="/tmp/primer-gx4"))
+    await rows.create(row)
+
+    class _Backend:
+        async def initialize(self) -> None:
+            if len(built) == 1:
+                await rows.update(row.model_copy(update={"config": LocalWorkspaceConfig(root_path="/tmp/primer-gx4-moved")}))
+                registry._flush_local()
+
+        async def aclose(self) -> None:
+            return None
+
+    built: list[WorkspaceProvider] = []
+
+    def factory(provider: WorkspaceProvider) -> _Backend:
+        built.append(provider)
+        return _Backend()
+
+    registry = WorkspaceRegistry(sp, factory=factory)  # type: ignore[arg-type]
+    first = await registry.get_backend("local")
+    assert await registry.get_backend("local") is not first
+    assert len(built) == 2
+    await registry.aclose()

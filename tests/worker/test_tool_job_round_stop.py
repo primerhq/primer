@@ -13,8 +13,10 @@ from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.claim.in_memory import InMemoryClaimEngine
 from primer.int.claim import ClaimKind, ReleaseOutcome
 from primer.model.chat import Message, ToolCallPart, ToolResultPart
+from primer.model.except_ import WorkspaceUnreachableError
 from primer.model.scheduler import WorkerConfig
 from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
+from primer.model.workspace_refusal import MachineOfflineError
 from primer.model.workspace_session import AgentSessionBinding, GraphSessionBinding, SessionStatus, WorkspaceSession
 from primer.session.dispatch import SessionDispatchDeps
 from primer.worker.pool import WorkerPool
@@ -120,6 +122,42 @@ async def test_a_stop_of_a_round_answers_every_call_and_leaves_the_session_waiti
     assert row.agent_phase is None  # the jobs' phase: the console would go on showing a running tool
     assert row.resumed_park_at == row.parked_at
     assert _cancelled(io) == ["operator_interrupt"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("where", ["load", "inject"])
+async def test_a_stop_of_a_round_lands_while_the_workspace_is_away(monkeypatch, where) -> None:
+    pool, deps, provider, session, executor, _persisted, _io = await _world(monkeypatch, agent_phase="executing")
+
+    async def away(*_: object) -> None:
+        raise WorkspaceUnreachableError("away")
+
+    if where == "load":
+        monkeypatch.setattr(pool, "_load_workspace_for_persist", away)
+    else:
+        executor.inject_resume_messages = away
+
+    outcome = await coordinator.stop_round(pool, deps, session)
+
+    assert (outcome.success, outcome.drop_lease, outcome.park) == (True, True, None)
+    row = await provider.get_storage(WorkspaceSession).get(SID)
+    assert (row.status, row.interrupt_requested, row.ended_reason) == (SessionStatus.WAITING, False, None)
+    jobs = provider.get_storage(ToolCallTask)
+    assert [(await jobs.get(tid)).state for tid in (QUEUED, RUNNING)] == [ToolCallTaskState.FAILED] * 2
+
+
+@pytest.mark.asyncio
+async def test_a_stop_of_a_round_on_an_offline_machine_is_left_to_the_worker(monkeypatch) -> None:
+    """Which pauses the session and keeps its park: the results are not lost."""
+    pool, deps, provider, session, _executor, _persisted, _io = await _world(monkeypatch)
+
+    async def offline(*_: object) -> None:
+        raise MachineOfflineError("m1", last_seen_at=None)
+
+    monkeypatch.setattr(pool, "_load_workspace_for_persist", offline)
+    with pytest.raises(MachineOfflineError):
+        await coordinator.stop_round(pool, deps, session)
+    assert (await provider.get_storage(WorkspaceSession).get(SID)).parked_status == "resumable"
 
 
 @pytest.mark.asyncio
