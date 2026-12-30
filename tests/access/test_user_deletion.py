@@ -27,6 +27,7 @@ from primer.model.channel import Channel
 from primer.model.collection import Collection
 from primer.model.graph import Graph
 from primer.model.model_profile import ModelProfile
+from primer.model.page_artifact import PageArtifact
 from primer.model.principal import PrincipalRef
 from primer.model.provider import SqliteConfig
 from primer.model.providers.toolset import Toolset
@@ -75,6 +76,8 @@ def _row(model: type, rid: str, access: Access, **extra: Any):
         return Trigger(id=rid, slug=rid, name=rid, created_at=NOW, config=DelayedTriggerConfig(fire_at=NOW), access=access, **extra)
     if model is Secret:
         return Secret(id=rid, name=rid, description="d", value=SecretStr("x"), access=access, **extra)
+    if model is PageArtifact:
+        return PageArtifact(id=rid, slug=rid, title=rid, created_at=NOW, updated_at=NOW, access=access, **extra)
     raise AssertionError(model)
 
 

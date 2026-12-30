@@ -157,6 +157,11 @@ _SQLITE_HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
             "WHERE (json_extract(data,'$.idle_since') IS NOT NULL)",
         ),
     ],
+    "pageartifact": [
+        # Mirrors the postgres entry.
+        ("slug_uniq", True, "(json_extract(data,'$.slug'))"),
+        ("workspace_id", False, "(json_extract(data,'$.workspace_id'))"),
+    ],
     # M1: the batched tree walk lists a collection's children with
     # `parent_id IN (...)`; the composite index covers that lookup.
     "document": [

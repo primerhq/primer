@@ -6,7 +6,7 @@ Access control decides which user may read, change, share or delete an entity. E
 
 The levels are `read`, `full` and `owner`. Public means `read` for every full user. Admins (and the system principal when auth is off) hold `owner` on everything; a `restricted` account holds nothing. An agent or graph never brings access of its own: the person behind the run decides.
 
-- **Owned:** agents, graphs, toolsets, workspace templates, channels, workspaces, collections, triggers.
+- **Owned:** agents, graphs, toolsets, workspace templates, channels, workspaces, collections, triggers, artifacts (`PageArtifact`; whoever may use the workspace one was made in may use it as well, at most at `full`).
 - **Inherited:** everything inside a workspace (sessions and transcripts, files, state log, tap, events, canvas, yields, approvals, external tool calls, terminal, graph-run logs) takes the workspace's access; a document takes its collection's and a subscription its trigger's, checked on every door.
 - **Grantable:** model profiles and the providers a user's entity references carry an admin-set **use** grant.
 

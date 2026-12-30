@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from primer.int.storage import Storage
 from primer.model.access import Access
 from primer.api.registries import WorkspaceRegistry
 from primer.mcp.server import current_actor
@@ -103,6 +104,8 @@ class _Storage:
             )
         # A CursorPage gets a cursor response (a handful of rows is one page), like a real backend.
         return CursorPageResponse(next_cursor=None, items=items)
+
+    find_ids = Storage.find_ids
 
     async def find(self, predicate, page, *, order_by=None):
         # The predicate is APPLIED, as a backend does (the session reconcile filters by workspace and status in the query).

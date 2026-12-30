@@ -545,8 +545,8 @@ class WorkspaceRegistry(BusInvalidated):
 
         Default workspaces raise :class:`ReservedWorkspaceError` first. An offline machine raises
         :class:`MachineOfflineError`, row untouched, unless ``forget``. Order: mark ``terminating``, tear down the
-        runtime, end open sessions ``workspace_lost``, delete the stored files, delete the row (once it is gone they
-        cannot be reconciled). A failed session read is logged, not retried. While it runs
+        runtime, end open sessions ``workspace_lost``, delete the stored files, cut its pages loose, delete the row (once
+        it is gone they cannot be reconciled). A failed session read is logged, not retried. While it runs
         :meth:`is_being_destroyed` is true and a session start refuses.
         """
         if workspace_id == await resolve_default_workspace_id(self._sp) or await is_user_default_workspace(self._sp, workspace_id):
@@ -585,6 +585,7 @@ class WorkspaceRegistry(BusInvalidated):
                         "left there", workspace_id, exc.message,
                     )
 
+                from primer.artifacts.service import leave_workspace
                 from primer.object_store.stored_files import delete_workspace_files
 
                 await reconcile_sessions_to_workspace_lost(self._sp, workspace_id)
@@ -598,12 +599,14 @@ class WorkspaceRegistry(BusInvalidated):
                 # No write can add one now: it locks the workspace's row and finds it terminating. A failure here keeps the row,
                 # so deleting the workspace again finishes the job.
                 await delete_workspace_files(self._sp, workspace_id)
+                await leave_workspace(self._sp, workspace_id)
                 await self._sp.get_storage(WorkspaceRow).delete(workspace_id)
-                # The mark is lifted when another destroy of it fails, so a file may have come in just before the row went.
+                # The mark is lifted when another destroy of it fails, so a file or a page may have come in just before the row went.
                 try:
                     await delete_workspace_files(self._sp, workspace_id)
+                    await leave_workspace(self._sp, workspace_id)
                 except Exception:  # noqa: BLE001 - the workspace is gone, which is what was asked
-                    logger.warning("WorkspaceRegistry: could not look for late files of workspace %s", workspace_id, exc_info=True)
+                    logger.warning("WorkspaceRegistry: could not look for late files and pages of workspace %s", workspace_id, exc_info=True)
             except BaseException as exc:
                 # BaseException: a cancel leaves the teardown as unfinished as an error does; an offline machine changed
                 # nothing.
