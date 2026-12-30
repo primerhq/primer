@@ -85,7 +85,7 @@ def _checked(path: str) -> str:
     return path
 
 
-def _media_type(given: str | None, path: str) -> str:
+def media_type_of(given: str | None, path: str) -> str:
     """The type the caller named, else the one the file's name suggests."""
     named = (given or "").split(";", 1)[0].strip().lower()
     guess, packed = mimetypes.guess_type(path)
@@ -171,14 +171,8 @@ class StoredFiles:
         await require_workspace(self._sp, person, workspace_id, AccessLevel.FULL)
         await self._refuse_taken(workspace_id, _checked(path), overwrite=overwrite)
         store = await self._stores.get_files()
-        media_type = _media_type(mime_type, path)
-        stored = await store.put_stream(chunks, mime_type=media_type, filename=path.rsplit("/", 1)[-1])
-        try:
-            await register(self._sp, stored.id, now=datetime.now(UTC))
-        except BaseException:
-            await drain_cleanup(_discard(store, stored.id))
-            raise
-        # From here the object is on record without a holder, so whatever goes wrong the sweep removes it.
+        media_type = media_type_of(mime_type, path)
+        stored = await store_on_record(self._sp, store, chunks, mime_type=media_type, filename=path.rsplit("/", 1)[-1])
         for _ in range(_TRIES):
             await self._refuse_taken(workspace_id, path, overwrite=overwrite)   # again: an upload can take long
             try:
@@ -306,6 +300,19 @@ class StoredFiles:
         return StoredFilesUsage(files=len(sizes), bytes=sum(sizes))
 
 
+async def store_on_record(
+    sp: StorageProvider, store: ObjectStore, chunks: AsyncIterator[bytes], *, mime_type: str, filename: str,
+) -> StoredBytes:
+    """Store what ``chunks`` yields. The object is on record without a holder then, so whatever goes wrong next the sweep removes it."""
+    stored = await store.put_stream(chunks, mime_type=mime_type, filename=filename)
+    try:
+        await register(sp, stored.id, now=datetime.now(UTC))
+    except BaseException:
+        await drain_cleanup(_discard(store, stored.id))
+        raise
+    return stored
+
+
 async def _discard(store: ObjectStore, object_id: str) -> None:
     try:
         await store.delete(object_id)
@@ -338,4 +345,7 @@ async def delete_workspace_files(sp: StorageProvider, workspace_id: str) -> int:
     return await _delete_all(sp, _in(workspace_id))
 
 
-__all__ = ["PathTaken", "StoredBytesMissing", "StoredFilePage", "StoredFiles", "StoredFilesUsage", "delete_workspace_files"]
+__all__ = [
+    "PathTaken", "StoredBytesMissing", "StoredFilePage", "StoredFiles", "StoredFilesUsage", "delete_workspace_files",
+    "media_type_of", "store_on_record",
+]
