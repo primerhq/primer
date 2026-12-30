@@ -11,6 +11,7 @@ export {
   type KeyValueRow,
 } from "./KeyValueEditor";
 export { CapabilityBanner } from "./CapabilityBanner";
+export { ShowMore } from "./ShowMore";
 export { useEntityDelete } from "./useEntityDelete";
 export { useBulkDelete } from "./useBulkDelete";
 export { useEntityPage, type UseEntityPageOptions } from "./useEntityPage";

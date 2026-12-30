@@ -1,5 +1,5 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -36,6 +36,8 @@ function renderAt(path: string) {
     </QueryClientProvider>,
   );
 }
+
+afterEach(() => vi.unstubAllGlobals());
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -225,5 +227,46 @@ describe("CollectionsPage document tree", () => {
     await userEvent.click(screen.getByText("guides"));
     expect(screen.queryByText("intro.md")).toBeNull();
     expect(screen.queryByText("api.md")).toBeNull();
+  });
+});
+
+describe("CollectionsPage further documents", () => {
+  it("loads the next page at the end of the list, but not while a filter is set", async () => {
+    let reachEnd: (() => void) | null = null;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(seen: (entries: { isIntersecting: boolean }[]) => void) {
+          reachEnd = () => seen([{ isIntersecting: true }]);
+        }
+        observe() {}
+        disconnect() {
+          reachEnd = null;
+        }
+      },
+    );
+    const page = (name: string, next: string | null) => ({
+      documents: [{ path: name, document_id: name, size: 1 }],
+      next_after_path: next,
+    });
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path.includes("/documents?path=")) return { content: "text" };
+      if (path.includes("after_path=a.md")) return page("b.md", "b.md");
+      if (path.includes("after_path=b.md")) return page("c.md", null);
+      if (path.includes("/documents")) return page("a.md", "a.md");
+      return { id: "col-1", description: "Docs", system: false };
+    });
+    renderAt("/platform/collections/col-1");
+
+    await waitFor(() => expect(reachEnd).not.toBeNull());
+    act(() => reachEnd?.());
+    expect(await screen.findByText("b.md")).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("Filter files"), "b");
+    expect(reachEnd).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await userEvent.clear(screen.getByLabelText("Filter files"));
+    expect(await screen.findByText("c.md")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   });
 });
