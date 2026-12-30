@@ -1840,7 +1840,7 @@ class _ModelRetry(BaseModel):
     """Synthetic event: the connection of a model call broke, and the call is made again after a wait.
 
     Reachable only through :class:`ExtendedEvent`. Live state only: it sets the session's ``agent_phase`` and is not
-    stored (the failed call has its own ``llm_call`` record). Not produced by any LLM adapter.
+    stored (a failed call of the turn itself has its own ``llm_call`` record). Not produced by any LLM adapter.
     """
 
     type: Literal["model_retry"] = Field(

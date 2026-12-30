@@ -307,6 +307,9 @@ class CompactionStrategy:
     # eliding them would force a re-fetch next round. The guard only removes candidates from the prune set, so it can
     # keep more, never less.
     DEFAULT_PRUNE_RECENT_KEEP: int = 8
+    #: How a summary call is opened. A turn's executor sets one that asks a failing model again until it answers; a
+    #: compaction somebody asked for by hand fails like any other request.
+    open_stream = staticmethod(profile_stream)
 
     def __init__(
         self,
@@ -952,7 +955,7 @@ class CompactionStrategy:
     ) -> str:
         """Plain, tool-free summarisation; like every model call it carries the profile's config."""
         text_buffers: list[str] = []
-        async for event in profile_stream(
+        async for event in self.open_stream(
             llm,
             profile_extended(llm, getattr(model, "config", None), model=model.model_name),
             model=model.model_name,
@@ -1017,7 +1020,7 @@ class CompactionStrategy:
         while True:
             buffered: list[StreamEvent] = []
             try:
-                async for event in profile_stream(
+                async for event in self.open_stream(
                     llm,
                     profile_knobs,
                     model=model.model_name,
