@@ -1,4 +1,4 @@
-"""Deleting a workspace deletes its stored files."""
+"""Deleting a workspace deletes its stored files and lets go of its pages."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from primer.api.registries.workspace_registry import WorkspaceRegistry
+from primer.model.page_artifact import PageArtifact
 from primer.model.provider import SqliteConfig
 from primer.model.stored_file import StoredFile, StoredObject, stored_file_id
 from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
@@ -141,3 +142,31 @@ async def test_a_workspace_that_could_not_be_torn_down_keeps_its_files(
         await registry.destroy("ws-1")
 
     assert await _file_and_holders(sp, "ws-1") == (True, ["file:ws-1"])
+
+
+async def test_its_pages_stay_with_their_owner(
+    sp: SqliteStorageProvider, registry: WorkspaceRegistry, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _workspace_with_a_file(sp, "ws-1")
+    await _workspace_with_a_file(sp, "ws-2")
+
+    def page(name: str, workspace_id: str) -> PageArtifact:
+        return PageArtifact(id=name, slug=name, title=name, workspace_id=workspace_id, created_at=NOW, updated_at=NOW)
+
+    pages = sp.get_storage(PageArtifact)
+    await pages.create(page("page-1", "ws-1"))
+    await pages.create(page("page-2", "ws-2"))
+    workspaces = sp.get_storage(Workspace)
+    delete = workspaces.delete
+
+    async def page_then_delete(workspace_id: str) -> None:
+        await pages.create(page("page-late", "ws-1"))
+        await delete(workspace_id)
+
+    monkeypatch.setattr(workspaces, "delete", page_then_delete)
+
+    await registry.destroy("ws-1")
+
+    assert (await pages.get("page-1")).workspace_id is None
+    assert (await pages.get("page-late")).workspace_id is None
+    assert (await pages.get("page-2")).workspace_id == "ws-2"

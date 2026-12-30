@@ -17,6 +17,7 @@ import pytest
 
 from primer.api.config import AppConfig
 from primer.api.registries.workspace_registry import WorkspaceRegistry
+from primer.int.storage import Storage
 from primer.model.except_ import ConfigError, ConflictError
 from primer.model.scheduler import RuntimeMode, SchedulerProviderType
 from primer.model.system_state import SystemState
@@ -152,6 +153,8 @@ class _Storage:
         from types import SimpleNamespace
 
         return SimpleNamespace(items=[])
+
+    find_ids = Storage.find_ids
 
     async def patch_if(self, id, patch=None, *, where, set_paths=None, conn=None):
         """The storage contract's guarded field write, with the reference semantics: a destroy marks the row ``terminating`` with it."""

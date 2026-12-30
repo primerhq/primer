@@ -1,0 +1,303 @@
+"""The one way to the pages. Every change locks the page's row first, so a version is always one whole draft. The page
+itself holds each of its files once, however many versions name it: publishing takes no hold, and lets go only of what
+nothing but a version it drops had.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import itertools
+import re
+import unicodedata
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+from primer.access.person import Person
+from primer.access.policy import require
+from primer.access.workspaces import require_workspace
+from primer.artifacts.access import require_page, visible_artifacts
+from primer.canvas.files import safe_relative_path
+from primer.model.access import Access, AccessLevel
+from primer.model.except_ import BadRequestError, ConflictError, NotFoundError
+from primer.model.page_artifact import (
+    KEPT_VERSIONS,
+    MAX_FILES,
+    SLUG,
+    Need,
+    PageArtifact,
+    PageFile,
+    PageVersion,
+    Snapshot,
+    page_version_id,
+)
+from primer.model.storage import CursorPage, CursorPageResponse, OffsetPage, Op, OrderBy, Predicate
+from primer.model.stored_file import StoredObject
+from primer.model.workspace import Workspace
+from primer.object_store.holds import hold, release
+from primer.storage.q import Q
+
+if TYPE_CHECKING:
+    from primer.int.storage_provider import StorageProvider
+
+#: Every model the locking transactions of this module touch, in their order.
+_MODELS = (PageArtifact, PageVersion, StoredObject, Workspace)
+
+
+class SlugTaken(ConflictError):
+    """Another page has that address."""
+
+
+class Artifacts:
+    """Read and change pages, as one person."""
+
+    def __init__(self, sp: StorageProvider) -> None:
+        self._sp = sp
+        self._pages = sp.get_storage(PageArtifact)
+        self._versions = sp.get_storage(PageVersion)
+
+    async def create(
+        self,
+        person: Person,
+        *,
+        workspace_id: str,
+        files: dict[str, PageFile],
+        entry: str,
+        title: str,
+        slug: str | None = None,
+        description: str = "",
+        needs: Sequence[Need] = (),
+    ) -> PageArtifact:
+        """A new page in ``workspace_id`` the person may use fully, with ``files`` as its first draft."""
+        await require_workspace(self._sp, person, workspace_id, AccessLevel.FULL)
+        draft, title, now = _snapshot(person, files, entry, needs), _named(title), datetime.now(UTC)
+        if slug is not None:
+            _check_slug(slug)
+        base = slug or slug_from(title)
+        page = PageArtifact(
+            access=Access.owned_by(person.user_id) if person.user_id is not None else Access(), workspace_id=workspace_id, slug=base,
+            title=title, description=description, draft=draft, created_at=now, updated_at=now,
+        )
+        if slug is not None:
+            return await self._insert(person, page)
+        # ponytail: tries one number after the other; a look at all of them at once when many pages share a title.
+        for number in itertools.count(1):
+            tail = f"-{number}" if number > 1 else ""
+            free = page.model_copy(update={"slug": base[:63 - len(tail)].rstrip("-") + tail})
+            if await self.by_slug(free.slug) is None:
+                with contextlib.suppress(SlugTaken):
+                    return await self._insert(person, free)
+        raise AssertionError("unreachable")
+
+    async def _insert(self, person: Person, page: PageArtifact) -> PageArtifact:
+        """Write a new page and hold its files.
+
+        The workspace is asked again with its row locked. Its deletion marks that row first and lets go of the pages after, so none
+        is left behind.
+        """
+        async with self._sp.locking_transaction(models=_MODELS) as conn:
+            try:
+                await self._pages.create(page, conn=conn)
+            except ConflictError:
+                raise SlugTaken(f"The address {page.slug!r} is taken.") from None
+            await self._hold(page.id, before=[], after=[page.draft], conn=conn)
+            workspace = await self._sp.get_storage(Workspace).get_for_update(page.workspace_id, conn=conn)
+            if workspace is None or workspace.phase == "terminating":
+                raise NotFoundError(f"Workspace {page.workspace_id!r} does not exist")
+            require(person, workspace.access, AccessLevel.FULL, what=f"Workspace {page.workspace_id!r}")
+        return page
+
+    async def update_draft(
+        self,
+        person: Person,
+        page_id: str,
+        *,
+        files: dict[str, PageFile],
+        entry: str,
+        needs: Sequence[Need] = (),
+    ) -> PageArtifact:
+        """Replace the draft; the files only the old draft used are let go of."""
+        draft = _snapshot(person, files, entry, needs)
+        async with self._sp.locking_transaction(models=_MODELS) as conn:
+            page = await self._locked(person, page_id, AccessLevel.FULL, conn=conn)
+            published = [version.snapshot for version in await self._kept(page, conn=conn)]
+            changed = await self._save(page, conn=conn, draft=draft)
+            await self._hold(page.id, before=[*published, page.draft], after=[*published, draft], conn=conn)
+        return changed
+
+    async def change(
+        self,
+        person: Person,
+        page_id: str,
+        *,
+        slug: str | None = None,
+        title: str | None = None,
+        description: str | None = None,
+    ) -> PageArtifact:
+        """The address, the title and the description of a page; nothing given changes nothing."""
+        wanted = {"slug": slug, "title": None if title is None else _named(title), "description": description}
+        async with self._sp.locking_transaction(models=_MODELS) as conn:
+            page = await self._locked(person, page_id, AccessLevel.FULL, conn=conn)
+            different = {name: value for name, value in wanted.items() if value is not None and value != getattr(page, name)}
+            if "slug" in different:
+                if page.last_version:
+                    raise BadRequestError("The address cannot change once the page was published.")
+                _check_slug(slug)
+            if not different:
+                return page
+            try:
+                return await self._save(page, conn=conn, **different)
+            except ConflictError:
+                raise SlugTaken(f"The address {slug!r} is taken.") from None
+
+    async def publish(self, person: Person, page_id: str) -> PageVersion:
+        """The draft becomes the next numbered version; the versions nobody keeps any more are let go of."""
+        async with self._sp.locking_transaction(models=_MODELS) as conn:
+            page = await self._locked(person, page_id, AccessLevel.FULL, conn=conn)
+            if page.draft is None:
+                raise BadRequestError("There is no draft to publish.")
+            number = page.last_version + 1
+            # The version people have open until now stays too: going back to it is the likeliest wish.
+            kept = sorted({*[*page.kept, number][-KEPT_VERSIONS:], page.live or number})
+            old = await self._kept(page, conn=conn) if set(page.kept) - set(kept) else []
+            gone = [version for version in old if version.number not in kept]
+            new = PageVersion(
+                id=page_version_id(page.id, number), page_id=page.id, number=number, snapshot=page.draft, published_by=person.user_id,
+                published_at=datetime.now(UTC),
+            )
+            await self._save(page, conn=conn, live=number, last_version=number, kept=kept)
+            for version in sorted([*gone, new], key=lambda version: version.id):
+                await (self._versions.create(new, conn=conn) if version is new else self._versions.delete(version.id, conn=conn))
+            await self._hold(
+                page.id, before=[page.draft, *(version.snapshot for version in old)],
+                after=[page.draft, *(version.snapshot for version in old if version.number in kept)], conn=conn,
+            )
+        return new
+
+    async def activate(self, person: Person, page_id: str, number: int) -> PageArtifact:
+        """The version ``number`` becomes what people see; it must still be kept."""
+        async with self._sp.locking_transaction(models=_MODELS) as conn:
+            page = await self._locked(person, page_id, AccessLevel.FULL, conn=conn)
+            if number not in page.kept:
+                raise NotFoundError(f"There is no version {number}.")
+            return await self._save(page, conn=conn, live=number)
+
+    async def unpublish(self, person: Person, page_id: str) -> PageArtifact:
+        """Nothing is published any more; the versions stay."""
+        async with self._sp.locking_transaction(models=_MODELS) as conn:
+            page = await self._locked(person, page_id, AccessLevel.FULL, conn=conn)
+            return await self._save(page, conn=conn, live=None)
+
+    async def delete(self, person: Person, page_id: str) -> None:
+        """The page and all of its versions go; every file only they used is let go of."""
+        async with self._sp.locking_transaction(models=_MODELS) as conn:
+            page = await self._locked(person, page_id, AccessLevel.OWNER, conn=conn)
+            versions = await self._kept(page, conn=conn)
+            await self._pages.delete(page.id, conn=conn)
+            for version in sorted(versions, key=lambda version: version.id):
+                await self._versions.delete(version.id, conn=conn)
+            await self._hold(page.id, before=[page.draft, *(version.snapshot for version in versions)], after=[], conn=conn)
+
+    async def get(self, person: Person, page_id: str) -> PageArtifact:
+        """The page, for anyone who may open it."""
+        return await require_page(self._sp, person, await self._pages.get(page_id), AccessLevel.READ)
+
+    async def by_slug(self, slug: str) -> PageArtifact | None:
+        """The page with that address. It asks nobody whether they may see it."""
+        found = await self._pages.find(Q(PageArtifact).where("slug", slug).build(), OffsetPage(offset=0, length=1, want_total=False))
+        return found.items[0] if found.items else None
+
+    async def list(
+        self, person: Person, *, workspace_id: str | None = None, cursor: str | None = None, limit: int = 50,
+    ) -> CursorPageResponse[PageArtifact]:
+        """The pages that are a person's, shared with them, or in a workspace they may read, newest first; with ``workspace_id`` only those made there."""
+        predicate = await visible_artifacts(self._sp, person)
+        if workspace_id is not None:
+            scoped = Q(PageArtifact).where("workspace_id", workspace_id).build()
+            predicate = scoped if predicate is None else Predicate(left=predicate, op=Op.AND, right=scoped)
+        return await self._pages.find(
+            predicate, CursorPage(cursor=cursor, length=limit), order_by=[OrderBy(field="created_at", direction="desc")],
+        )
+
+    async def versions(self, person: Person, page_id: str) -> list[PageVersion]:
+        """The versions that are kept, newest first, for who may change the page: an old one can hold what was taken out on purpose."""
+        page = await require_page(self._sp, person, await self._pages.get(page_id), AccessLevel.FULL)
+        return (await self._kept(page))[::-1]
+
+    async def snapshot(self, page: PageArtifact, number: int | None) -> Snapshot:
+        """A version's files, or the draft's for ``None``. It asks nobody: the caller has."""
+        if number is None:
+            if page.draft is None:
+                raise NotFoundError("There is no draft.")
+            return page.draft
+        version = await self._versions.get(page_version_id(page.id, number))
+        if version is None:
+            raise NotFoundError(f"There is no version {number}.")
+        return version.snapshot
+
+    async def _locked(self, person: Person, page_id: str, need: AccessLevel, *, conn: Any) -> PageArtifact:
+        """The page with its row locked, for somebody who may do ``need``."""
+        return await require_page(self._sp, person, await self._pages.get_for_update(page_id, conn=conn), need, conn=conn)
+
+    async def _save(self, page: PageArtifact, *, conn: Any, **changed: Any) -> PageArtifact:
+        return await self._pages.update(page.model_copy(update={**changed, "updated_at": datetime.now(UTC)}), conn=conn)
+
+    async def _kept(self, page: PageArtifact, *, conn: Any | None = None) -> list[PageVersion]:
+        """The versions of the page, oldest first."""
+        rows = [await self._versions.get(page_version_id(page.id, number), conn=conn) for number in page.kept]
+        return [row for row in rows if row is not None]     # one can go while they are read without a lock
+
+    async def _hold(self, page_id: str, *, before: list[Snapshot | None], after: list[Snapshot | None], conn: Any) -> None:
+        """Hold what only the snapshots of ``after`` name, and let go of what only those of ``before`` do."""
+        had = {file.object_id for snap in before if snap is not None for file in snap.files.values()}
+        wanted = {file.object_id for snap in after if snap is not None for file in snap.files.values()}
+        now = datetime.now(UTC)
+        holder = f"page:{page_id}"
+        for object_id in sorted(had ^ wanted):
+            if object_id in had:
+                await release(self._sp, object_id, holder, conn=conn, now=now)
+            elif not await hold(self._sp, object_id, holder, conn=conn):
+                raise ConflictError("A file of the page changed meanwhile, try again.")
+
+
+def slug_from(title: str) -> str:
+    """An address from a title, or ``"page"`` when nothing is left of it."""
+    ascii_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii").lower()
+    return re.sub(r"[^a-z0-9]+", "-", ascii_title).strip("-")[:63].rstrip("-") or "page"
+
+
+def _check_slug(slug: str) -> None:
+    if not SLUG.fullmatch(slug):
+        raise BadRequestError(f"{slug!r} is not an address: use a to z, 0 to 9 and -, at most 63 characters, not starting with -")
+
+
+def _named(title: str) -> str:
+    stripped = title.strip()
+    if not stripped:
+        raise BadRequestError("A page needs a title.")
+    return stripped
+
+
+def _snapshot(person: Person, files: dict[str, PageFile], entry: str, needs: Sequence[Need]) -> Snapshot:
+    """The draft of the given files, or the reason it cannot be made."""
+    if len(files) > MAX_FILES:
+        raise BadRequestError(f"A page holds at most {MAX_FILES} files; this one has {len(files)}.")
+    for path in files:
+        if not safe_relative_path(path):
+            raise BadRequestError(f"{path!r} is not a plain relative path.")
+    if entry not in files:
+        raise BadRequestError(f"The page has no file {entry!r} to open with.")
+    if not entry.lower().endswith((".html", ".htm")):
+        raise BadRequestError(f"{entry!r} is not an HTML file, so it cannot be opened as a page.")
+    return Snapshot(entry=entry, files=dict(files), needs=list(needs), taken_by=person.user_id, taken_at=datetime.now(UTC))
+
+
+async def leave_workspace(sp: StorageProvider, workspace_id: str) -> None:
+    """Cut every page loose from a workspace that is being deleted, or a new workspace with its id would inherit them."""
+    pages = sp.get_storage(PageArtifact)
+    for page_id, _ in await pages.find_ids(Q(PageArtifact).where("workspace_id", workspace_id).build()):
+        with contextlib.suppress(NotFoundError):    # deleted meanwhile
+            await pages.patch_if(page_id, {"workspace_id": None}, where={"workspace_id": [workspace_id]})
+
+
+__all__ = ["Artifacts", "SlugTaken", "leave_workspace", "slug_from"]

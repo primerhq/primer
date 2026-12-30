@@ -703,6 +703,12 @@ _HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
         # The sweep reads only what nobody holds, oldest first.
         ("idle_since", False, "((data->>'idle_since'), id) WHERE ((data->>'idle_since') IS NOT NULL)"),
     ],
+    "pageartifact": [
+        # The page's address; two pages cannot share one.
+        ("slug_uniq", True, "((data->>'slug'))"),
+        ("workspace_id", False, "((data->>'workspace_id'))"),
+        ("access_members", False, "USING GIN ((data->'access'->'members'))"),
+    ],
     "graph": [
         ("access_members", False, "USING GIN ((data->'access'->'members'))"),
     ],

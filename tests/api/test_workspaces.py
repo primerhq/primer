@@ -27,6 +27,7 @@ from primer.api.routers.workspaces import (
     create_workspace,
     workspace_router,
 )
+from primer.int.storage import Storage
 from primer.model.access import Access
 from primer.model.except_ import (
     BadRequestError,
@@ -152,6 +153,8 @@ class _Storage:
             sliced = matching[page.offset : page.offset + page.length]
             return OffsetPageResponse(offset=page.offset, length=len(sliced), total=len(matching), items=sliced)
         return CursorPageResponse(next_cursor=None, items=matching)
+
+    find_ids = Storage.find_ids
 
 
 class _SP:

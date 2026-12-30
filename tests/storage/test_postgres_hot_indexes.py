@@ -43,7 +43,7 @@ def test_registry_declares_the_hot_tables():
         "modelprofile", "workspaceprovider", "channelprovider", "semanticsearchprovider", "embeddingprovider", "crossencoderprovider", "llmprovider",
         "user", "subscription",
         "toolcalltask", "sessioncreationintent",
-        "storedfile", "storedobject",
+        "storedfile", "storedobject", "pageartifact",
     }
 
 
@@ -326,6 +326,7 @@ def test_session_model_maps_to_the_sessions_table():
         ("document", ["document_collection_id", "document_parent_id"]),
         ("storedfile", ["storedfile_folder"]),
         ("storedobject", ["storedobject_idle_since"]),
+        ("pageartifact", ["pageartifact_slug_uniq", "pageartifact_workspace_id", "pageartifact_access_members"]),
         ("unindexed_table", []),
     ],
 )
