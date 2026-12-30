@@ -24,6 +24,7 @@ from primer.bus.in_memory import InMemoryEventBus
 from primer.graph.executor import GraphExecutor
 from primer.int.claim import ReleaseOutcome
 from primer.model.chat import Message, ToolCallPart, ToolResultPart
+from primer.model.except_ import WorkspaceUnreachableError
 from primer.model.graph import Graph, GraphNodeMessage, GraphThread, _AgentNodeRef, _BeginNode, _EndNode, _StaticEdge, _ToolCallNode
 from primer.model.workspace_session import GraphSessionBinding, SessionStatus, WorkspaceSession
 from primer.model.yield_ import Yielded, YieldToWorker
@@ -208,4 +209,63 @@ async def test_a_stop_pressed_while_a_graph_is_resumed_ends_its_run(monkeypatch)
     assert (run.status, run.ended_reason, llm.blocked.is_set()) == (SessionStatus.ENDED, "cancelled", False)
     assert (row.status, row.parked_status, row.interrupt_requested) == (SessionStatus.WAITING, None, False)
     records = [json.loads(line) for line in io.read_lines(sid)]
+    assert [r["payload"]["reason"] for r in records if r["kind"] == "cancelled"] == ["operator_interrupt"]
+
+
+class _AwayRegistry:
+    """A workspace that is away for the first ``failures`` looks; ``on_look`` is told of each."""
+
+    def __init__(self, failures: int, on_look=None) -> None:
+        self.failures, self.on_look, self.looks = failures, on_look, 0
+
+    async def check_workspace_allowed(self, _workspace_id: str) -> None:
+        return None
+
+    async def get_workspace(self, _workspace_id: str) -> object:
+        self.looks += 1
+        if self.on_look is not None:
+            await self.on_look(self.looks)
+        if self.looks <= self.failures:
+            raise WorkspaceUnreachableError("away")
+        return object()
+
+
+async def _resume_of_an_answer(monkeypatch, sid: str, failures: int, *, stop_at: int | None = None):
+    """The answer to a question is given while the workspace is away."""
+    monkeypatch.setattr("primer.coordinator.outage.outage_wait", lambda failures: 0.0)
+    storage_provider = _FakeStorageProvider()
+    sessions = storage_provider.get_storage(WorkspaceSession)
+    engine, bus = _build_engine(sessions), InMemoryEventBus()
+    pool = _build_pool(storage_provider, engine, event_bus=bus)
+
+    async def on_look(look: int) -> None:
+        if look == stop_at:
+            await _request_stop(storage_provider, bus, sid)
+
+    pool._workspace_registry = _AwayRegistry(failures, on_look)
+    asked = Message(role="assistant", parts=[ToolCallPart(id="tc", name="_misc__ask_user", arguments={"prompt": "Name?"})])
+    await sessions.create(_make_resumable_session(
+        sid, tool_name="ask_user", tool_call_id="tc", resume_event_payload={"response": "Alice"},
+        llm_messages=[asked.model_dump(mode="json")],
+    ))
+    executor, io = _RecordingExecutor(), FakeWorkspaceIO()
+    io.register_session = lambda *_: None
+    monkeypatch.setattr(pool_module, "_WorkspaceIOShim", lambda **_: io)
+    monkeypatch.setattr(pool, "_build_agent_executor", lambda _s, _w: _async_return(executor))
+    await asyncio.wait_for(pool._run_engine_session(await _claim_session(engine, sid)), timeout=20)
+    return executor, io, await sessions.get(sid)
+
+
+async def test_a_resume_waits_for_its_workspace(monkeypatch):
+    executor, _io, row = await _resume_of_an_answer(monkeypatch, "sess-resume-away", 3)
+    (messages,) = executor.injected
+    assert [part.error for part in messages[-1].parts if isinstance(part, ToolResultPart)] == [False]
+    assert row.status != SessionStatus.ENDED
+
+
+async def test_a_stop_ends_a_resume_that_waits_for_its_workspace(monkeypatch):
+    executor, io, row = await _resume_of_an_answer(monkeypatch, "sess-resume-away-stop", 10_000, stop_at=3)
+    assert executor.injected == []
+    assert (row.status, row.ended_reason, row.interrupt_requested) == (SessionStatus.WAITING, None, False)
+    records = [json.loads(line) for line in io.read_lines("sess-resume-away-stop")]
     assert [r["payload"]["reason"] for r in records if r["kind"] == "cancelled"] == ["operator_interrupt"]

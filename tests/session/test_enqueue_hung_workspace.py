@@ -15,6 +15,7 @@ from primer.model.except_ import NotFoundError, WorkspaceUnreachableError
 from primer.model.workspace_session import SessionStatus
 from primer.session import persistence
 from primer.session.enqueue import wake_session
+from tests._support.in_lock_deadline import InLockDeadline
 from tests.session.test_enqueue import _deps, _row
 
 HARD_BOUND_S = 30.0
@@ -39,3 +40,20 @@ async def test_wake_session_reports_a_workspace_that_never_answers_as_unreachabl
 
     assert not isinstance(raised.value, NotFoundError), f"a workspace that did not answer was reported removed: {raised.value!r}"
     assert isinstance(raised.value, WorkspaceUnreachableError), f"expected the 503 error, got {raised.value!r}"
+
+
+@pytest.mark.parametrize("hangs", ["get_workspace", "append_message_line"])
+async def test_a_message_to_a_running_turn_does_not_wait_long_for_its_workspace(monkeypatch, hangs) -> None:
+    """The turn may hold the log for as long as its workspace is away, and a Stop needs the lock that the message holds."""
+    deadline = InLockDeadline(monkeypatch)
+    deps, _slot, _sched, _eng = _deps(_row(SessionStatus.RUNNING).model_copy(update={"turn_status": "running"}))
+    workspace = await deps.workspace_registry.get_workspace("ws-1")
+
+    async def never_answers(*_: object) -> None:
+        await deadline.hang()
+
+    setattr(deps.workspace_registry if hangs == "get_workspace" else workspace, hangs, never_answers)
+    async with asyncio.timeout(HARD_BOUND_S):
+        with pytest.raises(WorkspaceUnreachableError):
+            await wake_session(workspace_id="ws-1", session_id="sess-1", instruction="hello", human_intent=True, deps=deps)
+    deadline.assert_fired()

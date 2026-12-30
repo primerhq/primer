@@ -21,6 +21,7 @@ from primer.agent.base import _BaseAgentExecutor, refuse_compaction_summaries
 from primer.agent.compaction import CompactionStrategy, effective_budget
 from primer.agent.context_edits import AnchoredMessage, edit_from_dict, edit_to_dict
 from primer.agent.tool_manager import ToolExecutionManager
+from primer.coordinator.outage import cannot_be_reached, ends_the_turn, until_reachable
 from primer.model.chat import CompactionSummary, Message, TextPart
 from primer.model.except_ import ConflictError
 from primer.model.graph import build_execution_context
@@ -799,7 +800,9 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
             # the gate, and the resume could not write to it. ToolWaitPark is a plain Exception, so without this arm it
             # would fall into the failure branch below.
             raise
-        except Exception:
+        except Exception as exc:
+            if cannot_be_reached(exc) or ends_the_turn(exc):
+                raise           # nothing says the session failed: a Stop ended the wait, or the turn runs again
             try:
                 await self._session.set_status(
                     SessionStatus.ENDED,
@@ -922,15 +925,25 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
     async def _rewrite_log(self, *, summary: str, op: str, new_lines: bytes) -> None:
         """Write the log whole (a repo that cannot append, or the flag off): the active segment as read under the
         messages lock, plus ``new_lines``; the repo rotates to the next segment when the active one fills (see
-        :class:`primer.int.state_repo.LogRewrite`).
+        :class:`primer.int.state_repo.LogRewrite`). A turn waits for a workspace that is away; a later try reads the log
+        again and adds nothing when the lines are there, because a commit whose answer was lost may have been made.
         """
         from primer.int.state_repo import LogRewrite
         from primer.workspace.segments import read_active_segment
 
-        name, existing = await read_active_segment(self._session._state, self._session.session_id)
-        if existing and not existing.endswith(b"\n"):
-            existing += b"\n"
-        await self._session.commit_state(summary=summary, op=op, log_rewrite=LogRewrite(name, existing, new_lines))  # type: ignore[arg-type]
+        sent: tuple[str, int] | None = None       # the active segment, and its length, that the last try built on
+
+        async def rewrite() -> None:
+            nonlocal sent
+            name, existing = await read_active_segment(self._session._state, self._session.session_id)
+            if sent is not None and new_lines in (existing[sent[1]:] if name == sent[0] else existing):
+                return
+            sent = name, len(existing)
+            if existing and not existing.endswith(b"\n"):
+                existing += b"\n"
+            await self._session.commit_state(summary=summary, op=op, log_rewrite=LogRewrite(name, existing, new_lines))  # type: ignore[arg-type]
+
+        await until_reachable(rewrite)
 
     async def _fetch_last_assistant_text(self) -> str | None:
         """Return the text of the most recent assistant message, or None. The turn that just ended persisted it, so it

@@ -14,6 +14,7 @@ import uuid
 from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import TYPE_CHECKING, Literal
 
+from primer.coordinator.outage import until_reachable, without_waiting
 from primer.int.sandbox import FileStat, Sandbox
 from primer.int.workspace import STREAM_CHUNK, Workspace
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError
@@ -212,6 +213,13 @@ class SandboxWorkspace(Workspace):
     def get_tools(self) -> list[WorkspaceTool]:
         return list(self._tools)
 
+    @contextlib.asynccontextmanager
+    async def _locked(self) -> AsyncIterator[None]:
+        """``_lock``. Every session of the workspace needs it, so nothing waits for an outage while it holds it."""
+        async with self._lock:
+            with without_waiting():
+                yield
+
     async def start_session(
         self,
         agent_binding: AgentBinding,
@@ -221,11 +229,9 @@ class SandboxWorkspace(Workspace):
         parent_session_id: str | None = None,
         name: str | None = None,
     ) -> AgentSession:
-        async with self._lock:
+        async with self._locked():
             if id is not None and id in self._sessions:
-                raise ConflictError(
-                    f"session {id!r} already exists on this workspace"
-                )
+                raise ConflictError(f"session {id!r} already exists on this workspace")
             session_id = id if id is not None else _generate_session_id()
             session = await AgentSession.start(
                 session_id=session_id,
@@ -266,7 +272,10 @@ class SandboxWorkspace(Workspace):
             return cached
         # Another process, or an earlier run, may have created the session: rebuild it from its slot (None when there is
         # none).
-        async with self._lock:
+        return await until_reachable(lambda: self._rebuild_session(session_id))
+
+    async def _rebuild_session(self, session_id: str) -> AgentSession | None:
+        async with self._locked():
             # Re-check under the lock in case a concurrent caller rehydrated.
             cached = self._sessions.get(session_id)
             if cached is not None:
@@ -369,9 +378,7 @@ class SandboxWorkspace(Workspace):
                 continue
             if part == "..":
                 if not parts:
-                    raise BadRequestError(
-                        f"path resolves outside workspace: {path!r}"
-                    )
+                    raise BadRequestError(f"path resolves outside workspace: {path!r}")
                 parts.pop()
             else:
                 parts.append(part)
@@ -615,9 +622,7 @@ class SandboxWorkspace(Workspace):
         try:
             await self._sandbox.make_dir(target)
         except OSError as exc:
-            raise BadRequestError(
-                f"cannot create directory {path!r}: {exc}"
-            ) from exc
+            raise BadRequestError(f"cannot create directory {path!r}: {exc}") from exc
 
     async def delete_file(self, path: str, *, recursive: bool = False) -> None:
         await self._refuse_reserved_resolved(path)
@@ -632,10 +637,7 @@ class SandboxWorkspace(Workspace):
         if info.kind == "dir":
             children = await self._sandbox.list_dir(target)
             if children and not recursive:
-                raise BadRequestError(
-                    f"directory {path!r} is not empty; pass recursive=true "
-                    f"to delete it and its contents"
-                )
+                raise BadRequestError(f"directory {path!r} is not empty; pass recursive=true to delete it and its contents")
             # The runtime's delete removes a file or an EMPTY directory only, so empty the tree child-first.
             await self._delete_tree(target)
         else:

@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock
 import aiohttp
 import pytest
 
-from primer.model.except_ import ConfigError
+from primer.model.except_ import ConfigError, WorkspaceUnreachableError
 from primer.workspace.k8s import backend as k8s_backend
 from primer.workspace.sandbox.workspace import SandboxWorkspace
 from tests.workspace.test_k8s_client_is_closed_when_the_build_does_not_finish import TEMPLATE, _backend, _create, _reattach
@@ -257,7 +257,8 @@ async def test_a_runtime_that_never_listens_fails_within_the_deadline_and_says_w
     backend = _backend()
 
     # Boundedness is proved by the attempt cap above (a guard-less loop raises AssertionError, not the ConfigError expected).
-    with pytest.raises(ConfigError) as raised:
+    # A workspace that exists is away, and a turn waits for it; one that is being made fails.
+    with pytest.raises(WorkspaceUnreachableError if build is _reattach else ConfigError) as raised:
         await _bounded(build, backend)
 
     message = str(raised.value)

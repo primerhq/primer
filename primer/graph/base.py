@@ -23,6 +23,7 @@ from primer.agent.loop import _PARK_STOPPED_REFUSAL, run_agent_turn
 from primer.agent.parked_round import ParkedRound
 from primer.agent.stoppable_call import run_under_stop
 from primer.agent.tool_manager import ToolExecutionManager
+from primer.coordinator.outage import ends_the_turn
 from primer.graph.router import RouterRegistry
 from primer.graph.template import InputTemplateError
 from primer.model.chat import (
@@ -1972,6 +1973,8 @@ class _BaseGraphExecutor(
                         if isinstance(item.error, _GraphStopped):
                             stopped = item.error        # the other nodes get the same Stop: let each end by itself
                             continue
+                        if ends_the_turn(item.error):
+                            raise item.error            # the node did not fail: the run goes on from its last saved state
                         results[item.node_id] = item
                         # Emit completed / failed for this node as soon as its _NodeDone lands. Skip emission for the
                         # suspended sentinel (the approval-yield path): the node is parked, not done; its real

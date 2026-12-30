@@ -6,6 +6,7 @@ import asyncio
 
 import pytest
 
+from primer.coordinator.outage import turn_outage
 from primer.session.mutation_lock import KeyedLock, session_lifecycle_lock
 
 
@@ -104,3 +105,15 @@ def test_session_lifecycle_lock_is_a_process_singleton() -> None:
     """The handlers must share one lock instance to serialize each other."""
     assert session_lifecycle_lock() is session_lifecycle_lock()
     assert isinstance(session_lifecycle_lock(), KeyedLock)
+
+
+async def test_nothing_waits_for_an_outage_under_the_lifecycle_lock() -> None:
+    """A Stop needs the lock, so what a turn does under it gets the error at once."""
+    outage = object()
+    token = turn_outage.set(outage)  # type: ignore[arg-type]
+    try:
+        async with session_lifecycle_lock().acquire("s1"):
+            assert turn_outage.get() is None
+        assert turn_outage.get() is outage
+    finally:
+        turn_outage.reset(token)

@@ -14,7 +14,7 @@ import uuid
 
 from primer.int.sandbox import Sandbox
 from primer.int.workspace import Workspace
-from primer.model.except_ import ConfigError, NotFoundError
+from primer.model.except_ import ConfigError, NotFoundError, WorkspaceUnreachableError
 from pydantic import SecretStr
 
 from primer.model.workspace import (
@@ -108,10 +108,10 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
         self._initialised = True
 
     async def _cached_live(self, workspace_id: str) -> Workspace | None:
-        """The base ``gone`` eviction, plus eviction when the container is concretely not running (``absent`` included).
+        """The base ``gone`` eviction, plus eviction when the container is ``absent``; a stopped one is started again.
 
-        A stopped container never makes its client ``gone``; the next :meth:`get` restarts it. ``None`` (an inspect
-        failure) keeps the handle, and adapters without ``container_state`` skip the check.
+        Its handle stays: a running turn holds it, and its client connects again. ``None`` (an inspect failure) keeps
+        the handle too, and adapters without ``container_state`` skip the check.
         """
         handle = await super()._cached_live(workspace_id)
         if handle is None:
@@ -123,14 +123,20 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
         state = await inspect(name)
         if state is None or state == "running":
             return handle
+        if state != "absent":
+            await self._adapter.start_stopped(name)
+            try:
+                await handle.sandbox.reconnect_now()
+            except Exception as exc:  # noqa: BLE001 - its client goes on trying, and says so to whoever asks it
+                logger.warning("container %s started again, but its runtime did not answer yet: %s", name, exc)
+            return handle
         async with self._lock:
             if self._workspaces.get(workspace_id) is not handle:
                 # A new handle was registered between the check and now; hand it out instead of evicting it.
                 return self._workspaces.get(workspace_id)
             self._workspaces.pop(workspace_id, None)
         logger.info(
-            "ContainerWorkspaceBackend: container %s is %s; evicting the cached handle so the next get restarts it",
-            name, state,
+            "ContainerWorkspaceBackend: container %s is gone; evicting the cached handle", name,
         )
         await close_shielded(handle, what=f"evicted workspace {workspace_id} (container state {state!r})")
         # The handle's close only releases it; its sandbox's client would retry a dead port for ever, so close that too.
@@ -380,6 +386,11 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
             if not cached:
                 await close_shielded(sandbox, what="re-attach sandbox")
 
+    async def runtime_url(self, workspace: SandboxWorkspace) -> str:
+        """The address to dial now: a container that started again has another host port than ``runtime_meta`` says."""
+        find_url = getattr(workspace.sandbox, "find_url", None)
+        return await find_url() if find_url is not None else workspace.runtime_meta.url
+
     async def list(self) -> list[str]:
         names = await self._adapter.list_sandboxes()
         return [
@@ -397,7 +408,10 @@ class ContainerWorkspaceBackend(BaseWorkspaceBackend):
             if ws is not None:
                 sandbox = ws.sandbox
             else:
-                sandbox = await self._adapter.get_sandbox(name)
+                try:
+                    sandbox = await self._adapter.get_sandbox(name)
+                except WorkspaceUnreachableError:
+                    sandbox = None
             if sandbox is None:
                 # Not handed out does not mean gone: remove by name, or a same-id create reuses the volume and its old
                 # data.

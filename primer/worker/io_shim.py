@@ -14,6 +14,7 @@ from primer.model.except_ import NotFoundError, PrimerError
 from primer.model.runner import ONLINE_WITHIN, RECONNECT_WAIT_SECONDS
 from primer.model.workspace_refusal import MachineOfflineError
 from primer.session.persistence import write_timeout_seconds
+from primer.workspace.segments import SessionLog, ShimSource, log_holds
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +96,13 @@ class _WorkspaceIOShim:
             return
 
         await workspace.append_message_line(session_id, line)
+
+    async def log_holds(self, session_id: str, lines: bytes) -> bool:
+        """:func:`~primer.workspace.segments.log_holds` of the session's log."""
+        workspace_id = self._session_to_workspace.get(session_id)
+        if self._registry is None or workspace_id is None:
+            return False
+        return await log_holds(SessionLog(ShimSource(self, workspace_id), f"sessions/{session_id}"), lines)
 
     def workspace_id_for(self, session_id: str) -> str | None:
         """Public lookup for the workspace id bound to a session.

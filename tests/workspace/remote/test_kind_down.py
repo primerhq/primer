@@ -111,7 +111,7 @@ async def test_a_silent_container_still_fails_the_workspace(storage, tmp_path) -
         await _break(workspaces, handle, ConfigError(SILENT))
         row = await _ticks(storage, registry)
         assert row.phase == "failed"
-        assert (await _session(storage)).status == SessionStatus.ENDED
+        assert (await _session(storage)).status == SessionStatus.PAUSED, "the container is there: it may answer again"
 
 
 async def test_the_workspace_answers_again_when_docker_is_back(storage, tmp_path) -> None:

@@ -19,18 +19,18 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-import asyncpg
 from pydantic_core import to_jsonable_python
 
 from primer.authz import ProfileUnusable
 from primer.claim.statement_stamp import claim_statement_at
+from primer.coordinator.outage import ends_the_turn, until_reachable
 from primer.coordinator.wait_signal import rate_limit_wait_hook, retry_wait_hook
 from primer.int.claim import ClaimKind, ReleaseOutcome
 from primer.int.claim import Lease as ClaimLease
 from primer.int.scheduler import (
     Scheduler,
 )
-from primer.model.except_ import ListenConnectionLost, NotFoundError
+from primer.model.except_ import ListenConnectionLost, NotFoundError, StorageUnreachableError
 from primer.model.scheduler import WorkerConfig
 from primer.model.workspace_refusal import WorkspaceRefusedError
 from primer.model.workspace_session import NON_ENDED_STATUSES, WorkspaceSession, SessionStatus
@@ -56,6 +56,7 @@ from primer.session.dispatch import (
 )
 from primer.session.slot_view import rows_for_session_ids
 from primer.session.tool_wait_batches import is_tool_wait_park
+from primer.storage._pg_pool import DATABASE_DOWN
 
 if TYPE_CHECKING:
     from primer.agent.approval import ApprovalResolver
@@ -97,10 +98,7 @@ _ENDED_TURN_GRACE_S = 60.0
 # not an ERROR with a traceback.
 _OUTAGE_ERRORS: tuple[type[BaseException], ...] = (
     OSError,                           # refused, reset, timed out, unresolvable host
-    asyncpg.PostgresConnectionError,   # SQLSTATE 08xxx, e.g. ConnectionDoesNotExistError mid-LISTEN
-    asyncpg.CannotConnectNowError,     # 57P03: the server is starting up or shutting down
-    asyncpg.AdminShutdownError,        # 57P01: terminated by a shutdown or pg_terminate_backend
-    asyncpg.CrashShutdownError,        # 57P02: a crash shutdown terminated the connection
+    *DATABASE_DOWN,
 )
 
 # The fixed words of a resume that could not run (an unclassified error out of a resume handler). Transcript and row
@@ -1303,14 +1301,20 @@ class WorkerPool:
                                 io_shim.register_session(sid, session_row.workspace_id)
                                 outcome = await tool_wait_resume_coordinator.stop_round(self, deps, session_row)
                             else:
-                                async with resume_stop(self._event_bus, sid, session_storage) as stop:
-                                    outcome = await handler(engine_lease, session_row)
+                                async with resume_stop(deps, session_row) as stop:
+                                    try:
+                                        outcome = await handler(engine_lease, session_row)
+                                    except Exception as exc:
+                                        if not (stop.is_set() and ends_the_turn(exc)):
+                                            raise
+                                        # Stopped while it waited for its workspace: the Stop is landed below.
+                                        outcome = ReleaseOutcome(success=True, drop_lease=True)
                                 if stop.is_set():
                                     io_shim.register_session(sid, session_row.workspace_id)
                                     outcome = await land_resume_stop(deps, session_row, outcome)
                                     if outcome.success and outcome.park is None:   # as after a Stop of a round of jobs
                                         await session_resume_coordinator._mark_resume_applied(self, session_row)
-                    except (WorkspaceRefusedError, ProfileUnusable, executor_builders.RunRefused):
+                    except (WorkspaceRefusedError, ProfileUnusable, executor_builders.RunRefused, StorageUnreachableError):
                         # the typed arms below decide these
                         raise
                     except Exception:
@@ -1409,6 +1413,11 @@ class WorkerPool:
                     io_shim.register_session(sid, refused_row.workspace_id)
                     await record_refused_run(session_storage, io_shim, refused_row, event_bus=self._event_bus, refused=refused)
                     outcome = await self._end_session(refused_row, reason="failed")
+        except StorageUnreachableError as away:
+            # The database went away: nothing is wrong with the session. Its lease goes back with the row (and a park's
+            # answer) untouched, as when the worker cuts a turn, so it runs again when the database is back.
+            logger.warning("session %s: its turn lost the database and will run again: %s", sid, away)
+            outcome = ReleaseOutcome(success=False, entity_noop=True)
         except Exception:
             logger.exception(
                 "run_one_session_turn for session %s raised unexpectedly",
@@ -2029,12 +2038,15 @@ class WorkerPool:
         return await sp_storage.get(sid)
 
     async def _load_workspace_for_persist(self, workspace_id: str):
-        """Fetch the live workspace handle for the current turn. Override in tests.
+        """Fetch the live workspace handle for the current turn. Override in tests. A turn, and a resume, waits for one
+        that is away; a machine that is offline is refused instead, which pauses the session.
 
         Name kept for back-compat with test monkeypatches; this method is
         no longer tied to ``persist_turn`` (removed).
         """
-        return await self._workspace_registry.get_workspace(workspace_id)
+        return await until_reachable(
+            lambda: self._workspace_registry.get_workspace(workspace_id), unless=WorkspaceRefusedError,
+        )
 
     async def _build_executor(self, session: WorkspaceSession, workspace):
         return await executor_builders.build_executor(self, session, workspace)

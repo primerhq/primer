@@ -8,12 +8,16 @@ so these tests exercise only the handler's wiring + error mapping.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
 import pytest
 
 from primer.api.registries import ProviderRegistry
+from primer.coordinator.outage import TurnOutage, turn_outage
+from primer.model.except_ import WorkspaceUnreachableError
+from primer.model.yield_ import ToolContext
 from primer.toolset.system import build_system_toolset
 
 
@@ -56,8 +60,7 @@ class _SP:
         return
 
 
-@pytest.fixture
-def system_provider():
+def _toolset(workspace_registry: Any = None):
     sp = _SP()
     pr = ProviderRegistry(
         sp,  # type: ignore[arg-type]
@@ -69,7 +72,46 @@ def system_provider():
     return build_system_toolset(
         storage_provider=sp,  # type: ignore[arg-type]
         provider_registry=pr,
+        workspace_registry=workspace_registry,
     )
+
+
+@pytest.fixture
+def system_provider():
+    return _toolset()
+
+
+@pytest.mark.asyncio
+async def test_invoke_agent_waits_for_a_workspace_that_is_away(monkeypatch):
+    """A subagent that starts while its workspace is away still gets the workspace's instructions."""
+    away = [WorkspaceUnreachableError("away"), WorkspaceUnreachableError("away")]
+
+    class _Registry:
+        async def get_workspace(self, _workspace_id: str) -> str:
+            if away:
+                raise away.pop()
+            return "the workspace"
+
+    async def _instructions(workspace: str) -> str:
+        return f"the instructions of {workspace}"
+
+    async def _fake_run_subagent(**kwargs):
+        return kwargs["workspace_instructions"]
+
+    async def nothing(*_: object) -> None:
+        return None
+
+    monkeypatch.setattr("primer.toolset.system.run_subagent", _fake_run_subagent)
+    monkeypatch.setattr("primer.toolset.system.load_workspace_instructions", _instructions)
+    monkeypatch.setattr("primer.coordinator.outage.outage_wait", lambda failures: 0.0)
+    turn_outage.set(TurnOutage(stop=asyncio.Event(), report=nothing, revive=nothing))
+    res = await _toolset(_Registry()).call(
+        tool_name="invoke_agent",
+        arguments={"agent_id": "agent-B", "prompt": "summarise X"},
+        principal=None,
+        ctx=ToolContext(tool_call_id="tc", session_id="s", workspace_id="w"),
+    )
+    assert json.loads(res.output) == {"output": "the instructions of the workspace"}
 
 
 @pytest.mark.asyncio

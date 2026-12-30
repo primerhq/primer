@@ -14,6 +14,9 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 from primer.authz import RunRefused
+from primer.coordinator.outage import cannot_be_reached, ends_the_turn
+from primer.model.except_ import StorageUnreachableError
+from primer.model.workspace_refusal import WorkspaceRefusedError
 
 if TYPE_CHECKING:
     from primer.int.claim import Lease as ClaimLease
@@ -145,8 +148,16 @@ async def stop_round(pool: "WorkerPool", deps: "SessionDispatchDeps", session: "
     )
     if parked.graph_checkpoint is None:
         tasks = await _batch_tasks(task_storage, parked, session.id)
-        if tasks is None or not await _give_results_to_turn(pool, session, parked, tasks):
-            return await pool._end_session(session, reason="failed")
+        try:
+            if tasks is None or not await _give_results_to_turn(pool, session, parked, tasks):
+                return await pool._end_session(session, reason="failed")
+        except Exception as exc:
+            # A machine that is offline pauses the session with its park, as it does any resume.
+            if isinstance(exc, (StorageUnreachableError, WorkspaceRefusedError)) or not cannot_be_reached(exc):
+                raise
+            logger.warning(
+                "session %s: its workspace is away, so the stopped round's results are not in the history: %s", session.id, exc,
+            )
     else:
         # A graph's nodes keep no history to add to: the results go to the log only.
         _parts, by_node = await resolve_ready_graph_tool_waits(
@@ -224,7 +235,9 @@ async def _give_results_to_turn(
         await executor.inject_resume_messages(
             [*rehydrated_assistant, tool_result_msg],
         )
-    except Exception:
+    except Exception as exc:
+        if ends_the_turn(exc) or cannot_be_reached(exc):
+            raise
         logger.exception(
             "resume_engine_tool_wait: persist failed for session %s -"
             " ending failed",
@@ -289,7 +302,9 @@ async def resume_graph_tool_wait(
         logger.warning("resume: graph session %s does not run: %s; ending failed", sid, refused)
         await _record_refused_run(pool, session, refused)
         return await end_graph(pool, session, reason="failed")
-    except Exception:
+    except Exception as exc:
+        if ends_the_turn(exc):
+            raise
         logger.exception(
             "resume_graph_tool_wait: failed to build graph executor for"
             " session %s - ending failed",
@@ -317,7 +332,9 @@ async def resume_graph_tool_wait(
             node_tool_call_seq=dict(parked.node_tool_call_seq or {}),
             resolved_tool_wait=resolved_tool_wait,
         )
-    except Exception:
+    except Exception as exc:
+        if ends_the_turn(exc):
+            raise
         logger.exception(
             "resume_graph_tool_wait: graph executor for session %s raised"
             " during resume drain - ending failed",

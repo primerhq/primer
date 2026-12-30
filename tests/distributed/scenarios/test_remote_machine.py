@@ -4,8 +4,8 @@ Two API processes and one worker over one Postgres, the real ``primer-runner`` w
 balancer between the runner and the APIs. The runner's control connection goes to the first API while it is up and every
 stream it opens is taken to the second, so a turn on the worker reaches the machine through all three. Then the first API
 stops while a command runs. Its command is stopped, its session is never lost with the workspace, and new work goes on
-within 90 s. With the runner back at once the turn finishes, its agent having seen the error. With the runner held off for
-longer than a turn waits for its machine, the session ends failed, its row says the machine was offline, and it restarts.
+within 90 s. The turn finishes, its agent having seen the error, with the runner back at once and also with the runner held
+off until the session says that it is retrying. The command is not run a second time.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from tests._support.mock_llm import Rule
 from tests._support.mock_llm_fixtures import mock_llm  # noqa: F401  (a fixture)
 from tests._support.remote_machine import alive, end_group, until
 from tests._support.remote_processes import Proxy, Runner
-from tests._support.runs import make_scripted_agent, start_agent_session, wait_completed, wait_for_status
+from tests._support.runs import make_scripted_agent, start_agent_session, wait_completed
 from tests.distributed.cluster import TestCluster
 
 pytestmark = pytest.mark.distributed
@@ -125,7 +125,7 @@ async def machine(cluster: TestCluster, tmp_path: Path) -> AsyncIterator[tuple[_
             end_group(json.loads(record.read_text())["pid"])
 
 
-@pytest.mark.timeout(240)
+@pytest.mark.timeout(300)
 @pytest.mark.parametrize("held_off", [False, True], ids=["runner-back-at-once", "runner-held-off"])
 async def test_work_goes_on_when_the_api_holding_the_machine_stops(
     cluster: TestCluster, machine: tuple[_Balancer, Runner], mock_llm, tmp_path: Path, held_off: bool,  # noqa: F811
@@ -141,13 +141,10 @@ async def test_work_goes_on_when_the_api_holding_the_machine_stops(
 
     cut_off = "before the command finished"  # what an agent is told about a command whose connection dropped
     rules = [
-        # A restarted session still holds the cut-off call's result, so its new input has to be told apart from it.
-        Rule(when_last_user_contains="again", when_last_tool_result_contains=cut_off, **_exec("echo four > again.txt")),
         Rule(when_tool_result=True, emit_text="done"),
         Rule(when_last_user_contains="first", **_exec("echo one > first.txt")),
         Rule(when_last_user_contains="slow", **_exec("echo $$ > started && exec sleep 600")),  # outlives the test
         Rule(when_last_user_contains="after", **_exec("echo three > after.txt")),
-        Rule(when_last_user_contains="again", **_exec("echo four > again.txt")),
     ]
     started = files / "started"
     async with cluster.client(0) as api:
@@ -178,24 +175,12 @@ async def test_work_goes_on_when_the_api_holding_the_machine_stops(
         api.timeout = httpx.Timeout(30.0)
         await until(lambda: not alive(command), 30.0, "the cut-off command to be stopped")
         if held_off:
-            # The machine is still away when the turn's records are written, and after the turn has waited for it.
-            body = await wait_for_status(api, slow, "ended", timeout_s=_LIMIT_SECONDS)
-            assert (body.get("ended_reason"), body.get("ended_detail")) == ("failed", "machine_offline"), body
-            assert (body.get("last_turn_error") or {}).get("code") == "machine_offline", body
+            async def retrying() -> bool:
+                return (await api.get(f"/v1/sessions/{slow}")).json().get("agent_phase") == "retrying"
+
+            await until(retrying, _LIMIT_SECONDS, "the cut-off turn to wait for its machine")
             balancer.held = False
             reachable_at = time.monotonic()  # the runner still sleeps out its redial pause after this
-        else:
-            # The turn waited for its machine and finished: its agent was told why the command was cut off, not
-            # given an exit code.
-            await _turn_done(api, slow, timeout_s=_LIMIT_SECONDS)
-            told = [
-                str(message["content"])
-                for request in registry.requests
-                if request.get("model") == scenario
-                for message in request.get("messages", [])
-                if message.get("role") == "tool"
-            ]
-            assert any(cut_off in content for content in told), told
 
         binding = {"kind": "agent", "agent_id": agent["agent_id"]}
         new_session = {"binding": binding, "initial_instructions": "after", "auto_start": True}
@@ -218,9 +203,15 @@ async def test_work_goes_on_when_the_api_holding_the_machine_stops(
         assert recovered < _LIMIT_SECONDS
         await _turn_done(api, after[0], timeout_s=_LIMIT_SECONDS)
 
-        if held_off:
-            restart = f"/v1/workspaces/{_WORKSPACE}/sessions/{slow}/restart"
-            (await api.post(restart, json={"input": "again"})).raise_for_status()
-            await until((files / "again.txt").exists, _LIMIT_SECONDS, "the restarted session to run a command")
-            await _turn_done(api, slow, timeout_s=_LIMIT_SECONDS)
-            assert (files / "again.txt").read_text() == "four\n"
+        # The cut-off turn waited for its machine and finished: its agent was told why the command was cut off, not given an
+        # exit code, and the command did not run again.
+        await _turn_done(api, slow, timeout_s=_LIMIT_SECONDS)
+        told = [
+            str(message["content"])
+            for request in registry.requests
+            if request.get("model") == scenario
+            for message in request.get("messages", [])
+            if message.get("role") == "tool"
+        ]
+        assert any(cut_off in content for content in told), told
+        assert int(started.read_text()) == command

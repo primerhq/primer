@@ -719,6 +719,33 @@ async def test_reconnect_404_stops_loop_and_marks_gone(
         await client.aclose()
 
 
+async def test_reconnect_404_goes_on_while_the_workspace_is_not_gone(
+    fake_runtime: tuple[_FakeRuntime, str], monkeypatch,
+) -> None:
+    """A gateway answers 404 too while it has no route to a pod that restarts: whoever knows is asked."""
+    _runtime, url = fake_runtime
+    monkeypatch.setattr(RuntimeClient, "_RECONNECT_DELAYS", (0.01,))
+    asked = 0
+
+    async def is_gone() -> bool:
+        nonlocal asked
+        asked += 1
+        return asked == 3
+
+    client = RuntimeClient(url=url, token="test-token", is_gone=is_gone)
+    await client.connect()
+    try:
+        client._url = url.rstrip("/") + "/ws-restarting/"
+        await client._ws.close()
+        client._connected.clear()
+        async with asyncio.timeout(5):
+            while not client.gone:
+                await asyncio.sleep(0.01)
+        assert asked == 3
+    finally:
+        await client.aclose()
+
+
 async def test_reconnect_transient_error_keeps_retrying(
     fake_runtime: tuple[_FakeRuntime, str],
 ) -> None:

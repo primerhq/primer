@@ -11,6 +11,7 @@ import time
 from datetime import timedelta
 from typing import Literal
 
+from primer.coordinator.outage import until_reachable
 from primer.int.sandbox import Sandbox
 from primer.workspace.local.cache import TruncatedOutput  # reuse the model
 
@@ -103,7 +104,8 @@ class SandboxTruncationStore:
         _validate_session_id(session_id)
         filename = await self._next_filename()
         path = f"{self._root}/{session_id}/{filename}"
-        await self._sandbox.write_file(path, text.encode("utf-8"))
+        # In a turn the output is of a tool that has run: an outage here must not make its call look failed.
+        await until_reachable(lambda: self._sandbox.write_file(path, text.encode("utf-8")))
         return path
 
     async def cleanup(self) -> int:

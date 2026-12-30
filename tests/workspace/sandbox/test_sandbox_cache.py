@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
+from primer.coordinator.outage import TurnOutage, turn_outage
+from primer.model.except_ import WorkspaceUnreachableError
 from primer.workspace.sandbox.cache import SandboxTruncationStore
 from tests._support.fake_sandbox import FakeSandbox
 
@@ -82,3 +85,25 @@ async def test_invalid_session_id_rejected(tmp_path: Path) -> None:
     store = SandboxTruncationStore(sb, root="/workspace/.tmp")
     with pytest.raises(ValueError):
         await store.write("x", session_id="../bad")
+
+
+async def test_a_turn_waits_to_save_an_output_while_its_workspace_is_away(tmp_path: Path, monkeypatch) -> None:
+    async def nothing(*_: object) -> None:
+        return None
+
+    monkeypatch.setattr("primer.coordinator.outage.outage_wait", lambda failures: 0.0)
+    sb = FakeSandbox(root=tmp_path)
+    write, away = sb.write_file, [WorkspaceUnreachableError("away")]
+
+    async def write_file(*args, **kwargs):
+        if away:
+            raise away.pop()
+        return await write(*args, **kwargs)
+
+    sb.write_file = write_file
+    token = turn_outage.set(TurnOutage(stop=asyncio.Event(), report=nothing, revive=nothing))
+    try:
+        path = await SandboxTruncationStore(sb, root="/workspace/.tmp").write("hello", session_id="sess-a")
+    finally:
+        turn_outage.reset(token)
+    assert await sb.read_file(path) == b"hello"

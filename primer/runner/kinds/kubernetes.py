@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 import aiohttp
 
 from primer.common.log import REDACTED
-from primer.model.except_ import ConfigError, NotFoundError
+from primer.model.except_ import ConfigError, NotFoundError, WorkspaceUnreachableError
 from primer.model.runner import CreateResult
 from primer.model.workspace import (
     K8sConnectionInCluster,
@@ -174,6 +174,10 @@ class KubernetesKindDriver:
             raise KindUnavailable(_BAD_KUBECONFIG) from exc
         if isinstance(exc, aiohttp.ClientConnectionError | TimeoutError):
             raise KindUnavailable(_SILENT) from exc
+        if isinstance(exc, WorkspaceUnreachableError):
+            if not isinstance(exc.__cause__, ApiException):     # the pod does not run or answer
+                raise ConfigError(str(exc)) from exc
+            exc = exc.__cause__
         if isinstance(exc, ApiException):
             if not exc.status:  # a TLS failure: the client's words may name the server
                 raise KindUnavailable(_SILENT) from exc

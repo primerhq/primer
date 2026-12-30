@@ -46,3 +46,29 @@ async def test_destroy_and_reattach_look_up_the_old_name_when_only_it_exists() -
     assert await backend._object_name_in_cluster(wid) == current
     existing.clear()
     assert await backend._object_name_in_cluster(wid) == current
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("busy", ["current", "legacy"])
+async def test_a_name_the_cluster_cannot_look_up_is_not_a_workspace_that_is_gone(busy) -> None:
+    from types import SimpleNamespace
+
+    from kubernetes_asyncio.client.exceptions import ApiException
+
+    from primer.workspace.k8s.backend import KubernetesWorkspaceBackend
+
+    wid = "a" * 45
+    names = {"current": k8s_object_name(wid), "legacy": legacy_k8s_object_name(wid)}
+    answered: list[str] = []
+
+    class Apps:
+        async def read_namespaced_stateful_set(self, name, namespace):
+            first = name not in answered
+            answered.append(name)
+            raise ApiException(status=503 if first and name == names[busy] else 404, reason="x")
+
+    backend = KubernetesWorkspaceBackend.__new__(KubernetesWorkspaceBackend)
+    backend._apps_v1 = Apps()
+    backend._config = SimpleNamespace(namespace="ns")
+    assert await backend._is_gone(wid) is False
+    assert await backend._is_gone(wid) is True      # now it says so

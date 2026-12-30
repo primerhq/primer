@@ -1,17 +1,18 @@
-"""A Docker workspace whose container has stopped no longer stays dead until primer restarts.
+"""A Docker workspace whose container has stopped is started again by the next use, behind the handle that is held.
 
-The adapter already started a stopped container on re-attach, but the backend's cache kept handing out the old handle: a
-container that stopped but still exists never makes its runtime client ``gone`` (only a 404 handshake sets that), so the
-cache miss that would run the re-attach never came. The backend now checks the container's state on every ``get`` and
-evicts a cached handle whose container is in a concrete non-running state; the re-attach that follows starts the
-container and reconnects. No Docker daemon: the aiodocker client is a fake, the reconnect and the wrapper build are
-monkeypatched.
+A container that stopped but still exists never makes its runtime client ``gone`` (only a 404 handshake sets that). The
+backend checks the container's state on every ``get``: a stopped container is started and the cached handle, which a
+running turn may hold, connects again; only an absent container loses its handle. No Docker daemon: the aiodocker client
+is a fake, the reconnect and the wrapper build are monkeypatched.
 """
 
 from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
+from primer.model.except_ import WorkspaceUnreachableError
 from primer.model.workspace import (
     ContainerConnectionSocket,
     ContainerReachabilityHostPort,
@@ -68,6 +69,7 @@ def _cached_handle(backend: ContainerWorkspaceBackend, workspace_id: str) -> Mag
     handle.aclose = AsyncMock()
     handle.sandbox = MagicMock()
     handle.sandbox.aclose = AsyncMock()
+    handle.sandbox.reconnect_now = AsyncMock()
     backend._workspaces[workspace_id] = handle
     return handle
 
@@ -93,24 +95,42 @@ def _reconnect_and_materialise(monkeypatch, backend: ContainerWorkspaceBackend, 
 # ---- the fix -------------------------------------------------------------------------------------------------------------
 
 
-async def test_an_exited_container_is_restarted_on_the_next_use(monkeypatch) -> None:
+@pytest.mark.parametrize("answers", [True, False], ids=["answers", "not-yet"])
+async def test_an_exited_container_is_started_behind_its_handle(monkeypatch, answers) -> None:
     backend = _backend(_docker_with_container("exited"))
-    old = _cached_handle(backend, "ws-1")
-    new = MagicMock()
-    new.gone = False
-    new.aclose = AsyncMock()
-    new_sandbox = _reconnect_and_materialise(monkeypatch, backend, new)
+    handle = _cached_handle(backend, "ws-1")
+    if not answers:
+        handle.sandbox.reconnect_now.side_effect = ConnectionRefusedError()
+    ready = AsyncMock()
+    monkeypatch.setattr(docker_mod, "_wait_for_ready", ready)
 
-    result = await backend.get("ws-1", template=_template())
+    assert await backend.get("ws-1", template=_template()) is handle, "a turn that holds it goes on with it"
 
-    assert result is new, "the re-attached handle is handed out, not the dead one"
-    assert backend._workspaces["ws-1"] is new
-    old.aclose.assert_awaited_once()  # the evicted handle is released
-    # ... and so is its runtime connection (the handle's close only clears sessions; a client not closed would retry its
-    # dead port forever), as destroy and aclose do
-    old.sandbox.aclose.assert_awaited_once()
     container = backend._adapter._docker.containers.get.return_value
-    container.start.assert_awaited_once()  # the exited container is started before the reconnect
+    container.start.assert_awaited_once()
+    ready.assert_awaited_once()
+    handle.sandbox.reconnect_now.assert_awaited_once()
+    handle.sandbox.aclose.assert_not_awaited()
+    assert backend._workspaces["ws-1"] is handle
+
+
+@pytest.mark.parametrize("state", ["paused", "restarting", "dead"])
+async def test_a_container_that_cannot_be_started_now_is_unreachable_and_keeps_its_handle(state) -> None:
+    backend = _backend(_docker_with_container(state))
+    handle = _cached_handle(backend, "ws-1")
+    with pytest.raises(WorkspaceUnreachableError):
+        await backend.get("ws-1", template=_template())
+    assert backend._workspaces["ws-1"] is handle
+
+
+async def test_a_container_that_started_again_is_dialled_at_its_new_port() -> None:
+    backend = _backend(_docker_with_container("running"))
+    workspace = MagicMock()
+    workspace.runtime_meta.url = "ws://127.0.0.1:1/"
+    workspace.sandbox.find_url = AsyncMock(return_value="ws://127.0.0.1:2/")
+    assert await backend.runtime_url(workspace) == "ws://127.0.0.1:2/"
+    workspace.sandbox.find_url = None
+    assert await backend.runtime_url(workspace) == "ws://127.0.0.1:1/"
 
 
 async def test_a_running_container_keeps_its_cached_handle(monkeypatch) -> None:

@@ -12,14 +12,15 @@ import logging
 import os
 import secrets
 import uuid
-from collections.abc import Awaitable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
 import aiohttp
 
 from primer.int.workspace import Workspace
-from primer.model.except_ import ConfigError, NotFoundError
+from primer.model.except_ import ConfigError, NotFoundError, WorkspaceUnreachableError
+from primer.model.runner import RECONNECT_WAIT_SECONDS
 from pydantic import SecretStr
 
 from primer.model.workspace import (
@@ -139,6 +140,29 @@ def _workspace_root_from_statefulset(statefulset: Any) -> str:
             f"StatefulSet workspace volumeMount path {mount_path!r} does not match WORKSPACE_ROOT {root!r}"
         )
     return root
+
+
+#: What an API server that restarts or is overloaded answers (0: a failed TLS handshake).
+_API_SERVER_AWAY = frozenset({0, 429, 500, 502, 503, 504})
+
+
+def _unreachable_when_the_api_is_away[**P, T](call: Callable[P, Awaitable[T]]) -> Callable[P, Awaitable[T]]:
+    """A cluster whose API server cannot answer has not lost the workspace: a turn waits for it."""
+
+    @functools.wraps(call)
+    async def wrapped(*args: P.args, **kwargs: P.kwargs) -> T:
+        try:
+            return await call(*args, **kwargs)
+        except Exception as exc:
+            if getattr(exc, "status", None) not in _API_SERVER_AWAY:
+                raise
+            raise WorkspaceUnreachableError("the Kubernetes API server cannot answer now") from exc
+
+    return wrapped
+
+
+class _RuntimeNotReady(ConfigError):
+    """The pod runs but its runtime took no connection in time."""
 
 
 def _runtime_not_serving_yet(exc: BaseException) -> bool:
@@ -594,11 +618,26 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         a new port.
         """
         if not isinstance(self._config.reachability, K8sReachabilityPortForward):
-            return RuntimeClient(url=url, token=token)
+            return RuntimeClient(
+                url=url, token=token, connect_wait_s=RECONNECT_WAIT_SECONDS,
+                is_gone=functools.partial(self._is_gone, workspace_id),
+            )
         return RuntimeClient(
-            url=url, token=token,
+            url=url, token=token, connect_wait_s=RECONNECT_WAIT_SECONDS,
             dial=functools.partial(self._dial_port_forward, workspace_id, token),
         )
+
+    async def _is_gone(self, workspace_id: str) -> bool:
+        """Whether the cluster no longer has the workspace. A gateway answers 404 too while it has no route to a pod
+        that restarts.
+        """
+        try:
+            await self._apps_v1.read_namespaced_stateful_set(
+                await self._object_name_in_cluster(workspace_id), self._config.namespace,
+            )
+        except Exception as exc:  # noqa: BLE001 - an API server that cannot answer does not say so
+            return getattr(exc, "status", None) == 404
+        return False
 
     def _session(self) -> aiohttp.ClientSession:
         """One session shared by every port-forward dial of this backend (closed in :meth:`aclose`)."""
@@ -1063,7 +1102,7 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         """A connected :class:`RuntimeClient`, retrying while the runtime is "not serving yet"
         (:func:`_runtime_not_serving_yet`).
 
-        Past ``_RUNTIME_READY_TIMEOUT_S``: :class:`ConfigError`. A fresh client per attempt, closed before the next and
+        Past ``_RUNTIME_READY_TIMEOUT_S``: a :class:`ConfigError`. A fresh client per attempt, closed before the next and
         on a cancel; the one returned is the caller's to close.
         """
         loop = asyncio.get_running_loop()
@@ -1084,7 +1123,7 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
                     raise
                 remaining = deadline - loop.time()
                 if remaining <= 0:
-                    raise ConfigError(
+                    raise _RuntimeNotReady(
                         f"the runtime of workspace {workspace_id!r} did not accept a connection within "
                         f"{_RUNTIME_READY_TIMEOUT_S:g}s after its pod was Running ({attempt} attempts; last error: "
                         f"{type(exc).__name__}: {exc}); the runtime may be crash-looping or the gateway route may be missing, "
@@ -1125,7 +1164,7 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
 
     async def _object_name_in_cluster(self, workspace_id: str) -> str:
         """The object name a workspace lives under: the current one, or the legacy long-id name when only that one
-        exists.
+        exists. Raises when the cluster cannot say: a wrong name would read as a workspace that is gone.
         """
         current = k8s_object_name(workspace_id)
         legacy = legacy_k8s_object_name(workspace_id)
@@ -1137,10 +1176,12 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
             return current
         except Exception as exc:  # noqa: BLE001 - only "absent" lets the old name be tried
             if "404" not in str(exc):
-                return current
+                raise
         try:
             await self._apps_v1.read_namespaced_stateful_set(legacy, self._config.namespace)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            if "404" not in str(exc):
+                raise
             return current
         return legacy
 
@@ -1197,6 +1238,7 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
         pf = self._port_forwards.get(workspace.id)
         return await pf.url() if pf is not None else workspace.runtime_meta.url
 
+    @_unreachable_when_the_api_is_away
     async def _reattach(
         self,
         workspace_id: str,
@@ -1242,15 +1284,21 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
                 obj_name, self._config.namespace,
                 {"spec": {"replicas": 1}},
             )
-            await self._wait_for_pod_running(pod_name)
+            try:
+                await self._wait_for_pod_running(pod_name)
+            except ConfigError as exc:
+                raise WorkspaceUnreachableError(f"the pod of workspace {workspace_id!r} is not running yet") from exc
 
         # The per-workspace Secret is the token's source of truth: the platform keeps no tokens across restarts.
         token = await self._read_runtime_token(obj_name)
 
         pf = self._port_forward_for(workspace_id, pod_name)  # None unless the provider reaches pods through kubectl
-        url, client = await self._connect_runtime_for_workspace(
-            workspace_id, token, obj_name=obj_name, pod_name=pod_name,
-        )
+        try:
+            url, client = await self._connect_runtime_for_workspace(
+                workspace_id, token, obj_name=obj_name, pod_name=pod_name,
+            )
+        except _RuntimeNotReady as exc:
+            raise WorkspaceUnreachableError(str(exc)) from exc
         released = False            # True once the client is cached or already being closed
         try:
             sandbox = WSSandbox(

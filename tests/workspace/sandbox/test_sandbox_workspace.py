@@ -14,7 +14,8 @@ import pytest
 
 from pydantic import SecretStr
 
-from primer.model.except_ import BadRequestError
+from primer.coordinator.outage import TurnOutage, turn_outage
+from primer.model.except_ import BadRequestError, WorkspaceUnreachableError
 from primer.model.workspace import (
     WorkspaceRuntimeMeta,
     WorkspaceStatus,
@@ -940,3 +941,34 @@ async def test_a_second_listing_makes_no_history_call_and_skips_slotless_ids(tmp
 
     assert [i.session_id for i in first] == [i.session_id for i in second] == ["sess-ttl-1"]
     assert calls["history"] == 1 and calls["info"] == info_after_first
+
+
+async def test_a_turn_that_waits_for_its_session_holds_up_no_other(tmp_path: Path, monkeypatch) -> None:
+    """The wait is outside the workspace's lock, which every session of it needs."""
+    async def nothing(*_: object) -> None:
+        return None
+
+    monkeypatch.setattr("primer.coordinator.outage.outage_wait", lambda failures: 0.0)
+    ws = await SandboxWorkspace.materialise(
+        workspace_id="ws-1", template=_template(), sandbox=FakeSandbox(root=tmp_path), backend_kind="container",
+        runtime_meta=_runtime_meta(),
+    )
+    locked: list[bool] = []
+
+    async def revive() -> None:
+        locked.append(ws._lock.locked())
+
+    async def rebuild(_session_id: str) -> str | None:
+        assert ws._lock.locked() and turn_outage.get() is None
+        if not locked:
+            raise WorkspaceUnreachableError("away")
+        return "rebuilt"
+
+    monkeypatch.setattr(ws, "_rehydrate_locked", rebuild)
+    token = turn_outage.set(TurnOutage(stop=asyncio.Event(), report=nothing, revive=revive))
+    try:
+        async with asyncio.timeout(10):
+            assert await ws.get_session("s1") == "rebuilt"
+    finally:
+        turn_outage.reset(token)
+    assert locked == [False]
