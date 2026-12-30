@@ -75,6 +75,16 @@ def _pid_file(tmp_path: Path) -> Path:
     return tmp_path / "pid"
 
 
+async def _started(tmp_path: Path) -> int:
+    """The stand-in's process id, once it is written: the file is there, and empty, a moment before."""
+    for _ in range(300):
+        written = _pid_file(tmp_path).read_text() if _pid_file(tmp_path).exists() else ""
+        if written:
+            return int(written)
+        await asyncio.sleep(0.01)
+    raise AssertionError("the stand-in did not start")
+
+
 def _pf(tmp_path: Path, *, kubectl: str | None = None, **kwargs) -> PortForward:
     return PortForward(
         kubectl=kubectl or "kubectl",
@@ -443,11 +453,7 @@ time.sleep(30)
     kubectl = _write_kubectl(tmp_path, body)
     pf = _pf(tmp_path, kubectl=kubectl, ready_timeout=15.0)
     start = asyncio.create_task(pf.url())
-    for _ in range(300):
-        if _pid_file(tmp_path).exists():
-            break
-        await asyncio.sleep(0.01)
-    pid = int(_pid_file(tmp_path).read_text())
+    pid = await _started(tmp_path)
     guard.note(tmp_path)
     assert _alive(pid)
     start.cancel()  # cancel the waiting url() mid-start
@@ -471,12 +477,8 @@ time.sleep(30)
     kubectl = _write_kubectl(tmp_path, body)
     pf = _pf(tmp_path, kubectl=kubectl, ready_timeout=15.0)
     start = asyncio.create_task(pf.url())
-    # Wait until the stand-in is up (its pid file appears), then close under it.
-    for _ in range(300):
-        if _pid_file(tmp_path).exists():
-            break
-        await asyncio.sleep(0.01)
-    pid = int(_pid_file(tmp_path).read_text())
+    # Wait until the stand-in is up, then close under it.
+    pid = await _started(tmp_path)
     guard.note(tmp_path)
     assert _alive(pid)
     import time
