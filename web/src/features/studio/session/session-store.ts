@@ -544,6 +544,10 @@ const FAILURE_WORDS: Record<string, FailureWords> = {
     what: "the connection to the workspace was lost",
     next: "Send a message to try again. A command that was running may or may not have finished.",
   },
+  database_unreachable: {
+    what: "the connection to primer's database was lost",
+    next: "Send a message to try again once the database is back.",
+  },
   llm_stream_error: {
     what: "the model stopped answering part-way through",
     next: "Send a message to try again. If it keeps happening, check the provider's status.",
@@ -627,6 +631,10 @@ export interface SessionStoreState {
   // The live turn's sub-state: null when no turn is in flight. Driven by the
   // session row (syncSessionRow) and the tap's phase frames.
   agentPhase: AgentPhase | null;
+  // Set only while agentPhase is "retrying": when the next try is (null once
+  // it was asked for now) and the failure code of the last one.
+  retryAt: string | null;
+  retryReason: string | null;
   // When the current turn started (ISO), null when idle. Drives the
   // elapsed clock in the activity indicator.
   turnStartedAt: string | null;
@@ -687,6 +695,8 @@ function initialState(): SessionStoreState {
     turnStatus: null,
     sessionStatus: null,
     agentPhase: null,
+    retryAt: null,
+    retryReason: null,
     turnStartedAt: null,
     turnNo: null,
     turnActiveOptimistic: false,
@@ -959,12 +969,16 @@ function applyDurableRecord(
   commitDurable(handle, [rec]);
 }
 
-// Whether the session's polled/pushed row says the turn is done. An idle row
-// whose phase is "executing" is not: its tool calls run as jobs.
+// The phases that are live while no turn runs: "executing", tool calls that run as
+// jobs, and "retrying", an answered session that waits for its workspace before
+// its turn goes on.
+const LIVE_WITHOUT_A_TURN: readonly unknown[] = ["executing", "retrying"];
+
+// Whether the session's polled/pushed row says the turn is done.
 function rowSaysIdle(handle: SessionStoreHandle): boolean {
   const s = handle.store.getState();
   return (
-    (s.turnStatus === "idle" && s.agentPhase !== "executing") ||
+    (s.turnStatus === "idle" && !LIVE_WITHOUT_A_TURN.includes(s.agentPhase)) ||
     s.sessionStatus === "ended"
   );
 }
@@ -977,6 +991,18 @@ export interface SessionRowSync {
   agent_phase?: string | null;
   turn_started_at?: string | null;
   turn_no?: number | null;
+  retry_at?: string | null;
+  retry_reason?: string | null;
+}
+
+// The two retry fields that go with a phase, from a row or a phase frame.
+function retryFields(
+  phase: string | null,
+  from: { retry_at?: unknown; retry_reason?: unknown },
+): Pick<SessionStoreState, "retryAt" | "retryReason"> {
+  const text = (value: unknown): string | null =>
+    phase === "retrying" && typeof value === "string" ? value : null;
+  return { retryAt: text(from.retry_at), retryReason: text(from.retry_reason) };
 }
 
 // Sync the store's live-turn fields from a session row. The row is the
@@ -991,24 +1017,22 @@ export function syncSessionRow(
   const turnStatus = row.turn_status ?? null;
   const sessionStatus = row.status ?? null;
   const turnNo = typeof row.turn_no === "number" ? row.turn_no : state.turnNo;
-  // A session waiting on tool calls that run as jobs holds no turn: its
-  // "executing" phase is still live, unless the session is paused.
-  const jobsRunning =
+  const liveWithoutATurn =
     sessionStatus !== "paused" &&
     turnStatus === "idle" &&
-    row.agent_phase === "executing";
+    LIVE_WITHOUT_A_TURN.includes(row.agent_phase);
   const activeFromRow =
     sessionStatus !== "ended" &&
     (turnStatus === "running" ||
       turnStatus === "claimable" ||
       turnStatus === "arming" ||
-      jobsRunning);
+      liveWithoutATurn);
   const idleFromRow =
-    sessionStatus === "ended" || (turnStatus === "idle" && !jobsRunning);
+    sessionStatus === "ended" || (turnStatus === "idle" && !liveWithoutATurn);
 
   const patch: Partial<SessionStoreState> = {};
   if (idleFromRow) {
-    patch.agentPhase = null;
+    Object.assign(patch, { agentPhase: null, ...retryFields(null, row) });
     patch.turnStartedAt = null;
     patch.turnActiveOptimistic = false;
   } else if (activeFromRow) {
@@ -1021,6 +1045,7 @@ export function syncSessionRow(
     patch.turnStartedAt =
       row.turn_started_at ?? state.turnStartedAt ?? new Date().toISOString();
     patch.turnActiveOptimistic = false;
+    Object.assign(patch, retryFields(patch.agentPhase ?? null, row));
   }
   patch.turnStatus = turnStatus;
   patch.sessionStatus = sessionStatus;
@@ -1191,6 +1216,7 @@ function applyDeltaFrame(
     }
     const patch: Partial<SessionStoreState> = {
       agentPhase: phase as AgentPhase,
+      ...retryFields(phase, frame),
       turnStatus:
         state.turnStatus === "idle" || state.turnStatus == null
           ? "running"
@@ -1631,6 +1657,16 @@ export function useSessionStatus(): string | null {
 export function useAgentPhase(): AgentPhase | null {
   const handle = useSessionHandle();
   return useSessionStoreState(handle, (s) => s.agentPhase);
+}
+
+export function useRetryAt(): string | null {
+  const handle = useSessionHandle();
+  return useSessionStoreState(handle, (s) => s.retryAt);
+}
+
+export function useRetryReason(): string | null {
+  const handle = useSessionHandle();
+  return useSessionStoreState(handle, (s) => s.retryReason);
 }
 
 export function useTurnStartedAt(): string | null {

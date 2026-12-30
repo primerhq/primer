@@ -8,9 +8,10 @@ module-level primitive: it is per task and child tasks inherit it.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, suppress
 from contextvars import ContextVar
 
 logger = logging.getLogger(__name__)
@@ -24,6 +25,9 @@ rate_limit_wait_hook: ContextVar[Callable[[bool], None] | None] = ContextVar(
 # The same for a turn that waits to ask a failing model again. Kept apart: that wait has no end of its own, so the pool
 # gives it no limit, while a turn queued for a slot soon runs.
 retry_wait_hook: ContextVar[Callable[[bool], None] | None] = ContextVar("primer_retry_wait_hook", default=None)
+
+# Set when somebody asks the turn's own model call for its next try now.
+retry_now: ContextVar[asyncio.Event | None] = ContextVar("primer_retry_now", default=None)
 
 
 def _signal(hook: Callable[[bool], None], waiting: bool) -> None:
@@ -41,6 +45,15 @@ def waiting_for_slot() -> AbstractContextManager[None]:
 def waiting_to_retry() -> AbstractContextManager[None]:
     """Bracket the wait before a failed model call is made again."""
     return _waiting(retry_wait_hook.get())
+
+
+async def wait_to_retry(seconds: float) -> None:
+    """The wait before a failed call is made again: over after ``seconds``, or once somebody asks for the call now."""
+    now = retry_now.get() or asyncio.Event()
+    now.clear()
+    with waiting_to_retry(), suppress(TimeoutError):
+        async with asyncio.timeout(seconds):
+            await now.wait()
 
 
 @contextmanager

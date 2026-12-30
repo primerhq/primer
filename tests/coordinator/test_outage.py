@@ -11,12 +11,14 @@ from primer.coordinator.outage import (
     TurnOutage,
     cannot_be_reached,
     ends_the_turn,
+    outage_reason,
     outage_wait as real_wait,
     turn_outage,
     until_reachable,
     without_waiting,
 )
 from primer.model.except_ import NotFoundError, StorageUnreachableError, WorkspaceUnreachableError
+from primer.model.workspace_refusal import MachineOfflineError
 
 
 @pytest.fixture(autouse=True)
@@ -26,11 +28,13 @@ def no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _turn(stop=None, revive=None):
-    """A fresh outage with a list of reports; returns ``(outage, reports)``."""
+    """A fresh outage with a list of reports, whether the turn waits; returns ``(outage, reports)``."""
     reports: list[bool] = []
 
-    async def report(waiting: bool) -> None:
-        reports.append(waiting)
+    async def report(seconds: float | None, exc: Exception | None) -> None:
+        assert (seconds is None) == (exc is None)
+        if reports[-1:] != [seconds is not None]:       # each wait is told
+            reports.append(seconds is not None)
 
     if revive is None:
         async def revive() -> None:
@@ -255,8 +259,8 @@ async def test_a_fetch_starts_no_outage_of_its_own() -> None:
 async def test_what_is_told_about_an_outage_is_not_waited_for() -> None:
     told: list[tuple[bool, TurnOutage | None, bool]] = []
 
-    async def report(waiting: bool) -> None:
-        told.append((waiting, turn_outage.get(), outage.waiting))
+    async def report(seconds: float | None, _exc: Exception | None) -> None:
+        told.append((seconds is not None, turn_outage.get(), outage.waiting))
 
     async def revive() -> None:
         return None
@@ -299,3 +303,72 @@ async def test_what_ends_a_turn_is_no_failure_of_its_work() -> None:
         stop.set()
         assert ends_the_turn(closed) and ends_the_turn(ConnectionResetError())
         assert not ends_the_turn(ValueError("wrong"))
+
+
+async def test_each_wait_is_told_with_its_length_and_what_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("primer.coordinator.outage.outage_wait", lambda failures: failures / 1000)
+    told: list[tuple[float | None, str | None]] = []
+
+    async def report(seconds: float | None, exc: Exception | None) -> None:
+        told.append((seconds, exc and outage_reason(exc)))
+
+    async def revive() -> None:
+        return None
+
+    outage = TurnOutage(stop=asyncio.Event(), report=report, revive=revive)
+    with _in_turn(outage):
+        await until_reachable(Flaky([MachineOfflineError("m1", last_seen_at=None), ConnectionResetError(), StorageUnreachableError("x")], "ok"))
+    assert told == [
+        (0.001, "machine_offline"), (0.002, "workspace_unreachable"), (0.003, "database_unreachable"), (None, None),
+    ]
+
+
+async def test_a_try_that_succeeds_ends_the_turns_other_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What they wait for is back, and the time that is shown may be that of the wait which is over."""
+    waits = iter([0.05, 3600.0])
+    monkeypatch.setattr("primer.coordinator.outage.outage_wait", lambda failures: next(waits))
+    outage, reports = _turn()
+    with _in_turn(outage):
+        async with asyncio.timeout(10):
+            answers = await asyncio.gather(
+                until_reachable(Flaky([ConnectionResetError()], "first")), until_reachable(Flaky([ConnectionResetError()], "second")),
+            )
+    assert answers == ["first", "second"]
+    assert reports == [True, False]
+
+
+async def test_a_wait_that_begins_while_the_last_one_ends_stays_shown() -> None:
+    told: list[bool] = []
+    ending, begun = asyncio.Event(), asyncio.Event()
+
+    async def report(seconds: float | None, _exc: Exception | None) -> None:
+        if seconds is None and not ending.is_set():
+            ending.set()
+            await begun.wait()          # a slow write of "it goes on"
+        told.append(seconds is not None)
+
+    async def revive() -> None:
+        return None
+
+    async def second() -> object:
+        await ending.wait()
+        asyncio.get_running_loop().call_later(0.05, begun.set)
+        return await until_reachable(Flaky([ConnectionResetError()], "second"))
+
+    outage = TurnOutage(stop=asyncio.Event(), report=report, revive=revive)
+    with _in_turn(outage):
+        async with asyncio.timeout(10):
+            await asyncio.gather(until_reachable(Flaky([ConnectionResetError()], "first")), second())
+    assert told == [True, False, True, False]
+
+
+async def test_a_wait_ends_when_somebody_asks_for_the_next_try(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("primer.coordinator.outage.outage_wait", lambda failures: 3600.0)
+    outage, _reports = _turn()
+    outage.try_now()            # from before the wait: it does not count
+    with _in_turn(outage):
+        waiting = asyncio.create_task(until_reachable(Flaky([ConnectionResetError()], "ok")))
+    await asyncio.sleep(0.05)
+    assert not waiting.done()
+    outage.try_now()
+    assert await asyncio.wait_for(waiting, 10) == "ok"

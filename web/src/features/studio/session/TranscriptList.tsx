@@ -253,7 +253,7 @@ export function TranscriptList({
         );
       }
       case "streaming":
-        return <ActiveStreamingTurn />;
+        return <ActiveStreamingTurn canDecide={canDecide} />;
       default:
         return null;
     }

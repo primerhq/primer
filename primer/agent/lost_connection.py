@@ -22,7 +22,7 @@ from primer.agent.context_edits import strip_anchor
 from primer.agent.cut_reply import adds_nothing
 from primer.agent.interrupt import Interrupted, interruptible
 from primer.common.context_overflow import is_context_overflow, is_context_overflow_error
-from primer.coordinator.wait_signal import waiting_to_retry
+from primer.coordinator.wait_signal import wait_to_retry
 from primer.llm._retry import _retry_after, longest_quick_wait, retry_delay
 from primer.llm.failure_kind import LOST_CODES, UNCLEAR_CODES, failure_kind
 from primer.model.chat import Done, Error, ExtendedEvent, StreamEvent, TextDelta, _ModelRetry
@@ -146,8 +146,7 @@ async def until_answered(
             lost.calls, lost.wait, lost.error.code,
         )
         report(ExtendedEvent(extended=_ModelRetry(attempt=lost.calls, wait_seconds=lost.wait, code=lost.error.code)))
-        with waiting_to_retry():
-            async with interruptible(interrupt):
-                await asyncio.sleep(lost.wait)
+        async with interruptible(interrupt):
+            await wait_to_retry(lost.wait)
     for event in received:
         yield event

@@ -125,16 +125,22 @@ class PhaseFrame(BaseModel):
     session_id: str
     phase: Literal["thinking", "responding", "executing", "waiting", "retrying"]
     turn_no: int
+    #: With ``retrying``: when the next try is, and the code of the failure it follows (the row's fields).
+    retry_at: datetime | None = None
+    retry_reason: str | None = None
 
 
 async def publish_phase_frame(
     publish: DeltaPublish, *, session_id: str, phase: str, turn_no: int,
+    retry_at: datetime | None = None, retry_reason: str | None = None,
 ) -> None:
     """Publish one :class:`PhaseFrame`. Best-effort, mirrors DeltaBuffer's
     own publish-failure handling: a degraded bus must not error the turn,
     and the row write + turns.jsonl audit entry are the durable/recoverable
     sources of truth this frame is purely a low-latency shortcut for."""
-    frame = PhaseFrame(session_id=session_id, phase=phase, turn_no=turn_no)
+    frame = PhaseFrame(
+        session_id=session_id, phase=phase, turn_no=turn_no, retry_at=retry_at, retry_reason=retry_reason,
+    )
     try:
         await publish(
             f"{DELTA_EVENT_PREFIX}{session_id}{DELTA_EVENT_SUFFIX}",

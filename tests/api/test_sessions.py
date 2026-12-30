@@ -649,6 +649,30 @@ async def test_resume_from_created_transitions_to_running(
     assert body["started_at"] is not None
 
 
+async def test_retry_only_ends_a_wait_and_starts_nothing(sessions_client, seeded_workspace, seeded_agent, app):
+    from primer.model.workspace_session import SessionStatus, WorkspaceSession
+
+    create = await sessions_client.post(
+        f"/v1/workspaces/{seeded_workspace.id}/sessions",
+        json={"binding": {"kind": "agent", "agent_id": seeded_agent.id}},
+    )
+    sid = create.json()["id"]
+    path = f"/v1/workspaces/{seeded_workspace.id}/sessions/{sid}/resume?retry_only=true"
+    before = await sessions_client.get(f"/v1/sessions/{sid}")
+    resp = await sessions_client.post(path)
+    assert (resp.status_code, resp.json()["status"], resp.json()["turn_status"]) == (200, "created", before.json()["turn_status"])
+
+    rows = app.state.storage_provider.get_storage(WorkspaceSession)
+    row = await rows.get(sid)
+    await rows.update(row.model_copy(update={
+        "status": SessionStatus.RUNNING, "turn_status": "running", "agent_phase": "retrying",
+        "retry_at": datetime(2030, 1, 1, tzinfo=timezone.utc),
+    }))
+    resp = await sessions_client.post(path)
+    assert (resp.status_code, resp.json()["retry_at"], resp.json()["agent_phase"]) == (200, None, "retrying")
+    assert (await sessions_client.post(path.replace(seeded_workspace.id, "elsewhere"))).status_code == 404
+
+
 async def test_resume_already_running_is_idempotent_200(
     sessions_client, seeded_workspace, seeded_agent,
 ):

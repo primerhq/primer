@@ -326,6 +326,9 @@ async def resume_session(
     workspace_id: str = Path(...),
     session_id: str = Path(...),
     with_children: Annotated[bool, WITH_CHILDREN] = False,
+    retry_only: Annotated[bool, Query(
+        description="Only make the next try of a turn that waits to retry; any other session is answered as it is, never started.",
+    )] = False,
     sessions=Depends(get_session_storage),
     scheduler=Depends(get_scheduler),
     engine=Depends(get_claim_engine),
@@ -333,7 +336,8 @@ async def resume_session(
 ) -> WorkspaceSession:
     """Idempotent start-or-resume.
 
-    * No-op (200) when the session is already RUNNING.
+    * No-op (200) when the session is already RUNNING, except that a turn that
+      waits to retry (``agent_phase`` ``retrying``) makes its next try now.
     * Transitions CREATED (never started) / PAUSED / WAITING to RUNNING, stamps
       ``started_at`` if unset, clears the pause flag, and enqueues with
       the scheduler.
@@ -350,9 +354,12 @@ async def resume_session(
     which the session inherits.
     """
     from primer.model.principal import PrincipalRef
+    from primer.session.retry_now import ask_to_retry_now
     from primer.workspace.session_factory import resume_session as _resume_session_helper
 
     await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.FULL)
+    if retry_only:
+        return await ask_to_retry_now(sessions, await _group_root(storage_provider, workspace_id, session_id))
     if with_children:
         from primer.session.groups import SessionActionDeps, resume_group
 

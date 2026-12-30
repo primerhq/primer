@@ -49,6 +49,7 @@ from primer.model.workspace_session import (
     SessionStatus,
     WorkspaceSession,
 )
+from primer.session.retry_now import ask_to_retry_now
 from primer.session.runbook_seed import resolve_base_runbook
 from primer.session.tool_wait_batches import is_tool_wait_park, park_has_jobs
 from primer.session.yields import durably_mark_session_resumable
@@ -1049,7 +1050,8 @@ async def resume_session(
     """Idempotent start-or-resume (shared by ``POST .../sessions/{sid}/resume`` and the ``resume_workspace_session``
     tool).
 
-    * No-op when the session is already RUNNING: nothing written, nothing armed, the row returned as read.
+    * RUNNING already: nothing is armed. A turn that waits to retry makes its next try now (``ask_to_retry_now``);
+      otherwise nothing is written.
     * CREATED, PAUSED and WAITING go RUNNING: ``started_at`` is stamped if unset, the pause flag and a workspace refusal
       are cleared, and the session is enqueued and its claim lease upserted.
     * ``NotFoundError`` when the session does not exist on the workspace, ``ConflictError`` when it has ended.
@@ -1081,7 +1083,7 @@ async def resume_session(
             if s.status == SessionStatus.ENDED:
                 raise ConflictError(f"Session {session_id!r} has ended")
             if s.status == SessionStatus.RUNNING:
-                return s  # idempotent no-op: nothing written, nothing armed
+                return await ask_to_retry_now(sessions, s)
             if s.status not in _RESUMABLE:
                 raise ConflictError(
                     f"Session {session_id!r} cannot resume from status {s.status.value}"

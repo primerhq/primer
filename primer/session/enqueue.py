@@ -52,6 +52,7 @@ from primer.session.mutation_lock import session_lifecycle_lock
 from primer.session.persistence import WorkspaceMessageWriter, WorkspaceWriteTimeout
 from primer.session.reset import OnlyAPersonReopens, _reopen_ended_locked, no_turn_holds, refuse_a_reopen_it_may_not_make
 from primer.session.responder_attribution import ReservationFences
+from primer.session.retry_now import ask_to_retry_now
 from primer.session.seq_reservation import reserve_next_seq
 from primer.session.title import derive_title_from_text
 from primer.session.tool_wait_batches import is_tool_wait_park
@@ -971,7 +972,14 @@ async def _defer_routed(
         trusted_responder_input=trusted_responder_input,
     )
     receipt.outcome = "queued"
-    return row
+    if not by_a_person:
+        return row
+    # A person who writes wants it to go on: a turn that waits to retry tries again now.
+    try:
+        return await ask_to_retry_now(deps.storage_provider.get_storage(WorkspaceSession), row)
+    except Exception:  # noqa: BLE001 -- the message is stored: an error here would have it sent twice
+        logger.warning("session %s: could not ask its waiting turn to try again now", row.id, exc_info=True)
+        return row
 
 
 async def _write_the_wake(
@@ -1002,6 +1010,8 @@ async def _write_the_wake(
             "pause_requested": False,
             "pause_requested_at": None,
         }
+        if human_intent:
+            fields["retry_at"] = None       # a turn that waits to retry tries again now, as in ``_defer_routed``
         if armed is not None:
             fields["armed_at"] = None
         # Replace the active external tool set for the turn this wake

@@ -4709,7 +4709,8 @@ export interface paths {
          * Idempotent start-or-resume
          * @description Idempotent start-or-resume.
          *
-         *     * No-op (200) when the session is already RUNNING.
+         *     * No-op (200) when the session is already RUNNING, except that a turn that
+         *       waits to retry (``agent_phase`` ``retrying``) makes its next try now.
          *     * Transitions CREATED (never started) / PAUSED / WAITING to RUNNING, stamps
          *       ``started_at`` if unset, clears the pause flag, and enqueues with
          *       the scheduler.
@@ -10330,9 +10331,19 @@ export interface components {
             turn_started_at?: string | null;
             /**
              * Agent Phase
-             * @description Finer-grained sub-state of an in-flight turn, written by dispatch.run_one_session_turn as it watches the executor's StreamEvents (primer.session.persistence.translate_stream_event already sees the same events at the same layer). 'thinking' covers request-sent-through-reasoning-tokens (a request just sent, or ReasoningDelta events - reasoning is rendered as its own collapsible block, not the final answer, so it counts as thinking); 'responding' starts at the first non-reasoning TextDelta; 'executing' starts at ToolCallStart and reverts to 'thinking' once the tool result is appended (the agent is about to re-request a completion); 'waiting' is the value between turns / on park / on turn end - the same moments turn_status returns to 'idle'; 'retrying' means the model, the workspace or the database did not answer and the turn is waiting to ask again. Additive/optional, no migration: existing rows simply read None (equivalent to 'waiting'). Meaningful while a turn is running; with turn_status 'idle' only 'executing' says something: the session waits on tool calls that are running as jobs.
+             * @description Finer-grained sub-state of an in-flight turn, written by dispatch.run_one_session_turn as it watches the executor's StreamEvents (primer.session.persistence.translate_stream_event already sees the same events at the same layer). 'thinking' covers request-sent-through-reasoning-tokens (a request just sent, or ReasoningDelta events - reasoning is rendered as its own collapsible block, not the final answer, so it counts as thinking); 'responding' starts at the first non-reasoning TextDelta; 'executing' starts at ToolCallStart and reverts to 'thinking' once the tool result is appended (the agent is about to re-request a completion); 'waiting' is the value between turns / on park / on turn end - the same moments turn_status returns to 'idle'; 'retrying' means the model, the workspace or the database did not answer and the turn is waiting to ask again. Additive/optional, no migration: existing rows simply read None (equivalent to 'waiting'). Meaningful while a turn is running; with turn_status 'idle' only two values say something: 'executing', the session waits on tool calls that are running as jobs, and 'retrying', an answered session waits for its workspace before its turn goes on.
              */
             agent_phase?: ("thinking" | "responding" | "executing" | "waiting" | "retrying") | null;
+            /**
+             * Retry At
+             * @description Read only while agent_phase is 'retrying': when the turn makes its next try. None then means that somebody asked for that try now (a resume, or a person's message), and the turn makes it within seconds.
+             */
+            retry_at?: string | null;
+            /**
+             * Retry Reason
+             * @description Read only while agent_phase is 'retrying': the code of the failure the turn waits after, if known.
+             */
+            retry_reason?: string | null;
             /**
              * Agent Phase Turn No
              * @description turn_no this agent_phase value belongs to - the fence a reader compares against the row's own turn_no to detect a stale write (e.g. a delayed phase update from a turn that already ended, arriving after the NEXT turn already started; readers should ignore agent_phase when this doesn't match turn_no). Additive/optional, no migration.
@@ -12411,9 +12422,19 @@ export interface components {
             turn_started_at?: string | null;
             /**
              * Agent Phase
-             * @description Finer-grained sub-state of an in-flight turn, written by dispatch.run_one_session_turn as it watches the executor's StreamEvents (primer.session.persistence.translate_stream_event already sees the same events at the same layer). 'thinking' covers request-sent-through-reasoning-tokens (a request just sent, or ReasoningDelta events - reasoning is rendered as its own collapsible block, not the final answer, so it counts as thinking); 'responding' starts at the first non-reasoning TextDelta; 'executing' starts at ToolCallStart and reverts to 'thinking' once the tool result is appended (the agent is about to re-request a completion); 'waiting' is the value between turns / on park / on turn end - the same moments turn_status returns to 'idle'; 'retrying' means the model, the workspace or the database did not answer and the turn is waiting to ask again. Additive/optional, no migration: existing rows simply read None (equivalent to 'waiting'). Meaningful while a turn is running; with turn_status 'idle' only 'executing' says something: the session waits on tool calls that are running as jobs.
+             * @description Finer-grained sub-state of an in-flight turn, written by dispatch.run_one_session_turn as it watches the executor's StreamEvents (primer.session.persistence.translate_stream_event already sees the same events at the same layer). 'thinking' covers request-sent-through-reasoning-tokens (a request just sent, or ReasoningDelta events - reasoning is rendered as its own collapsible block, not the final answer, so it counts as thinking); 'responding' starts at the first non-reasoning TextDelta; 'executing' starts at ToolCallStart and reverts to 'thinking' once the tool result is appended (the agent is about to re-request a completion); 'waiting' is the value between turns / on park / on turn end - the same moments turn_status returns to 'idle'; 'retrying' means the model, the workspace or the database did not answer and the turn is waiting to ask again. Additive/optional, no migration: existing rows simply read None (equivalent to 'waiting'). Meaningful while a turn is running; with turn_status 'idle' only two values say something: 'executing', the session waits on tool calls that are running as jobs, and 'retrying', an answered session waits for its workspace before its turn goes on.
              */
             agent_phase?: ("thinking" | "responding" | "executing" | "waiting" | "retrying") | null;
+            /**
+             * Retry At
+             * @description Read only while agent_phase is 'retrying': when the turn makes its next try. None then means that somebody asked for that try now (a resume, or a person's message), and the turn makes it within seconds.
+             */
+            retry_at?: string | null;
+            /**
+             * Retry Reason
+             * @description Read only while agent_phase is 'retrying': the code of the failure the turn waits after, if known.
+             */
+            retry_reason?: string | null;
             /**
              * Agent Phase Turn No
              * @description turn_no this agent_phase value belongs to - the fence a reader compares against the row's own turn_no to detect a stale write (e.g. a delayed phase update from a turn that already ended, arriving after the NEXT turn already started; readers should ignore agent_phase when this doesn't match turn_no). Additive/optional, no migration.
@@ -13171,9 +13192,19 @@ export interface components {
             turn_started_at?: string | null;
             /**
              * Agent Phase
-             * @description Finer-grained sub-state of an in-flight turn, written by dispatch.run_one_session_turn as it watches the executor's StreamEvents (primer.session.persistence.translate_stream_event already sees the same events at the same layer). 'thinking' covers request-sent-through-reasoning-tokens (a request just sent, or ReasoningDelta events - reasoning is rendered as its own collapsible block, not the final answer, so it counts as thinking); 'responding' starts at the first non-reasoning TextDelta; 'executing' starts at ToolCallStart and reverts to 'thinking' once the tool result is appended (the agent is about to re-request a completion); 'waiting' is the value between turns / on park / on turn end - the same moments turn_status returns to 'idle'; 'retrying' means the model, the workspace or the database did not answer and the turn is waiting to ask again. Additive/optional, no migration: existing rows simply read None (equivalent to 'waiting'). Meaningful while a turn is running; with turn_status 'idle' only 'executing' says something: the session waits on tool calls that are running as jobs.
+             * @description Finer-grained sub-state of an in-flight turn, written by dispatch.run_one_session_turn as it watches the executor's StreamEvents (primer.session.persistence.translate_stream_event already sees the same events at the same layer). 'thinking' covers request-sent-through-reasoning-tokens (a request just sent, or ReasoningDelta events - reasoning is rendered as its own collapsible block, not the final answer, so it counts as thinking); 'responding' starts at the first non-reasoning TextDelta; 'executing' starts at ToolCallStart and reverts to 'thinking' once the tool result is appended (the agent is about to re-request a completion); 'waiting' is the value between turns / on park / on turn end - the same moments turn_status returns to 'idle'; 'retrying' means the model, the workspace or the database did not answer and the turn is waiting to ask again. Additive/optional, no migration: existing rows simply read None (equivalent to 'waiting'). Meaningful while a turn is running; with turn_status 'idle' only two values say something: 'executing', the session waits on tool calls that are running as jobs, and 'retrying', an answered session waits for its workspace before its turn goes on.
              */
             agent_phase?: ("thinking" | "responding" | "executing" | "waiting" | "retrying") | null;
+            /**
+             * Retry At
+             * @description Read only while agent_phase is 'retrying': when the turn makes its next try. None then means that somebody asked for that try now (a resume, or a person's message), and the turn makes it within seconds.
+             */
+            retry_at?: string | null;
+            /**
+             * Retry Reason
+             * @description Read only while agent_phase is 'retrying': the code of the failure the turn waits after, if known.
+             */
+            retry_reason?: string | null;
             /**
              * Agent Phase Turn No
              * @description turn_no this agent_phase value belongs to - the fence a reader compares against the row's own turn_no to detect a stale write (e.g. a delayed phase update from a turn that already ended, arriving after the NEXT turn already started; readers should ignore agent_phase when this doesn't match turn_no). Additive/optional, no migration.
@@ -14845,9 +14876,19 @@ export interface components {
             turn_started_at?: string | null;
             /**
              * Agent Phase
-             * @description Finer-grained sub-state of an in-flight turn, written by dispatch.run_one_session_turn as it watches the executor's StreamEvents (primer.session.persistence.translate_stream_event already sees the same events at the same layer). 'thinking' covers request-sent-through-reasoning-tokens (a request just sent, or ReasoningDelta events - reasoning is rendered as its own collapsible block, not the final answer, so it counts as thinking); 'responding' starts at the first non-reasoning TextDelta; 'executing' starts at ToolCallStart and reverts to 'thinking' once the tool result is appended (the agent is about to re-request a completion); 'waiting' is the value between turns / on park / on turn end - the same moments turn_status returns to 'idle'; 'retrying' means the model, the workspace or the database did not answer and the turn is waiting to ask again. Additive/optional, no migration: existing rows simply read None (equivalent to 'waiting'). Meaningful while a turn is running; with turn_status 'idle' only 'executing' says something: the session waits on tool calls that are running as jobs.
+             * @description Finer-grained sub-state of an in-flight turn, written by dispatch.run_one_session_turn as it watches the executor's StreamEvents (primer.session.persistence.translate_stream_event already sees the same events at the same layer). 'thinking' covers request-sent-through-reasoning-tokens (a request just sent, or ReasoningDelta events - reasoning is rendered as its own collapsible block, not the final answer, so it counts as thinking); 'responding' starts at the first non-reasoning TextDelta; 'executing' starts at ToolCallStart and reverts to 'thinking' once the tool result is appended (the agent is about to re-request a completion); 'waiting' is the value between turns / on park / on turn end - the same moments turn_status returns to 'idle'; 'retrying' means the model, the workspace or the database did not answer and the turn is waiting to ask again. Additive/optional, no migration: existing rows simply read None (equivalent to 'waiting'). Meaningful while a turn is running; with turn_status 'idle' only two values say something: 'executing', the session waits on tool calls that are running as jobs, and 'retrying', an answered session waits for its workspace before its turn goes on.
              */
             agent_phase?: ("thinking" | "responding" | "executing" | "waiting" | "retrying") | null;
+            /**
+             * Retry At
+             * @description Read only while agent_phase is 'retrying': when the turn makes its next try. None then means that somebody asked for that try now (a resume, or a person's message), and the turn makes it within seconds.
+             */
+            retry_at?: string | null;
+            /**
+             * Retry Reason
+             * @description Read only while agent_phase is 'retrying': the code of the failure the turn waits after, if known.
+             */
+            retry_reason?: string | null;
             /**
              * Agent Phase Turn No
              * @description turn_no this agent_phase value belongs to - the fence a reader compares against the row's own turn_no to detect a stale write (e.g. a delayed phase update from a turn that already ended, arriving after the NEXT turn already started; readers should ignore agent_phase when this doesn't match turn_no). Additive/optional, no migration.
@@ -33301,6 +33342,8 @@ export interface operations {
             query?: {
                 /** @description Act on the session and everything below it, at any depth. Full access to every workspace in the group is needed (else 403, nothing changed); a session with nothing to do is skipped. */
                 with_children?: boolean;
+                /** @description Only make the next try of a turn that waits to retry; any other session is answered as it is, never started. */
+                retry_only?: boolean;
             };
             header?: never;
             path: {
