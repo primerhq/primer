@@ -19,9 +19,11 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
+import sys
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -37,12 +39,14 @@ from primer.agent.events import (
     _ExecutorToolResult,
 )
 from primer.agent.interrupt import Interrupted, interruptible
+from primer.agent.lost_connection import until_answered
 from primer.agent.overflow import cap_newest_round, completed_rounds, kept_rounds, reduce_for_persist, tool_rounds
 from primer.agent.prompt_render import render_system_prompt_or_raw
 from primer.agent.prune import PruneSet
 from primer.agent.tail import pending_from
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.common.context_overflow import is_context_overflow, output_cap_never_fits, output_cap_warning
+from primer.llm._reasoning import profile_stream
 from primer.model.chat import (
     CompactionSummary,
     ExtendedEvent,
@@ -68,8 +72,6 @@ from primer.model.yield_ import CANCEL_REASON_PREEMPTED
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from primer.agent.compaction import CompactedTurn
     from primer.agent.loop import PromptGuard, SteerSource
     from primer.model.chat import Tool
@@ -87,6 +89,10 @@ logger = logging.getLogger(__name__)
 #: How long a cancelled turn waits for its forced compaction's marker commit before it stops waiting (the commit itself
 #: is not cancelled): bounded so a drain can abort a turn stuck on a dead storage.
 _MARKER_COMMIT_GRACE_S = 30.0
+
+# When a compaction that was cancelled is cancelled again. Longer than a stdio MCP server's shutdown (6.5 s): a second
+# cancel would cut that short and leave the server running.
+_CANCEL_AGAIN_S = 10.0
 
 
 def _consume_abandoned_commit(commit: "asyncio.Future", rounds_lost: int | None = None) -> None:
@@ -163,6 +169,35 @@ class _TurnRecord:
     #: only on the exception: a later cancel (the drain's) can replace the exception, and the chokepoint must still
     #: write nothing, because the session may belong to another worker.
     lease_lost: bool = False
+
+
+def _says_lease_lost(exc: BaseException | None) -> bool:
+    return isinstance(exc, asyncio.CancelledError) and exc.args[:1] == (CANCEL_REASON_PREEMPTED,)
+
+
+async def _end(work: asyncio.Task[Any]) -> asyncio.CancelledError | None:
+    """Cancel ``work`` until it is over: a tool's handshake can swallow a cancel, and the summary would go on without its
+    turn. Of the cancels of the caller meanwhile the first is returned, or the one that says that the lease is lost.
+    """
+    cut = None
+    loop = asyncio.get_running_loop()
+    work.cancel()
+    again = loop.time() + _CANCEL_AGAIN_S
+    while not work.done():
+        try:
+            # What is left since its last cancel: a turn whose lease is lost is cancelled on every heartbeat.
+            await asyncio.wait({work}, timeout=max(0.0, again - loop.time()))
+        except asyncio.CancelledError as exc:
+            if cut is None or _says_lease_lost(exc):
+                cut = exc
+            continue
+        if not work.done():
+            logger.warning("AgentExecutor: a compaction did not end within %gs of its cancel; cancelling it again", _CANCEL_AGAIN_S)
+            work.cancel()
+            again = loop.time() + _CANCEL_AGAIN_S
+    if not work.cancelled():
+        work.exception()  # read, or asyncio reports it as lost
+    return cut
 
 
 class _BaseAgentExecutor(ABC):
@@ -388,16 +423,20 @@ class _BaseAgentExecutor(ABC):
                 snapshot if snapshot is not None else await self._load_history()
             )
             last_compaction_tokens, noted = await self._last_compaction()
-            compacted = await self._compaction.maybe_compact(
-                agent=self._agent,
-                llm=self._llm,
-                model=self._model,
-                history=history,
-                new_messages=messages,
-                fixed_overhead=fixed_overhead,
-                last_compaction_tokens=last_compaction_tokens,
-                **self._compaction_tool_kwargs(),
-            )
+            made: list[CompactedTurn | None] = []
+            try:
+                async with aclosing(self._compacting(
+                    self._compaction.maybe_compact, made,
+                    history=history,
+                    new_messages=messages,
+                    fixed_overhead=fixed_overhead,
+                    last_compaction_tokens=last_compaction_tokens,
+                )) as waits:
+                    async for wait in waits:
+                        yield wait
+            except Interrupted:
+                made.append(None)  # nothing was replaced, and the loop below ends the turn for the same Stop
+            compacted = made[0]
             if compacted is not None:
                 await self._replace_compacted_head(
                     compacted.new_messages,
@@ -459,7 +498,7 @@ class _BaseAgentExecutor(ABC):
                 overflow = self._overflow_of(caught)
                 if overflow is None:
                     raise
-                async for ev in self._recover_from_overflow(
+                async with aclosing(self._recover_from_overflow(
                     overflow.error,
                     rejecting_context_length=overflow.context_length,
                     history=history,
@@ -469,8 +508,9 @@ class _BaseAgentExecutor(ABC):
                     fixed_overhead=fixed_overhead,
                     record=record,
                     budget=soft_guard,
-                ):
-                    yield ev
+                )) as recovery:
+                    async for ev in recovery:
+                        yield ev
         except (YieldToWorker, ToolWaitPark):
             # A park is not a failure: the worker keeps the stamped rounds in its parked state.
             raise
@@ -478,7 +518,9 @@ class _BaseAgentExecutor(ABC):
             # EVERY other way a turn can end leaves the tool rounds it already ran only here. They have run: persisting
             # them is what stops the next turn running them again.
             await self._persist_failed_turn(record, exc)
-            raise
+            if not isinstance(exc, Interrupted):
+                raise
+            self.was_interrupted = True  # a Stop while the overflow recovery waited for its summary
         finally:
             if soft_guard is not None:
                 self._tool_manager.context_edit_handler = None
@@ -587,15 +629,16 @@ class _BaseAgentExecutor(ABC):
         await self._open_compaction_window()
         try:
             try:
-                forced = await self._compaction.force_compact(
-                    agent=self._agent,
-                    llm=self._llm,
-                    model=self._model,
+                made: list[CompactedTurn] = []
+                async with aclosing(self._compacting(
+                    self._compaction.force_compact, made,
                     history=[*history, *messages, *reduced],
                     new_messages=[],
                     fixed_overhead=fixed_overhead,
-                    **self._compaction_tool_kwargs(),
-                )
+                )) as waits:
+                    async for wait in waits:
+                        yield wait
+                forced = made[0]
             except SummariserOverflow as failed:
                 failed.forced_compaction = True  # it ran: its summariser is what could not be made to fit
                 raise
@@ -864,7 +907,7 @@ class _BaseAgentExecutor(ABC):
         rounds = completed_rounds(record.messages[record.inputs:])
         if not rounds:
             return 0
-        if record.lease_lost or (isinstance(exc, asyncio.CancelledError) and exc.args[:1] == (CANCEL_REASON_PREEMPTED,)):
+        if record.lease_lost or _says_lease_lost(exc):
             logger.warning(
                 "AgentExecutor: the lease was lost; not recording the %d tool round(s) the turn had completed",
                 tool_rounds(rounds),
@@ -1145,6 +1188,37 @@ class _BaseAgentExecutor(ABC):
                 )
 
         await asyncio.gather(*[_safe(s) for s in subs], return_exceptions=False)
+
+    async def _compacting(
+        self, compact: Callable[..., Awaitable[Any]], made: list[Any], **prompt: Any,
+    ) -> AsyncIterator[ExtendedEvent]:
+        """Run one of the strategy's compactions and put what it returns in ``made``. A summary call that fails is made
+        again until the model answers, as the turn's own calls are: what is yielded says so while it waits. A Stop
+        raises :class:`Interrupted`.
+        """
+        told: asyncio.Queue[ExtendedEvent | None] = asyncio.Queue()
+
+        def open_stream(llm: Any, knobs: dict[str, Any], **call: Any) -> AsyncIterator[StreamEvent]:
+            return until_answered(
+                functools.partial(profile_stream, llm, knobs, **call),
+                llm=llm, interrupt=self._interrupt_event, report=told.put_nowait,
+            )
+
+        self._compaction.open_stream = open_stream
+        # A task of its own, so that the waits can be told while it runs.
+        work = asyncio.ensure_future(compact(
+            agent=self._agent, llm=self._llm, model=self._model, **prompt, **self._compaction_tool_kwargs(),
+        ))
+        work.add_done_callback(lambda _: told.put_nowait(None))
+        try:
+            while (wait := await told.get()) is not None:
+                await self._emit(wait)
+                yield wait
+            made.append(work.result())
+        finally:
+            cut = await _end(work)
+            if _says_lease_lost(cut) or (cut is not None and not isinstance(sys.exception(), asyncio.CancelledError)):
+                raise cut
 
     def _compaction_tool_kwargs(self) -> dict[str, Any]:
         """Extra kwargs for the compaction call when the agent opts into tool access during compaction

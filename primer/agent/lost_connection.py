@@ -5,23 +5,30 @@ delay, as often as its retry count says; after that, and when asking again at on
 A retry adds nothing to the model's history: the text so far is continued as one message, and a tool call that was being
 written is dropped. The transcript does not grow with the retries either: only a call the FIRST broken reply had finished
 is on it, answered as not run.
+
+A summary the turn needs to fit the window is a model call too, and is waited for in the same way (:func:`until_answered`).
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from primer.agent.context_edits import strip_anchor
 from primer.agent.cut_reply import adds_nothing
+from primer.agent.interrupt import Interrupted, interruptible
 from primer.common.context_overflow import is_context_overflow, is_context_overflow_error
+from primer.coordinator.wait_signal import waiting_to_retry
 from primer.llm._retry import _retry_after, longest_quick_wait, retry_delay
 from primer.llm.failure_kind import LOST_CODES, UNCLEAR_CODES, failure_kind
-from primer.model.chat import Done, Error, StreamEvent, TextDelta
+from primer.model.chat import Done, Error, ExtendedEvent, StreamEvent, TextDelta, _ModelRetry
 from primer.model.except_ import RateLimitError
+
+logger = logging.getLogger(__name__)
 
 #: Closes the outgoing prompt of the call that asks for the rest, after the reply so far. Never kept in history.
 LOST_REPLY_NOTICE = (
@@ -97,3 +104,50 @@ def next_call(
     # A provider that names a time is asked again then, but never later than the backoff.
     wait = min(asked, backoff) if asked is not None and asked > longest_quick_wait(delay) else random.uniform(backoff, 1.1 * backoff)
     return Lost(error=error, calls=calls, dry=dry, wait=max(wait, _MIN_WAIT_S))
+
+
+async def until_answered(
+    open_call: Callable[[], AsyncIterator[StreamEvent]], *, llm: Any, interrupt: asyncio.Event | None,
+    report: Callable[[ExtendedEvent], None],
+) -> AsyncIterator[StreamEvent]:
+    """The events of one call whose reply is only of use whole, a summary. A call that failed is made again from the
+    start, for as long as it takes, and what it had sent is dropped. ``report`` hears each wait and the end of it. A
+    Stop raises :class:`Interrupted`; a prompt that does not fit is left to the caller.
+    """
+    lost: Lost | None = None
+    while True:
+        received: list[StreamEvent] = []
+        failure: Exception | Error | None = None
+        async with interruptible(interrupt):
+            try:
+                async for event in open_call():
+                    received.append(event)
+                    if lost is not None and len(received) == 1 and not isinstance(event, (Done, Error)):
+                        report(ExtendedEvent(extended=_ModelRetry(attempt=lost.calls, wait_seconds=0, answered=True)))
+                failure = next((e for e in received if isinstance(e, Error) and e.fatal), None)
+            except Exception as exc:  # noqa: BLE001 -- ``next_call`` decides what it was
+                failure = exc
+        if failure is None:
+            break
+        if interrupt is not None and interrupt.is_set():
+            raise Interrupted
+        # The whole text counts as already there: it is thrown away, so it is no progress and earns no new quick retries.
+        text = strip_anchor("".join(e.text for e in received if isinstance(e, TextDelta)))
+        again = next_call(failure, llm=llm, before=lost, received=received, interrupt=interrupt, endless=True, so_far=text)
+        if again is None:
+            if lost is not None:  # the model answers again, if only to say that the prompt does not fit
+                report(ExtendedEvent(extended=_ModelRetry(attempt=lost.calls, wait_seconds=0, answered=True)))
+            if isinstance(failure, Exception):
+                raise failure
+            break
+        lost = again
+        logger.warning(
+            "agent: the call for a summary failed; asking again (attempt=%d, wait=%.1fs, code=%s)",
+            lost.calls, lost.wait, lost.error.code,
+        )
+        report(ExtendedEvent(extended=_ModelRetry(attempt=lost.calls, wait_seconds=lost.wait, code=lost.error.code)))
+        with waiting_to_retry():
+            async with interruptible(interrupt):
+                await asyncio.sleep(lost.wait)
+    for event in received:
+        yield event
