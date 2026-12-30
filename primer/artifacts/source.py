@@ -43,7 +43,7 @@ async def from_stored_files(
     cursor: str | None = None
     while not rows or cursor is not None:
         page = await files.list(person, workspace_id, under=folder, recursive=True, cursor=cursor)
-        if not page.files and not rows:
+        if not page.files and not rows and page.next_cursor is None:
             raise NotFoundError(f"There is no stored file or folder at {path!r}")
         rows.update({str(PurePosixPath(row.path).relative_to(folder)): row for row in page.files})
         if len(rows) > MAX_FILES:
