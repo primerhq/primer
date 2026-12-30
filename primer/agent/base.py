@@ -790,13 +790,15 @@ class _BaseAgentExecutor(ABC):
             yield note
         record.replay_attempted = True
         replay_guard = self._compaction.replay_guard(self._model, fixed_overhead=fixed_overhead)
+        # What a failed turn's rounds are reduced with. Under the soft guard it saw the results with their anchors, so none
+        # of what it recorded matches the raw ones, and only the size cut is left.
+        record.guard = replay_guard
         if budget is not None:
             # The soft-compaction guard composes with the overflow replay's instead of being replaced by it: it runs
             # first (the anchors and the ``ctx__`` view the replay keeps working on), then the replay guard's reduction.
             from primer.agent.soft_compaction import compose_guards
 
             replay_guard = compose_guards(budget, replay_guard)
-        record.guard = replay_guard
         # the compacted history, the lines written since it was read (mid-turn steers) and the steers deferred: a steer
         # is not left for the next turn
         replay_history = [*forced.new_messages, *carried, *drained]
@@ -824,7 +826,7 @@ class _BaseAgentExecutor(ABC):
                 tools=tools,
                 record=record,
                 initial_tool_round=tool_rounds(rounds),
-                budget=record.guard,
+                budget=replay_guard,
             ):
                 yield ev
         except (BadRequestError, TurnStreamOverflow) as caught:

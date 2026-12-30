@@ -763,6 +763,34 @@ async def test_a_failed_turn_writes_its_rounds_and_its_records_interleaved(
         await backend.aclose()
 
 
+async def test_a_turn_that_fails_after_an_overflow_still_writes_its_rounds(tmp_path) -> None:
+    """And ends with the error that ended it. Its prompt guard is the soft one and the replay's together."""
+    backend, workspace, session = await open_session(tmp_path)
+    try:
+        await append_messages(workspace, session, user_message("filler"))
+        for i in range(3):
+            await append_messages(workspace, session, *tool_round(i))
+        overflow = BadRequestError(
+            "This model's maximum context length is 100000 tokens, however you requested more", status_code=400,
+        )
+        replies = [_ls_call("ls1"), overflow, text_events("SUMMARY"), _ls_call("ls2")]
+
+        def fn(n, m, k):
+            if n > len(replies):
+                raise RuntimeError("the turn fails")
+            return replies[n - 1]
+
+        with pytest.raises(RuntimeError, match="the turn fails"):
+            await run_turn(session, FnLLM(fn), configure=_configure_soft)
+
+        *_, call, result = joined_log(workspace, session).read_text(encoding="utf-8").splitlines()
+        assert json.loads(call)["role"] == "assistant" and '"ls2"' in call
+        assert json.loads(result)["role"] == "tool" and '"ls2"' in result
+    finally:
+        await session.aclose()
+        await backend.aclose()
+
+
 async def test_a_parked_turn_carries_its_edits_through_the_resume(tmp_path) -> None:
     """A parked turn is written later, after the resume: its queued
     records and the live numbering they were made under ride the park, so after the resume
