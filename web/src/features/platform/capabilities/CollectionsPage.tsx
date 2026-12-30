@@ -37,6 +37,7 @@ import {
 import { cn } from "@/lib/cn";
 import {
   EntityListPage,
+  ShowMore,
   useBulkDelete,
   useEditRow,
   useEntityPage,
@@ -293,14 +294,14 @@ function CollectionDetail({ id }: { id: string }) {
         {isSystem ? <Badge tone="neutral">system</Badge> : null}
       </div>
 
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1">
         <TabsList>
           <Tab value="documents">Documents</Tab>
           <Tab value="search">Search</Tab>
           <Tab value="settings">Settings</Tab>
         </TabsList>
 
-        <TabPanel value="documents">
+        <TabPanel value="documents" className="flex min-h-0 flex-1 flex-col">
           {isNew ? (
             <p className="text-[13px] text-text-muted">
               Create the collection to add documents.
@@ -657,9 +658,14 @@ function DocumentsTab({
   };
 
   return (
-    <div className="grid min-h-[520px] grid-cols-1 overflow-hidden rounded-xl border border-border-subtle bg-bg-1/75 shadow-[inset_0_1px_0_oklch(1_0_0/0.06),var(--shadow-sm)] md:grid-cols-[290px_1fr]">
+    // Side by side, the tree and the document each scroll in a box that keeps
+    // its height; on a phone the tree does, and the page scrolls the document.
+    <div
+      data-fills-page
+      className="grid grid-cols-1 overflow-hidden rounded-xl border border-border-subtle bg-bg-1/75 shadow-[inset_0_1px_0_oklch(1_0_0/0.06),var(--shadow-sm)] md:min-h-60 md:flex-1 md:grid-cols-[290px_1fr] md:grid-rows-[minmax(0,1fr)]"
+    >
       {/* Left: the file explorer tree. */}
-      <div className="flex flex-col border-b border-border-subtle bg-bg-1 md:border-b-0 md:border-r">
+      <div className="flex flex-col border-b border-border-subtle bg-bg-1 max-md:max-h-[40dvh] md:border-b-0 md:border-r">
         <div className="flex items-center gap-2 border-b border-border-subtle px-3 py-2.5">
           <div className="relative min-w-0 flex-1">
             <Input
@@ -692,7 +698,10 @@ function DocumentsTab({
             </Button>
           )}
         </div>
-        <section className="flex-1 overflow-y-auto p-2" aria-label="Documents">
+        <section
+          className="flex-1 overflow-y-auto p-2 md:overscroll-contain"
+          aria-label="Documents"
+        >
           {list.isLoading ? (
             <div className="flex flex-col gap-2 p-1">
               <Skeleton className="h-7 w-full" />
@@ -720,19 +729,15 @@ function DocumentsTab({
               readOnly={readOnly}
             />
           )}
+          {list.hasNextPage ? (
+            <ShowMore
+              busy={list.isFetching}
+              // A filter that leaves few rows would fetch the whole collection.
+              byItself={!list.isError && needle === ""}
+              onShow={list.fetchNextPage}
+            />
+          ) : null}
         </section>
-        {list.hasNextPage ? (
-          <div className="border-t border-border-subtle p-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              busy={list.isFetchingNextPage}
-              onClick={() => list.fetchNextPage()}
-            >
-              Load more
-            </Button>
-          </div>
-        ) : null}
       </div>
 
       {/* Right: the inline reader / editor. */}
@@ -993,7 +998,7 @@ function DocumentReader({
           )}
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto px-6 py-5">
+      <div className="flex-1 overflow-y-auto px-6 py-5 md:overscroll-contain">
         {content.isLoading ? (
           <Skeleton className="h-40 w-full" />
         ) : editing ? (

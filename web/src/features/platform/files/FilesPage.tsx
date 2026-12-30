@@ -1,14 +1,14 @@
-import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { readRefusal } from "@/api/client";
-import { Banner, Button, EmptyState, Select, Skeleton } from "@/components/ui";
+import { Banner, EmptyState, Select, Skeleton } from "@/components/ui";
 import { useCanWrite } from "@/features/studio/use-can-write";
 import { useWorkspaces } from "@/features/studio/use-workspaces";
 import { formatSize } from "@/lib/format-size";
 import { notifySuccess } from "@/lib/notify";
 import { usePreferences } from "@/stores/preferences";
-import { ConfirmDialog } from "../shared";
+import { ConfirmDialog, ShowMore } from "../shared";
 import { FileTable } from "./FileTable";
 import { MoveDialog } from "./MoveDialog";
 import { UploadButton } from "./UploadButton";
@@ -234,38 +234,6 @@ function Trail({
         );
       })}
     </nav>
-  );
-}
-
-// The next page comes when the end of the list is scrolled into view; the
-// button is there for the keyboard and for when that did not happen. Busy while
-// the list is read again too: asking for a page would cut that short.
-function ShowMore({
-  busy,
-  byItself,
-  onShow,
-}: {
-  busy: boolean;
-  /** False after a failure: it would be asked again without end. */
-  byItself: boolean;
-  onShow: () => Promise<unknown>;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const end = ref.current;
-    if (end == null || busy || !byItself) return;
-    const seen = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) void onShow();
-    });
-    seen.observe(end);
-    return () => seen.disconnect();
-  }, [busy, byItself, onShow]);
-  return (
-    <div ref={ref} className="flex justify-center">
-      <Button variant="ghost" busy={busy} onClick={() => void onShow()}>
-        Show more
-      </Button>
-    </div>
   );
 }
 
