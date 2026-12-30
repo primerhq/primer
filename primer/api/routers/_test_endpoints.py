@@ -21,6 +21,7 @@ from primer.access.person import person_from_request
 from primer.artifacts.service import Artifacts
 from primer.artifacts.source import from_stored_files
 from primer.model.except_ import NotFoundError
+from primer.model.page_artifact import Need
 from primer.model.workspace_session import WorkspaceSession
 from primer.object_store.stored_files import StoredFiles
 
@@ -143,6 +144,7 @@ class MakeArtifactBody(BaseModel):
     workspace_id: str
     path: str
     title: str
+    needs: list[Need] = Field(default_factory=list)
 
 
 @router.post("/_test/artifacts")
@@ -153,7 +155,7 @@ async def make_artifact(body: MakeArtifactBody, request: Request) -> dict[str, s
     stored = StoredFiles(sp, request.app.state.object_store_registry)
     files, entry = await from_stored_files(stored, person, body.workspace_id, body.path)
     pages = Artifacts(sp)
-    page = await pages.create(person, workspace_id=body.workspace_id, files=files, entry=entry, title=body.title)
+    page = await pages.create(person, workspace_id=body.workspace_id, files=files, entry=entry, title=body.title, needs=body.needs)
     await pages.publish(person, page.id)
     return {"id": page.id, "slug": page.slug}
 

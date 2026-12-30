@@ -93,6 +93,18 @@ def test_a_site_an_admin_added_opens_only_what_it_was_added_for(field: str, dire
     assert named == directives
 
 
+def test_the_second_list_holds_what_the_policy_lets_through_and_keeps_webrtc_off() -> None:
+    sites = ArtifactSites(id=ARTIFACT_SITES_ID, data=["https://data.example.com"], images=["https://data.example.com"])
+    listed, _, more = content.connection_allowlist(("primer.test:8800",), TOKEN, sites).partition("); ")
+    addresses = listed.removeprefix("(").split()
+    assert addresses == [
+        '"https://primer.test:8800/a/_content/t/*"', '"https://primer.test:8800/a/_client/primer.js"',
+        '"http://primer.test:8800/a/_content/t/*"', '"http://primer.test:8800/a/_client/primer.js"',
+        *(f'"https://{host}/*"' for host in SCRIPT_HOSTS), '"https://data.example.com/*"',
+    ]
+    assert more == "redirects=allow"
+
+
 def test_without_a_name_of_its_own_a_page_connects_nowhere() -> None:
     assert _policy(hosts=())["connect-src"] == ["'none'"]
 

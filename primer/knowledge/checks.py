@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from primer.access.person import Person
 from primer.common.entity_checks import EntityCheckError
 from primer.knowledge.system_collection import SYSTEM_COLLECTION_ID
 from primer.model.collection import Collection, CollectionSourceState
@@ -174,6 +175,21 @@ def arm_collection_next_fire(entity: Collection, existing: Collection | None = N
         entity.next_fire_at = now + timedelta(minutes=new_refresh)
     else:
         entity.next_fire_at = existing.next_fire_at  # same schedule: keep the armed pointer
+
+
+#: A page's write that says where a collection comes from (403 / ``forbidden``).
+SOURCE_NOT_A_PAGES = "source_not_a_pages"
+
+
+def check_collection_source_writer(entity: Collection, existing: Collection | None = None, *, person: Person | None) -> None:
+    """A page sets no source: that is fetched from and pushed to with a secret or with the server's own git sign-in."""
+    if person is None or person.artifact_id is None:
+        return
+    new, old = (
+        row.source.model_dump(exclude={"state"}) if row is not None and row.source is not None else None for row in (entity, existing)
+    )
+    if new != old:
+        raise EntityCheckError("forbidden", "a page may not say where a collection comes from", code=SOURCE_NOT_A_PAGES)
 
 
 def strip_source_state(entity: Collection, existing: Collection | None = None) -> None:

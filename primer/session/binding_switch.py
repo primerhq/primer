@@ -176,6 +176,10 @@ async def apply_binding_switch(
     responder_rotation = empty_responder_rotation(
         row, epoch=_responder_epoch_for_switch(row, request),
     )
+    rotation = dict(responder_rotation.patch)
+    if row.turn_status in ("arming", "claimable"):
+        # A message already waits for its turn, which runs as who sent it.
+        del rotation["turn_person"]
     occurrence_where = ReservationFences.from_session(row).where()
     occurrence_where.update(_pending_switch_where(row))
     occurrence_where.update(responder_rotation.where)
@@ -221,7 +225,7 @@ async def apply_binding_switch(
             "binding_epoch": new_epoch,
             "pending_binding_switch": None,
             "next_unprocessed_seq": seq + 1,
-            **responder_rotation.patch,
+            **rotation,
         }),
         where={**guard, **occurrence_where, "last_seq": [seq]},
     )

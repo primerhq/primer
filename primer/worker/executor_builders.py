@@ -47,8 +47,13 @@ def session_run_principal(session) -> PrincipalRef:
 
     Never the system principal, which clears every role floor: a row saved before attribution names no initiator and a
     user can reach it. The person's role is re-read by :func:`resolve_run_principal`.
+
+    A session that a page started stays the page's, whoever writes to it: what it runs is what the page chose.
     """
-    return getattr(session, "turn_person", None) or getattr(session, "initiated_by", None) or PrincipalRef.unattributed()
+    starter = getattr(session, "initiated_by", None)
+    ref = getattr(session, "turn_person", None) or starter or PrincipalRef.unattributed()
+    page = getattr(starter, "artifact_id", None)
+    return ref if page is None or ref.artifact_id is not None else ref.model_copy(update={"artifact_id": page})
 
 
 def _is_unattributed(ref: PrincipalRef) -> bool:

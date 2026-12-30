@@ -1,7 +1,8 @@
 """Cookie and bearer auth, as pure ASGI middleware so ``http`` and ``websocket`` scopes share one path.
 
-The cookie is tried first, then ``Authorization: Bearer`` (hashed, looked up in :class:`ApiToken`); only bearer auth
-sets ``state.api_token``. The user is re-read on every request, so a disabled or deleted account stops at once; open
+A page's pass is read before anything else, and one that is not good ends as nobody, whatever cookie came along. Then
+the cookie is tried, then ``Authorization: Bearer`` (hashed, looked up in :class:`ApiToken`); only bearer auth sets
+``state.api_token``. The user is re-read on every request, so a disabled or deleted account stops at once; open
 connections are re-checked by :mod:`primer.api.middleware.revalidate`.
 """
 
@@ -17,8 +18,10 @@ from starlette.datastructures import State
 
 from primer.access.acting import acting_as
 from primer.access.person import Person
+from primer.artifacts.passes import PASS_PREFIX, holder_of, read_pass
 from primer.auth.api_tokens import PLAINTEXT_PREFIX, hash_token
 from primer.auth.tokens import verify_session
+from primer.canvas.files import canvas_file_secret
 from primer.model.principal import Principal
 from primer.model.user import User
 from primer.api.route_tools import (
@@ -134,95 +137,14 @@ class AuthMiddleware:
         state.api_token = None
         state.actor = None
         state.originating_credential = None
+        state.page_pass = None
+        state.bad_page_pass = False
 
         app_state = scope.get("app").state if scope.get("app") is not None else None
 
-        # Generated route tools enter through the root app with a Person behind an identity marker: the user is re-read,
-        # so a deleted, disabled or demoted initiator is not kept.
+        # Generated route tools enter through the root app with a Person behind an identity marker.
         if scope["type"] == "http" and is_trusted_route_tool_scope(scope):
-            # The trusted request carries no token, so cookie-only rules learn the initiating credential's kind from the
-            # dispatch.
-            state.originating_credential = trusted_route_tool_originating_credential(scope)
-            person = trusted_route_tool_person(scope)
-            # The originating PrincipalRef, to rebuild state.actor with the initiator's real kind.
-            origin_ref = trusted_route_tool_origin_ref(scope)
-            config = getattr(app_state, "config", None) if app_state is not None else None
-            if person is not None and person.user_id is not None and app_state is not None:
-                storage_provider = getattr(app_state, "storage_provider", None)
-                user = None
-                if storage_provider is not None:
-                    try:
-                        user = await storage_provider.get_storage(User).get(person.user_id)
-                    except Exception:  # noqa: BLE001
-                        logger.exception("auth middleware: trusted route-tool user lookup failed")
-                # A role change invalidates the durable tool occurrence instead of silently changing its authority.
-                if user is not None and not user.disabled and user.role == person.role:
-                    state.user = user
-                    state.principal = user.username
-                    # A call that originated from an api_token is an api_token actor, or it would be saved as a user
-                    # creator and could mint tokens.
-                    if origin_ref is not None and origin_ref.type == "api_token":
-                        state.actor = Principal(
-                            type="api_token",
-                            id=origin_ref.id,
-                            display=origin_ref.display,
-                            role=user.role,
-                            source=origin_ref.source or "internal",
-                            # The actor is the token; access decisions run as its owner.
-                            user_id=user.id,
-                        )
-                    else:
-                        state.actor = Principal(
-                            type="user",
-                            id=user.id,
-                            display=user.username,
-                            role=user.role,
-                            source="internal",
-                            user_id=user.id,
-                        )
-                    with acting_as(person):
-                        interval_s = float(
-                            getattr(getattr(config, "auth", None), "revalidate_interval_s", 0)
-                            or 0
-                        )
-                        if interval_s > 0:
-                            from primer.api.middleware.revalidate import (
-                                AuthSnapshot,
-                                run_with_revalidation,
-                            )
-
-                            await run_with_revalidation(
-                                self.app,
-                                scope,
-                                receive,
-                                send,
-                                storage_provider=storage_provider,
-                                snapshot=AuthSnapshot.of(user, None, None),
-                                interval_s=interval_s,
-                            )
-                        else:
-                            await self.app(scope, receive, send)
-                    return
-            elif (
-                person is not None
-                and person.user_id is None
-                and person.role == "system"
-            ):
-                state.user = _AUTH_DISABLED_USER
-                state.actor = Principal(
-                    type="system",
-                    id="system",
-                    display="system",
-                    role=None,
-                    source="internal",
-                    user_id=None,
-                )
-                with acting_as(person):
-                    await self.app(scope, receive, send)
-                return
-            # Unattributed or invalid stays unauthenticated, so the route's own dependencies answer 401/403; no fallback
-            # identity.
-            await self.app(scope, receive, send)
+            await self._run_route_tool(scope, receive, send, app_state)
             return
 
         if app_state is None:
@@ -230,6 +152,9 @@ class AuthMiddleware:
             return
 
         config = getattr(app_state, "config", None)
+        if (_read_bearer(scope.get("headers", ())) or "").startswith(PASS_PREFIX):
+            await self._run_with_pass(scope, receive, send, app_state, config)
+            return
         if config is None or not config.auth.enabled:
             # Auth off: the synthetic system user, and a system Principal as actor so RBAC gates see full authority.
             state.user = _AUTH_DISABLED_USER
@@ -314,6 +239,145 @@ class AuthMiddleware:
                 )
                 return
             await self.app(scope, receive, send)
+
+    async def _run_route_tool(self, scope, receive, send, app_state) -> None:
+        """A generated route tool, called from inside this process: the user is re-read, so a deleted, disabled or demoted
+        initiator is not kept.
+        """
+        state = scope["state"]
+        # The trusted request carries no token, so cookie-only rules learn the initiating credential's kind from the
+        # dispatch.
+        state.originating_credential = trusted_route_tool_originating_credential(scope)
+        person = trusted_route_tool_person(scope)
+        # The originating PrincipalRef, to rebuild state.actor with the initiator's real kind.
+        origin_ref = trusted_route_tool_origin_ref(scope)
+        # A run a page started stays that page's, also through a tool: its limits and what it creates hang on it.
+        artifact_id = origin_ref.artifact_id if origin_ref is not None else None
+        config = getattr(app_state, "config", None) if app_state is not None else None
+        if person is not None and person.user_id is not None and app_state is not None:
+            storage_provider = getattr(app_state, "storage_provider", None)
+            user = None
+            if storage_provider is not None:
+                try:
+                    user = await storage_provider.get_storage(User).get(person.user_id)
+                except Exception:  # noqa: BLE001
+                    logger.exception("auth middleware: trusted route-tool user lookup failed")
+            # A role change invalidates the durable tool occurrence instead of silently changing its authority.
+            if user is not None and not user.disabled and user.role == person.role:
+                state.user = user
+                state.principal = user.username
+                # A call that originated from an api_token is an api_token actor, or it would be saved as a user
+                # creator and could mint tokens.
+                if origin_ref is not None and origin_ref.type == "api_token":
+                    state.actor = Principal(
+                        type="api_token",
+                        id=origin_ref.id,
+                        display=origin_ref.display,
+                        role=user.role,
+                        source=origin_ref.source or "internal",
+                        # The actor is the token; access decisions run as its owner.
+                        user_id=user.id,
+                        artifact_id=artifact_id,
+                    )
+                else:
+                    state.actor = Principal(
+                        type="user",
+                        id=user.id,
+                        display=user.username,
+                        role=user.role,
+                        source="internal",
+                        user_id=user.id,
+                        artifact_id=artifact_id,
+                    )
+                with acting_as(person):
+                    interval_s = float(
+                        getattr(getattr(config, "auth", None), "revalidate_interval_s", 0)
+                        or 0
+                    )
+                    if interval_s > 0:
+                        from primer.api.middleware.revalidate import (
+                            AuthSnapshot,
+                            run_with_revalidation,
+                        )
+
+                        await run_with_revalidation(
+                            self.app,
+                            scope,
+                            receive,
+                            send,
+                            storage_provider=storage_provider,
+                            snapshot=AuthSnapshot.of(user, None, None),
+                            interval_s=interval_s,
+                        )
+                    else:
+                        await self.app(scope, receive, send)
+                return
+        elif (
+            person is not None
+            and person.user_id is None
+            and person.role == "system"
+        ):
+            state.user = _AUTH_DISABLED_USER
+            state.actor = Principal(
+                type="system",
+                id="system",
+                display="system",
+                role=None,
+                source="internal",
+                user_id=None,
+                artifact_id=artifact_id,
+            )
+            with acting_as(person):
+                await self.app(scope, receive, send)
+            return
+        # Unattributed or invalid stays unauthenticated, so the route's own dependencies answer 401/403; no fallback
+        # identity.
+        await self.app(scope, receive, send)
+
+    async def _run_with_pass(self, scope, receive, send, app_state, config) -> None:
+        """A page's call: the viewer its pass stands for, or nobody. What they allowed is checked by the gate further in
+        (:mod:`primer.api.middleware.artifact_gate`).
+        """
+        from primer.api.middleware.revalidate import AuthSnapshot, run_with_revalidation
+
+        state = scope["state"]
+        storage_provider = getattr(app_state, "storage_provider", None)
+        claim = read_pass(canvas_file_secret(app_state), _read_bearer(scope["headers"]) or "")
+        holder = None
+        if claim is not None and config is not None and storage_provider is not None:
+            try:
+                holder = await holder_of(storage_provider, claim, auth_enabled=config.auth.enabled)
+            except Exception:  # noqa: BLE001
+                logger.exception("auth middleware: reading what a pass stands for failed")
+        if holder is None:
+            state.bad_page_pass = True
+            await self.app(scope, receive, send)
+            return
+        user = holder.user or _AUTH_DISABLED_USER
+        state.user = user
+        state.principal = holder.user.username if holder.user is not None else None
+        state.page_pass = holder
+        state.actor = Principal(
+            type="user" if holder.user is not None else "system",
+            id=user.id,
+            display=user.username,
+            role=holder.user.role if holder.user is not None else None,
+            source="internal",
+            user_id=holder.person.user_id,
+            artifact_id=holder.page_id,
+        )
+        with acting_as(holder.person):
+            # A pass is short-lived, but what it opened may stream for hours: that ends when the permission does.
+            interval_s = float(getattr(config.auth, "revalidate_interval_s", 0) or 0)
+            if interval_s <= 0:
+                await self.app(scope, receive, send)
+                return
+            await run_with_revalidation(
+                self.app, scope, receive, send,
+                storage_provider=storage_provider,
+                snapshot=AuthSnapshot(user.id, holder.person.role, user.session_epoch, None, page_pass=claim),
+                interval_s=interval_s,
+            )
 
     async def _try_cookie_auth(self, scope, app_state, config, storage_provider):
         """Existing cookie path. Returns (User, session src, when the cookie's lifetime ends) or (None, None, None)."""

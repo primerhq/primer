@@ -263,7 +263,7 @@ def _principal(request: Request) -> None:
     workspace row below grants READ (public), so the route reaches the
     subsystem-inactive checks."""
     request.state.user = User.model_construct(id="user-1", username="op", role="user")
-    request.state.actor = SimpleNamespace(type="user", user_id="user-1", role="user")
+    request.state.actor = SimpleNamespace(type="user", user_id="user-1", role="user", artifact_id=None)
 
 
 class _TapProbeRowStorage:

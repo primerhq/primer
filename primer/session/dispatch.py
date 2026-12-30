@@ -315,6 +315,8 @@ async def run_one_session_turn(
     if refusal is not None:
         return refusal
     seed_seq = flipped.last_seq
+    # A message that landed since the read above started this turn: it runs as who sent it.
+    session = session.model_copy(update={"turn_person": flipped.turn_person})
     await _stamp_workspace_last_used(deps.storage_provider, flipped.workspace_id, _phase_stamp)
 
     # 2. Build executor

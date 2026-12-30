@@ -51,7 +51,7 @@ from primer.session import mutation_lock
 from primer.session.mutation_lock import session_lifecycle_lock
 from primer.session.persistence import WorkspaceMessageWriter, WorkspaceWriteTimeout
 from primer.session.reset import OnlyAPersonReopens, _reopen_ended_locked, no_turn_holds, refuse_a_reopen_it_may_not_make
-from primer.session.responder_attribution import ReservationFences
+from primer.session.responder_attribution import ReservationFences, of_the_page
 from primer.session.retry_now import ask_to_retry_now
 from primer.session.seq_reservation import reserve_next_seq
 from primer.session.title import derive_title_from_text
@@ -326,6 +326,8 @@ async def wake_session(
         and not extra_parts
         and _queueable(extra_payload)
     )
+    # A page's message always takes a turn of its own: read by a turn under way, it would run without the page's limits.
+    takes_the_turn = routed or (bool(instruction) and by is not None and by.artifact_id is not None)
     # A wake that reopens an ENDED session starts its next invocation with this message, whatever an earlier invocation
     # left queued (the turn boundary after it realizes that): an ended session is always woken (route_steer).
     reopened = False
@@ -452,7 +454,7 @@ async def wake_session(
                         receipt.outcome = "queued"
                     return row
 
-                if routed and not reopened:
+                if takes_the_turn and not reopened:
                     # The routing read of deliver_steer and of the REST steer path happens before this lock, and the
                     # lock is this process's alone. Decide again on the row just read: a turn that is armed, running or
                     # parked, or older messages still waiting in the queue (a new message never overtakes one), defer
@@ -461,13 +463,15 @@ async def wake_session(
                     from primer.session.pending_messages import has_queued_messages
                     from primer.session.steer_routing import ROUTE_PENDING, route_steer
 
-                    queued = queued_message_id is None and not reopened and await has_queued_messages(deps.storage_provider, session_id)
+                    queued = routed and queued_message_id is None and await has_queued_messages(deps.storage_provider, session_id)
                     # The owner's person message to a session parked on ask_user IS the answer: it resolves
                     # the park with the person's text instead of queueing behind the question. A peer's message, a
                     # trigger's message, an approval park and a graph session all keep queueing (the guard below is
                     # False for each). When a concurrent answer won the park, the guard's resolution returns False and
                     # the message falls through to the queue below.
-                    if may_answer_ask_user and _owner_message_answers_ask_user(row, by=by, peer=peer, sent_by_a_person=sent_by_a_person):
+                    if routed and may_answer_ask_user and _owner_message_answers_ask_user(
+                        row, by=by, peer=peer, sent_by_a_person=sent_by_a_person,
+                    ):
                         if await _answer_pending_ask_user(
                             deps, row=row, sessions=sessions, instruction=instruction, by=by,
                         ):
@@ -475,6 +479,11 @@ async def wake_session(
                                 receipt.outcome = "woken"
                             return row
                     if route_steer(row, queued=queued) == ROUTE_PENDING:
+                        if not routed:
+                            raise ConflictError(
+                                f"Session {session_id!r} is busy, and a page's message with files or tools cannot wait for it; nothing was "
+                                "written, send it again when the session rests"
+                            )
                         return await _defer_routed(
                             deps, row=row, instruction=instruction, peer=peer, by_a_person=sent_by_a_person, open_turn=open_turn,
                             receipt=receipt, queued_message_id=queued_message_id, extra_payload=extra_payload, by=by,
@@ -520,14 +529,14 @@ async def wake_session(
                 taken = await _arm_or_reserve(
                     sessions,
                     row,
-                    arm=routed,
+                    arm=takes_the_turn,
                     owned=reopened,
                     prepared_intent=attempt_intent,
                 )
                 if taken is not None:
                     prepared_intent = attempt_intent
                     decided, row = row, taken
-                    if routed or reopened:
+                    if takes_the_turn or reopened:
                         armed = taken
                     break
             else:
@@ -757,10 +766,11 @@ async def _settle_the_arm(
     by: PrincipalRef | None = None,
 ) -> None:
     """Settle a turn this wake took and did not promote; every exit after the arm comes here. A pause or Cancel that won
-    puts it back to ``idle`` (a RUNNING row with a pause flag goes PAUSED). A written message is promoted bare, as
-    ``by``, so it is not left in a session nothing will run (else the sweeper promotes a stale ``arming``); with no message the turn goes
-    ``idle``. Every write is fenced on the turn still being this wake's.
+    puts it back to ``idle`` (a RUNNING row with a pause flag goes PAUSED). A written message is promoted bare, so it is
+    not left in a session nothing will run (else the sweeper promotes a stale ``arming``); with no message the turn goes
+    ``idle``. Whenever it runs, a written message runs as ``by``. Every write is fenced on the turn still being this wake's.
     """
+    runs_as = _runs_as(by) if message_written else {}
     try:
         intent = armed.pending_responder_intent
         if intent is not None:
@@ -814,14 +824,14 @@ async def _settle_the_arm(
             fresh = await sessions.get(session_id)
             if fresh is not None and fresh.status == SessionStatus.RUNNING and fresh.pause_requested:
                 paused = await sessions.patch_if(
-                    session_id, to_jsonable_python({"status": SessionStatus.PAUSED, "turn_status": "idle", "armed_at": None}),
+                    session_id, to_jsonable_python({"status": SessionStatus.PAUSED, "turn_status": "idle", "armed_at": None, **runs_as}),
                     where={**held, "status": [SessionStatus.RUNNING.value], "pause_requested": [True]},
                 )
                 if paused is not None:
                     return
         elif message_written:
             promoted = await sessions.patch_if(
-                session_id, to_jsonable_python({"turn_status": "claimable", "armed_at": None, **_runs_as(by)}),
+                session_id, to_jsonable_python({"turn_status": "claimable", "armed_at": None, **runs_as}),
                 where={**held, "status": [s.value for s in (SessionStatus.CREATED, SessionStatus.RUNNING, SessionStatus.WAITING)]},
             )
             if promoted is not None:
@@ -829,7 +839,9 @@ async def _settle_the_arm(
                     await deps.claim_engine.upsert(ClaimKind.SESSION, session_id)
                 logger.warning("wake_session: session %s was promoted bare after the wake's closing write did not land", session_id)
                 return
-        undone = await sessions.patch_if(session_id, {"turn_status": "idle", "armed_at": None}, where=held)
+        undone = await sessions.patch_if(
+            session_id, to_jsonable_python({"turn_status": "idle", "armed_at": None, **runs_as}), where=held,
+        )
         if undone is None:
             logger.info("wake_session: the turn armed for session %s was no longer this wake's when it was settled", session_id)
     except Exception:  # noqa: BLE001 -- the failure the caller reports (if any) is the one to report; a stale arm is healed by the sweep
@@ -1040,7 +1052,8 @@ async def _write_the_wake(
             fields["interrupt_requested"] = False
         # The person whose input started this turn: the write that arms the turn names it, and the turn runs as it. A
         # wake with no person (a park, yield or approval resume) leaves the person the row already ran with in place.
-        fields.update(_runs_as(by))
+        goes_on = armed is None and (row.turn_status != "idle" or row.parked_status is not None)
+        fields.update(_runs_as(of_the_page(row, by) if by is not None and goes_on else by))
         # Name the session from its opening instruction, once. The session list needs a readable title; a later rename
         # by the user must never be overwritten, hence the None check rather than a blanket restamp. A peer message's
         # prefix line (the sender's id) is dropped first, so an agent-started session is titled by its task, not the id.
@@ -1064,6 +1077,10 @@ async def _write_the_wake(
         where: dict[str, list[Any]] = {"status": [raw_generation(row, "status")]}
         if armed is not None:
             where.update({"turn_status": ["idle"], "armed_at": [None]} if reclaim else _held_by(armed))
+        elif by is not None:
+            # Whether a turn goes on, and whether it is a page's, is as it was read.
+            where["turn_status"] = [row.turn_status]
+            where[("turn_person", "artifact_id")] = [row.turn_person.artifact_id if row.turn_person is not None else None]
         if not human_intent:
             where["pause_requested"] = [False]
         intent = armed.pending_responder_intent if armed is not None else None

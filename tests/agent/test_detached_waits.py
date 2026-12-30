@@ -54,10 +54,12 @@ def sp() -> _FakeStorageProvider:
     return _FakeStorageProvider()
 
 
-def _manager(toolset_providers: dict[str, Any], sp: _FakeStorageProvider) -> ToolExecutionManager:
+def _manager(
+    toolset_providers: dict[str, Any], sp: _FakeStorageProvider, by: PrincipalRef = PrincipalRef.system(),
+) -> ToolExecutionManager:
     return ToolExecutionManager(
         toolset_providers=toolset_providers,
-        initiated_by=PrincipalRef.system(),
+        initiated_by=by,
         workspace_session=SimpleNamespace(
             session_id=SESSION_ID, workspace_id=WORKSPACE_ID, agent_id="ag-wait-t2",
         ),
@@ -220,6 +222,18 @@ async def test_a_cancelled_wait_leaves_no_subscription_behind(sp: _FakeStoragePr
     await cancel_wait(sp, session_id=SESSION_ID, wait_id=wait_id)
 
     assert (await sp.get_storage(written).list(OffsetPage(length=10))).items == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("page", [None, "page-1"])
+async def test_a_wait_remembers_as_whom_a_pages_run_made_it(sp: _FakeStorageProvider, page: str | None) -> None:
+    by = PrincipalRef(type="user", id="ada", display="Ada", role="admin", source="local", user_id="ada", artifact_id=page)
+    manager = _manager({"system": _wait_for_event_provider(sp)}, sp, by)
+
+    _detached(await manager.execute(_call("system__wait_for_event", {"event_types": ["probe.kind"]})))
+
+    [wait] = await _waits(sp)
+    assert wait.page_run_as == (by if page else None)
 
 
 @pytest.mark.asyncio

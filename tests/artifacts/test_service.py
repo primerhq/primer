@@ -5,10 +5,20 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from pydantic import ValidationError
 
 from primer.artifacts.service import SlugTaken
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError
-from primer.model.page_artifact import PageArtifact, PageFile, PageVersion
+from primer.model.page_artifact import (
+    NeedAgent,
+    NeedApi,
+    NeedCollection,
+    NeedGraph,
+    NeedTool,
+    PageArtifact,
+    PageFile,
+    PageVersion,
+)
 from primer.model.storage import OffsetPage
 from primer.model.stored_file import StoredObject
 from tests.artifacts.conftest import ANN, held, make, page_files
@@ -216,3 +226,26 @@ async def test_an_empty_title_is_refused(pages, sp) -> None:
     page = await make(pages, sp)
     with pytest.raises(BadRequestError):
         await pages.change(ANN, page.id, title="  ")
+
+
+@pytest.mark.parametrize("text", ["two\nlines", "turned \u202e round", "a\x00b", "in \u2066 between", "soft\u00ad", "\u3164", "x" * 201])
+async def test_what_a_page_says_in_a_question_stays_in_its_place(pages, sp, text: str) -> None:
+    """The title and the ids stand in what the viewer is asked. None of them goes on in our words or turns them round."""
+    with pytest.raises(BadRequestError, match="title"):
+        await make(pages, sp, title=text)
+    page = await make(pages, sp, title="Sales 日本 👩\u200d💻")
+    with pytest.raises(BadRequestError, match="title"):
+        await pages.change(ANN, page.id, title=text)
+    for need in (NeedAgent, NeedGraph, NeedTool, NeedCollection):
+        with pytest.raises(ValidationError):
+            need(id=text)
+    if len(text) < 201:
+        with pytest.raises(ValidationError):
+            NeedApi(method="GET", path=f"/v1/{text}")
+
+
+async def test_a_page_asks_for_no_more_than_somebody_reads(pages, sp) -> None:
+    needs = [NeedAgent(id=f"agent-{number}") for number in range(51)]
+    await make(pages, sp, needs=needs[:50])
+    with pytest.raises(BadRequestError, match="at most 50 things"):
+        await make(pages, sp, needs=needs)

@@ -12,6 +12,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
+from primer.model.principal import PrincipalRef
+
 #: ``waiting`` until ``fired`` (an event), ``timed_out`` or ``cancelled`` (session ended, or a person dropped it); a
 #: wait fires once, unless it repeats.
 WaitState = Literal["waiting", "fired", "timed_out", "cancelled"]
@@ -63,6 +65,8 @@ class SessionWait(BaseModel):
     last_fired_at: datetime | None = None
     #: Of the row one event made: the standing wait it came from.
     repeat_of: str | None = None
+    #: Of a wait that a page's run made: as whom that ran. The turns the wait starts are the page's too.
+    page_run_as: PrincipalRef | None = None
 
     def utcnow(self) -> datetime:
         return datetime.now(timezone.utc)

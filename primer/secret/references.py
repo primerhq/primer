@@ -54,15 +54,15 @@ async def check_secret_references(
     """Refuse a write that names a secret the WRITER may not use; else return :func:`reference_fields`.
 
     A name with no row passes only if a ``PRIMER_SECRET_`` variable is set; a row needs a level on it; admins pass for
-    any. Raises ``EntityCheckError`` naming the field and secret, never a value. ``provider=None`` checks nothing, as
-    nothing would resolve.
+    any, and a page for none. Raises ``EntityCheckError`` naming the field and secret, never a value. ``provider=None``
+    checks nothing, as nothing would resolve.
     """
     fields = reference_fields(row)
     if provider is None:
         return fields
     for path, names in fields.items():
         for name in names:
-            if await provider.get_secret(name, identity=person) is None:
+            if person.artifact_id is not None or await provider.get_secret(name, identity=person) is None:
                 raise EntityCheckError(
                     "validation",
                     f"secret {name!r} is not usable by the writer",

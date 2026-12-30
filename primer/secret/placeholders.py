@@ -94,11 +94,13 @@ async def resolve(
     """Substitute every placeholder; returns the text and the ``(name, value)`` pairs to redact.
 
     ``identity=None`` reads only public and env secrets. A refused name raises :class:`SecretNotAvailableError` before
-    any substitution.
+    any substitution. A page and the runs it started have no secret by name: who wrote the page could have it sent anywhere.
     """
     names = find_placeholders(text)
     if not names:
         return text, []
+    if identity is not None and identity.artifact_id is not None:
+        raise SecretNotAvailableError(names[0])
     used: list[tuple[str, str]] = []
     for name in names:
         secret = await provider.get_secret(name, identity=identity)

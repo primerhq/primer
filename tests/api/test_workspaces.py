@@ -1348,7 +1348,7 @@ class TestWorkspaceRouter:
                 # template access gate reads state.actor, and an admin acts.
                 request=SimpleNamespace(
                     state=SimpleNamespace(
-                        actor=SimpleNamespace(type="user", user_id=None, role="admin"),
+                        actor=SimpleNamespace(type="user", user_id=None, role="admin", artifact_id=None),
                     )
                 ),
                 workspace_storage=row_storage,

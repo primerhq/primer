@@ -11499,7 +11499,7 @@ export interface components {
          *     store this small frozen projection instead, then re-hydrate it into
          *     ``ctx.identity`` on the async/worker side so the originating identity
          *     survives the boundary (a trigger-fired run stays a trigger). Carries
-         *     no secrets: exactly the six fields exposed as ``ctx.identity``.
+         *     no secrets: these fields are exposed as ``ctx.identity``.
          *     ``user_id`` is the user acting behind the actor (the token's owner
          *     for ``api_token`` rows, absent on legacy rows); ``None`` for system
          *     runs.
@@ -11536,6 +11536,11 @@ export interface components {
              * @description Id of the user acting behind the actor: the token's owner for api_token rows, the user themselves for user rows. Absent on legacy rows; None for system runs.
              */
             user_id?: string | null;
+            /**
+             * Artifact Id
+             * @description The page that started the run, when a page did. What such a run may never do: primer.artifacts.never.
+             */
+            artifact_id?: string | null;
         };
         /**
          * ProblemDetails

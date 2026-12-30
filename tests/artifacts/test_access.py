@@ -177,6 +177,7 @@ async def test_a_page_deleted_while_its_workspace_goes_away_stops_nothing(pages,
     find_ids = storage.find_ids
 
     async def then_deleted(self, predicate):
+        monkeypatch.setattr(storage, "find_ids", find_ids)     # once: deleting a page looks rows up too
         found = await find_ids(self, predicate)
         await pages.delete(ANN, gone.id)
         return found

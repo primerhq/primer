@@ -134,6 +134,38 @@ A cookie from SSO stops working when its provider is disabled or deleted.
 A bearer request stamps `ApiToken.last_used_at` in a background task, at most once a minute per token, with one write in
 flight per token and at most 1024 tracked tokens. A failed stamp warns once per minute and never fails the request.
 
+### Calls of an artifact page
+
+An artifact (`/a/<address>`) runs in a frame without an origin: no cookie, no storage, and no way to `/v1`. The bar
+around it (`web/src/artifact/`) makes the calls the page asks for, as the person looking at it, with a pass.
+
+- **What a page may do** is what it asked for (`needs`: agents, graphs, tools, collections, single routes, or
+  everything) and the viewer allowed. The answer is one row per page and viewer (`ArtifactPermission`), written and
+  removed at `/a/_permission/<id>` and only from a browser session, never with a token or a pass. The shell posts back
+  exactly what stood in the question; when something else is missing by then, 409 and it asks again.
+- **The pass** (`POST /a/_pass/<id>`, bearer `primer_pass_...`, ten minutes) names the page, the viewer, their session
+  epoch and the moment they said yes. It is read before the cookie. One that is too old, or whose permission, page or
+  viewer changed, stands for nobody: 401 with code `pass-not-good` on every route.
+- **`ArtifactGate`** (`middleware/artifact_gate.py`) looks at every call made with a pass before its body is read.
+  403 `not-allowed` is for what no page may do whatever was allowed (`primer/artifacts/never.py`: who gets in, tokens,
+  approvals, settings of the whole install), and for a route the API does not describe. 403 `missing-item` is for
+  what the viewer did not allow or the version they see does not ask for, with the item in `missing`. A WebSocket
+  closes 4403. The routes then check the viewer's own access as for any request.
+- **The setup** (providers, toolsets, templates, triggers, channels, secrets, model profiles, workers: `SETUP_TAGS`) a
+  page may read and never change. What stands there works on after the page is closed, for everybody and without the
+  page's limits. Firing a trigger is the one exception: it does what its owner wrote. For the same reason a page creates
+  agents and graphs but changes none, and never says what a session runs next (`binding`, `resume`, tool results).
+- **What a page brings along** is refused where it is used, for its calls and its runs alike, through
+  `Person.artifact_id`: a `${secret:NAME}`, the source of a collection, the overrides and the reply binding of a new
+  workspace. A webhook's token is masked for it, also when an admin is looking.
+- **A run a page started** carries the page's id in its `PrincipalRef`. The routes and the tools it reaches are held
+  to the same list of what no page may do, but it needs no items: it acts as its person, as every run does. It keeps
+  the id to its end, also when somebody else answers what it waits for or writes to its session. What a page writes to
+  a session takes a turn of its own: it waits for the turn under way, and with files or tools, which the queue cannot
+  hold, it is refused with 409 until the session rests.
+- **A new route** is judged by its tag. One under a new tag is refused to pages until the tag stands in one of the
+  lists in `never.py`, and `tests/artifacts/test_never.py` fails until then.
+
 ### First registration
 
 `POST /v1/auth/register` creates the first account, which is always an admin; once any user exists it is 409
@@ -158,8 +190,8 @@ Connections already open are re-checked by `middleware/revalidate.py`: a request
 storage each interval.
 
 - It ends the connection when the user is gone or disabled, the epoch moved, the role was weakened, the cookie's
-  lifetime ran out, or the token is gone, revoked or expired. A WebSocket closes 4401 `auth_revoked`; an HTTP stream
-  is completed; the app is cancelled and given 5 s.
+  lifetime ran out, the token is gone, revoked or expired, or a page's permission was taken back. A WebSocket closes
+  4401 `auth_revoked`; an HTTP stream is completed; the app is cancelled and given 5 s.
 - A storage error is tolerated twice in a row, then it fails closed for WebSockets and `GET`, `HEAD`, `OPTIONS`
   streams. A write in flight is left to finish.
 - A tool call that has already started may run to its end after the connection is cut.
@@ -350,7 +382,7 @@ and by the tools:
 
 ## 6. Wiring
 
-**Middleware.** Outermost first: auth, request id, console CSP, security headers, body limit, gzip.
+**Middleware.** Outermost first: auth, request id, console CSP, security headers, artifact gate, body limit, gzip.
 
 - Gzip is skipped for `/v1/mcp` and `/v1/events/stream`, which buffering would break, and for stored files, which would
   lose their length and byte ranges.

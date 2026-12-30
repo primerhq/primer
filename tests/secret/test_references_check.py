@@ -97,6 +97,14 @@ async def test_a_secret_the_writer_may_not_read_is_refused_at_the_nested_path(fa
     assert "OPEN_KEY" in exc.message
 
 
+async def test_a_page_names_no_secret_also_when_an_admin_looks_at_it(fake_storage_provider) -> None:
+    await _seed(fake_storage_provider)
+    viewer = Person(user_id="u-3", role="admin", artifact_id="page-1")
+    with pytest.raises(EntityCheckError, match="OPEN_KEY"):
+        await check_secret_references(_row(), person=viewer, provider=_provider(fake_storage_provider))
+    assert await check_secret_references(_row("a", "b"), person=viewer, provider=_provider(fake_storage_provider)) == {}
+
+
 @pytest.mark.asyncio
 async def test_a_dict_entry_is_refused_at_its_entry_path(fake_storage_provider) -> None:
     await _seed(fake_storage_provider)

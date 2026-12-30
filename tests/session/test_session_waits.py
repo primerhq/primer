@@ -23,6 +23,7 @@ import pytest_asyncio
 from primer.events.redaction import MASK
 from primer.model.chat import ToolCallResult
 from primer.model.except_ import ConflictError, NotFoundError
+from primer.model.principal import PrincipalRef
 from primer.model.provider import SqliteConfig
 from primer.model.workspace_session import SessionStatus
 from primer.model.yield_ import YieldCancelled, Yielded, with_wake_entry
@@ -282,6 +283,26 @@ async def test_fire_runs_the_resume_hook_and_delivers_once(world: World) -> None
     assert "(call call-fire)" in text, text
     # The message text helper agrees with what was delivered.
     assert wait_message_text(wait, json.loads(HOOK_RESULT), timed_out=False) == text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("repeat", [False, True])
+@pytest.mark.parametrize("page", [None, "page-1"])
+async def test_the_turn_a_pages_wait_starts_is_the_pages(world: World, page: str | None, repeat: bool) -> None:
+    """The viewer wrote to the session after the page's run set the wait, so the session last ran as the viewer alone."""
+    viewer = PrincipalRef(type="user", id="ada", display="Ada", role="admin", source="local", user_id="ada")
+    maker = viewer.model_copy(update={"artifact_id": page})
+    sid = f"ses-wait-{uuid4().hex[:10]}"
+    await seed_session(world, sid=sid, turn_person=viewer)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1", yielded=_yielded(resume_metadata={"repeat": repeat}), tool_call_id="call-1",
+        run_as=maker,
+    )
+
+    assert await fire_wait(_deps(world), wait, {"id": 7}, timed_out=False)
+
+    assert len(_instructions(world, sid)) == 1
+    assert (await world.sessions.get(sid)).turn_person == maker
 
 
 @pytest.mark.asyncio

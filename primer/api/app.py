@@ -50,6 +50,7 @@ from primer.api._app_middleware import (
     _UI_DIR,
     _resolve_console_dist_dir,
     _resolve_ui_dir,
+    _install_artifact_gate,
     _install_auth_middleware,
     _install_console_csp,
     _install_request_id,
@@ -84,6 +85,7 @@ def create_app(config: AppConfig) -> FastAPI:
     # Inside the security-header and request-id middleware, so a 413 for an oversized body
     # still carries both; outside the routes, so it runs before FastAPI buffers the body.
     app.add_middleware(BodySizeLimitMiddleware, **body_limit_options(config.limits))
+    _install_artifact_gate(app)
     _install_security_headers(app)
     _install_console_csp(app)
     _install_request_id(app)

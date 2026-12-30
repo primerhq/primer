@@ -72,6 +72,7 @@ from primer.knowledge.checks import (
     check_collection_next_fire,
     check_collection_search_unchanged,
     check_collection_search_use,
+    check_collection_source_writer,
     check_collection_system_flag,
     check_wiki_layout_reserved,
     git_read_only_message,
@@ -212,6 +213,7 @@ async def _collection_on_pre_create(entity: Collection, request: Request) -> Non
         check_collection_system_flag(entity)
         check_wiki_layout_reserved(entity)
         check_collection_next_fire(entity)
+        check_collection_source_writer(entity, person=person_from_request(request))
         await check_collection_search_use(entity, storage_provider=request.app.state.storage_provider, person=person_from_request(request))
     except EntityCheckError as exc:
         if exc.kind == "validation":
@@ -234,6 +236,7 @@ async def _collection_on_pre_update(entity: Collection, existing: Collection, re
         check_collection_system_flag(entity, existing)
         check_wiki_layout_reserved(entity)
         check_collection_search_unchanged(entity, existing)
+        check_collection_source_writer(entity, existing, person=person_from_request(request))
     except EntityCheckError as exc:
         if exc.kind == "validation":
             raise RequestValidationError(

@@ -100,10 +100,23 @@ def content_policy(hosts: Sequence[str], token: str, sites: ArtifactSites) -> st
     return "; ".join(f"{name} {' '.join(sources)}" for name, sources in parts)
 
 
+def connection_allowlist(hosts: Sequence[str], token: str, sites: ArtifactSites) -> str:
+    """The same limits once more, for browsers that know the header. It also covers what the policy has no rule for: looking up a name,
+    connecting ahead of a request, and WebRTC, which stays off. The policy checks where a redirect leads, so those are left to it.
+    """
+    paths = (f"{CONTENT_PATH}{token}/*", CLIENT_PATH)
+    own = [f"{scheme}://{host}{path}" for host in hosts for scheme in ("https", "http") for path in paths]
+    others = [f"https://{host}" for host in SCRIPT_HOSTS]
+    added = [*sites.scripts, *sites.styles, *sites.images, *sites.fonts, *sites.data]
+    addresses = dict.fromkeys([*own, *(f"{site}/*" for site in [*others, *added])])
+    return f"({' '.join(f'"{address}"' for address in addresses)}); redirects=allow"
+
+
 def content_headers(hosts: Sequence[str], token: str, sites: ArtifactSites) -> dict[str, str]:
     """What goes with every answer for a page's files."""
     return {
         "Content-Security-Policy": content_policy(hosts, token, sites),
+        "Connection-Allowlist": connection_allowlist(hosts, token, sites),
         "X-Frame-Options": "SAMEORIGIN",
         # The frame has no origin, so its own files are another site's to it; the token in the address is what protects them.
         "Access-Control-Allow-Origin": "*",
@@ -145,6 +158,7 @@ __all__ = [
     "CONTENT_TOKEN_TTL_S",
     "ContentToken",
     "REFUSED_HEADERS",
+    "connection_allowlist",
     "content_headers",
     "content_policy",
     "content_type",

@@ -159,7 +159,7 @@ async def test_rest_search_route_embeds_as_a_query():
     registry, ssr = AsyncMock(), AsyncMock()
     registry.get_embedder = AsyncMock(return_value=emb)
     ssr.get_store = AsyncMock(return_value=_EmptyStore())
-    admin = SimpleNamespace(state=SimpleNamespace(actor=SimpleNamespace(type="user", user_id="admin", role="admin")))
+    admin = SimpleNamespace(state=SimpleNamespace(actor=SimpleNamespace(type="user", user_id="admin", role="admin", artifact_id=None)))
 
     out = await search_collection(request=admin, collection_id="kb", body=_CollectionSearchBody(query="q", top_k=3),
                                   collections=collections, registry=registry, ssr=ssr)
