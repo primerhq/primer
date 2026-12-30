@@ -110,6 +110,30 @@ async def test_one_file_is_a_page_of_its_own(source) -> None:
     assert entry == "report.html"
 
 
+async def test_a_link_is_taken_under_the_name_it_was_asked_for(disk, sp, stores) -> None:
+    await disk.write_file("out/report-7.html", b"<h1>Seven</h1>")
+    (disk.root / "latest.html").symlink_to(disk.root / "out" / "report-7.html")
+
+    found, entry = await from_disk(sp, stores, disk, "latest.html")
+
+    assert (sorted(found), entry) == (["latest.html"], "latest.html")
+    assert await text_of(stores, found["latest.html"]) == "<h1>Seven</h1>"
+
+
+async def test_a_listing_that_starts_with_an_empty_answer_goes_on(files, monkeypatch) -> None:
+    await _store(files, "site/index.html", "x")
+    listing = files.list
+
+    async def slow(*args, cursor: str | None = None, **more):
+        page = await listing(*args, **more)
+        return page if cursor else page.model_copy(update={"files": [], "next_cursor": "more"})
+
+    monkeypatch.setattr(files, "list", slow)
+
+    found, _ = await from_stored_files(files, ANN, "ws-1", "site")
+    assert sorted(found) == ["index.html"]
+
+
 async def test_without_an_index_the_answer_names_the_html_files(source) -> None:
     await source.put("site/b.html", "b")
     await source.put("site/a.HTM", "a")

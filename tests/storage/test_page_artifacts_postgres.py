@@ -25,6 +25,8 @@ async def sp() -> AsyncIterator[PostgresStorageProvider]:
         await add_workspace(provider)
         yield provider
     finally:
+        async with provider.pool.acquire() as conn:
+            await conn.execute(f'DROP SCHEMA IF EXISTS "{provider.schema}" CASCADE')
         await provider.aclose()
 
 
