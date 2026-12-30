@@ -220,6 +220,19 @@ class TestApply:
         assert marker["seq"] == 7
         assert marker["payload"]["binding_epoch"] == 4
 
+    async def test_a_message_that_waits_for_its_turn_stays_its_senders(self):
+        row = _attributed_row(
+            turn_status="claimable",
+            pending_binding_switch={"kind": "agent", "agent_id": "agent-b", "actor": "agent"},
+        )
+        updated = await apply_binding_switch(
+            sessions=await _stored(row), workspace_io=_IO(), row=row,
+            request=row.pending_binding_switch, actor="agent",
+            resolve_snapshot=_no_snapshot, guard=_GUARD,
+        )
+        assert updated.binding.agent_id == "agent-b"
+        assert (updated.turn_person, updated.turn_person_source_key) == (_PERSON, None)
+
     async def test_legacy_switch_activates_one_empty_epoch(self):
         row = _row(pending_binding_switch={
             "kind": "agent", "agent_id": "agent-b", "actor": "user",

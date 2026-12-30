@@ -38,6 +38,7 @@ from primer.agent.approval import (
 from primer.agent.context_edits import ContextEditError
 from primer.agent.context_tools import CTX_DELETE, CTX_REPLACE, CTX_TOOL_NAMES
 from primer.agent.job_plan import MAIN_LANE, CallTraits
+from primer.artifacts.never import refused_for_artifact
 from primer.authz import _role_allows
 from primer.common.log import redact_credentials
 from primer.common.preview_paths import closed_set_names
@@ -790,7 +791,7 @@ class ToolExecutionManager:
             return None
         wait = await create_wait(
             sp, session_id=session_id, workspace_id=workspace_id,
-            yielded=yielded, tool_call_id=call.id,
+            yielded=yielded, tool_call_id=call.id, run_as=self._initiated_by,
         )
         return ToolResultPart(id=call.id, output=_json.dumps(wait_call_result(wait)))
 
@@ -1024,6 +1025,7 @@ class ToolExecutionManager:
             denial = self._role_floor_denial(
                 call,
                 provider=self._toolsets[toolset_id],
+                toolset_id=toolset_id,
                 bare_name=bare_name,
             )
             if denial is not None:
@@ -1217,9 +1219,13 @@ class ToolExecutionManager:
         call: ToolCallPart,
         *,
         provider: ToolsetProvider,
+        toolset_id: str,
         bare_name: str,
     ) -> ToolResultPart | None:
-        """Return the shared in-band denial when the invoker is below floor."""
+        """Return the shared in-band denial when the invoker is below floor, or a page that may never use the tool."""
+        refusal = refused_for_artifact(self._initiated_by, toolset_id, bare_name)
+        if refusal is not None:
+            return ToolResultPart(id=call.id, output=refusal, error=True)
         need = provider.required_role(bare_name)
         if _role_allows(self._initiated_by, need):
             return None
@@ -1248,6 +1254,7 @@ class ToolExecutionManager:
         denial = self._role_floor_denial(
             call,
             provider=provider,
+            toolset_id=toolset_id,
             bare_name=bare_name,
         )
         if denial is not None:

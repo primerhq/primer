@@ -68,6 +68,7 @@ def test_principal_serialization_shape():
         "role": "admin",
         "source": "local",
         "user_id": None,
+        "artifact_id": None,
     }
     # role is optional and defaults to None.
     bare = Principal(type="system", id="system", display="system", source="system")

@@ -31,7 +31,9 @@ from primer.model.workspace_session import (
     SessionStatus,
     WorkspaceSession,
 )
+from primer.model.principal import PrincipalRef
 from primer.model.yield_ import Yielded, YieldToWorker
+from primer.session import dispatch as session_dispatch
 from primer.session.dispatch import SessionDispatchDeps, run_one_session_turn
 from primer.worker.io_shim import _WorkspaceIOShim
 from primer.workspace.runtime.runtime_client import ConnectionLost
@@ -1692,6 +1694,33 @@ async def test_turn_start_consumes_claimable_and_mid_turn_steer_survives(
         "a steer landing mid-turn must survive to release so the pool's "
         "re-arm can see it"
     )
+
+
+async def test_a_turn_runs_as_who_sent_the_message_that_landed_while_it_was_claimed(
+    fake_workspace_io: FakeWorkspaceIO, fake_event_bus: InMemoryEventBus, fake_storage_provider, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The claim reads the row, waits for the lock the message holds, and builds the executor after it."""
+    seeded = await _seed_session(fake_storage_provider)
+    rows = fake_storage_provider.get_storage(WorkspaceSession)
+    sender = PrincipalRef(type="user", id="bob", display="bob", role="user", source="local", user_id="bob", artifact_id="page-1")
+    noop = session_dispatch._noop_if_turn_already_completed
+    built: list[PrincipalRef | None] = []
+
+    async def after_the_message(*args: Any) -> ReleaseOutcome | None:
+        landed = {"turn_status": "claimable", "turn_person": sender.model_dump(mode="json")}
+        assert await rows.patch_if(seeded.id, landed, where={"status": ["running"]}) is not None
+        return await noop(*args)
+
+    async def build(session: WorkspaceSession) -> FakeExecutor:
+        built.append(session.turn_person)
+        return FakeExecutor([Done(stop_reason="stop", raw_reason="stop")])
+
+    monkeypatch.setattr(session_dispatch, "_noop_if_turn_already_completed", after_the_message)
+    await run_one_session_turn(_make_lease(seeded.id), SessionDispatchDeps(
+        storage_provider=fake_storage_provider, workspace_io=fake_workspace_io, event_bus=fake_event_bus, build_executor=build,
+    ))
+
+    assert built == [sender]
 
 
 # Per-session seq monotonicity across turns: the per-turn WorkspaceMessageWriter must start at the row's seq and

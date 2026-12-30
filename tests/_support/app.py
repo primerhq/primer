@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from fastapi import FastAPI
 
 # The app module goes first: importing it registers the channel adapter factories.
-from primer.api.app import _install_auth_middleware, _install_request_id, _mount_routers
+from primer.api.app import _install_artifact_gate, _install_auth_middleware, _install_request_id, _mount_routers
 from primer.api._app_mcp import _start_mcp_mount
 from primer.api.config import RequestLimitsConfig, resolved_advertise_url
 from primer.api.errors import register_error_handlers
@@ -60,6 +60,7 @@ def create_test_app(
         contact={"name": "primer"},
     )
     app.add_middleware(BodySizeLimitMiddleware, **body_limit_options(RequestLimitsConfig()))
+    _install_artifact_gate(app)
     _install_request_id(app)
     _install_auth_middleware(app)
     from primer.common.secret_box import SecretBox

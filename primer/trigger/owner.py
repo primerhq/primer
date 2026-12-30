@@ -101,18 +101,25 @@ async def unresolvable_subscription_owner(sub: Subscription, storage_provider: A
 
 
 async def principal_for_fire(sub: Subscription, storage_provider: Any) -> PrincipalRef:
-    """The ``initiated_by`` of a run ``sub`` fires: its owner, ranked by the lower of its owner's and its trigger owner's roles."""
+    """The ``initiated_by`` of a run ``sub`` fires: its owner, ranked by the lower of its owner's and its trigger owner's roles.
+
+    A page that made either of the two stays named, so the run may do no more than one the page starts itself.
+    """
     trigger = await storage_provider.get_storage(Trigger).get(sub.trigger_id)
-    trigger_role = await _current_role(trigger.owner if trigger is not None else None, storage_provider)
+    trigger_owner = trigger.owner if trigger is not None else None
+    artifact_id = next((o.artifact_id for o in (sub.owner, trigger_owner) if o is not None and o.artifact_id is not None), None)
+    trigger_role = await _current_role(trigger_owner, storage_provider)
     sub_role = await _current_role(sub.owner, storage_provider)
     if sub_role == "system" and trigger_role == "system":
-        return PrincipalRef.system()
+        return PrincipalRef.system().model_copy(update={"artifact_id": artifact_id})
     # A system side imposes no cap of its own; the other side decides.
     role = trigger_role if sub_role == "system" else sub_role if trigger_role == "system" else _lower(sub_role, trigger_role)
     owner = sub.owner
     if owner is None or owner.type == "system":
-        return PrincipalRef(type="trigger", id=sub.trigger_id, display=sub.trigger_id, role=role, source="internal")
-    return owner.model_copy(update={"role": role})
+        return PrincipalRef(
+            type="trigger", id=sub.trigger_id, display=sub.trigger_id, role=role, source="internal", artifact_id=artifact_id,
+        )
+    return owner.model_copy(update={"role": role, "artifact_id": artifact_id})
 
 
 def _rank(ref: PrincipalRef | None) -> int:
@@ -185,7 +192,7 @@ async def may_manage_trigger(trigger: Trigger, caller: PrincipalRef | None, stor
 
 
 async def _may_manage_owner(owner: PrincipalRef | None, caller: PrincipalRef | None, storage_provider: Any) -> bool:
-    if caller is None:
+    if caller is None or caller.artifact_id is not None:    # a page reads a trigger, never what opens it
         return False
     if caller.type == "system" or _ROLE_RANK.get(caller.role, -1) >= _ROLE_RANK["admin"]:
         return True

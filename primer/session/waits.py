@@ -28,6 +28,7 @@ from primer.events.recorder import recorder_for
 from primer.events.redaction import redact_payload
 from primer.model.access import AccessLevel
 from primer.model.except_ import AccessDeniedError, ConflictError, NotFoundError
+from primer.model.principal import PrincipalRef
 from primer.model.storage import FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.session_wait import SessionWait
 from primer.model.trigger import Subscription, Trigger
@@ -103,6 +104,7 @@ async def create_wait(
     yielded: Yielded,
     tool_call_id: str,
     now: datetime | None = None,
+    run_as: PrincipalRef | None = None,
 ) -> SessionWait:
     """Store the yielded wait: its keys, its resume metadata (stamped with
     ``parked_at_iso`` the way every park writes it, so the resume hook
@@ -128,6 +130,7 @@ async def create_wait(
         state="waiting",
         repeat=bool((stamped.resume_metadata or {}).get("repeat")),
         description=(stamped.resume_metadata or {}).get("description"),
+        page_run_as=run_as if run_as is not None and run_as.artifact_id is not None else None,
     )
     await _waits(storage_provider).create(wait)
     await _announce(storage_provider, wait, "waiting")
@@ -293,6 +296,7 @@ async def deliver_wait(deps: WaitDeps, wait: SessionWait, result: Any, *, timed_
             claim_engine=deps.claim_engine,
             workspace_registry=deps.workspace_registry,
             event_bus=deps.event_bus,
+            by=wait.page_run_as,
         )
     except Exception:  # noqa: BLE001 - a transient failure: the retry owns it
         logger.warning(

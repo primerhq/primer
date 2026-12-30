@@ -47,6 +47,18 @@ async def require_page(
     return page
 
 
+async def may_see(sp: StorageProvider, person: Person | None, page: PageArtifact, number: int | None) -> bool:
+    """Whether the person may see that version now; no number is the draft, which is for who may change the page. Nobody sees an old
+    version of a page that is not published.
+    """
+    level = await artifact_level(sp, person, page)
+    if level is None:
+        return False
+    if number is None:
+        return page.draft is not None and LEVEL_RANK[level] >= LEVEL_RANK[AccessLevel.FULL]
+    return page.live is not None and number in page.kept
+
+
 async def visible_artifacts(sp: StorageProvider, person: Person) -> Predicate | None:
     """The filter of a person's list of pages; ``None`` for admins."""
     own = visible_predicate(person)
@@ -55,4 +67,4 @@ async def visible_artifacts(sp: StorageProvider, person: Person) -> Predicate | 
     return Predicate(left=own, op=Op.OR, right=await readable_parent_filter(sp.get_storage(Workspace), Workspace, person, "workspace_id"))
 
 
-__all__ = ["MISSING", "artifact_level", "require_page", "visible_artifacts"]
+__all__ = ["MISSING", "artifact_level", "may_see", "require_page", "visible_artifacts"]

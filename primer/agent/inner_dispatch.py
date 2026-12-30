@@ -17,6 +17,7 @@ from typing import Any
 from primer.access.acting import acting_as
 from primer.access.person import person_for_tool
 from primer.access.tools import toolset_use
+from primer.artifacts.never import refused_for_artifact
 from primer.authz import _role_allows
 from primer.int.secret_provider import SecretProvider
 from primer.int.toolset import ToolsetProvider
@@ -49,6 +50,9 @@ def inner_role_refusal(
 ) -> ToolCallResult | None:
     """``None`` when the run's principal may run ``tool_name`` of ``provider``, else the ``forbidden`` refusal to return instead of running it."""
     principal = run_principal(ctx)
+    never = refused_for_artifact(principal, toolset_id, tool_name)
+    if never is not None:
+        return ToolCallResult(output=json.dumps({"type": FORBIDDEN_ERROR_TYPE, "message": never}), is_error=True)
     need = provider.required_role(tool_name)
     if _role_allows(principal, need):
         return None

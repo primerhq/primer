@@ -23,7 +23,11 @@ from primer.model.except_ import BadRequestError, ConflictError, NotFoundError
 from primer.model.page_artifact import (
     KEPT_VERSIONS,
     MAX_FILES,
+    MAX_NEEDS,
+    MAX_TITLE,
+    PLAIN_TEXT,
     SLUG,
+    ArtifactPermission,
     Need,
     PageArtifact,
     PageFile,
@@ -197,6 +201,11 @@ class Artifacts:
             for version in sorted(versions, key=lambda version: version.id):
                 await self._versions.delete(version.id, conn=conn)
             await self._hold(page.id, before=[page.draft, *(version.snapshot for version in versions)], after=[], conn=conn)
+        # Nothing can use them any more. Not in the transaction: they are rows of a table it does not lock.
+        permissions = self._sp.get_storage(ArtifactPermission)
+        for permission_id, _ in await permissions.find_ids(Q(ArtifactPermission).where("artifact_id", page_id).build()):
+            with contextlib.suppress(NotFoundError):
+                await permissions.delete(permission_id)
 
     async def get(self, person: Person, page_id: str) -> PageArtifact:
         """The page, for anyone who may open it."""
@@ -282,6 +291,8 @@ def _named(title: str) -> str:
     stripped = title.strip()
     if not stripped:
         raise BadRequestError("A page needs a title.")
+    if len(stripped) > MAX_TITLE or not re.fullmatch(PLAIN_TEXT, stripped):
+        raise BadRequestError(f"A title is one line of at most {MAX_TITLE} characters, without characters that change how others are shown.")
     return stripped
 
 
@@ -289,6 +300,8 @@ def _snapshot(person: Person, files: dict[str, PageFile], entry: str, needs: Seq
     """The draft of the given files, or the reason it cannot be made."""
     if len(files) > MAX_FILES:
         raise BadRequestError(f"A page holds at most {MAX_FILES} files; this one has {len(files)}.")
+    if len(needs) > MAX_NEEDS:
+        raise BadRequestError(f"A page asks for at most {MAX_NEEDS} things, so that its viewer can read them; this one asks for {len(needs)}.")
     for path in files:
         if not safe_relative_path(path):
             raise BadRequestError(f"{path!r} is not a plain relative path.")

@@ -181,6 +181,15 @@ def responder_source(domain: str, identity: Any) -> ResponderSource:
     )
 
 
+def of_the_page(row: WorkspaceSession, person: PrincipalRef) -> PrincipalRef:
+    """``person``, with the page that started the turn of ``row`` when one did: what no page may do holds to the end of
+    that turn, whoever answers what it waits for or writes to it.
+    """
+    runs_as = row.turn_person or row.initiated_by
+    page = runs_as.artifact_id if runs_as is not None else None
+    return person if page is None else person.model_copy(update={"artifact_id": page})
+
+
 def classic_gate_responder_decision(
     row: WorkspaceSession,
     *,

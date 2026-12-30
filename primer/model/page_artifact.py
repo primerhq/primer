@@ -15,6 +15,14 @@ from primer.model.common import Identifiable
 #: Most files in one page: its list of files is one row, and all of them are held in one transaction.
 MAX_FILES = 2000
 KEPT_VERSIONS = 20
+#: Most things one page asks for: the viewer reads them all before they say yes.
+MAX_NEEDS = 50
+MAX_TITLE = 200
+#: What a page brings into a question to its viewer: no control characters, none that show nothing, and none that change the direction of
+#: the text around it.
+_PLAIN = r"[^\x00-\x1f\x7f-\x9f\u00ad\u061c\u115f\u1160\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0]"
+PLAIN_TEXT = rf"^{_PLAIN}+$"
+NeedId = Annotated[str, Field(min_length=1, max_length=200, pattern=PLAIN_TEXT)]
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 
 
@@ -47,7 +55,7 @@ class NeedAgent(BaseModel):
         default="agent",
         description="Always ``agent``; it marks the need as one on an agent.",
     )
-    id: str = Field(
+    id: NeedId = Field(
         ...,
         description="Id of the agent.",
     )
@@ -60,7 +68,7 @@ class NeedGraph(BaseModel):
         default="graph",
         description="Always ``graph``; it marks the need as one on a graph.",
     )
-    id: str = Field(
+    id: NeedId = Field(
         ...,
         description="Id of the graph.",
     )
@@ -73,9 +81,9 @@ class NeedTool(BaseModel):
         default="tool",
         description="Always ``tool``; it marks the need as one on a tool.",
     )
-    id: str = Field(
+    id: NeedId = Field(
         ...,
-        description="Id of the tool, as `toolset/tool`.",
+        description="Id of the tool, as `toolset__tool`.",
     )
 
 
@@ -86,7 +94,7 @@ class NeedCollection(BaseModel):
         default="collection",
         description="Always ``collection``; it marks the need as one on a collection.",
     )
-    id: str = Field(
+    id: NeedId = Field(
         ...,
         description="Id of the collection.",
     )
@@ -109,7 +117,8 @@ class NeedApi(BaseModel):
     )
     path: str = Field(
         ...,
-        pattern=r"^/v1/",
+        max_length=300,
+        pattern=rf"^/v1/{_PLAIN}+$",
         description="The path of the call on this server.",
     )
 
@@ -168,6 +177,8 @@ class PageArtifact(Owned, Identifiable):
     title: str = Field(
         ...,
         min_length=1,
+        max_length=MAX_TITLE,
+        pattern=PLAIN_TEXT,
         description="What the page is called.",
     )
     description: str = Field(
@@ -244,6 +255,27 @@ class PageVersion(Identifiable):
     )
 
 
+class ArtifactPermission(Identifiable):
+    """What one person allowed one page to do as them. The page's own list decides what is asked for, never the page's code."""
+
+    artifact_id: str = Field(
+        ...,
+        description="The page that may.",
+    )
+    viewer: str = Field(
+        ...,
+        description="The person it does it as; `system` when sign-in is switched off.",
+    )
+    items: list[Need] = Field(
+        ...,
+        description="What was allowed.",
+    )
+    given_at: datetime = Field(
+        ...,
+        description="When it was allowed. A pass names this moment, so one from before a change is no longer good.",
+    )
+
+
 #: One whole host over HTTPS: no wildcard, no path, and nothing that could end the policy it is written into.
 Site = Annotated[str, Field(pattern=r"^https://[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$")]
 
@@ -277,9 +309,12 @@ class ArtifactSites(Identifiable):
 
 __all__ = [
     "ARTIFACT_SITES_ID",
+    "ArtifactPermission",
     "ArtifactSites",
     "KEPT_VERSIONS",
     "MAX_FILES",
+    "MAX_NEEDS",
+    "MAX_TITLE",
     "Need",
     "NeedAgent",
     "NeedApi",
@@ -287,6 +322,7 @@ __all__ = [
     "NeedEverything",
     "NeedGraph",
     "NeedTool",
+    "PLAIN_TEXT",
     "PageArtifact",
     "PageFile",
     "PageVersion",

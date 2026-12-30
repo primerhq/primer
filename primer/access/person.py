@@ -25,6 +25,8 @@ class Person:
 
     user_id: str | None
     role: str
+    #: The page that acts as them, when one does. It may do less: no secret by name, and nothing :mod:`primer.artifacts.never` lists.
+    artifact_id: str | None = None
 
     @property
     def is_admin(self) -> bool:
@@ -45,8 +47,8 @@ def person_from_request(request: Request) -> Person:
         return Person(None, "restricted")
     if actor.type == "system":
         # Auth-disabled install: the synthetic system principal acts.
-        return Person(None, "system")
-    return Person(actor.user_id, actor.role or "user")
+        return Person(None, "system", actor.artifact_id)
+    return Person(actor.user_id, actor.role or "user", actor.artifact_id)
 
 
 def person_from_ref(ref: PrincipalRef | None) -> Person:
@@ -55,13 +57,13 @@ def person_from_ref(ref: PrincipalRef | None) -> Person:
         # The unattributed() stand-in names nobody: no user, no visibility.
         return Person(None, "user")
     if ref.type == "system":
-        return Person(None, "system")
+        return Person(None, "system", ref.artifact_id)
     user_id = ref.user_id
     if user_id is None and ref.type == "user":
         # Legacy row persisted before Principal carried user_id: the ref's
         # own id IS the user id.
         user_id = ref.id
-    return Person(user_id, ref.role or "user")
+    return Person(user_id, ref.role or "user", ref.artifact_id)
 
 
 def person_for_tool(ctx: "ToolContext | None") -> Person:

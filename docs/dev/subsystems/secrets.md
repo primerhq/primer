@@ -284,6 +284,9 @@ key of its own.
   whole-value reference drawn as the chip, with the picker of the secrets
   the person may use; a save the server refuses at the field (the
   write-time reference check) is said under that field.
+- **Artifact pages**: a page, and a run that a page started, has no secret
+  by name, whoever is looking: its author would say where the value goes. A
+  toolset with the secret in its own configuration works as for any run.
 - **The placeholder**: `${secret:NAME}` in any field the resolution seam
   resolves (`resolve_row` for the row-backed fields the REST surfaces
   carry, `resolve_arguments` for tool arguments on the direct tool path and

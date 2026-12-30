@@ -2,8 +2,8 @@
 
 The check re-reads storage, so it works across API processes with no bus. A request running past
 ``auth.revalidate_interval_s`` gets a watcher that ends it when the user is gone or disabled, the session epoch moved,
-the role was weakened, the cookie expired or the API token is gone. A WebSocket closes 4401 ``auth_revoked``; an HTTP
-stream is completed.
+the role was weakened, the cookie expired, the API token is gone or what a page was allowed was taken back. A WebSocket
+closes 4401 ``auth_revoked``; an HTTP stream is completed.
 A storage error is tolerated for ``_MAX_UNKNOWN_CHECKS - 1`` checks, then fails closed for WebSockets and
 GET/HEAD/OPTIONS; a write in flight is left to finish.
 """
@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Any
 from collections.abc import Awaitable, Callable
 
+from primer.artifacts.passes import Pass, holder_of
 from primer.authz import _ROLE_RANK
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,8 @@ class AuthSnapshot:
     api_token_id: str | None
     # When the session cookie this connection was opened with stops being valid; None for a bearer connection and for a cookie that carries no issue time.
     session_expires_at: datetime | None = None
+    # The pass of a page's call. Its ten minutes are for new calls; what it stands for is asked again here.
+    page_pass: Pass | None = None
 
     @classmethod
     def of(cls, user: Any, api_token: Any, session_expires_at: datetime | None = None) -> "AuthSnapshot":
@@ -85,6 +88,8 @@ async def account_verdict(storage_provider: Any, snapshot: AuthSnapshot) -> tupl
 
     if snapshot.session_expires_at is not None and _now() >= snapshot.session_expires_at:
         return "revoked", "session_expired"
+    if snapshot.page_pass is not None:
+        return await _pass_verdict(storage_provider, snapshot.page_pass, snapshot.role)
     try:
         user = await storage_provider.get_storage(User).get(snapshot.user_id)
     except Exception:  # noqa: BLE001 - a storage error is "unknown", not "revoked"
@@ -111,6 +116,18 @@ async def account_verdict(storage_provider: Any, snapshot: AuthSnapshot) -> tupl
         if token.expires_at is not None and token.expires_at <= _now():
             return "revoked", "token_expired"
     return "valid", ""
+
+
+async def _pass_verdict(storage_provider: Any, claim: Pass, opened_as: str) -> tuple[str, str]:
+    """:func:`account_verdict` for a page's call, which needs the viewer, the page and the permission."""
+    try:
+        holder = await holder_of(storage_provider, claim, auth_enabled=claim.viewer is not None)
+    except Exception:  # noqa: BLE001 - as above
+        logger.warning("open connection: could not re-read what page %s may do", claim.page_id, exc_info=True)
+        return "unknown", "storage_error"
+    if holder is None:
+        return "revoked", "page_permission_gone"
+    return ("revoked", "role_weakened") if role_was_weakened(opened_as, holder.person.role) else ("valid", "")
 
 
 class _Tracker:

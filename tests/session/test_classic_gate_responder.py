@@ -250,6 +250,35 @@ async def test_an_answer_follows_its_open_gate_onto_the_next_park(change, lands)
     assert after.parked_state["resume_event_payload"] == payload
 
 
+@pytest.mark.parametrize("tool", ["ask_user", "_approval"])
+async def test_a_turn_a_page_started_stays_the_pages_whoever_answers_it(tool):
+    of_the_page = CREATOR.model_copy(update={"artifact_id": "page-1"})
+    row = _park(tool=tool).model_copy(update={"turn_person": of_the_page})
+    storage = await _store(row)
+
+    assert await wake_with_answer(
+        row, event_key=row.parked_event_key, payload=with_wake_gate({"response": "yes"}, "1" * 32), session_storage=storage,
+        engine=None, domain="tool_approval" if tool == "_approval" else "ask_user", person=OTHER,
+    )
+
+    after = await storage.get("s")
+    [recorded] = after.responder_reservations.values()
+    if tool == "_approval":
+        assert (after.turn_person, recorded.person) == (of_the_page, OTHER)
+    else:
+        assert after.turn_person == recorded.person == OTHER.model_copy(update={"artifact_id": "page-1"})
+
+
+async def test_the_sender_of_a_tools_answer_does_not_take_the_turn_from_its_page():
+    row = _park().model_copy(update={"turn_person": CREATOR.model_copy(update={"artifact_id": "page-1"})})
+    storage = await _store(row)
+    assert await durably_wake_session(
+        row, event_key=row.parked_event_key, payload=with_wake_gate({"response": "yes"}, "1" * 32), session_storage=storage,
+        engine=None, by=OTHER,
+    )
+    assert (await storage.get("s")).turn_person == OTHER.model_copy(update={"artifact_id": "page-1"})
+
+
 async def test_durable_generation_race_is_not_retried_as_a_gate_leaf_race():
     row = _park()
     storage = await _store(row)

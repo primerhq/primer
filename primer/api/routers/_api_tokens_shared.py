@@ -47,10 +47,11 @@ def to_summary(row: ApiToken) -> ApiTokenSummary:
 
 
 def is_bearer_origin(request: Request) -> bool:
-    """True for a bearer credential, direct (``request.state.api_token``) or behind a route tool that one initiated."""
+    """True for a bearer credential, direct (``request.state.api_token``) or behind a route tool that one initiated, and for a page."""
     api_token = getattr(request.state, "api_token", None)
     origin = getattr(request.state, "originating_credential", None)
-    return api_token is not None or origin == "api_token"
+    artifact_id = getattr(getattr(request.state, "actor", None), "artifact_id", None)
+    return api_token is not None or origin == "api_token" or artifact_id is not None
 
 
 def require_cookie_session(request: Request) -> None:

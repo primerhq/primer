@@ -121,7 +121,7 @@ class _SocketGoneBeforeAccept:
 
     def __init__(self, resolver) -> None:
         admin = User(id="u-admin", username="admin", password_hash=None, created_at=datetime.now(timezone.utc), role="admin")
-        self.state = SimpleNamespace(user=admin, actor=SimpleNamespace(type="user", user_id="u-admin", role="admin"))
+        self.state = SimpleNamespace(user=admin, actor=SimpleNamespace(type="user", user_id="u-admin", role="admin", artifact_id=None))
         self.app = SimpleNamespace(state=SimpleNamespace(
             workspace_registry=_StubRegistry(), terminal_pty_resolver=resolver, storage_provider=None,
         ))

@@ -512,6 +512,9 @@ class WorkspaceRegistry(BusInvalidated):
         person: Person | None = None,
     ) -> WorkspaceRow:
         """:meth:`create`'s body: materialise, then the row, with the rollback."""
+        if person is not None and person.artifact_id is not None and (overrides is not None or reply_binding is not None):
+            # Its commands, files and variables would be the page's, and so would where the approvals of its runs are asked.
+            raise ValidationError("A page creates a workspace as its template says: without overrides and without a reply binding.")
         live = await self.materialise(template=template, overrides=overrides, workspace_id=workspace_id, person=person)
         try:
             row = new_workspace_row(

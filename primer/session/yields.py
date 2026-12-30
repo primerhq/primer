@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import logging
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
@@ -28,6 +28,7 @@ from primer.session.responder_attribution import (
     ReservationFences,
     ResponderDecision,
     classic_gate_responder_decision,
+    of_the_page,
 )
 from primer.session.tool_wait_batches import park_has_jobs
 from primer.storage import raw_generation
@@ -398,7 +399,7 @@ async def durably_mark_session_resumable(
     _occurrence_where: dict[str, list[Any]] | None = None,
 ) -> bool:
     """Guarded, durable ``parked -> resumable`` flip of one session row, shared by the bus listener and the REST reply
-    handlers; ``by`` is written as ``turn_person``.
+    handlers; ``by`` is written as ``turn_person``, with the page that started the turn when one did.
 
     ONE ``patch_if`` of ``parked_status`` and only this wake's leaves (nested ``set_paths``), guarded against the
     CURRENT row on ``parked_at``, a status not ENDED and an advanceable ``parked_status`` (``parked``; or ``resumable``
@@ -408,6 +409,10 @@ async def durably_mark_session_resumable(
     """
     if by is not None and responder_decision is not None:
         raise ValueError("by and responder_decision are mutually exclusive")
+    if by is not None:
+        by = of_the_page(session, by)
+    elif responder_decision is not None and responder_decision.source.domain not in AUDIT_ONLY_RESPONDER_DOMAINS:
+        responder_decision = replace(responder_decision, person=of_the_page(session, responder_decision.person))
     decision_epoch = _decision_epoch or secrets.token_hex(16)
     is_multi = bool(session.parked_event_keys)
     allowed = ("parked", "resumable") if is_multi else ("parked",)

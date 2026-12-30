@@ -354,6 +354,7 @@ async def test_the_page_is_sealed_and_the_shell_cannot_be_framed(app: FastAPI, p
     policy = page_headers.headers["content-security-policy"]
     assert "sandbox" in policy
     assert f"test/a/_content/{token}/" in part_after(policy, "connect-src")
+    assert f'"https://test/a/_content/{token}/*"' in page_headers.headers["connection-allowlist"]
     assert page_headers.headers["x-frame-options"] == "SAMEORIGIN"
     assert page_headers.headers["access-control-allow-origin"] == "*"
     assert page_headers.headers["referrer-policy"] == "no-referrer"
@@ -362,6 +363,7 @@ async def test_the_page_is_sealed_and_the_shell_cannot_be_framed(app: FastAPI, p
     shell_policy = shell.headers["content-security-policy"]
     assert "frame-ancestors 'none'" in shell_policy
     assert "test/a/_content/" in part_after(shell_policy, "frame-src")
+    assert part_after(shell_policy, "script-src") == "test/console/", "a file of a page is no script of the shell"
     assert shell.headers["x-frame-options"] == "DENY"
 
 

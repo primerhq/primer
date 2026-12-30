@@ -5,6 +5,7 @@ import logging
 import pytest
 from pydantic import BaseModel, Field, SecretStr, ValidationError, field_validator
 
+from primer.access.person import Person
 from primer.common.log import _URL_SECRET_FILTER
 from primer.model.except_ import ConfigError, PrimerError
 from primer.secret.placeholders import (
@@ -47,8 +48,8 @@ class _FakeProvider:
         return SecretStr(value) if value is not None else None
 
 
-OWNER = object()
-STRANGER = object()
+OWNER = Person("u-1", "user")
+STRANGER = Person("u-2", "user")
 
 
 # ---- find_placeholders -------------------------------------------------------
@@ -130,6 +131,16 @@ async def test_resolve_refuses_a_name_the_identity_may_not_use() -> None:
     provider = _FakeProvider({"API_KEY": PLAINTEXT}, deny={"API_KEY"})
     with pytest.raises(SecretNotAvailableError, match="API_KEY"):
         await resolve("${secret:API_KEY}", identity=STRANGER, provider=provider)
+
+
+async def test_a_page_has_no_secret_by_name_whoever_it_acts_as() -> None:
+    """Who wrote the page says where the value is sent, so it is not even looked up."""
+    provider = _FakeProvider({"API_KEY": PLAINTEXT})
+    for viewer in (Person("u-1", "admin", "page-1"), Person(None, "system", "page-1")):
+        with pytest.raises(SecretNotAvailableError, match="API_KEY"):
+            await resolve_arguments({"headers": {"X": "${secret:API_KEY}"}}, identity=viewer, provider=provider)
+        assert await resolve("nothing to fill in", identity=viewer, provider=provider) == ("nothing to fill in", [])
+    assert provider.calls == []
 
 
 # ---- the mask ----------------------------------------------------------------

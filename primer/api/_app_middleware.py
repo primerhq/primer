@@ -88,6 +88,13 @@ def _install_auth_middleware(app: FastAPI) -> None:
     app.add_middleware(AuthMiddleware)
 
 
+def _install_artifact_gate(app: FastAPI) -> None:
+    """Hold what a page calls to what its viewer allowed. Inside auth, which says whether a page is calling."""
+    from primer.api.middleware.artifact_gate import ArtifactGate
+
+    app.add_middleware(ArtifactGate)
+
+
 def _install_security_headers(app: FastAPI) -> None:
     """Set defensive headers on every response; the console's CSP is separate (:func:`_install_console_csp`)."""
     @app.middleware("http")

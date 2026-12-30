@@ -2669,6 +2669,10 @@ async def steer_session(
             f"{workspace_id!r}"
         )
 
+    # What a tool answered goes on in a turn that is somebody's own, not the page's.
+    if body.tool_results and by is not None and by.artifact_id is not None:
+        raise AccessDeniedError("A page does not answer for a tool.")
+
     trusted_responder_input = _trusted_rest_responder_input(body, by)
 
     # Registration gate: external_tools requires allow_external_tools on

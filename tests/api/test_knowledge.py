@@ -31,7 +31,7 @@ _SSP_BODY = {
 
 
 # Direct route calls act as an admin: the collections built below have no owners, so only an admin reads them.
-_ADMIN_REQUEST = SimpleNamespace(state=SimpleNamespace(actor=SimpleNamespace(type="user", user_id="admin", role="admin")))
+_ADMIN_REQUEST = SimpleNamespace(state=SimpleNamespace(actor=SimpleNamespace(type="user", user_id="admin", role="admin", artifact_id=None)))
 
 
 def _collection(**overrides) -> Collection:

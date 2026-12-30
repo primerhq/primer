@@ -47,6 +47,10 @@ class Principal(BaseModel):
             "None for the system principal."
         ),
     )
+    artifact_id: str | None = Field(
+        default=None,
+        description="The page the actor's request came from, when a page made it. It acts as the person and may do less.",
+    )
 
 
 class PrincipalRef(BaseModel):
@@ -58,7 +62,7 @@ class PrincipalRef(BaseModel):
     store this small frozen projection instead, then re-hydrate it into
     ``ctx.identity`` on the async/worker side so the originating identity
     survives the boundary (a trigger-fired run stays a trigger). Carries
-    no secrets: exactly the six fields exposed as ``ctx.identity``.
+    no secrets: these fields are exposed as ``ctx.identity``.
     ``user_id`` is the user acting behind the actor (the token's owner
     for ``api_token`` rows, absent on legacy rows); ``None`` for system
     runs.
@@ -85,13 +89,17 @@ class PrincipalRef(BaseModel):
             "Absent on legacy rows; None for system runs."
         ),
     )
+    artifact_id: str | None = Field(
+        default=None,
+        description="The page that started the run, when a page did. What such a run may never do: primer.artifacts.never.",
+    )
 
     @classmethod
     def from_principal(cls, p: "Principal") -> "PrincipalRef":
         """Project a live :class:`Principal` into its persisted form."""
         return cls(
             type=p.type, id=p.id, display=p.display, role=p.role,
-            source=p.source, user_id=p.user_id,
+            source=p.source, user_id=p.user_id, artifact_id=p.artifact_id,
         )
 
     @classmethod

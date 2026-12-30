@@ -108,6 +108,7 @@ from primer.knowledge.checks import (
     check_collection_next_fire,
     check_collection_search_unchanged,
     check_collection_search_use,
+    check_collection_source_writer,
     check_collection_system_flag,
     check_graph_id,
     check_wiki_layout_reserved,
@@ -494,6 +495,7 @@ def build_system_toolset(
         check_collection_system_flag(entity)
         check_wiki_layout_reserved(entity)
         check_collection_next_fire(entity)
+        check_collection_source_writer(entity, person=person)
         await check_collection_search_use(entity, storage_provider=storage_provider, person=person)
         # The platform arms the schedule pointer from the source and drops a client-set source state,
         # as the REST create does.
@@ -502,15 +504,18 @@ def build_system_toolset(
 
     _collection_pre_create.takes_person = True  # type: ignore[attr-defined]
 
-    async def _collection_pre_update(entity: Collection, existing: Collection) -> None:
+    async def _collection_pre_update(entity: Collection, existing: Collection, *, person: Any = None) -> None:
         check_collection_system_flag(entity, existing)
         check_wiki_layout_reserved(entity)
         check_collection_search_unchanged(entity, existing)
+        check_collection_source_writer(entity, existing, person=person)
         # Re-arm the pointer when the refresh period is set or changes, null it when the schedule or source goes,
         # else keep it (a whole-row update that omits it must not null it). The stored source state is kept too,
         # as the REST update does.
         arm_collection_next_fire(entity, existing)
         strip_source_state(entity, existing)
+
+    _collection_pre_update.takes_person = True  # type: ignore[attr-defined]
 
     async def _graph_pre_create(entity: Graph, *, person: Any = None) -> None:
         check_graph_id(entity)

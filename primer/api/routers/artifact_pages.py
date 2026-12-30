@@ -13,7 +13,7 @@ from primer.access.person import Person, person_from_request
 from primer.api.deps import get_storage_provider, require_auth
 from primer.api.return_to import sign_in_url
 from primer.api.stored_file_response import answer_bytes
-from primer.artifacts.access import MISSING, artifact_level, require_page
+from primer.artifacts.access import MISSING, artifact_level, may_see, require_page
 from primer.artifacts.content import (
     CONTENT_PATH,
     REFUSED_HEADERS,
@@ -28,7 +28,7 @@ from primer.artifacts.content import (
 )
 from primer.artifacts.service import Artifacts
 from primer.canvas.files import canvas_file_secret
-from primer.model.access import LEVEL_RANK, AccessLevel
+from primer.model.access import AccessLevel
 from primer.model.except_ import NotFoundError
 from primer.model.page_artifact import Need, PageArtifact, Snapshot
 from primer.model.user import User
@@ -72,11 +72,12 @@ def _shell(request: Request) -> Response:
         html = (_app_middleware._resolve_console_dist_dir() / "artifact.html").read_text(encoding="utf-8")
     except OSError:
         return PlainTextResponse("The console is not built on this server.", status_code=503)
-    # The page cannot take its frame to another site.
+    # The page cannot take its frame to another site, and no file of a page is a script of this document.
     frame = " ".join(f"{host}{CONTENT_PATH}" for host in _hosts(request)) or "'none'"
+    scripts = " ".join(f"{host}/console/" for host in _hosts(request)) or "'none'"
     policy = (
         "default-src 'none'; "
-        "script-src 'self'; "
+        f"script-src {scripts}; "
         "style-src 'self' 'unsafe-inline'; "
         "font-src 'self'; "
         "img-src 'self' data:; "
@@ -224,12 +225,7 @@ async def _files_behind(request: Request, token: str) -> Snapshot | None:
     known, viewer = await _named_viewer(request, named) if named is not None else (False, None)
     if named is None or page is None or not known:
         return None
-    level = await artifact_level(sp, viewer, page)
-    if named.version is None:
-        allowed = page.draft is not None and level is not None and LEVEL_RANK[level] >= LEVEL_RANK[AccessLevel.FULL]
-    else:
-        allowed = page.live is not None and named.version in page.kept and level is not None
-    if not allowed:
+    if not await may_see(sp, viewer, page, named.version):
         return None
     return await Artifacts(sp).snapshot(page, named.version)
 
