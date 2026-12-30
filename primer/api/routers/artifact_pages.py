@@ -30,7 +30,7 @@ from primer.artifacts.service import Artifacts
 from primer.canvas.files import canvas_file_secret
 from primer.model.access import AccessLevel
 from primer.model.except_ import NotFoundError
-from primer.model.page_artifact import Need, PageArtifact, Snapshot
+from primer.model.page_artifact import PageArtifact, Snapshot
 from primer.model.user import User
 from primer.object_store.stored_files import open_object
 
@@ -47,7 +47,6 @@ class OpenedArtifact(BaseModel):
     )
     version: int | None = Field(..., description="The version shown, empty for the draft.")
     content_url: str = Field(..., description="Where the frame starts.")
-    needs: list[Need] = Field(..., description="What the page needs when it runs.")
     viewer: str | None = Field(..., description="The user name of who is looking.")
     level: AccessLevel = Field(..., description="What this viewer may do with the page.")
 
@@ -204,7 +203,6 @@ async def _opened(request: Request, page: PageArtifact, number: int | None) -> O
         author=author,
         version=number,
         content_url=content_url(token, snapshot.entry),
-        needs=snapshot.needs,
         viewer=request.state.user.username if viewer else None,
         level=level,
     )

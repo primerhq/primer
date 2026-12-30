@@ -1,10 +1,14 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectFrame } from "@/artifact/frame-port";
+import type { Need } from "@/artifact/calls";
+import { connectFrame, type PageError } from "@/artifact/frame-port";
 import { type OpenedArtifact, Shell } from "@/artifact/Shell";
 
-vi.mock("@/artifact/frame-port", () => ({ connectFrame: vi.fn() }));
+vi.mock("@/artifact/frame-port", async (original) => ({
+  ...(await original<typeof import("@/artifact/frame-port")>()),
+  connectFrame: vi.fn(),
+}));
 
 const connect = vi.mocked(connectFrame);
 const openWindow = vi.fn();
@@ -17,7 +21,6 @@ const PAGE: OpenedArtifact = {
   author: "ann",
   version: 3,
   content_url: "/a/_content/t/index.html",
-  needs: [],
   viewer: "bob",
   level: "read",
 };
@@ -25,6 +28,25 @@ const PAGE: OpenedArtifact = {
 function answer(body: unknown, status = 200) {
   fetched.mockResolvedValue(new Response(JSON.stringify(body), { status }));
 }
+
+/** Answer by path, and the opened page for every other one. */
+function serve(routes: Record<string, () => Response>) {
+  fetched.mockImplementation(async (address: string | URL) => {
+    const { pathname } = new URL(address, window.location.origin);
+    return routes[pathname]?.() ?? new Response(JSON.stringify(PAGE));
+  });
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status });
+
+const AGENT: Need = { kind: "agent", id: "report" };
+const READ: Need = { kind: "api", method: "GET", path: "/v1/agents" };
+const EVERYTHING: Need = { kind: "everything" };
+const needed = (missing: Need[]) => () =>
+  json({ extensions: { code: "permission-needed", missing } }, 403);
+const passed = (live: number | null) => () =>
+  json({ token: "primer_pass_1", expires_in: 600, live });
 
 function say(data: unknown, source: Window) {
   act(() => {
@@ -44,9 +66,21 @@ async function shown() {
   Object.defineProperty(frame, "contentWindow", { value: pageWindow });
   say("primer-hello", pageWindow);
   const handlers = connect.mock.calls[0]?.[1];
+  const part = vi.fn();
+  const call = { signal: new AbortController().signal, part };
   return {
-    viewer: () => handlers?.viewer?.(undefined),
-    open: (address: unknown) => handlers?.open?.(address),
+    viewer: () => handlers?.viewer?.(undefined, call),
+    open: (address: unknown) => handlers?.open?.(address, call),
+    /** Read the agents, and what became of it: the status, or the code of the refusal. */
+    fetch: async () => {
+      const request = { path: "/v1/agents", method: "GET", headers: [] };
+      try {
+        await handlers?.fetch?.(request, call);
+        return part.mock.calls[0]?.[0].status;
+      } catch (error) {
+        return (error as PageError).code;
+      }
+    },
   };
 }
 
@@ -228,6 +262,31 @@ describe("Shell", () => {
     expect(openWindow).toHaveBeenCalledTimes(1);
   });
 
+  it("takes a yes to one email for that email only", async () => {
+    const leave = vi
+      .spyOn(window.location, "href", "set")
+      .mockImplementation(() => {});
+    const page = await shown();
+    const user = userEvent.setup();
+    clickedJustNow(true);
+    const yesTo = async (address: string, title: string) => {
+      act(() => void page.open(address));
+      expect(screen.getByRole("dialog", { name: title })).toHaveTextContent(
+        address,
+      );
+      const open = screen.getByRole("button", { name: "Open" });
+      await waitFor(() => expect(open).toBeEnabled());
+      await user.click(open);
+    };
+
+    await yesTo("mailto:example.com", "Write an email?");
+    await yesTo("mailto:?to=ann@example.com", "Write an email?");
+    await yesTo("mailto:?to=eve@example.com", "Write an email?");
+    await yesTo("https://example.com/", "Open example.com?");
+    expect(leave).toHaveBeenCalledTimes(3);
+    expect(openWindow).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     "javascript:alert(1)",
     "data:text/html,x",
@@ -235,10 +294,159 @@ describe("Shell", () => {
     5,
     "http://localhost/a/_content/t/other.html",
     "https://another-name.example//a/%5Fcontent/t/other.html",
+    "http://localhost/console/?return_to=%2Fa%2F_content%2Ft%2Fother.html",
+    "http://localhost/console/?return_to=%2Fa%2F.%2F%255Fcontent%2Ft%2Fother.html",
   ])("opens no %s", async (address) => {
     const page = await shown();
     clickedJustNow(true);
     expect(() => page.open(address)).toThrow("cannot be opened");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+});
+
+describe("a page that calls primer", () => {
+  const permission = { name: "Let this page use primer as you?" };
+
+  it("asks the viewer in plain words, and goes on after a yes", async () => {
+    let allowed = false;
+    serve({
+      "/a/_pass/page-1": () =>
+        allowed ? passed(3)() : needed([READ, AGENT, EVERYTHING])(),
+      "/a/_permission/page-1": () => {
+        allowed = true;
+        return new Response(null, { status: 204 });
+      },
+    });
+    const page = await shown();
+    const status = page.fetch();
+
+    const question = await screen.findByRole("dialog", permission);
+    expect(question).toHaveTextContent("Sales");
+    expect(screen.getByText("Made by")).toHaveTextContent(/^Made by ann$/);
+    const items = within(question).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Do anything you can do in primer",
+      "Run the agent report",
+      "Read /v1/agents",
+    ]);
+    expect(question).toHaveTextContent("This is everything you can do");
+    expect(question).toHaveTextContent("You can take this back");
+    const allow = screen.getByRole("button", { name: "Allow" });
+    expect(allow).toBeDisabled();
+    await waitFor(() => expect(allow).toBeEnabled());
+    await userEvent.click(allow);
+
+    expect(await status).toBe(200);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("asks one thing at a time", async () => {
+    serve({ "/a/_pass/page-1": needed([AGENT]) });
+    const page = await shown();
+    clickedJustNow(true);
+    act(() => void page.open("https://good.example/"));
+    const status = page.fetch();
+    await waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const question = await screen.findByRole("dialog", permission);
+    expect(within(question).getByText("Allow")).toBeDisabled();
+    expect(() => page.open("https://other.example/")).toThrow("one at a time");
+    await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(await status).toBe("not-allowed");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each(["Not now", "Close", "Escape"])(
+    "takes %s for a no",
+    async (answered) => {
+      serve({ "/a/_pass/page-1": needed([AGENT]) });
+      const page = await shown();
+      const status = page.fetch();
+      await screen.findByRole("dialog", permission);
+
+      if (answered === "Escape") await userEvent.keyboard("{Escape}");
+      else
+        await userEvent.click(screen.getByRole("button", { name: answered }));
+
+      expect(await status).toBe("not-allowed");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    },
+  );
+
+  it("asks a visitor to sign in, and brings them back", async () => {
+    const leave = vi
+      .spyOn(window.location, "replace")
+      .mockImplementation(() => {});
+    serve({ "/a/_pass/page-1": () => json({}, 401) });
+    const page = await shown();
+    const status = page.fetch();
+
+    await screen.findByRole("dialog", { name: "Sign in to go on?" });
+    expect(leave).not.toHaveBeenCalled();
+    const signIn = screen.getByRole("button", { name: "Sign in" });
+    await waitFor(() => expect(signIn).toBeEnabled());
+    await userEvent.click(signIn);
+
+    expect(leave).toHaveBeenCalledWith("/console/?return_to=%2Fa%2Fsales");
+    expect(await status).toBe("signed-out");
+  });
+
+  it("shows what is allowed in the bar, and takes it back", async () => {
+    let items = [AGENT];
+    const back = vi.fn(() => {
+      items = [];
+      return new Response(null, { status: 204 });
+    });
+    await shown();
+    fetched.mockImplementation(async (_address, init?: RequestInit) =>
+      init?.method === "DELETE" ? back() : json(items),
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "What this page may do" }),
+    );
+    expect(await screen.findByRole("listitem")).toHaveTextContent(
+      "Run the agent report",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Take back" }));
+
+    expect(
+      await screen.findByText(
+        "You do not allow this page to do anything in primer.",
+      ),
+    ).toBeVisible();
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it("has nothing to take back for a visitor without a session", async () => {
+    answer({ ...PAGE, viewer: null });
+    await shown();
+    expect(
+      screen.queryByRole("button", { name: "What this page may do" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [3, 4, true],
+    [3, 3, false],
+    [null, 4, false],
+  ])(
+    "with %s on the screen and %s live offers the newest: %s",
+    async (version, live, offered) => {
+      serve({
+        "/a/_open/sales": () => json({ ...PAGE, version }),
+        "/a/_pass/page-1": passed(live),
+      });
+      const page = await shown();
+      await act(async () => {
+        expect(await page.fetch()).toBe(200);
+      });
+      expect(
+        screen.queryAllByRole("button", { name: "Load the newest" }),
+      ).toHaveLength(offered ? 1 : 0);
+    },
+  );
 });

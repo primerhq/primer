@@ -7,7 +7,7 @@ export interface DialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  description?: string;
+  description?: ReactNode;
   children?: ReactNode;
   className?: string;
 }
@@ -32,6 +32,7 @@ export function Dialog({
         <DialogPrimitive.Content
           className={cn(
             "primer-dialog fixed left-1/2 top-1/2 w-[min(92vw,480px)] -translate-x-1/2 -translate-y-1/2",
+            "max-h-[92dvh] overflow-y-auto",
             "rounded-lg border border-border-subtle bg-bg-elev p-5 shadow-[var(--shadow-elev)]",
             className,
           )}

@@ -20,31 +20,88 @@ const port = new Promise((resolve) => {
   window.parent.postMessage("primer-hello", "*");
 });
 
-// Requests that wait for their answer, by id.
+// What went wrong is in `code`: "not-allowed" (the viewer said no, or no page may do it), "missing-item" (not in what this page asks for;
+// `missing` says what), "signed-out", "gone" (the page was changed or taken back) or "unreachable".
+class PrimerError extends Error {
+  constructor(message, code = "failed", missing = []) {
+    super(message);
+    this.name = "PrimerError";
+    this.code = code;
+    this.missing = missing;
+  }
+}
+
+// Requests that wait for their answer, by id: { resolve, reject, part }.
 const waiting = new Map();
 let last = 0;
 
 function answered(event) {
-  const { id, type, data, message } = event.data;
+  const { id, type, data, message, code, missing } = event.data;
   const entry = waiting.get(id);
   if (!entry) return;
+  if (type === "part") {
+    entry.part(data);
+    return;
+  }
   waiting.delete(id);
-  if (type === "error") entry.reject(new Error(message));
+  if (type === "error") entry.reject(new PrimerError(message, code, missing));
   else entry.resolve(data);
 }
 
-function ask(type, data) {
-  if (window.parent === window) return Promise.reject(new Error("This page is not open in primer."));
+// Answers what gives up on the request.
+function send(type, data, entry, moved = []) {
+  if (window.parent === window) {
+    entry.reject(new PrimerError("This page is not open in primer."));
+    return () => {};
+  }
   const id = ++last;
+  waiting.set(id, entry);
+  port.then((p) => p.postMessage({ id, type, data }, moved)).catch(entry.reject);
+  return () => {
+    if (waiting.delete(id)) port.then((p) => p.postMessage({ id, type: "abort" }));
+  };
+}
+
+const ask = (type, data) => new Promise((resolve, reject) => send(type, data, { resolve, reject }));
+
+// `fetch` for primer's API, as the viewer: await primer.fetch("/v1/agents"). The viewer is asked on the first call.
+async function call(input, init) {
+  const request = new Request(input instanceof Request ? input : new URL(input, location.href), init);
+  const { method, signal, url } = request;
+  const body = method === "GET" || method === "HEAD" ? undefined : await request.arrayBuffer();
+  signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    waiting.set(id, { resolve, reject });
-    port.then((p) => p.postMessage({ id, type, data })).catch(reject);
+    let answer;      // the body of the answer, once its status is here
+    const fail = (error) => (answer ? answer.error(error) : reject(error));
+    const giveUp = send("fetch", { path: url, method, headers: [...request.headers], body }, {
+      part(piece) {
+        if (answer) {
+          answer.enqueue(piece);
+          return;
+        }
+        const stream = new ReadableStream({
+          start: (controller) => { answer = controller; },
+          cancel: () => giveUp(),
+        });
+        resolve(new Response([204, 205, 304].includes(piece.status) ? null : stream, piece));
+      },
+      resolve: () => answer.close(),
+      reject: fail,
+    }, body ? [body] : []);
+    signal.addEventListener("abort", () => {
+      giveUp();
+      fail(signal.reason);
+    }, { once: true });
   });
 }
 
 window.primer = Object.freeze({
   // Who is looking, as { name }; the name is null for a visitor who is not signed in.
   viewer: () => ask("viewer"),
+  fetch: call,
+  // Ask the viewer again after a no, for example from a button of the page. Works on a click only.
+  allow: () => ask("allow"),
+  PrimerError,
 });
 
 // Every address below this one is a file of this page.
@@ -56,13 +113,22 @@ function follow(address) {
   else ask("open", url.href).catch(() => {});
 }
 
+function fileName(address) {
+  const name = new URL(address).pathname.split("/").pop();
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;      // a "%" that stands for itself
+  }
+}
+
 // A browser saves a file only for a link of the same origin. This frame has none, so it would open the file in place of the page.
 async function save(address, name) {
   const answer = await fetch(address);
   if (!answer.ok) throw new Error("The file could not be read.");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(await answer.blob());
-  link.download = name || decodeURIComponent(new URL(address).pathname.split("/").pop());
+  link.download = name || fileName(address);
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
@@ -71,10 +137,11 @@ async function save(address, name) {
 // Listening on window, last in line: a page that handles a link itself has done so by now.
 window.addEventListener("click", (event) => {
   if (event.defaultPrevented || event.button !== 0) return;
-  // Also the links of a picture: an area of an image map, and a link in an SVG.
-  const link = event.composedPath().find((node) => node.matches && node.matches("a[href], area[href]"));
-  if (!link || !URL.canParse(link.getAttribute("href"), document.baseURI)) return;
-  const url = new URL(link.getAttribute("href"), document.baseURI);
+  // Also the links of a picture: an area of an image map, and a link in an SVG, which older ones write as xlink:href.
+  const link = event.composedPath().find((node) => node instanceof Element && node.matches("a[*|href], area[href]"));
+  const address = link && (link.getAttribute("href") ?? link.getAttributeNS("http://www.w3.org/1999/xlink", "href"));
+  if (!link || !URL.canParse(address, document.baseURI)) return;
+  const url = new URL(address, document.baseURI);
   if (url.protocol !== "http:" && url.protocol !== "https:" && url.protocol !== "mailto:") return;
   if (url.href.startsWith(own) && link.hasAttribute("download")) {
     event.preventDefault();
