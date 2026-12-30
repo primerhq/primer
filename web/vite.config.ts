@@ -15,6 +15,8 @@ export default defineConfig({
     proxy: {
       "/v1": { target: "http://127.0.0.1:9000", changeOrigin: false, ws: true },
       "/canvas": { target: "http://127.0.0.1:9000", changeOrigin: false },
+      "^/a/": { target: "http://127.0.0.1:9000", changeOrigin: false },
+      "^/files/": { target: "http://127.0.0.1:9000", changeOrigin: false },
       "/console/config.json": { target: "http://127.0.0.1:9000", changeOrigin: false },
     },
   },
@@ -23,6 +25,11 @@ export default defineConfig({
     outDir: "dist",
     sourcemap: false,
     rollupOptions: {
+      // Two pages: the console, and the shell around an artifact (served by the server at /a/, with a policy of its own).
+      input: {
+        index: path.resolve(__dirname, "index.html"),
+        artifact: path.resolve(__dirname, "artifact.html"),
+      },
       output: {
         manualChunks(id) {
           if (!id.includes("node_modules")) return;

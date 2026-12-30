@@ -202,9 +202,16 @@ class Artifacts:
         """The page, for anyone who may open it."""
         return await require_page(self._sp, person, await self._pages.get(page_id), AccessLevel.READ)
 
-    async def by_slug(self, slug: str) -> PageArtifact | None:
-        """The page with that address. It asks nobody whether they may see it."""
-        found = await self._pages.find(Q(PageArtifact).where("slug", slug).build(), OffsetPage(offset=0, length=1, want_total=False))
+    async def by_slug(self, slug: str, *, anonymous: bool = False) -> PageArtifact | None:
+        """The page with that address. It asks nobody whether they may see it. With ``anonymous`` only one that opens without a sign-in: for
+        a visitor any other must look like none, down to the time it takes.
+        """
+        if not SLUG.fullmatch(slug):
+            return None
+        wanted = Q(PageArtifact).where("slug", slug)
+        if anonymous:
+            wanted = wanted.where("anonymous", True)
+        found = await self._pages.find(wanted.build(), OffsetPage(offset=0, length=1, want_total=False))
         return found.items[0] if found.items else None
 
     async def list(

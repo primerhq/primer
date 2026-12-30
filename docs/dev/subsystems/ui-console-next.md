@@ -11,6 +11,9 @@ The one piece of the legacy tree that survives is `ui/canvas/`, the canvas
 frame source that `primer/canvas/frame.py` serves at `GET /canvas/frame`
 and that `primer/canvas/html_check.py` checks with `py-mini-racer`; it is
 packaged at `primer/_ui/canvas` and documented in [canvas](canvas.md).
+Beside it, `ui/artifacts/primer.js` is the script that artifact pages load.
+The build has a second page, `web/artifact.html` with `web/src/artifact/`:
+the bar and the frame around an artifact at `/a/<address>`.
 The shared browser substrate and the pages built on it are documented in
 [ui-foundation](ui-foundation.md) and [ui-pages](ui-pages.md); the HTTP
 contract everything below rides on is

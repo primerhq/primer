@@ -27,7 +27,7 @@ flowchart TD
     Req[HTTP or WebSocket request] --> Auth[AuthMiddleware: sets state.user]
     Auth --> Hdr[request id, console CSP, security headers]
     Hdr --> Limit[body size limit]
-    Limit --> Gzip[gzip, bypassed for event streams]
+    Limit --> Gzip[gzip, bypassed for event streams and stored files]
     Gzip --> Gate[router dependency: require_user or require_admin]
     Gate --> Handler[CRUD factory route or hand-written route]
     Handler --> Store[(Storage)]

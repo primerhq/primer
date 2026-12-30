@@ -119,6 +119,18 @@ def _exists(path: str) -> PathTaken:
     return PathTaken(f"{path!r} exists already")
 
 
+@contextlib.asynccontextmanager
+async def open_object(
+    stores: ObjectStoreRegistry, object_id: str, name: str, *, start: int = 0, end: int | None = None,
+) -> AsyncIterator[AsyncIterator[bytes]]:
+    """The bytes of an object of the files store, from ``start`` up to, not including, ``end``; ``name`` is what the error calls it."""
+    store = await stores.get_files()
+    async with store.open(object_id, start=start, end=end) as chunks:
+        if chunks is None:
+            raise StoredBytesMissing(f"The contents of {name!r} are missing from the store")
+        yield chunks
+
+
 class StoredFiles:
     """Read and change the stored files of a workspace, as one person."""
 
@@ -158,10 +170,7 @@ class StoredFiles:
         """The bytes of a file :meth:`get` answered, from ``start`` up to, not including, ``end``. A file that is replaced
         meanwhile is still read as it was.
         """
-        store = await self._stores.get_files()
-        async with store.open(row.object_id, start=start, end=end) as chunks:
-            if chunks is None:
-                raise StoredBytesMissing(f"The contents of {row.path!r} are missing from the store")
+        async with open_object(self._stores, row.object_id, row.path, start=start, end=end) as chunks:
             yield chunks
 
     async def write(
@@ -347,5 +356,5 @@ async def delete_workspace_files(sp: StorageProvider, workspace_id: str) -> int:
 
 __all__ = [
     "PathTaken", "StoredBytesMissing", "StoredFilePage", "StoredFiles", "StoredFilesUsage", "delete_workspace_files",
-    "media_type_of", "store_on_record",
+    "media_type_of", "open_object", "store_on_record",
 ]

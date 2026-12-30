@@ -100,14 +100,18 @@ def _login_failure_for_browser(request: Request, exc: HTTPException) -> Redirect
     """303 a browser login refusal to ``/console/?sso_error=<code>``; ``None`` keeps the JSON answer (other clients, and
     link mode).
 
-    Only the code goes in the URL: the message can carry exception text.
+    Only the code goes in the URL: the message can carry exception text. The page the visitor asked for goes along, so
+    trying again still ends there.
     """
     if not _prefers_html(request) or getattr(request.state, "sso_link_mode", False):
         return None
     code = exc.detail.get("error") if isinstance(exc.detail, dict) else None
     if not isinstance(code, str):
         return None
-    return RedirectResponse(url=f"{DEFAULT_RETURN_TO}?{urlencode({_LOGIN_ERROR_PARAM: code})}", status_code=303)
+    return_to = getattr(request.state, "sso_return_to", DEFAULT_RETURN_TO)
+    # An address in the console is not carried: that is where this ends anyway.
+    query = {_LOGIN_ERROR_PARAM: code} if return_to.startswith("/console") else {_LOGIN_ERROR_PARAM: code, "return_to": return_to}
+    return RedirectResponse(url=f"{DEFAULT_RETURN_TO}?{urlencode(query)}", status_code=303)
 
 
 # ---------------------------------------------------------------------------
@@ -410,6 +414,7 @@ async def sso_login(
     storage=Depends(get_oidc_provider_storage),
 ) -> RedirectResponse:
     _require_auth_enabled(request)
+    request.state.sso_return_to = safe_return_to(return_to)
     try:
         return await _begin_oidc_flow(
             provider_id=provider_id, request=request, return_to=return_to, storage=storage,
@@ -504,6 +509,7 @@ async def _complete_oidc_flow(
         raise _reject(400, "invalid_state", "missing, expired, or tampered state cookie")
     # Set before any later refusal: a link-mode refusal must not go to the login screen.
     request.state.sso_link_mode = state_payload.get("mode") == "link"
+    request.state.sso_return_to = safe_return_to(state_payload.get("return_to"))
 
     # The ``state`` must match the signed cookie's, compared in constant time; this adds to the signature, PKCE and
     # nonce checks.
@@ -521,7 +527,7 @@ async def _complete_oidc_flow(
     resolved_provider_id = state_payload.get("provider_id")
     nonce = state_payload.get("nonce")
     code_verifier = state_payload.get("code_verifier")
-    return_to = safe_return_to(state_payload.get("return_to"))
+    return_to = request.state.sso_return_to
     mode = state_payload.get("mode")
     if not isinstance(resolved_provider_id, str) or not isinstance(code_verifier, str):
         raise _reject(400, "invalid_state")

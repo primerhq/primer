@@ -133,7 +133,7 @@ RUN git clone --depth 1 --branch "${PRIMER_WIKI_REF}" -- "${PRIMER_WIKI_REPO}" /
     && mkdir -p /app/docs \
     && cp -R /tmp/primer-wiki/pages /app/docs/wiki \
     && rm -rf /tmp/primer-wiki
-# The canvas frame source (the only surviving piece of the legacy ui/ tree).
+# The canvas frame source and the script that artifact pages load.
 COPY ui ./ui
 # The console build (see the web-builder stage above). Copied next to
 # the source because this image installs the project editable: the SPA is

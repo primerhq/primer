@@ -21,8 +21,9 @@ chrome, the studio, the platform pages, the system views) is
 
 The legacy foundation this replaced (the `window.primerApi` global namespace
 under `ui/foundation/`, polled reads, the startup JSX bundler) was retired
-at the 6B cutover; what survives of the legacy tree is `ui/canvas/` only
-(see [canvas](canvas.md)).
+at the 6B cutover; what survives of the legacy tree is `ui/canvas/`
+(see [canvas](canvas.md)). `ui/artifacts/primer.js`, the script that artifact
+pages load, lives beside it.
 
 ## 2. Conceptual model
 

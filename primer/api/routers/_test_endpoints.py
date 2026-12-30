@@ -17,8 +17,12 @@ from typing import Any
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
+from primer.access.person import person_from_request
+from primer.artifacts.service import Artifacts
+from primer.artifacts.source import from_stored_files
 from primer.model.except_ import NotFoundError
 from primer.model.workspace_session import WorkspaceSession
+from primer.object_store.stored_files import StoredFiles
 
 
 router = APIRouter(tags=["_test"])
@@ -131,6 +135,27 @@ async def test_park_session(
     updated = session.model_copy(update=updates)
     saved = await storage.update(updated)
     return {"ok": True, "parked_status": saved.parked_status}
+
+
+class MakeArtifactBody(BaseModel):
+    """A page from a folder of a workspace's stored files: the browser tests need one before there is an API to make it."""
+
+    workspace_id: str
+    path: str
+    title: str
+
+
+@router.post("/_test/artifacts")
+async def make_artifact(body: MakeArtifactBody, request: Request) -> dict[str, str]:
+    """Create the page and publish it. Answers its id and slug."""
+    person = person_from_request(request)
+    sp = request.app.state.storage_provider
+    stored = StoredFiles(sp, request.app.state.object_store_registry)
+    files, entry = await from_stored_files(stored, person, body.workspace_id, body.path)
+    pages = Artifacts(sp)
+    page = await pages.create(person, workspace_id=body.workspace_id, files=files, entry=entry, title=body.title)
+    await pages.publish(person, page.id)
+    return {"id": page.id, "slug": page.slug}
 
 
 __all__ = ["router"]

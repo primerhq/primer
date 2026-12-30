@@ -44,14 +44,19 @@ def _tree(root: Path, *files: str) -> Path:
 
 
 def test_a_standard_build_with_a_built_console_goes_through(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _tree(tmp_path, "web/dist/index.html", "web/dist/assets/index-a1.js")
+    _tree(tmp_path, "web/dist/index.html", "web/dist/artifact.html", "web/dist/assets/index-a1.js")
     _hook(monkeypatch, tmp_path).initialize("standard", {})
 
 
 @pytest.mark.parametrize(
     "built",
-    [(), ("web/dist/assets/index-a1.js",), ("web/dist/index.html",)],
-    ids=["no web/dist", "no index.html", "no assets"],
+    [
+        (),
+        ("web/dist/artifact.html", "web/dist/assets/index-a1.js"),
+        ("web/dist/index.html", "web/dist/assets/index-a1.js"),
+        ("web/dist/index.html", "web/dist/artifact.html"),
+    ],
+    ids=["no web/dist", "no index.html", "no artifact.html", "no assets"],
 )
 def test_a_standard_build_without_a_whole_console_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, built: tuple[str, ...]
@@ -71,6 +76,7 @@ def test_the_wheel_takes_the_console_and_the_sdist_keeps_what_a_wheel_needs() ->
     """Both trees are git-ignored, so the sdist leaves them out unless told otherwise, and no wheel builds from it."""
     targets = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["hatch"]["build"]["targets"]
     assert targets["wheel"]["force-include"]["web/dist"] == "primer/_ui_dist"
+    assert targets["wheel"]["force-include"]["ui/artifacts"] == "primer/_ui/artifacts"
     assert {"/web/dist", "/docs/wiki"} <= set(targets["sdist"]["artifacts"])
 
 

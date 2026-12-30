@@ -74,6 +74,9 @@ def _mount_routers(
     # Links to stored files, outside /v1 too: a visitor without a session is sent to sign in, so the route checks it itself.
     from primer.api.routers.stored_files import file_links_router
     app.include_router(file_links_router)
+    # Artifacts, outside /v1 as well: a public one has visitors without a session, and the frame that shows it sends no cookie.
+    from primer.api.routers.artifact_pages import artifact_pages_router
+    app.include_router(artifact_pages_router)
     # The remote machines' routes: each checks its own credential (join token, machine key or signed ticket), so no auth dependency.
     from primer.api.routers.runners import runners_router
     app.include_router(runners_router, prefix=prefix)
