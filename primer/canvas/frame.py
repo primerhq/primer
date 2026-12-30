@@ -34,7 +34,7 @@ _SCRIPT_SOURCES = " ".join(f"https://{host}" for host in SCRIPT_HOSTS)
 
 #: A Host header that names a host: a DNS name, an IPv4 address, or a bracketed IPv6 address, with an optional port.
 #: Anything else (a space, a ``;``) would write into the policy, so it adds no origin.
-_HOST_RE = re.compile(r"(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])(?::[0-9]{1,5})?")
+HOST_RE = re.compile(r"(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])(?::[0-9]{1,5})?")
 
 CACHE_IMMUTABLE = "public, max-age=31536000, immutable"
 CACHE_NONE = "no-store"
@@ -131,7 +131,7 @@ def frame_headers(*, version_ok: bool, own_origin: str | None) -> dict[str, str]
 
 def own_origin_of(scheme: str, host: str | None) -> str | None:
     """The request's own origin for :func:`frame_csp`: ``http://<host>`` on plain http when ``host`` is a host name, else ``None``."""
-    if scheme != "http" or not host or _HOST_RE.fullmatch(host) is None:
+    if scheme != "http" or not host or HOST_RE.fullmatch(host) is None:
         return None
     return f"http://{host}"
 
@@ -141,6 +141,7 @@ __all__ = [
     "CACHE_NONE",
     "FRAME_ASSETS",
     "FrameShell",
+    "HOST_RE",
     "build_frame_shell",
     "frame_csp",
     "frame_headers",

@@ -148,6 +148,16 @@ def test_a_url_credential_is_still_masked(stream) -> None:
     assert "pw-secret" not in out and "KEY-SECRET-1" not in out
 
 
+def test_the_address_of_an_artifacts_files_is_masked(stream) -> None:
+    logging.getLogger("primer.test").warning(
+        "GET /a/_content/eyJwIjoicGFnZS0xIn0.aZ9x_Q.secret-signature-wxyz/data/a.json 200"
+    )
+
+    out = stream.getvalue()
+    assert "eyJwIjoicGFnZS0xIn0" not in out and "secret-signature" not in out
+    assert "/data/a.json" in out
+
+
 @pytest.mark.parametrize("text", ["Basic authentication is required for this endpoint", "bearer of bad news", "plain words, a number 12345"])
 def test_ordinary_words_are_not_masked(stream, text) -> None:
     logging.getLogger("primer.test").warning(text)

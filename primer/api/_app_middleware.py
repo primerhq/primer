@@ -18,6 +18,7 @@ from starlette.responses import Response
 
 from primer.api.config import AppConfig
 from primer.api.version import APP_VERSION
+from primer.artifacts.content import CONTENT_PATH
 
 
 logger = logging.getLogger(__name__)
@@ -26,13 +27,13 @@ logger = logging.getLogger(__name__)
 class _GZipExceptMcp(GZipMiddleware):
     """Bypass gzip for MCP and the event stream: compression buffers chunked SSE, so events never arrive.
 
-    A stored file goes out as it is, or its length would be lost and its byte ranges wrong.
+    A stored file or an artifact's file goes out as it is, or its length would be lost and its byte ranges wrong.
     """
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             path = scope.get("path", "")
-            if path.startswith("/v1/mcp") or path.startswith("/v1/events/stream") or path.startswith("/files/") or path.endswith(
+            if path.startswith(("/v1/mcp", "/v1/events/stream", "/files/", "/a/_content/")) or path.endswith(
                 "/stored_files/content"
             ):
                 await self.app(scope, receive, send)
@@ -92,6 +93,9 @@ def _install_security_headers(app: FastAPI) -> None:
     @app.middleware("http")
     async def _security_headers(request, call_next):  # noqa: ARG001
         response = await _next_unless_the_client_left(request, call_next)
+        if request.url.path.startswith(CONTENT_PATH):
+            # A page's own files bring their policy; a refusal below that path has none of its own.
+            response.headers.setdefault("Content-Security-Policy", "sandbox; default-src 'none'")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault(
@@ -138,7 +142,7 @@ def _install_console_csp(app: FastAPI) -> None:
         return response
 
 
-# The canvas frame source (ui/canvas/); the router checks .is_dir(), so a deployment without it still boots.
+# The canvas frame source (ui/canvas/) and the script pages load (ui/artifacts/); the router checks .is_dir(), so a deployment without it still boots.
 def _resolve_ui_dir() -> Path:
     """The tree that carries ``canvas/``: the packaged ``primer/_ui`` copy first, then the repo's ``ui/``.
 

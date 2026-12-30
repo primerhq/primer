@@ -115,10 +115,11 @@ packages = ["primer"]
 # nothing docs-related under primer/ left to exclude from the wheel.
 
 [tool.hatch.build.targets.wheel.force-include]
-# Ship the canvas frame source inside the wheel. The repo-root `ui/canvas`
-# tree is mapped to `primer/_ui/canvas` so an installed `primer-ai` serves
-# the canvas frame without a separate checkout; `_resolve_ui_dir()` prefers it.
+# Ship the canvas frame source and the script artifacts load inside the wheel. The repo-root
+# `ui/canvas` and `ui/artifacts` trees are mapped to `primer/_ui/canvas` and `primer/_ui/artifacts`
+# so an installed `primer-ai` serves both without a separate checkout; `_resolve_ui_dir()` prefers it.
 "ui/canvas" = "primer/_ui/canvas"
+"ui/artifacts" = "primer/_ui/artifacts"
 # Ship the platform wiki beside the package; resolve_wiki_dir() prefers this
 # location so an installed primer-ai seeds the same sources without a checkout.
 # docs/wiki is fetched (git-ignored) by scripts/fetch_wiki.sh; hatch_build.py

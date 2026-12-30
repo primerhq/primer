@@ -244,7 +244,40 @@ class PageVersion(Identifiable):
     )
 
 
+#: One whole host over HTTPS: no wildcard, no path, and nothing that could end the policy it is written into.
+Site = Annotated[str, Field(pattern=r"^https://[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$")]
+
+ARTIFACT_SITES_ID = "artifact-sites"
+
+
+class ArtifactSites(Identifiable):
+    """The other sites pages may use, one list per kind; one row for the whole install. Empty lists: a page reaches nothing but itself."""
+
+    scripts: list[Site] = Field(
+        default_factory=list,
+        description="Hosts a page may load scripts from.",
+    )
+    styles: list[Site] = Field(
+        default_factory=list,
+        description="Hosts a page may load styles from.",
+    )
+    images: list[Site] = Field(
+        default_factory=list,
+        description="Hosts a page may load images, audio and video from.",
+    )
+    fonts: list[Site] = Field(
+        default_factory=list,
+        description="Hosts a page may load fonts from.",
+    )
+    data: list[Site] = Field(
+        default_factory=list,
+        description="Sites a page may exchange data with, each as https://<host>.",
+    )
+
+
 __all__ = [
+    "ARTIFACT_SITES_ID",
+    "ArtifactSites",
     "KEPT_VERSIONS",
     "MAX_FILES",
     "Need",
@@ -258,6 +291,7 @@ __all__ = [
     "PageFile",
     "PageVersion",
     "SLUG",
+    "Site",
     "Snapshot",
     "page_version_id",
 ]

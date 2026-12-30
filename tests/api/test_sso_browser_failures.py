@@ -98,6 +98,19 @@ async def test_the_failure_redirect_never_follows_a_return_to(client, app):
 
 
 @pytest.mark.asyncio
+async def test_a_failed_start_keeps_the_page_that_was_asked_for(client, app):
+    """The failure redirect carries the caller's own ``return_to`` so the login screen can come back to it."""
+    r = await _get(client, "/v1/auth/sso/no-such-provider/login", headers=BROWSER, return_to="/a/sales?x=1")
+
+    assert r.status_code == 303, r.text
+    target = urlsplit(r.headers["location"])
+    assert (target.scheme, target.netloc, target.path) == ("", "", "/console/"), r.headers["location"]
+    qs = parse_qs(target.query)
+    assert qs["sso_error"] == ["provider_not_found"]
+    assert qs["return_to"] == ["/a/sales?x=1"]
+
+
+@pytest.mark.asyncio
 @respx.mock
 async def test_a_login_start_that_works_still_redirects_to_the_provider_for_a_browser(client, app, rsa_keypair):
     """The failure path must not catch the success path: a browser still gets the 302 to the IdP and its state cookie."""
@@ -279,3 +292,26 @@ async def test_a_cancelled_link_keeps_its_json_even_for_a_browser(client, app, r
 
     assert r.status_code == 400, r.text
     assert r.json()["extensions"]["error"] == "missing_code"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_a_failed_callback_keeps_the_page_that_was_asked_for(client, app, rsa_keypair):
+    """The cancel still carries the ``return_to`` the login started with, next to the error code."""
+    _, pub = rsa_keypair
+    idp = _IdpFixture(pub)
+    idp.register()
+    provider = await _seed_provider(app, idp)
+    login = await _login(client, provider.id, return_to="/a/sales")
+    qs = _query(login.headers["location"])
+
+    r = await _get(
+        client, f"/v1/auth/sso/{provider.id}/callback", headers=BROWSER, error="access_denied", state=qs["state"],
+    )
+
+    assert r.status_code == 303, r.text
+    target = urlsplit(r.headers["location"])
+    assert (target.scheme, target.netloc, target.path) == ("", "", "/console/"), r.headers["location"]
+    qs = parse_qs(target.query)
+    assert qs["sso_error"] == ["missing_code"]
+    assert qs["return_to"] == ["/a/sales"]
