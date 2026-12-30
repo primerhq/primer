@@ -254,7 +254,6 @@ export function JoinDialog({
             ? `Join ${machine.data.machine_name}`
             : "Join this machine"
         }
-        className="max-h-[85dvh] overflow-y-auto"
       >
         {body}
         <div className="mt-4 flex justify-end">
