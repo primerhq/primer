@@ -12,7 +12,7 @@ import logging
 import math
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Protocol
 
 from pydantic import TypeAdapter
@@ -1422,7 +1422,16 @@ def infer_agent_phase(event: StreamEvent) -> str | None:
     return None
 
 
+def next_try(event: StreamEvent) -> dict[str, Any]:
+    """The row's ``retry_at`` and ``retry_reason`` for an event that says that the turn waits to ask its model again;
+    nothing for any other event."""
+    retry = event.extended if isinstance(event, ExtendedEvent) else None
+    if not isinstance(retry, _ModelRetry) or retry.answered:
+        return {}
+    return {"retry_at": datetime.now(timezone.utc) + timedelta(seconds=retry.wait_seconds), "retry_reason": retry.code}
+
+
 __all__ = [
     "WorkspaceMessageWriter", "WorkspaceWriteTimeout", "WorkspaceIO", "_CoalesceState", "configure_write_timeout",
-    "translate_stream_event", "stash_graph_scoped_ids", "publish_tick",
+    "next_try", "translate_stream_event", "stash_graph_scoped_ids", "publish_tick",
 ]

@@ -2,9 +2,28 @@
 // bar during the window between Send and the first streamed token (queued /
 // arming / thinking / executing), with NO live parts at all, and stand down
 // the moment the row says idle.
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { apiPost } from "@/api/client";
 import { ActiveStreamingTurn, AssistantTurnRow, UserTurnRow } from "./TurnRows";
 import { getSessionStore, SessionContext } from "./session-store";
+
+// The retry row's "Retry now" posts to the resume endpoint.
+vi.mock("@/api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/client")>();
+  return {
+    ...actual,
+    apiPost: vi.fn(),
+  };
+});
+
+const mockedPost = vi.mocked(apiPost);
+
+beforeEach(() => {
+  mockedPost.mockReset();
+  mockedPost.mockResolvedValue({});
+});
 
 // A fresh (wid, sid) per test so the module-level store registry never leaks.
 let n = 0;
@@ -13,10 +32,10 @@ function freshIds(): { wid: string; sid: string } {
   return { wid: `ws-${n}`, sid: `sess-${n}` };
 }
 
-function renderIndicator(wid: string, sid: string) {
+function renderIndicator(wid: string, sid: string, canDecide = true) {
   return render(
     <SessionContext.Provider value={{ wid, sid }}>
-      <ActiveStreamingTurn />
+      <ActiveStreamingTurn canDecide={canDecide} />
     </SessionContext.Provider>,
   );
 }
@@ -89,6 +108,84 @@ describe("ActiveStreamingTurn live indicator", () => {
     expect(screen.getByTestId("turn-activity-indicator")).toHaveTextContent(
       "No answer, retrying...",
     );
+  });
+
+  it("the wait names the problem and can be ended", async () => {
+    const { wid, sid } = freshIds();
+    getSessionStore(wid, sid).store.setState({
+      turnStatus: "running",
+      sessionStatus: "running",
+      agentPhase: "retrying",
+      retryAt: new Date(Date.now() + 60_000).toISOString(),
+      retryReason: "rate_limit",
+    });
+    renderIndicator(wid, sid);
+    const row = screen.getByTestId("retry-row");
+    expect(row).toHaveTextContent(
+      "the model provider is rate limiting requests",
+    );
+    expect(row).toHaveTextContent("Next try in");
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry now" }));
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(
+        `/workspaces/${encodeURIComponent(wid)}/sessions/${encodeURIComponent(sid)}/resume?retry_only=true`,
+        {},
+      ),
+    );
+    await waitFor(() => expect(row).toHaveTextContent("Trying now."));
+    // Still there, and focused, for a keyboard.
+    const button = screen.getByRole("button", { name: "Retry now" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveFocus();
+  });
+
+  it("a person who may only read sees the wait without the button", () => {
+    const { wid, sid } = freshIds();
+    getSessionStore(wid, sid).store.setState({
+      turnStatus: "running",
+      sessionStatus: "running",
+      agentPhase: "retrying",
+      retryAt: new Date(Date.now() + 60_000).toISOString(),
+      retryReason: "rate_limit",
+    });
+    renderIndicator(wid, sid, false);
+    expect(screen.getByTestId("retry-row")).toHaveTextContent("Next try in");
+    expect(
+      screen.queryByRole("button", { name: "Retry now" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says that it is trying once the wait is over, and can still be asked", async () => {
+    const { wid, sid } = freshIds();
+    getSessionStore(wid, sid).store.setState({
+      turnStatus: "running",
+      sessionStatus: "running",
+      agentPhase: "retrying",
+      retryAt: new Date(Date.now() + 50).toISOString(),
+      retryReason: "rate_limit",
+    });
+    renderIndicator(wid, sid);
+    await waitFor(() =>
+      expect(screen.getByTestId("retry-row")).toHaveTextContent("Trying now."),
+    );
+    // Another wait of the same turn may have a while to go.
+    await userEvent.click(screen.getByRole("button", { name: "Retry now" }));
+    await waitFor(() => expect(mockedPost).toHaveBeenCalledTimes(1));
+  });
+
+  it("a try that was asked for is not asked for twice", async () => {
+    const { wid, sid } = freshIds();
+    getSessionStore(wid, sid).store.setState({
+      turnStatus: "running",
+      sessionStatus: "running",
+      agentPhase: "retrying",
+      retryAt: null,
+      retryReason: "rate_limit",
+    });
+    renderIndicator(wid, sid);
+    await userEvent.click(screen.getByRole("button", { name: "Retry now" }));
+    expect(mockedPost).not.toHaveBeenCalled();
   });
 
   it("shows a Working indicator for a running turn with no phase yet", () => {

@@ -28,6 +28,7 @@ from primer.model.except_ import WorkspaceUnreachableError
 from primer.model.graph import Graph, GraphNodeMessage, GraphThread, _AgentNodeRef, _BeginNode, _EndNode, _StaticEdge, _ToolCallNode
 from primer.model.workspace_session import GraphSessionBinding, SessionStatus, WorkspaceSession
 from primer.model.yield_ import Yielded, YieldToWorker
+from primer.session.retry_now import ask_to_retry_now
 from primer.worker.frames import AgentFrame
 from primer.worker.yield_runtime import ParkedState
 from tests._support.fake_workspaces import FakeWorkspaceIO
@@ -230,9 +231,9 @@ class _AwayRegistry:
         return object()
 
 
-async def _resume_of_an_answer(monkeypatch, sid: str, failures: int, *, stop_at: int | None = None):
-    """The answer to a question is given while the workspace is away."""
-    monkeypatch.setattr("primer.coordinator.outage.outage_wait", lambda failures: 0.0)
+async def _resume_of_an_answer(monkeypatch, sid: str, failures: int, *, stop_at: int | None = None, wait: float = 0.0, meanwhile=None):
+    """The answer to a question is given while the workspace is away. ``meanwhile`` runs beside the resume."""
+    monkeypatch.setattr("primer.coordinator.outage.outage_wait", lambda failures: wait)
     storage_provider = _FakeStorageProvider()
     sessions = storage_provider.get_storage(WorkspaceSession)
     engine, bus = _build_engine(sessions), InMemoryEventBus()
@@ -252,7 +253,10 @@ async def _resume_of_an_answer(monkeypatch, sid: str, failures: int, *, stop_at:
     io.register_session = lambda *_: None
     monkeypatch.setattr(pool_module, "_WorkspaceIOShim", lambda **_: io)
     monkeypatch.setattr(pool, "_build_agent_executor", lambda _s, _w: _async_return(executor))
-    await asyncio.wait_for(pool._run_engine_session(await _claim_session(engine, sid)), timeout=20)
+    resume = asyncio.create_task(pool._run_engine_session(await _claim_session(engine, sid)))
+    if meanwhile is not None:
+        await meanwhile(sessions)
+    await asyncio.wait_for(resume, timeout=20)
     return executor, io, await sessions.get(sid)
 
 
@@ -269,3 +273,18 @@ async def test_a_stop_ends_a_resume_that_waits_for_its_workspace(monkeypatch):
     assert (row.status, row.ended_reason, row.interrupt_requested) == (SessionStatus.WAITING, None, False)
     records = [json.loads(line) for line in io.read_lines("sess-resume-away-stop")]
     assert [r["payload"]["reason"] for r in records if r["kind"] == "cancelled"] == ["operator_interrupt"]
+
+
+async def test_a_resume_that_waits_for_its_workspace_makes_its_next_try_when_somebody_asks(monkeypatch):
+    sid = "sess-resume-away-asked"
+    monkeypatch.setattr("primer.session.dispatch._INTERRUPT_POLL_S", 0.01)
+
+    async def ask(sessions) -> None:
+        async with asyncio.timeout(10):
+            while (row := await sessions.get(sid)).agent_phase != "retrying":
+                await asyncio.sleep(0.01)
+        assert (row.retry_reason, row.retry_at is None) == ("workspace_unreachable", False)
+        await ask_to_retry_now(sessions, row)
+
+    executor, _io, _row = await _resume_of_an_answer(monkeypatch, sid, 1, wait=3600.0, meanwhile=ask)
+    assert len(executor.injected) == 1

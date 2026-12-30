@@ -1003,9 +1003,22 @@ class WorkspaceSession(Identifiable):
             "waiting to ask again. Additive/optional, no "
             "migration: existing rows simply read None (equivalent to "
             "'waiting'). Meaningful while a turn is running; with "
-            "turn_status 'idle' only 'executing' says something: the "
-            "session waits on tool calls that are running as jobs."
+            "turn_status 'idle' only two values say something: "
+            "'executing', the session waits on tool calls that are running "
+            "as jobs, and 'retrying', an answered session waits for its "
+            "workspace before its turn goes on."
         ),
+    )
+    retry_at: datetime | None = Field(
+        default=None,
+        description=(
+            "Read only while agent_phase is 'retrying': when the turn makes its next try. None then means that "
+            "somebody asked for that try now (a resume, or a person's message), and the turn makes it within seconds."
+        ),
+    )
+    retry_reason: str | None = Field(
+        default=None,
+        description="Read only while agent_phase is 'retrying': the code of the failure the turn waits after, if known.",
     )
     agent_phase_turn_no: int | None = Field(
         default=None,

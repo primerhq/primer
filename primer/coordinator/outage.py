@@ -14,7 +14,7 @@ import random
 import socket
 import time
 from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from typing import TypeVar
 
@@ -60,6 +60,13 @@ def ends_the_turn(exc: BaseException | None) -> bool:
     return isinstance(exc, StorageUnreachableError) or (outage is not None and outage.over and _lost_its_connection(exc))
 
 
+def outage_reason(exc: BaseException) -> str:
+    """The code of what ``exc`` says is away, for the session's ``retry_reason``."""
+    if isinstance(exc, MachineOfflineError):
+        return "machine_offline"
+    return "database_unreachable" if isinstance(exc, StorageUnreachableError) else "workspace_unreachable"
+
+
 def outage_wait(failures: int) -> float:
     """Seconds before the next try: 5 to 10 after the first failure, then about as long as the outage has lasted, up to
     5 minutes, so a short one is over soon and a long one is not asked about all the time.
@@ -72,16 +79,16 @@ class TurnOutage:
     """The outages of one turn, made in the task that runs it.
 
     A wait ends with ``stop`` (the turn's Stop), with :meth:`end`, and when that task is cancelled: the save a cancelled
-    turn shields must not wait for ever. ``report`` is told ``True`` when the first of the turn's parallel waits begins
-    and ``False`` when the last one is done and the turn goes on. ``revive`` runs before each new try and fetches the
-    workspace again, which starts a stopped container.
+    turn shields must not wait for ever. ``report`` is told before each wait how many seconds it takes and what failed,
+    and ``None, None`` when the last of the turn's parallel waits is done and the turn goes on. ``revive`` runs before
+    each new try and fetches the workspace again, which starts a stopped container.
     """
 
     def __init__(
         self,
         *,
         stop: asyncio.Event,
-        report: Callable[[bool], Awaitable[None]],
+        report: Callable[[float | None, Exception | None], Awaitable[None]],
         revive: Callable[[], Awaitable[object]],
     ) -> None:
         self._stop = stop
@@ -91,12 +98,18 @@ class TurnOutage:
         self._waits = 0
         #: Whether anything in the turn waits, until ``report`` has told that it does not.
         self.waiting = False
+        self._telling = asyncio.Lock()
+        self._now = asyncio.Event()
         self._task = asyncio.current_task()
         self._cancels_before = self._cancels()
 
     def end(self) -> None:
         """The turn is over: waits end, and later failures raise at once."""
         self._ended = True
+
+    def try_now(self) -> None:
+        """Somebody asks for the next try now: the waits there are end."""
+        self._now.set()
 
     @property
     def over(self) -> bool:
@@ -111,17 +124,20 @@ class TurnOutage:
         """
         self._waits += 1
         try:
-            if self._waits == 1 and not self.over:
-                self.waiting = True
-                await self._tell(True)
             failures = 1
             while True:
+                seconds = outage_wait(failures)
+                if not self.over:
+                    self.waiting = True
+                    await self._tell(seconds, exc)
                 try:
                     with waiting_to_retry():
-                        await self._pause(outage_wait(failures))
+                        await self._pause(seconds)
                         await self._bring_back()
                     if not self.over:
-                        return await work()
+                        answer = await work()
+                        self.try_now()          # it is back: the turn's other waits need not run to their end
+                        return answer
                 except Exception as again:
                     if not cannot_be_reached(again):
                         raise
@@ -132,18 +148,27 @@ class TurnOutage:
         finally:
             self._waits -= 1
             if not self._waits and self.waiting:
-                if not self.over:
-                    await self._tell(False)
-                self.waiting = self._waits > 0      # another may have begun meanwhile
+                try:
+                    if not self.over:
+                        await self._tell(None, None)
+                finally:
+                    self.waiting = self._waits > 0      # another may have begun meanwhile
 
-    async def _tell(self, waiting: bool) -> None:
-        with without_waiting():         # the database may be what is away
-            await self._report(waiting)
+    async def _tell(self, seconds: float | None, exc: Exception | None) -> None:
+        async with self._telling:       # what is told last is what is shown
+            if self.over:
+                return
+            with without_waiting():     # the database may be what is away
+                await self._report(seconds, exc)
 
     async def _pause(self, seconds: float) -> None:
+        """Wait ``seconds``, or until somebody asks for the next try now, or the turn is over."""
         until = time.monotonic() + seconds
+        self._now.clear()
         while not self.over and (left := until - time.monotonic()) > 0:
-            await asyncio.sleep(min(left, _LOOK_AGAIN_S))
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self._now.wait(), min(left, _LOOK_AGAIN_S))
+                return
 
     async def _bring_back(self) -> None:
         """Fetch the workspace again, cut short when the turn is over: starting a container or a pod can take minutes."""
@@ -199,5 +224,6 @@ async def until_reachable(
 
 
 __all__ = [
-    "TurnOutage", "cannot_be_reached", "ends_the_turn", "outage_wait", "turn_outage", "until_reachable", "without_waiting",
+    "TurnOutage", "cannot_be_reached", "ends_the_turn", "outage_reason", "outage_wait", "turn_outage", "until_reachable",
+    "without_waiting",
 ]

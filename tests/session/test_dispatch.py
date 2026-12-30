@@ -2014,8 +2014,8 @@ class _RaceOnFirstGetStorage:
 async def test_write_agent_phase_does_not_revert_a_raced_in_claimable(
     fake_storage_provider,
 ):
-    """A wake_session() steer that flips turn_status to "claimable" in the gap between _write_agent_phase's own read
-    and write must survive."""
+    """A wake_session() steer that flips turn_status to "claimable" just before the write must survive; the turn goes
+    on, so its phase is still written."""
 
     from primer.session.dispatch import _write_agent_phase
 
@@ -2032,10 +2032,7 @@ async def test_write_agent_phase_does_not_revert_a_raced_in_claimable(
         "the raced-in claimable must survive - _write_agent_phase must not "
         "revert it via a stale snapshot"
     )
-    assert row.agent_phase is None, (
-        "the phase write must have been rejected wholesale, not partially "
-        "applied alongside a reverted turn_status"
-    )
+    assert row.agent_phase == "executing"
 
 
 @pytest.mark.asyncio

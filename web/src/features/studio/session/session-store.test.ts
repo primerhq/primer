@@ -585,6 +585,63 @@ describe("syncSessionRow", () => {
     expect(s.sessionStatus).toBe("ended");
   });
 
+  it("a retrying row does too", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    syncSessionRow(handle, {
+      status: "running",
+      turn_status: "running",
+      agent_phase: "retrying",
+      retry_at: "2030-01-01T00:00:00Z",
+      retry_reason: "rate_limit",
+    });
+    const retrying = handle.store.getState();
+    expect(retrying.agentPhase).toBe("retrying");
+    expect(retrying.retryAt).toBe("2030-01-01T00:00:00Z");
+    expect(retrying.retryReason).toBe("rate_limit");
+
+    syncSessionRow(handle, {
+      status: "running",
+      turn_status: "running",
+      agent_phase: "thinking",
+    });
+    const next = handle.store.getState();
+    expect(next.agentPhase).toBe("thinking");
+    expect(next.retryAt).toBeNull();
+    expect(next.retryReason).toBeNull();
+  });
+
+  it("an answered session that waits for its workspace is live without a turn", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    syncSessionRow(handle, {
+      status: "running",
+      turn_status: "idle",
+      agent_phase: "retrying",
+      retry_at: "2030-01-01T00:00:00Z",
+      retry_reason: "machine_offline",
+    });
+    expect(handle.store.getState().agentPhase).toBe("retrying");
+    expect(handle.store.getState().retryAt).toBe("2030-01-01T00:00:00Z");
+
+    // The transcript may be read after the row.
+    applyFrame(handle, {
+      seq: 1,
+      class: "user_input",
+      ts: "2026-01-01T00:00:00Z",
+      payload: { text: "go on" },
+      session_id: sid,
+    });
+    expect(handle.store.getState().agentPhase).toBe("retrying");
+
+    syncSessionRow(handle, {
+      status: "paused",
+      turn_status: "idle",
+      agent_phase: "retrying",
+    });
+    expect(handle.store.getState().agentPhase).toBeNull();
+  });
+
   it("a redundant row does not notify subscribers (no redundant renders)", () => {
     const { wid, sid } = freshIds();
     const handle = getSessionStore(wid, sid);
@@ -652,6 +709,29 @@ describe("class: phase delta frames", () => {
     });
     // turn_no 3 < 5: stale, ignored.
     expect(handle.store.getState().agentPhase).toBeNull();
+  });
+
+  it("a retrying phase carries the time of the next try and the reason, and the next phase clears both", () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    applyFrame(handle, {
+      class: "phase",
+      session_id: sid,
+      phase: "retrying",
+      turn_no: 1,
+      retry_at: "2030-01-01T00:00:00Z",
+      retry_reason: "rate_limit",
+    });
+    const retrying = handle.store.getState();
+    expect(retrying.agentPhase).toBe("retrying");
+    expect(retrying.retryAt).toBe("2030-01-01T00:00:00Z");
+    expect(retrying.retryReason).toBe("rate_limit");
+
+    applyFrame(handle, { class: "phase", session_id: sid, phase: "thinking" });
+    const next = handle.store.getState();
+    expect(next.agentPhase).toBe("thinking");
+    expect(next.retryAt).toBeNull();
+    expect(next.retryReason).toBeNull();
   });
 
   it("accepts a phase whose turn_no matches the current turn", () => {

@@ -2,7 +2,7 @@
 
 A turn started while the machine is offline pauses its session with a ``workspace_refusal``. On reconnect (and from the
 health check) each such session is resumed, unless a person asked for the pause; one failure does not stop the rest, and
-two passes at once resume each session once.
+two passes at once resume each session once. A turn that lost the machine midway waits for it: it tries again now.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from primer.model.workspace import Workspace as WorkspaceRow
 from primer.model.workspace_session import SessionStatus, WorkspaceSession
+from primer.session.retry_now import ask_to_retry_now
 from primer.workspace.session_factory import resume_session
 
 if TYPE_CHECKING:
@@ -21,6 +22,10 @@ if TYPE_CHECKING:
     from primer.int.storage_provider import StorageProvider
 
 logger = logging.getLogger(__name__)
+
+
+#: The ``retry_reason`` of a turn that lost its machine or its workspace (``primer.coordinator.outage``).
+_LOST_MIDWAY = ("machine_offline", "workspace_unreachable")
 
 
 class _NoLongerPaused(Exception):
@@ -56,14 +61,22 @@ async def resume_workspace_after_outage(
     scheduler: "Scheduler",
     claim_engine: "ClaimEngine | None" = None,
 ) -> int:
-    """Resume every paused, refused session of one workspace. Returns how many were resumed."""
+    """Resume every paused, refused session of one workspace, and end the wait of its turns that lost it midway. Returns
+    how many were resumed."""
+    sessions = storage_provider.get_storage(WorkspaceSession)
+    async for session in _every(sessions, _sessions_with(workspace_id, "agent_phase", "retrying")):
+        if session.retry_reason in _LOST_MIDWAY:
+            try:
+                await ask_to_retry_now(sessions, session)
+            except Exception as exc:  # noqa: BLE001 -- it tries again on its own, only later
+                logger.warning("asking session %s to try again after the outage failed: %s", session.id, exc)
     resumed = 0
     for session in await _refused_paused_sessions(storage_provider, workspace_id):
         try:
             await resume_session(
                 workspace_id=workspace_id,
                 session_id=session.id,
-                sessions=storage_provider.get_storage(WorkspaceSession),
+                sessions=sessions,
                 scheduler=scheduler,
                 claim_engine=claim_engine,
                 guard=_still_refused,
@@ -88,7 +101,7 @@ async def _refused_paused_sessions(storage: "StorageProvider", workspace_id: str
     """A workspace's sessions paused on a refusal and not by a person; ``status = paused`` is in the query."""
     rows = storage.get_storage(WorkspaceSession)
     return [
-        row async for row in _every(rows, _paused_predicate(workspace_id))
+        row async for row in _every(rows, _sessions_with(workspace_id, "status", SessionStatus.PAUSED.value))
         if not row.pause_requested and row.workspace_refusal
     ]
 
@@ -115,13 +128,13 @@ def _provider_predicate(provider_id: str) -> Any:
     return Predicate(left=FieldRef(name="provider_id"), op=Op.EQ, right=Value(value=provider_id))
 
 
-def _paused_predicate(workspace_id: str) -> Any:
+def _sessions_with(workspace_id: str, field: str, value: str) -> Any:
     from primer.model.storage import FieldRef, Op, Predicate, Value
 
     return Predicate(
         left=Predicate(left=FieldRef(name="workspace_id"), op=Op.EQ, right=Value(value=workspace_id)),
         op=Op.AND,
-        right=Predicate(left=FieldRef(name="status"), op=Op.EQ, right=Value(value=SessionStatus.PAUSED.value)),
+        right=Predicate(left=FieldRef(name=field), op=Op.EQ, right=Value(value=value)),
     )
 
 

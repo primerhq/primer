@@ -56,7 +56,7 @@ from primer.agent.tool_listing import unavailable_toolsets_notice, with_closing_
 from primer.agent.tool_manager import ToolExecutionManager
 from primer.common.context_overflow import is_context_overflow, is_context_overflow_error
 from primer.common.log import redact_credentials
-from primer.coordinator.wait_signal import waiting_to_retry
+from primer.coordinator.wait_signal import wait_to_retry
 from primer.llm._reasoning import profile_extended, profile_stream
 from primer.llm._tokenizer.char_fallback import count_tokens_char_fallback
 from primer.media.hydrate import hydrate_prompt_parts
@@ -649,9 +649,8 @@ async def run_agent_turn(
                     # The stream is not opened before its first ``__anext__``. A Stop ends the wait like any other.
                     # The worker is told the turn is only waiting, so other work can be claimed meanwhile.
                     waited_from = time.monotonic()
-                    with waiting_to_retry():
-                        async with interruptible(interrupt):
-                            await asyncio.sleep(lost.wait)
+                    async with interruptible(interrupt):
+                        await wait_to_retry(lost.wait)
                     if turn_deadline is not None:
                         turn_deadline += time.monotonic() - waited_from
                     call_t0 = time.monotonic()

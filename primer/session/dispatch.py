@@ -26,7 +26,8 @@ from primer.int.event_bus import EventBus
 from primer.int.storage_provider import StorageProvider
 import primer.observability.metrics as _metrics
 from primer.model.envelope import RELAY_EVERY_TURN_KEY
-from primer.coordinator.outage import TurnOutage, cannot_be_reached, ends_the_turn, turn_outage
+from primer.coordinator.outage import TurnOutage, cannot_be_reached, ends_the_turn, outage_reason, turn_outage
+from primer.coordinator.wait_signal import retry_now
 from primer.model.except_ import (
     NetworkError,
     NotFoundError,
@@ -88,6 +89,7 @@ from primer.session.persistence import (
     _create_tool_call_task_idempotent,
     flush_partial_output,
     infer_agent_phase,
+    next_try,
     materialize_pending_tool_wait_rows,
     publish_tick,
     stash_and_flush_tool_call_record,
@@ -488,6 +490,7 @@ async def run_one_session_turn(
 
     cancel_event = asyncio.Event()
     outage = _outage_of(deps, session, cancel_event, lambda: _agent_phase)
+    retry_now.set(asyncio.Event())      # before the watcher begins, which sets it
     cancel_task = asyncio.create_task(
         _cancel_watcher(
             deps.event_bus, session_id, cancel_event, session_storage=session_storage, outage=outage,
@@ -733,18 +736,21 @@ async def run_one_session_turn(
         async for event in turn_events:
             # agent_phase: inspect the RAW event, before translate_stream_event's coalescing, so
             # "responding"/"executing" are true the instant the tokens/tool call start arriving rather than only once a
-            # buffer later flushes. Only acts on an actual change.
+            # buffer later flushes. Only acts on an actual change, or on the next of several waits to retry.
             _new_phase = infer_agent_phase(event)
-            if _new_phase is not None and _new_phase != _agent_phase:
+            _next_try = next_try(event)
+            _moved = _new_phase is not None and _new_phase != _agent_phase
+            if _moved or _next_try:
                 _agent_phase = _new_phase
                 await _write_agent_phase(
-                    session_storage, session_id, session.turn_no, _agent_phase,
+                    session_storage, session_id, session.turn_no, _agent_phase, **_next_try,
                 )
                 if deps.event_bus is not None:
                     await publish_phase_frame(
                         _delta_publish(deps), session_id=session_id,
-                        phase=_agent_phase, turn_no=session.turn_no,
+                        phase=_agent_phase, turn_no=session.turn_no, **_next_try,
                     )
+            if _moved:
                 await _safe_turn_log(turn_log, TurnLogPhase(
                     seq=0, ts=_now(), turn_no=session.turn_no,
                     phase=_agent_phase,
@@ -1610,18 +1616,25 @@ async def _build_when_reachable(deps: SessionDispatchDeps, session: WorkspaceSes
 def _outage_of(
     deps: SessionDispatchDeps, session: WorkspaceSession, stop: asyncio.Event, phase: Callable[[], str | None],
 ) -> TurnOutage:
-    """The outages of ``session``'s turn: its phase is ``retrying`` while one lasts, and ``phase()`` after it."""
+    """The outages of ``session``'s turn: its phase is ``retrying`` while one lasts, with the time of the next try, and
+    ``phase()`` after it.
+    """
     from primer.tap.delta import publish_phase_frame
 
     session_storage = deps.storage_provider.get_storage(WorkspaceSession)
 
-    async def report(waiting: bool) -> None:
-        shown = "retrying" if waiting else phase()
-        await _write_agent_phase(session_storage, session.id, session.turn_no, shown)
+    async def report(seconds: float | None, exc: Exception | None) -> None:
+        shown, upcoming = phase(), {}
+        if seconds is not None:
+            shown = "retrying"
+            upcoming = {"retry_at": _now() + timedelta(seconds=seconds), "retry_reason": outage_reason(exc)}
+        await _write_agent_phase(session_storage, session.id, session.turn_no, shown, **upcoming)
         if deps.event_bus is None:
             return
         try:
-            await publish_phase_frame(_delta_publish(deps), session_id=session.id, phase=shown, turn_no=session.turn_no)
+            await publish_phase_frame(
+                _delta_publish(deps), session_id=session.id, phase=shown, turn_no=session.turn_no, **upcoming,
+            )
         except Exception:  # noqa: BLE001 - the row says it too
             logger.warning("session %s: its phase %s could not be published", session.id, shown, exc_info=True)
 
@@ -3127,6 +3140,8 @@ async def resume_stop(deps: SessionDispatchDeps, session: WorkspaceSession) -> A
     """
     stop = asyncio.Event()
     outage = _outage_of(deps, session, stop, lambda: "thinking")
+    if session.agent_phase == "retrying":       # left by a resume that was cut while it waited
+        await _write_agent_phase(deps.storage_provider.get_storage(WorkspaceSession), session.id, session.turn_no, "thinking")
     watcher = asyncio.create_task(
         _cancel_watcher(
             deps.event_bus, session.id, stop, session_storage=deps.storage_provider.get_storage(WorkspaceSession),
@@ -3198,15 +3213,13 @@ async def _clear_turn_running(session_storage, session_id: str, *, round_stopped
 
 async def _write_agent_phase(
     session_storage, session_id: str, turn_no: int, phase: str,
+    *, retry_at: datetime | None = None, retry_reason: str | None = None,
 ) -> None:
-    """Best-effort agent_phase row write without the lifecycle lock (this turn is its only writer). ``update_unless`` on
-    ``turn_status == "claimable"``, as a whole-row update from a stale snapshot would revert a mid-turn
-    ``wake_session``; a refused write is a silent no-op.
-    """
-    # ONE field-scoped patch_if of the three phase fields, guarded on turn_status not being "claimable" (the backend
-    # evaluates the guard against the row's current value in the same statement as the write): no read, and nothing else
-    # on the row is written, so a pause flag, a Cancel or a park committed since is never reverted by a stale snapshot,
-    # which a whole-row write did.
+    """Best-effort agent_phase row write without the lifecycle lock (this turn is its only writer)."""
+    # ONE field-scoped patch_if of the phase fields: no read, and nothing else on the row is written, so a pause flag, a
+    # Cancel, a park or a wake's "claimable" committed since is never reverted by a stale snapshot, which a whole-row
+    # write did. A patch needs a guard, so it names every turn_status: a turn goes on, and may wait to retry, after a
+    # message made its row "claimable".
     try:
         await session_storage.patch_if(
             session_id,
@@ -3214,8 +3227,10 @@ async def _write_agent_phase(
                 "agent_phase": phase,
                 "agent_phase_turn_no": turn_no,
                 "agent_phase_stamped_at": to_jsonable_python(_now()),
+                "retry_at": to_jsonable_python(retry_at),
+                "retry_reason": retry_reason,
             },
-            where={"turn_status": ["idle", "arming", "running"]},
+            where={"turn_status": ["idle", "arming", "claimable", "running"]},
         )
     except NotFoundError:
         return
@@ -3648,6 +3663,13 @@ async def _poll_row_for_interrupt(
                         session_id, reason,
                     )
                 return
+            if row is not None and row.agent_phase == "retrying" and row.retry_at is None:
+                # Somebody asked for the next try now (``ask_to_retry_now``). It ends the wait that is shown: a graph's
+                # node or a delegated agent may wait for its model at the same time.
+                if outage is not None and outage.waiting:
+                    outage.try_now()
+                elif (now := retry_now.get()) is not None:
+                    now.set()
             first_read = False          # only a read that SUCCEEDED and found nothing is "the start"
         await asyncio.sleep(_INTERRUPT_POLL_S)
 

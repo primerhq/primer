@@ -1,7 +1,9 @@
 // The transcript's row components. Each is React.memo-wrapped and reads only
 // the slice it needs, so a streaming turn re-renders ONLY <ActiveStreamingTurn
 // /> (the sole subscriber to liveParts) while completed rows stay put.
-import { memo, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Button, useToastStore } from "@/components/ui";
+import { apiPost } from "@/api/client";
 import {
   Brain,
   ChevronRight,
@@ -13,12 +15,16 @@ import {
 import { cn } from "@/lib/cn";
 import { linkText } from "./links";
 import { MarkdownRenderer } from "./MarkdownRenderer";
-import { ElapsedTimer } from "./ElapsedTimer";
+import { CountdownTimer, ElapsedTimer } from "./ElapsedTimer";
 import { ToolCallCard } from "./ToolCallCard";
 import type { OptimisticMessage, TranscriptItem } from "./session-store";
 import {
+  failureWords,
   useAgentPhase,
   useLiveParts,
+  useRetryAt,
+  useRetryReason,
+  useSessionHandle,
   useSessionStatus,
   useTurnActiveOptimistic,
   useTurnStartedAt,
@@ -239,6 +245,76 @@ export const LifecycleDivider = memo(function LifecycleDivider({
   );
 });
 
+// ---- the retry row (shown while the turn waits to try again) ----------------
+
+// Whether `at` has passed, as it does. Also true when there is no such time: the
+// next try was asked for.
+function usePassed(at: string | null): boolean {
+  const left = at == null ? 0 : Date.parse(at) - Date.now();
+  // A timer may fire a moment early by the clock, so it says which time passed.
+  const [passed, setPassed] = useState<string | null>(null);
+  useEffect(() => {
+    const ms = at == null ? 0 : Date.parse(at) - Date.now();
+    if (!(ms > 0)) return undefined;
+    const id = setTimeout(() => setPassed(at), ms);
+    return () => clearTimeout(id);
+  }, [at]);
+  return passed === at || !(left > 0);
+}
+
+function RetryRow({ canDecide }: { canDecide: boolean }) {
+  const handle = useSessionHandle();
+  const { wid, sid } = handle;
+  const retryAt = useRetryAt();
+  const retryReason = useRetryReason();
+  const trying = usePassed(retryAt);
+  const [busy, setBusy] = useState(false);
+  const pushToast = useToastStore((s) => s.push);
+
+  const words = retryReason != null ? failureWords(retryReason) : null;
+
+  const retryNow = (): void => {
+    setBusy(true);
+    void apiPost(
+      `/workspaces/${encodeURIComponent(wid)}/sessions/${encodeURIComponent(sid)}/resume?retry_only=true`,
+      {},
+    )
+      .then(() => {
+        // Unless the turn has already made that try and waits for the one after.
+        if (handle.store.getState().retryAt === retryAt) {
+          handle.store.setState({ retryAt: null });
+        }
+      })
+      .catch(() => {
+        pushToast({ tone: "error", message: "Could not retry now" });
+      })
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <div
+      className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-text-secondary"
+      data-testid="retry-row"
+    >
+      {words != null ? <span>The last try failed: {words.what}.</span> : null}
+      <span role="status">{trying ? "Trying now." : null}</span>
+      {trying || retryAt == null ? null : (
+        <>
+          <span>Next try in</span>
+          <CountdownTimer deadline={retryAt} active />
+        </>
+      )}
+      {/* It stays once the time has passed: another wait of the turn, or a clock
+          that is ahead of the server's, may still have a while to go. */}
+      {canDecide ? (
+        <Button size="sm" busy={busy || retryAt == null} onClick={retryNow}>
+          Retry now
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 // ---- the ONE component subscribed to liveStream -----------------------------
 
 // Renders the in-flight turn: a calm 2px accent live pulse hairline on the
@@ -251,7 +327,7 @@ export const LifecycleDivider = memo(function LifecycleDivider({
 // queued/arming/thinking window between Send and the first token): the calm
 // status bar keeps the transcript honest during that gap. The pulse animates
 // the rail + status dot ONLY; the prose text never pulses.
-export function ActiveStreamingTurn() {
+export function ActiveStreamingTurn({ canDecide }: { canDecide: boolean }) {
   const liveParts = useLiveParts();
   const turnStatus = useTurnStatus();
   const sessionStatus = useSessionStatus();
@@ -366,6 +442,9 @@ export function ActiveStreamingTurn() {
             <ElapsedTimer startedAt={turnStartedAt} active />
           ) : null}
         </div>
+      ) : null}
+      {isActive && agentPhase === "retrying" ? (
+        <RetryRow canDecide={canDecide} />
       ) : null}
     </div>
   );

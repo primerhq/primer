@@ -603,7 +603,8 @@ DOCS: dict[str, ToolDoc] = {
             "``auto_start: false``; not to pause it (use ``pause_workspace_session``) "
             "and not to send it a message (use ``steer_workspace_session``). The "
             "answer is the session row; a session already running is answered as it "
-            "is, with nothing changed. ``type=conflict`` when the session has ended, "
+            "is, with nothing changed, except that a turn that waits to retry "
+            "(``agent_phase`` ``retrying``) tries again now. ``type=conflict`` when the session has ended, "
             "or when its status changed under the call twice (try again). Needs full "
             "access on the workspace." + _ACCESS + _CHILD + _GROUP
             + " With it, only paused sessions go on; an idle one stays idle, and a paused one whose last turn failed tries again."

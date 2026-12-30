@@ -243,6 +243,7 @@ FULLS = {
     "restart": ("post", f"/v1/workspaces/{WS}/sessions/{SID}/restart", {"input": "hello"}, SessionStatus.ENDED),
     "cancel": ("post", f"/v1/workspaces/{WS}/sessions/{SID}/cancel", {}, SessionStatus.WAITING),
     "resume": ("post", f"/v1/workspaces/{WS}/sessions/{SID}/resume", {}, SessionStatus.PAUSED),
+    "retry-only": ("post", f"/v1/workspaces/{WS}/sessions/{SID}/resume?retry_only=true", {}, SessionStatus.RUNNING),
     "create": ("post", f"/v1/workspaces/{WS}/sessions", {"binding": {"kind": "agent", "agent_id": "operator"}}, SessionStatus.WAITING),
 }
 
