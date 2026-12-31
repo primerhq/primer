@@ -84,6 +84,14 @@ const AUTH_STATUS = {
   sign_in_method: "password",
 };
 
+const PROTECTION = {
+  links: [
+    { name: "database", kind: "postgres", encrypted: true, verified: true },
+    { name: "semantic-search-of-the-second-region", kind: "postgres", encrypted: null, verified: false },
+    { name: "remote-docker", kind: "docker", encrypted: false, verified: false },
+  ],
+};
+
 const ACCESS = { owners: ["u-admin"], grants: {}, public: false, public_tools: [], members: [], rev: 1 };
 
 const WORKSPACES = {
@@ -331,6 +339,7 @@ const API_ROUTES = {
   "GET /v1/workers": WORKERS,
   "GET /v1/workers/stats": WORKERS_STATS,
   "GET /v1/setup/state": SETUP_STATE,
+  "GET /v1/setup/protection": PROTECTION,
   "GET /v1/llm_providers": PROVIDERS,
   "GET /v1/llm_providers/_types": {
     openresponses: {

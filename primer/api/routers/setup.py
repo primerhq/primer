@@ -1,4 +1,4 @@
-"""Setup router: explicit seeding, the primer/builder reset and the reset of prime's agents.md.
+"""Setup router: explicit seeding, the primer/builder reset, the reset of prime's agents.md and the protection status.
 
 Every endpoint is admin-only. ``/setup/seed`` is what the first-run wizard calls the moment it has created a model
 profile: seeding cannot happen before a profile exists, so completion re-runs the pass rather than waiting for the next
@@ -11,6 +11,9 @@ from primer.api.route_tools import route_tool
 
 import asyncio
 import logging
+import os
+from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
@@ -40,6 +43,10 @@ from primer.model.except_ import BadRequestError, ConfigError, ConflictError, No
 from primer.model.model_profile import ModelProfile
 from primer.model.provider import LLMProvider
 from primer.model.storage import OffsetPage
+from primer.model.workspace import ContainerConnectionRemote, ContainerWorkspaceConfig, WorkspaceProvider
+from primer.storage.migrations._rows import iter_rows
+from primer.storage.postgres import PostgresStorageProvider
+from primer.vector.pgvector import PgVectorStoreProvider
 
 # Sibling router import: reuses the EXISTING public live-probe endpoint
 # (already used by the provider console's "discovered models" panel)
@@ -390,6 +397,93 @@ async def get_setup_state(request: Request) -> SetupStateResponse:
 
     return SetupStateResponse(
         complete=not missing, missing=missing, predicates=predicates,
+    )
+
+
+# What is encrypted on the way to another service.
+
+#: How long one database is asked before its answer is "not known".
+_LINK_CHECK_SECONDS = 2.0
+
+
+class LinkStatus(BaseModel):
+    """One connection primer makes to another service."""
+
+    name: str = Field(..., description="'database', or the id of the provider that makes the connection.")
+    kind: Literal["postgres", "docker"]
+    encrypted: bool | None = Field(..., description="None when it is not known, as for a database that did not answer.")
+    verified: bool = Field(..., description="The other side's certificate and name are checked.")
+
+
+class ProtectionResponse(BaseModel):
+    links: list[LinkStatus]
+
+
+def _uses_tls(conn: Any) -> bool | None:
+    """Whether primer's own end of this connection is TLS; the server's own view is wrong behind a pooler. asyncpg
+    keeps the transport private, so None (not known) when it is not where it was.
+    """
+    get_extra_info = getattr(getattr(conn, "_transport", None), "get_extra_info", None)
+    return None if get_extra_info is None else get_extra_info("ssl_object") is not None
+
+
+async def _postgres_link(name: str, pool: Any) -> LinkStatus:
+    try:
+        async with asyncio.timeout(_LINK_CHECK_SECONDS):
+            async with pool.acquire(timeout=_LINK_CHECK_SECONDS) as conn:
+                encrypted = _uses_tls(conn)
+    except Exception:  # noqa: BLE001 - a database that does not answer is "not known", never an error page
+        encrypted = None
+    verified = os.environ.get("PGSSLMODE") == "verify-full"
+    return LinkStatus(name=name, kind="postgres", encrypted=encrypted, verified=verified)
+
+
+async def _postgres_links(storage_provider: Any, vector_stores: Any) -> list[LinkStatus]:
+    """The main database and each vector store this process has open. Opens no store."""
+    checks = []
+    if isinstance(storage_provider, PostgresStorageProvider):
+        checks.append(_postgres_link("database", storage_provider.pool))
+    if vector_stores is not None:
+        checks += [
+            _postgres_link(row_id, provider.pool)
+            for row_id, provider in vector_stores.open_providers().items()
+            if isinstance(provider, PgVectorStoreProvider)
+        ]
+    return list(await asyncio.gather(*checks))
+
+
+async def _docker_links(storage_provider: Any) -> list[LinkStatus]:
+    """One entry per provider that reaches a remote Docker, read from its row."""
+    links = []
+    async for row in iter_rows(storage_provider.get_storage(WorkspaceProvider)):
+        config = row.config
+        if not isinstance(config, ContainerWorkspaceConfig) or config.runtime != "docker":
+            continue
+        if isinstance(config.connection, ContainerConnectionRemote):
+            # https is checked against the system's CAs, ssh against the known hosts.
+            secure = urlsplit(config.connection.url).scheme in ("https", "ssh")
+            links.append(LinkStatus(name=row.id, kind="docker", encrypted=secure, verified=secure))
+    return links
+
+
+@setup_router.get(
+    "/protection",
+    response_model=ProtectionResponse,
+    summary="Which connections are encrypted",
+    responses=common_responses(500),
+)
+@route_tool(mapping_state="skip", skip_code="console_only")
+async def get_protection(request: Request) -> ProtectionResponse:
+    """The connections primer makes to Postgres and to a remote Docker, and whether each is encrypted. The console's
+    Protection card draws it. Admin only, like every setup route.
+    """
+    storage_provider = get_storage_provider(request)
+    vector_stores = getattr(request.app.state, "semantic_search_registry", None)
+    return ProtectionResponse(
+        links=[
+            *await _postgres_links(storage_provider, vector_stores),
+            *await _docker_links(storage_provider),
+        ]
     )
 
 

@@ -173,11 +173,15 @@ async def _log_in_as_a_plain_user(raw_client, app) -> None:
 
 
 async def test_setup_endpoints_are_admin_only(raw_client, app):
-    """A role='user' account is rejected on both endpoints."""
+    """A role='user' account is rejected."""
     await _log_in_as_a_plain_user(raw_client, app)
 
-    for path in ("/v1/setup/seed", "/v1/setup/reset_agents"):
-        resp = await raw_client.post(path)
+    for method, path in (
+        ("POST", "/v1/setup/seed"),
+        ("POST", "/v1/setup/reset_agents"),
+        ("GET", "/v1/setup/protection"),
+    ):
+        resp = await raw_client.request(method, path)
         assert resp.status_code == 403, (path, resp.text)
         assert resp.json()["extensions"]["error"] == "forbidden_role"
 

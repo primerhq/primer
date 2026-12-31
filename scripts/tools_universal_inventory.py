@@ -24,13 +24,13 @@ from typing import Any
 
 
 HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "put"})
-EXPECTED_OPERATION_COUNT = 429
-EXPECTED_PATH_COUNT = 294
+EXPECTED_OPERATION_COUNT = 430
+EXPECTED_PATH_COUNT = 295
 EXPECTED_TOOL_COUNT = 496
 #: The reviewed state split of the operations, and the curated operations whose two tools are aggregated under one
 #: review (the "pairs" of the curated annotation). Pinned here, the single place the tests read them from;
 #: validate_manifest checks the manifest against them.
-EXPECTED_STATE_COUNTS = {"generated": 240, "curated": 148, "skip": 41}
+EXPECTED_STATE_COUNTS = {"generated": 240, "curated": 148, "skip": 42}
 EXPECTED_CURATION_PAIR_COUNT = 9
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
@@ -85,6 +85,8 @@ CONSOLE_ONLY_PATHS = frozenset(
         ("GET", "/v1/workspaces/{workspace_id}/session_tree"),
         # One live stream for a session and everything below it, which the console draws; agents have the workspace tap.
         ("GET", "/v1/sessions/{session_id}/tap"),
+        # The console's Protection card: which connections are encrypted.
+        ("GET", "/v1/setup/protection"),
         # What the Artifacts page does besides the tools: rename, the table of versions, and the sharing dialog.
         ("PATCH", "/v1/artifacts/{artifact_id}"),
         ("GET", "/v1/artifacts/{artifact_id}/versions"),

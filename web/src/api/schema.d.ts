@@ -1245,6 +1245,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/setup/protection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which connections are encrypted
+         * @description The connections primer makes to Postgres and to a remote Docker, and whether each is encrypted. The console's
+         *     Protection card draws it. Admin only, like every setup route.
+         */
+        get: operations["get_protection_v1_setup_protection_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/embedding_providers": {
         parameters: {
             query?: never;
@@ -10495,6 +10516,32 @@ export interface components {
             retry_backoff_seconds: number;
         };
         /**
+         * LinkStatus
+         * @description One connection primer makes to another service.
+         */
+        LinkStatus: {
+            /**
+             * Name
+             * @description 'database', or the id of the provider that makes the connection.
+             */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "postgres" | "docker";
+            /**
+             * Encrypted
+             * @description None when it is not known, as for a database that did not answer.
+             */
+            encrypted: boolean | null;
+            /**
+             * Verified
+             * @description The other side's certificate and name are checked.
+             */
+            verified: boolean;
+        };
+        /**
          * LlmApprovalConfig
          * @description ``type=llm`` -- ask an LLM judge for the approval verdict.
          */
@@ -12259,6 +12306,11 @@ export interface components {
             extensions?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** ProtectionResponse */
+        ProtectionResponse: {
+            /** Links */
+            links: components["schemas"]["LinkStatus"][];
         };
         /**
          * PublicRequest
@@ -20169,6 +20221,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SetupStateResponse"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    get_protection_v1_setup_protection_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtectionResponse"];
                 };
             };
             /** @description Internal Error */

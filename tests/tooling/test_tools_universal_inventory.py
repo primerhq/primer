@@ -33,11 +33,11 @@ def test_baseline_pins_the_complete_reviewed_operation_universe(
     # 385/260/454: the running count of (tools / operations / paths) after each change. The count moves with every route
     # added, removed or made console-only. Each line below records one such change.
     # 424 after the artifact routes, 428 after those for what people allowed and which sites pages use, 429 after the
-    # session tree's live stream.
-    assert path_count == inventory.EXPECTED_PATH_COUNT == 294
-    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 429
-    assert len({row["operation_id"] for row in rows}) == 429
-    assert len({inventory._identity(row) for row in rows}) == 429
+    # session tree's live stream, 430 after the protection status.
+    assert path_count == inventory.EXPECTED_PATH_COUNT == 295
+    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 430
+    assert len({row["operation_id"] for row in rows}) == 430
+    assert len({inventory._identity(row) for row in rows}) == 430
     assert len(tools) == len({tool.scoped_id for tool in tools}) == 496
     assert {row["state"] for row in rows} == {"curated", "generated", "skip"}
     assert manifest["base_commit"] == inventory.BASE_COMMIT
@@ -52,7 +52,7 @@ def test_generated_and_skip_sets_are_exactly_reviewed(current_inventory) -> None
     assert gaps == []
     # A new generated route tool moves this count; a curated system tool or a console-only route does not.
     assert len(generated) == 240
-    assert len(skips) == 41
+    assert len(skips) == 42
     assert inventory._digest_identities(gaps) == manifest["reviewed_gap_sha256"]
     assert inventory._digest_identities(skips) == manifest["reviewed_skip_sha256"]
     assert {
