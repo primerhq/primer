@@ -13,7 +13,7 @@ For long-horizon, always-on work. Agents run as sessions in real workspaces, wai
 
 </div>
 
-## Two stories
+## Three stories
 
 ![Set it once. It keeps working. Ask for a daily digest, the agent builds the sessions and the trigger, and the digest arrives.](https://raw.githubusercontent.com/primerhq/primer/main/docs/assets/story-a.gif)
 
@@ -21,7 +21,11 @@ For long-horizon, always-on work. Agents run as sessions in real workspaces, wai
 
 ![Two agents argue. You get the answer. A researcher and a critic argue over the nightly report until the critic approves.](https://raw.githubusercontent.com/primerhq/primer/main/docs/assets/story-b.gif)
 
-**Two agents argue. You get the answer.** Ask for a nightly research report and the agent builds a researcher and a critic on a nightly cron. They argue over the report until the critic approves it, and the approved report is the session's final answer. Two takes of one real setup, cut together and sped up.
+**Two agents argue. You get the answer.** Ask for a nightly research report and the agent builds a researcher and a critic on a nightly cron. It tests the pair with a planted false claim, and the critic catches it. The report the critic approves is the session's final answer. A real run, cut and sped up.
+
+![Every session in one view. Three child sessions work at once, each in its own colour, and the main session answers with a chart.](https://raw.githubusercontent.com/primerhq/primer/main/docs/assets/story-c.gif)
+
+**Every session in one view.** Ask for a comparison and the agent starts three child sessions at once. Multiplexed Chat shows them all together, each with its own colour and id, and what you type goes to the main session. Its answer is a chart, a pick and two replies you can press. A real run, cut and sped up. The view, the chart and the reply buttons came after 1.0.4.
 
 ## Running in five minutes
 

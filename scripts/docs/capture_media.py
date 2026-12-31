@@ -38,11 +38,13 @@ CONSOLE = {
     "new": "New {}",
     "backend": "Provider backend",
     "documents": "Documents",
-    "more": "Load more",
+    "more": "Show more",
     "fire": "Fire {} now",
     "expand": "Expand{} workspace {}",
+    "team": "Multiplexed Chat",
     "toasts": "fixed bottom-4 right-4",
 }
+_CALM_POLLS = 10  # a child's end wakes its parent a moment later, so one quiet look proves nothing
 _MAIN = "/studio/w/{wid}/s/{main}"
 # A toast is never part of a story, so every page hides the toast stack.
 _TOAST_CSS = f'div[aria-live="polite"].{".".join(CONSOLE["toasts"].split())} {{ display: none !important }}'
@@ -75,10 +77,11 @@ class Step:
 
     ask_primer sends text and waits until every session rests with the story's trigger made; goto opens the address in
     selector; fire_now fires that trigger; wait waits for the session in selector to rest; show waits for that test
-    id; expand opens that workspace in the left list.
+    id; expand opens that workspace in the left list. ask_team sends text and waits for the first session the main one
+    starts; read_team opens the main one's Multiplexed Chat from the left list; wait_team waits until nobody works.
     """
 
-    kind: Literal["ask_primer", "goto", "fire_now", "wait", "show", "expand"]
+    kind: Literal["ask_primer", "goto", "fire_now", "wait", "show", "expand", "ask_team", "read_team", "wait_team"]
     text: str = ""
     selector: str = ""
     timeout_s: int = 0
@@ -157,8 +160,8 @@ async def _fail_on_question(page: Page, row: dict) -> None:
             raise RuntimeError(f"session {row['id']} is waiting on you: {asked}")
 
 
-async def _wait_for_rest(page: Page, sid: str, before: dict, timeout_ms: float) -> None:
-    """Poll the session's row until a turn after `before` has ended, or the session has ({} for a new run).
+async def _wait_for_rest(page: Page, sid: str, before: dict, timeout_ms: float) -> dict:
+    """Poll the session's row until a turn after `before` has ended, or the session has ({} for a new run); returns it.
 
     The screen is not read: right after an ask it still shows the state from before it.
     """
@@ -173,10 +176,10 @@ async def _wait_for_rest(page: Page, sid: str, before: dict, timeout_ms: float) 
         if row["status"] == "ended" and before.get("status") != "ended":
             if row["ended_reason"] not in (None, "completed"):
                 raise RuntimeError(f"session {sid} ended: {row['ended_reason']}")
-            return
+            return row
         turned = row["turn_no"] > before.get("turn_no", 0)
         if turned and row["turn_status"] == "idle" and not row["parked_status"]:
-            return
+            return row
         if time.monotonic() >= deadline:
             raise RuntimeError(
                 f"session {sid} did not come to rest: status {row['status']}, "
@@ -214,6 +217,33 @@ def _named(rows: list[dict], row_id: str) -> tuple[str, int]:
     return shown[row_id], twins.index(row_id)
 
 
+async def _send(page: Page, text: str) -> None:
+    composer = page.get_by_test_id(CONSOLE["composer"])
+    await composer.fill(text)
+    await composer.press("Enter")
+
+
+async def _below(page: Page, main: str) -> dict:
+    return await _api(page, f"/v1/sessions/{main}/descendants")
+
+
+async def _wait_for_team(page: Page, main: str, timeout_ms: float) -> None:
+    """Poll until the main session and all below it have rested for a while; one that waits for a person fails."""
+    deadline = time.monotonic() + timeout_ms / 1000
+    calm, turn = 0, None
+    while calm < _CALM_POLLS:
+        row = await _wait_for_rest(page, main, {}, timeout_ms)
+        below = await _below(page, main)
+        if below["needs_person"]:
+            raise RuntimeError(f"a session below {main} waits for a person")
+        # A turn the main one took since the last look may have been a child's report, and the next can follow.
+        calm = 0 if below["running"] or row["turn_no"] != turn else calm + 1
+        turn = row["turn_no"]
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"the sessions below {main} did not come to rest: {below['running']} still work")
+        await page.wait_for_timeout(POLL_MS)
+
+
 async def _setup_done(page: Page, match: str) -> bool:
     """The matching trigger exists and no session is in a turn: a run still going makes the trigger skip a fire."""
     triggers = (await _api(page, "/v1/triggers"))["items"]
@@ -248,9 +278,7 @@ async def _run_step(page: Page, step: Step, refs: dict[str, str], base: str,
     timeout_ms = step.timeout_s * 1000 or WAIT_TIMEOUT_MS
     if step.kind == "ask_primer":
         before = await _api(page, f"/v1/sessions/{refs['main']}")
-        composer = page.get_by_test_id(CONSOLE["composer"])
-        await composer.fill(step.text)
-        await composer.press("Enter")
+        await _send(page, step.text)
         await _wait_for_rest(page, refs["main"], before, timeout_ms)
         # The agent may end a turn on a test run of its own and go on when that run reports back.
         deadline = time.monotonic() + timeout_ms / 1000
@@ -267,6 +295,21 @@ async def _run_step(page: Page, step: Step, refs: dict[str, str], base: str,
         await _wait_for_rest(page, target, {}, timeout_ms)
     elif step.kind == "show":
         await page.get_by_test_id(target).first.wait_for(timeout=timeout_ms)
+    elif step.kind == "ask_team":
+        before = (await _below(page, refs["main"]))["total"]  # an earlier take left its own
+        await _send(page, step.text)
+        deadline = time.monotonic() + timeout_ms / 1000
+        while (await _below(page, refs["main"]))["total"] <= before:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("the agent started no session")
+            await page.wait_for_timeout(POLL_MS)
+    elif step.kind == "read_team":
+        # The open session's row; its menu names the view once a session is below it.
+        await page.get_by_role("treeitem", selected=True).click(button="right", timeout=timeout_ms)
+        await page.wait_for_timeout(SETTLE_MS)  # long enough to be read in the recording
+        await page.get_by_role("menuitem", name=CONSOLE["team"]).click(timeout=timeout_ms)
+    elif step.kind == "wait_team":
+        await _wait_for_team(page, refs["main"], timeout_ms)
     else:  # expand
         name, index = _named((await _api(page, "/v1/workspaces?limit=100"))["items"], target)
         toggle = page.get_by_role("button", name=CONSOLE["expand"].format("", name), exact=True)
@@ -281,7 +324,8 @@ async def _click(page: Page, role: str, name: str) -> None:
     await target.or_(more).first.wait_for(timeout=WAIT_TIMEOUT_MS)
     while not await target.count() and await more.count():
         async with page.expect_response(lambda r: "after_path=" in r.url, timeout=WAIT_TIMEOUT_MS):
-            await more.click()
+            # The list reads on by itself once its end is in view; a click could come after the button is gone.
+            await more.scroll_into_view_if_needed()
         await page.wait_for_timeout(POLL_MS)  # the new rows render after the answer
     await target.click(timeout=WAIT_TIMEOUT_MS)
 
@@ -327,7 +371,9 @@ async def record(story: Story, server: str, out_dir: Path,
     out.mkdir(parents=True, exist_ok=True)
     base = server.rstrip("/") + "/console"
     video_dir = out / f".{story.name}-video"
-    video_dir.mkdir(exist_ok=True)
+    # A run that was killed leaves its video here, and it could be taken for this one.
+    shutil.rmtree(video_dir, ignore_errors=True)
+    video_dir.mkdir()
     dest: Path | None = None
     async with async_playwright() as p:
         browser = await p.chromium.launch()

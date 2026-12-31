@@ -27,7 +27,8 @@ inside the app. The operator console links out to the published site (the
     four ffmpeg encodes (MP4, WebM, GIF, poster) for a story recording,
     and `speed` re-times a story recording to a target duration with a
     Pillow-rendered label burned in (this ffmpeg build has no drawtext).
-    `scripts/docs/stories.py` drives the two recordings.
+    `scripts/docs/stories.py` drives the three recordings. Record story C
+    on a fresh main session: its view shows every session below that one.
 - There is no OpenAPI snapshot in this repo: the app always serves its
   schema at `/v1/openapi.json`, and the reference export reads it live.
 
