@@ -25,13 +25,15 @@ DOCS: dict[str, ToolDoc] = {
             "check."
         ),
         returns=(
-            "`{status, version, scheduler, worker_pool, workspaces}`: status "
+            "`{status, version, scheduler, worker_pool, workspaces, "
+            "post_quantum_tls}`: status "
             "is the constant ok; scheduler carries alive, degraded, "
             "degraded_reason, detail and metrics (degraded_reason names the "
             "degraded condition and detail what a healthy scheduler is, "
             "null when there is nothing to say); worker_pool carries "
             "in_flight, capacity and metrics; workspaces is null when this "
-            "process has no workspace registry."
+            "process has no workspace registry; post_quantum_tls says whether "
+            "primer's TLS library offers a post-quantum key exchange."
         ),
         examples=(
             ToolExample(
@@ -40,7 +42,8 @@ DOCS: dict[str, ToolDoc] = {
                     '{"status":"ok","version":"2.14.0",'
                     '"scheduler":{"alive":true,"degraded":false,'
                     '"degraded_reason":null,"detail":null,"metrics":{}},'
-                    '"worker_pool":{"in_flight":2,"capacity":8},"workspaces":null}'
+                    '"worker_pool":{"in_flight":2,"capacity":8},"workspaces":null,'
+                    '"post_quantum_tls":true}'
                 ),
             ),
         ),

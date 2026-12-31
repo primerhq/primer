@@ -188,7 +188,7 @@ async def test_user_wires_a_trigger_and_gets_the_workers_answer(mock_llm, unique
         await grant("triggers", webhook["id"], "read")
         key = {"id": webhook["id"]}
         by_owner, by_admin, by_reader = [await c("trigger__get", key) for c in (call, as_admin, as_reader)]
-        assert len(by_owner["config"]["token"]) == 32
+        assert len(by_owner["config"]["token"]) == 64
         assert by_owner["config"]["token"] == by_admin["config"]["token"] == webhook["config"]["token"]
         assert by_reader["config"]["token"] == WEBHOOK_TOKEN_MASK and set(by_reader["owner"]) == {"display", "role"}
         readers_list = await as_reader("trigger__list", {"kind": "webhook"})

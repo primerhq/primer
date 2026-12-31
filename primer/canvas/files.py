@@ -18,6 +18,8 @@ from typing import Any
 
 from itsdangerous import BadData, TimestampSigner, URLSafeTimedSerializer
 
+from primer.common.signing import timed_serializer
+
 FILE_TOKEN_SALT = "primer.canvas.file.v1"
 #: How long a URL is good for, in seconds, from the start of the window it was minted in (so 600 to 900 s after it was minted).
 FILE_URL_TTL_S = 900
@@ -60,11 +62,11 @@ class _WindowSigner(TimestampSigner):
 
 
 def _serializer(secret: str) -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(secret, salt=FILE_TOKEN_SALT)
+    return timed_serializer(secret, FILE_TOKEN_SALT)
 
 
 def _minting_serializer(secret: str) -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(secret, salt=FILE_TOKEN_SALT, signer=_WindowSigner)
+    return timed_serializer(secret, FILE_TOKEN_SALT, signer=_WindowSigner)
 
 
 def canvas_file_secret(app_state: Any) -> str:

@@ -13,11 +13,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from itsdangerous import BadData, URLSafeTimedSerializer
+from itsdangerous import BadData
 
 from primer.access.person import Person
 from primer.artifacts.access import may_see
 from primer.artifacts.needs import more_than
+from primer.common.signing import timed_serializer
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.page_artifact import ArtifactPermission, Need, PageArtifact, PageVersion, page_version_id
 from primer.model.principal import Principal
@@ -78,7 +79,7 @@ class Holder:
 def mint_pass(secret: str, claim: Pass) -> str:
     """The token a page's calls carry for the permission ``claim`` names."""
     payload = {"p": claim.page_id, "n": claim.version, "u": claim.viewer, "g": claim.given_at, "e": claim.epoch}
-    return PASS_PREFIX + URLSafeTimedSerializer(secret, salt=_SALT).dumps(payload)
+    return PASS_PREFIX + timed_serializer(secret, _SALT).dumps(payload)
 
 
 def read_pass(secret: str, token: str) -> Pass | None:
@@ -86,7 +87,7 @@ def read_pass(secret: str, token: str) -> Pass | None:
     if not token.startswith(PASS_PREFIX) or len(token) > _MAX_TOKEN_CHARS:
         return None
     try:
-        payload = URLSafeTimedSerializer(secret, salt=_SALT).loads(token[len(PASS_PREFIX):], max_age=PASS_TTL_S)
+        payload = timed_serializer(secret, _SALT).loads(token[len(PASS_PREFIX):], max_age=PASS_TTL_S)
     except (BadData, ValueError, TypeError):
         return None
     if not isinstance(payload, dict) or set(payload) != {"p", "n", "u", "g", "e"}:     # from an older release

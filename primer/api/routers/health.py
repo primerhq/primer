@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from primer.api.version import APP_VERSION
+from primer.common.tls import POST_QUANTUM_TLS
 
 
 logger = logging.getLogger(__name__)
@@ -178,6 +179,13 @@ class HealthStatus(BaseModel):
             "registry to ask."
         ),
     )
+    post_quantum_tls: bool = Field(
+        ...,
+        description=(
+            "Whether primer's TLS library offers a post-quantum key exchange, which OpenSSL does from 3.5 on. A "
+            "connection uses it only when the other side knows it too, and the programs primer starts bring their own."
+        ),
+    )
 
 
 def _workspaces_health(request: Request) -> WorkspacesHealth | None:
@@ -256,6 +264,7 @@ async def health(request: Request) -> HealthStatus:
     return HealthStatus(
         workspaces=_workspaces_health(request),
         version=APP_VERSION,
+        post_quantum_tls=POST_QUANTUM_TLS,
         scheduler=SchedulerHealth(
             alive=scheduler is not None,
             degraded=degraded_reason is not None,

@@ -20,6 +20,7 @@ from primer.canvas.files import (
     verify_file_token,
     verify_file_token_until,
 )
+from primer.common.signing import timed_serializer
 
 
 def _token(url: str) -> str:
@@ -72,17 +73,13 @@ def test_a_tampered_or_made_up_token_is_refused(token):
 
 
 def test_a_token_signed_for_another_purpose_is_refused():
-    from itsdangerous import URLSafeTimedSerializer
-
-    other = URLSafeTimedSerializer("s3cret", salt="primer.session").dumps({"s": "s1", "p": "assets/c.png"})
+    other = timed_serializer("s3cret", "primer.session").dumps({"s": "s1", "p": "assets/c.png"})
     assert verify_file_token("s3cret", other) is None
 
 
 @pytest.mark.parametrize("payload", [["s1", "a.png"], {"s": "s1"}, {"s": 1, "p": "a.png"}, {"s": "s1", "p": None}, "s1"])
 def test_a_signed_payload_of_the_wrong_shape_is_refused(payload):
-    from itsdangerous import URLSafeTimedSerializer
-
-    token = URLSafeTimedSerializer("s3cret", salt=FILE_TOKEN_SALT).dumps(payload)
+    token = timed_serializer("s3cret", FILE_TOKEN_SALT).dumps(payload)
     assert verify_file_token("s3cret", token) is None
 
 

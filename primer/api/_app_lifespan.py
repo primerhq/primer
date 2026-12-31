@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import ssl
 import uuid as _uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -41,6 +42,7 @@ from primer.api.registries import (
 )
 from primer.api.route_tools import validate_curated_route_declarations
 from primer.api.version import APP_VERSION
+from primer.common.tls import POST_QUANTUM_TLS
 from primer.model.provider import SemanticSearchProvider
 from primer.model.scheduler import RuntimeMode, SchedulerProviderType
 from primer.secret.invalidation import registries_of
@@ -107,6 +109,7 @@ def _make_lifespan(config: AppConfig):
         confine_policy = build_policy(config)
         configure_confine_policy(confine_policy)
         logger.info("workspace exec isolation: %s", confine_policy.level.value)
+        logger.info("%s: post-quantum key exchange %s", ssl.OPENSSL_VERSION, "offered" if POST_QUANTUM_TLS else "needs OpenSSL 3.5")
 
         # No scheduler configured: default to in-memory so a zero-config install boots.
         scheduler_config = config.scheduler

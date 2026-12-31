@@ -37,7 +37,7 @@ async def test_webhook_create_returns_token(client, unique_suffix):
     trigger = await _create_webhook_trigger(client, slug=f"e2e-wh-{unique_suffix}")
     assert trigger["config"]["kind"] == "webhook"
     token = trigger["config"].get("token", "")
-    assert len(token) == 32, f"Expected 32-char token, got: {token!r}"
+    assert len(token) == 64, f"Expected 64-char token, got: {token!r}"
     assert trigger["next_fire_at"] is None
 
 
@@ -144,7 +144,7 @@ async def test_webhook_rotate_token(client, anon_client, unique_suffix):
     updated = r.json()
     new_token = updated["config"]["token"]
     assert new_token != old_token
-    assert len(new_token) == 32
+    assert len(new_token) == 64
 
     # Old token now 404
     r_old = await anon_client.post(f"/v1/webhooks/{old_token}", content=b"{}")

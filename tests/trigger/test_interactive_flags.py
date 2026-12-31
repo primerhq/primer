@@ -79,7 +79,7 @@ async def test_create_preserves_interactive_and_wait_cap(fake_storage_provider):
         enabled=True,
         deps=deps,
     )
-    assert len(trigger.config.token) == 32
+    assert len(trigger.config.token) == 64
     assert trigger.config.interactive is True
     assert trigger.config.wait_timeout_seconds == 5
 

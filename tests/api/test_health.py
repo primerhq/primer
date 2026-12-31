@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from primer.api.version import APP_VERSION
+from primer.common.tls import POST_QUANTUM_TLS
 
 
 @pytest.mark.asyncio
@@ -14,6 +15,7 @@ async def test_health_returns_ok(client) -> None:
     body = response.json()
     assert body["status"] == "ok"
     assert body["version"] == APP_VERSION
+    assert body["post_quantum_tls"] is POST_QUANTUM_TLS
 
 
 @pytest.mark.asyncio

@@ -14,10 +14,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlsplit
 
-from itsdangerous import BadData, URLSafeTimedSerializer
+from itsdangerous import BadData
 
 from primer.canvas.frame import HOST_RE
 from primer.canvas.html_check import SCRIPT_HOSTS
+from primer.common.signing import timed_serializer
 from primer.model.except_ import ConflictError
 from primer.model.page_artifact import ARTIFACT_SITES_ID, ArtifactSites
 
@@ -45,7 +46,7 @@ class ContentToken:
 
 def mint_content_token(secret: str, *, page_id: str, version: int | None, viewer: str | None, epoch: int = 0) -> str:
     """The token an address of page ``page_id`` carries; ``None`` for ``version`` is the draft."""
-    return URLSafeTimedSerializer(secret, salt=_SALT).dumps({"p": page_id, "n": version, "u": viewer, "e": epoch})
+    return timed_serializer(secret, _SALT).dumps({"p": page_id, "n": version, "u": viewer, "e": epoch})
 
 
 def read_content_token(secret: str, token: str) -> ContentToken | None:
@@ -53,7 +54,7 @@ def read_content_token(secret: str, token: str) -> ContentToken | None:
     if not token or len(token) > _MAX_TOKEN_CHARS:
         return None
     try:
-        payload = URLSafeTimedSerializer(secret, salt=_SALT).loads(token, max_age=CONTENT_TOKEN_TTL_S)
+        payload = timed_serializer(secret, _SALT).loads(token, max_age=CONTENT_TOKEN_TTL_S)
     except (BadData, ValueError, TypeError):
         return None
     if not isinstance(payload, dict) or set(payload) != {"p", "n", "u", "e"}:     # from an older release

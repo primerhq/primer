@@ -20,6 +20,8 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from itsdangerous import BadData, URLSafeTimedSerializer
 
+from primer.common.signing import timed_serializer
+
 STREAM_TICKET_SECONDS = 30
 INTERNAL_TICKET_SECONDS = 60
 # How far ahead of the reader's clock a ticket may be stamped: hosts' clocks differ.
@@ -162,7 +164,7 @@ def _from_base64(value: object) -> bytes | None:
 def _serializer(secret: str, salt: str) -> URLSafeTimedSerializer:
     if not secret:
         raise ValueError("a ticket needs a signing secret")
-    return URLSafeTimedSerializer(secret, salt=salt)
+    return timed_serializer(secret, salt)
 
 
 def _read[T](secret: str, salt: str, raw: object, max_age: int, kind: type[T]) -> T | None:

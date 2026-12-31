@@ -10,10 +10,10 @@ from dataclasses import asdict
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from itsdangerous import URLSafeTimedSerializer
 
 from primer.auth.tokens import sign_session
 from primer.canvas.files import FILE_TOKEN_SALT, mint_file_url
+from primer.common.signing import timed_serializer
 from primer.workspace.remote.proof import (
     InternalTicket,
     InternalTickets,
@@ -128,7 +128,7 @@ def test_neither_ticket_passes_for_the_other() -> None:
 def test_each_ticket_has_a_salt_of_its_own(salt: str) -> None:
     # The exact payload each reader wants, signed for every purpose of this deployment.
     internal = asdict(InternalTicket(**NAMES, nonce="n-1"))
-    sign = URLSafeTimedSerializer(SECRET, salt=salt).dumps
+    sign = timed_serializer(SECRET, salt).dumps
 
     assert (read_stream_ticket(SECRET, sign(asdict(STREAM))) == STREAM) is (salt == "primer.runner.stream")
     assert InternalTickets(SECRET).accept(sign(internal), **NAMES) is (salt == "primer.runner.internal")
@@ -140,7 +140,7 @@ def test_each_ticket_has_a_salt_of_its_own(salt: str) -> None:
     ids=["a-list", "no-fields", "one-field-too-many", "a-number"],
 )
 def test_a_well_signed_ticket_of_another_shape_is_refused(payload: object) -> None:
-    raw = URLSafeTimedSerializer(SECRET, salt="primer.runner.stream").dumps(payload)
+    raw = timed_serializer(SECRET, "primer.runner.stream").dumps(payload)
     assert read_stream_ticket(SECRET, raw) is None
 
 
@@ -216,7 +216,7 @@ def test_an_empty_secret_signs_and_reads_nothing() -> None:
     with pytest.raises(ValueError):
         mint_internal_ticket("", **NAMES)
 
-    forged = URLSafeTimedSerializer("", salt="primer.runner.stream").dumps(asdict(STREAM))
+    forged = timed_serializer("", "primer.runner.stream").dumps(asdict(STREAM))
     assert read_stream_ticket("", forged) is None
 
 

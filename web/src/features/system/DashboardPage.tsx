@@ -11,6 +11,7 @@ import { useAuth } from "@/features/auth/useAuth";
 interface HealthStatus {
   status?: string;
   version?: string;
+  post_quantum_tls?: boolean;
   worker_pool?: { in_flight?: number | null; capacity?: number | null };
 }
 
@@ -373,6 +374,13 @@ export function DashboardPage() {
             </ul>
           </div>
         )}
+        {health.data ? (
+          <p className="mt-3 text-[13px] text-text-muted">
+            {health.data.post_quantum_tls
+              ? "Primer's TLS library offers a post-quantum key exchange."
+              : "Primer's TLS library offers no post-quantum key exchange: it is an OpenSSL older than 3.5."}
+          </p>
+        ) : null}
       </section>
 
       <ConfirmDialog

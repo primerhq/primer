@@ -57,7 +57,7 @@ class ScheduledTriggerConfig(BaseModel):
 class WebhookTriggerConfig(BaseModel):
     """Configuration for a webhook trigger.
 
-    ``token`` is a server-minted unguessable URL token (32 hex chars). It
+    ``token`` is a server-minted unguessable URL token (64 hex chars). It
     is included verbatim in the public webhook URL
     ``POST /v1/webhooks/{token}`` and must NEVER be logged in full.
 
@@ -74,7 +74,7 @@ class WebhookTriggerConfig(BaseModel):
     """
 
     kind: Literal["webhook"] = "webhook"
-    # Empty string asks for a minted token; the service always stores 32 hex chars.
+    # Empty string asks for a minted token; the service mints 64 hex chars (32 before 2.0).
     token: str = Field(default="", max_length=64)
     hmac_secret: ReferenceAwareSecret | None = None
     interactive: bool = Field(
