@@ -20,11 +20,12 @@ import type { SessionRow } from "../session/SessionHeader";
 import {
   catchUpSession,
   getSessionStore,
-  loadEarlierRecords,
+  readEarlier,
   releaseSessionStore,
   retainSessionStore,
   seedSessionTail,
   syncSessionRow,
+  useReadEarlier,
   type SessionStoreHandle,
 } from "../session/session-store";
 import { mapLimit, retainTreeTap } from "../session/tap-hub";
@@ -106,7 +107,14 @@ interface Held {
 // Fill one store. A session the server joined meanwhile is read once more from
 // there on: its first read may be older than the stream.
 async function fill(one: Held): Promise<void> {
-  one.store.store.setState({ hasOlder: await seedSessionTail(one.store) });
+  await seedSessionTail(one.store);
+  // A newest page of history lines alone would place the session nowhere in
+  // the list, and its older ones would never be asked for.
+  await readEarlier(() => {
+    const { tailRead, recordsBySeq, store } = one.store;
+    const empty = tailRead > 0 && recordsBySeq.length === 0;
+    return empty && store.getState().hasOlder ? one.store : null;
+  });
   one.read = true;
   if (one.joined) await catchUpSession(one.store);
 }
@@ -273,15 +281,14 @@ export function useTreeSessions(wid: string, sid: string) {
 
   // One press shows something older: a page of the session that holds the list
   // back, then of the next one, until a row is added.
-  const loadEarlier = async (): Promise<void> => {
-    let now = mergeStores(lanes, stores);
-    const had = now.rows.length;
-    while (now.limiting !== null && now.rows.length <= had) {
-      const store = stores.find((one) => one.sid === now.limiting);
-      if (store === undefined) return;
-      store.store.setState({ hasOlder: await loadEarlierRecords(store) });
-      now = mergeStores(lanes, stores);
-    }
+  const readMore = useReadEarlier();
+  const loadEarlier = (): Promise<void> => {
+    const had = mergeStores(lanes, stores).rows.length;
+    return readMore(() => {
+      const now = mergeStores(lanes, stores);
+      if (now.rows.length > had) return null;
+      return stores.find((one) => one.sid === now.limiting) ?? null;
+    });
   };
 
   return {

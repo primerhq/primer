@@ -18,9 +18,10 @@ import {
   releaseSessionStore,
   getSessionStore,
   seedSessionTail,
-  loadEarlierRecords,
   setWorkspaceConnState,
   syncSessionRow,
+  useReadEarlier,
+  useSessionStoreState,
 } from "./session-store";
 import { SessionContext } from "./session-store";
 import { retainWorkspaceTap, hubConnState } from "./tap-hub";
@@ -59,7 +60,11 @@ export function SessionView({
   // latest active turn on its own. An assistant row's trace icon pins one
   // turn; the header (and composer) toggle always lets the drawer choose.
   const [traceTurnNo, setTraceTurnNo] = useState<number | null>(null);
-  const [hasOlder, setHasOlder] = useState(false);
+  const hasOlder = useSessionStoreState(
+    getSessionStore(wid, sid),
+    (s) => s.hasOlder,
+  );
+  const readMore = useReadEarlier();
 
   // The session row. A 404 is the authoritative "this session no longer
   // exists"; anything else that fails shows an error banner.
@@ -123,13 +128,9 @@ export function SessionView({
     // stuck at "connecting".
     const hubState = hubConnState(wid);
     if (hubState != null) setWorkspaceConnState(wid, hubState);
-    let cancelled = false;
-    void seedSessionTail(handle).then((older) => {
-      if (!cancelled) setHasOlder(older);
-    });
+    void seedSessionTail(handle);
     const releaseTap = retainWorkspaceTap(wid, () => undefined);
     return () => {
-      cancelled = true;
       releaseTap();
       releaseSessionStore(handle);
     };
@@ -153,10 +154,14 @@ export function SessionView({
     void queryClient.invalidateQueries({ queryKey: queryKeys.session(sid) });
   };
 
-  const onLoadEarlier = async (): Promise<void> => {
+  // One press shows something older.
+  const onLoadEarlier = (): void => {
     const handle = getSessionStore(wid, sid);
-    const older = await loadEarlierRecords(handle);
-    setHasOlder(older);
+    const had = handle.store.getState().completedItems.length;
+    void readMore(() => {
+      const now = handle.store.getState();
+      return now.hasOlder && now.completedItems.length <= had ? handle : null;
+    });
   };
 
   // ---- 404: a session that no longer exists ------------------------------
@@ -217,7 +222,7 @@ export function SessionView({
           gates={gates}
           canDecide={canWrite}
           hasOlder={hasOlder}
-          onLoadEarlier={() => void onLoadEarlier()}
+          onLoadEarlier={onLoadEarlier}
           onGateResolved={onGateResolved}
           onOpenTrace={(turnNo) => {
             setTraceTurnNo(turnNo ?? null);

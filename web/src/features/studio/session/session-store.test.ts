@@ -6,6 +6,7 @@ import {
   foldTranscriptItems,
   getSessionStore,
   isSessionTurnClosing,
+  loadEarlierRecords,
   normalizeRecord,
   seedSessionTail,
   sendOptimisticMessage,
@@ -24,6 +25,7 @@ vi.mock("@/api/client", async (importOriginal) => {
 });
 
 import { apiGet, apiPost, ApiError } from "@/api/client";
+import { readLog } from "@/test/log";
 
 const mockedGet = vi.mocked(apiGet);
 const mockedPost = vi.mocked(apiPost);
@@ -408,6 +410,30 @@ describe("real messages.jsonl mirror rows", () => {
     if (last?.kind === "legacy") {
       expect(last.text).toBe("Also check the worker node.");
     }
+  });
+});
+
+describe("older pages", () => {
+  it("skips nothing when lines arrive between two pages", async () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    const line = (_: unknown, i: number) => ({
+      seq: i + 1,
+      kind: "user_input",
+      created_at: "2026-01-01T00:00:00Z",
+      payload: { text: `line ${i + 1}` },
+    });
+    const log = Array.from({ length: 600 }, line);
+    mockedGet.mockImplementation(async (path: string) => readLog(log, path));
+    await seedSessionTail(handle);
+
+    log.push(...Array.from({ length: 650 }, line).slice(600));
+    while (handle.store.getState().hasOlder) await loadEarlierRecords(handle);
+
+    // 1 to 600 by paging; what arrived meanwhile comes by the stream.
+    expect(handle.recordsBySeq.map((rec) => rec.seq)).toEqual(
+      Array.from({ length: 600 }, (_, i) => i + 1),
+    );
   });
 });
 
