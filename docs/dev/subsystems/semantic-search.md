@@ -165,6 +165,8 @@ The entities:
   embedding models above 2000 dims, e.g. `text-embedding-3-large` (3072). The
   flag only affects collections created while it is on; existing collections
   keep their original type (tracked per collection, see section 7).
+  The family also takes `tls` and `tls_ca`, the same as the storage config
+  ([storage](../architecture/storage.md)).
 - `Collection`: `description`, `system: bool`, and an optional
   `search` block. There is no required embedder or vector store: a collection
   with `search is None` is grep-only, which is the default.
@@ -283,7 +285,9 @@ when the app runs against Postgres (`db.provider: postgres`), first-boot
 bootstrap seeds the reserved pgvector semantic provider row
 (`primer.bootstrap.defaults.RESERVED_PGVECTOR_SSP`, id `pgvector`) from the
 app's own connection settings, so a fresh Postgres-mode install has the
-authoritative pgvector backend out of the box. Embedded-SQLite mode has no
+authoritative pgvector backend out of the box. The row takes the app's `tls`
+and `tls_ca` and follows them while the app sets `tls`; an unset app setting
+never clears the row's own. Embedded-SQLite mode has no
 Postgres to point at, so the step is a no-op there and the Lance SSP (id
 `lance`, extra-gated on `lance`) remains the default. Both reserved rows are
 skipped, never clobbered, when they already exist. If the selected pgvector

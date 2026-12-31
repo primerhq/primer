@@ -26,8 +26,8 @@ from primer.vector.pgvector import PgVectorStoreProvider
 class _Pool:
     """What the route uses of an asyncpg pool: ``acquire`` and the connection's transport."""
 
-    def __init__(self, tls: bool = False, *, conn: object = None) -> None:
-        self._conn = conn if conn is not None else _connection(tls)
+    def __init__(self, encrypted: bool = False, *, conn: object = None) -> None:
+        self._conn = conn if conn is not None else _connection(encrypted)
 
     @asynccontextmanager
     async def acquire(self, *, timeout: float | None = None):
@@ -39,8 +39,8 @@ class _Pool:
 _NEVER_ANSWERS = object()
 
 
-def _connection(tls: bool):
-    info = {"ssl_object": object() if tls else None}
+def _connection(encrypted: bool):
+    info = {"ssl_object": object() if encrypted else None}
     return SimpleNamespace(_transport=SimpleNamespace(get_extra_info=info.get))
 
 
@@ -56,9 +56,9 @@ class _MainDatabase(PostgresStorageProvider):
         return self._rows.get_storage(model_class)
 
 
-def _vector_store(tls: bool) -> PgVectorStoreProvider:
-    store = PgVectorStoreProvider(PgVectorConfig(hostname="db", username="u", password="p", database="d"))
-    store._pool = _Pool(tls)
+def _vector_store(encrypted: bool, *, tls: str | None = None) -> PgVectorStoreProvider:
+    store = PgVectorStoreProvider(PgVectorConfig(hostname="db", username="u", password="p", database="d", tls=tls))
+    store._pool = _Pool(encrypted)
     return store
 
 
@@ -104,6 +104,17 @@ async def test_postgres_links_say_how_primer_is_connected(client, app, monkeypat
         "database": {"name": "database", "kind": "postgres", "encrypted": True, "verified": False},
         "vectors": {"name": "vectors", "kind": "postgres", "encrypted": False, "verified": False},
     }
+
+
+async def test_verified_comes_from_the_setting_and_else_from_pgsslmode(client, app, monkeypatch):
+    monkeypatch.setenv("PGSSLMODE", "verify-full")
+    app.state.storage_provider = _MainDatabase(app.state.storage_provider, _Pool(True))
+    app.state.semantic_search_registry._instances["vectors"] = _vector_store(True, tls="require")
+
+    links = await _links(client)
+
+    assert links["database"]["verified"] is True
+    assert links["vectors"]["verified"] is False
 
 
 @pytest.mark.parametrize("conn", [_NEVER_ANSWERS, SimpleNamespace()], ids=["no answer", "no transport to read"])

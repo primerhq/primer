@@ -35,6 +35,7 @@ from primer.int.document_content import (
     DocumentContentStore,
 )
 from primer.access.acting import acting_person, actor_label
+from primer.common.postgres_tls import connect_arguments
 from primer.events.registry import kind_for_model
 from primer.int.event_store import EventStore
 from primer.int.storage import Storage
@@ -209,17 +210,14 @@ class PostgresStorageProvider(StorageProvider):
             return
         cfg = self._config
         warn_unenforced_pool_options(cfg.pool, pool_name="storage")
+        connect = connect_arguments(cfg)  # outside the try: an unreadable CA stays a ConfigError
         try:
             # The pool is wrapped so that every acquire() without its own
             # timeout is bounded by the configured acquire_timeout: an
             # unbounded acquire would wait forever on a saturated pool.
             self._pool = BoundedPool(
                 await asyncpg.create_pool(
-                    host=cfg.hostname,
-                    port=cfg.port,
-                    user=cfg.username,
-                    password=cfg.password.get_secret_value(),
-                    database=cfg.database,
+                    **connect,
                     min_size=cfg.pool.min_size,
                     max_size=cfg.pool.max_size,
                     timeout=cfg.pool.acquire_timeout,
