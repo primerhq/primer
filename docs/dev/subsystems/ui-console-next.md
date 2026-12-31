@@ -73,6 +73,17 @@ route, so a stale bookmark lands on the console instead of a 404.
   2.x AA over every viewport and theme.
 - Virtualized transcript: long session transcripts render through
   `@tanstack/react-virtual`, so turn count does not bound frame cost.
+- `Multiplexed Chat` (`web/src/features/studio/multiplex/`): a session and
+  everything below it in one list, fed by one live stream for the whole tree
+  (`retainTreeTap` in `session/tap-hub.ts`, the route in `session_tap.py`),
+  because a browser allows six connections to one server. Each session has the
+  one store its own view uses. `merge.ts` orders rows by time and holds back
+  those older than the point every session is read to, so loading more adds
+  nothing between rows already read. A child's tool calls, thoughts and steps
+  fold into one line, which grows until any session adds a row that does not
+  fold. At most 50 sessions are drawn, the top one and the newest below it, and
+  each keeps the colour it was given while the view is open (`lanes.ts`,
+  `--lane-N` in `tokens.css`).
 - Wire contract from the server schema: `web/scripts/gen-api-types.mjs`
   generates `web/src/api/schema.d.ts` from the running server's OpenAPI schema
   (`pnpm gen:api`); API types are generated, not hand-maintained.
