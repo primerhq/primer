@@ -87,11 +87,13 @@ async def test_an_install_with_no_link_lists_none(client):
 async def test_each_remote_docker_is_listed_from_its_url(client, app):
     await _docker_provider(app, "plain", ContainerConnectionRemote(url="tcp://docker:2375"))
     await _docker_provider(app, "secure", ContainerConnectionRemote(url="https://docker:2376"))
+    await _docker_provider(app, "certs", ContainerConnectionRemote(url="tcp://docker:2376", tls_ca="ca"))
     await _docker_provider(app, "local", ContainerConnectionSocket(socket_path="/var/run/docker.sock"))
 
     assert await _links(client) == {
         "plain": {"name": "plain", "kind": "docker", "encrypted": False, "verified": False},
         "secure": {"name": "secure", "kind": "docker", "encrypted": True, "verified": True},
+        "certs": {"name": "certs", "kind": "docker", "encrypted": True, "verified": True},
     }
 
 

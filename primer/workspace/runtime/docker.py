@@ -22,6 +22,7 @@ from primer.model.workspace import (
     DEFAULT_WORKSPACE_ROOT,
     DOCKER_RUNTIME_IMAGE,
     OLD_DOCKER_RUNTIME_IMAGE,
+    ContainerConnectionRemote,
     ContainerReachabilityBridge,
     ContainerReachabilityConfig,
     ContainerReachabilityHostPort,
@@ -441,7 +442,22 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
         import aiodocker
         # The config is the legacy DockerRuntimeConfig (``.socket``) or a ContainerWorkspaceConfig (``.connection``).
         url = self._extract_docker_url()
+        conn = getattr(self._config, "connection", None)
+        if isinstance(conn, ContainerConnectionRemote) and conn.uses_certificates:
+            await self._initialize_tls(aiodocker, conn)
+            return
         self._docker = aiodocker.Docker(url=url) if url else aiodocker.Docker()
+
+    async def _initialize_tls(self, aiodocker: Any, conn: ContainerConnectionRemote) -> None:
+        from primer.workspace.runtime.docker_tls import check_handshake, docker_host, tls_context, tls_url
+
+        context = tls_context(conn)  # before the client exists: a certificate that cannot be read opens nothing
+        self._docker = aiodocker.Docker(url=tls_url(conn.url), ssl_context=context)
+        try:
+            await check_handshake(self._docker, docker_host(conn.url))
+        except BaseException:
+            await close_shielded(self, what="docker client after a failed handshake")
+            raise
 
     def _extract_docker_url(self) -> str | None:
         """Resolve the Docker engine URL from whichever config shape we

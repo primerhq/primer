@@ -127,7 +127,7 @@ def test_workspace_provider_token_and_tls_key_references_served_as_themselves() 
     )
     assert _dump(k8s)["token"] == REF
 
-    remote = ContainerConnectionRemote(url="tcp://docker:2375", tls_key=SecretStr(REF))
+    remote = ContainerConnectionRemote(url="tcp://docker:2375", tls_cert="PEM-CERT", tls_key=SecretStr(REF))
     assert _dump(remote)["tls_key"] == REF
 
 
