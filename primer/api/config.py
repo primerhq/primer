@@ -20,6 +20,7 @@ from pydantic_settings import (
     TomlConfigSettingsSource,
 )
 
+from primer.common.tls import check_certificate, trusting
 from primer.model.except_ import ConfigError
 from primer.model.provider import (
     SecretProviderConfig,
@@ -321,6 +322,30 @@ class AppConfig(BaseSettings):
             "machine, Docker Compose and Kubernetes pods. Env: PRIMER_ADVERTISE_URL."
         ),
     )
+    tls_cert_file: Path | None = Field(
+        default=None,
+        description=(
+            "The certificate primer serves HTTPS with, as a PEM file (the whole chain). Needs tls_key_file. Read at "
+            "start: after a renewal restart primer. Env: PRIMER_TLS_CERT_FILE."
+        ),
+    )
+    tls_key_file: Path | None = Field(
+        default=None,
+        description="The private key of tls_cert_file, as a PEM file without a passphrase. Env: PRIMER_TLS_KEY_FILE.",
+    )
+    tls_ca_file: Path | None = Field(
+        default=None,
+        description=(
+            "A private certificate authority, as a PEM file, trusted besides the system's when this process "
+            "calls another process of this deployment. Env: PRIMER_TLS_CA_FILE."
+        ),
+    )
+
+    @field_validator("tls_cert_file", "tls_key_file", "tls_ca_file", mode="before")
+    @classmethod
+    def _empty_tls_file_is_unset(cls, value: object) -> object:
+        """Compose passes ``${VAR:-}`` on as an empty variable."""
+        return None if value == "" else value
 
     @field_validator("public_url", "advertise_url")
     @classmethod
@@ -612,6 +637,33 @@ class AppConfig(BaseSettings):
         )
 
     @model_validator(mode="after")
+    def _check_tls(self) -> "AppConfig":
+        """A certificate goes with its key, and what a file cannot give is said at start. Once primer serves https, a
+        browser sends the session cookie over nothing else.
+        """
+        if self.tls_cert_file is not None and self.tls_key_file is None:
+            raise ValueError("tls_cert_file is set without tls_key_file (PRIMER_TLS_KEY_FILE)")
+        if self.tls_key_file is not None and self.tls_cert_file is None:
+            raise ValueError("tls_key_file is set without tls_cert_file (PRIMER_TLS_CERT_FILE)")
+        if self.tls_cert_file is not None and self.tls_key_file is not None:
+            cert = self.tls_cert_file.expanduser()
+            key = self.tls_key_file.expanduser()
+            self.tls_cert_file = cert
+            self.tls_key_file = key
+            check_certificate(cert, key)
+            if self.advertise_url is not None and not self.advertise_url.lower().startswith("https:"):
+                raise ValueError("advertise_url (PRIMER_ADVERTISE_URL) must start with https:// when primer serves HTTPS")
+            self.auth.cookie_secure = True
+        if self.tls_ca_file is not None:
+            ca = self.tls_ca_file.expanduser()
+            self.tls_ca_file = ca
+            try:
+                trusting(ca)
+            except OSError as exc:  # ssl.SSLError is one
+                raise ValueError(f"tls_ca_file: {ca} is not a certificate authority in PEM form") from exc
+        return self
+
+    @model_validator(mode="after")
     def _apply_flat_session_secret_env(self) -> "AppConfig":
         """Honour PRIMER_SESSION_SECRET: the env prefix binds only PRIMER_AUTH__SESSION_SECRET. Init args and that name
         win.
@@ -695,6 +747,24 @@ def _outbound_address() -> str:
         return socket.gethostname()
 
 
+def _scheme(config: AppConfig) -> str:
+    """The URL scheme this process serves on: https once a certificate is configured."""
+    return "https" if config.tls_cert_file is not None else "http"
+
+
+def uvicorn_options(config: AppConfig) -> dict[str, Any]:
+    """What both ways to start the server pass to uvicorn."""
+    return {
+        "host": config.host,
+        "port": config.port,
+        "log_level": config.log_level,
+        "timeout_graceful_shutdown": UVICORN_GRACEFUL_SHUTDOWN_SECONDS,
+        "ws_ping_timeout": UVICORN_WS_PING_TIMEOUT_SECONDS,
+        "ssl_certfile": config.tls_cert_file,
+        "ssl_keyfile": config.tls_key_file,
+    }
+
+
 def resolved_advertise_url(config: AppConfig) -> str:
     """The address other processes dial: ``advertise_url``, else ``host``; a wildcard bind becomes this machine's
     outbound address (another pod cannot resolve a host name).
@@ -706,7 +776,7 @@ def resolved_advertise_url(config: AppConfig) -> str:
         host = _outbound_address()
     if ":" in host:
         host = f"[{host}]"
-    return f"http://{host}:{config.port}"
+    return f"{_scheme(config)}://{host}:{config.port}"
 
 
 def local_url(config: AppConfig) -> str:
@@ -716,7 +786,14 @@ def local_url(config: AppConfig) -> str:
     host = {"0.0.0.0": "127.0.0.1", "": "127.0.0.1", "::": "::1"}.get(config.host, config.host)
     if ":" in host:
         host = f"[{host}]"
-    return f"http://{host}:{config.port}"
+    return f"{_scheme(config)}://{host}:{config.port}"
 
 
-__all__ = ["AppConfig", "ObservabilityConfig", "RequestLimitsConfig", "local_url", "resolved_advertise_url"]
+__all__ = [
+    "AppConfig",
+    "ObservabilityConfig",
+    "RequestLimitsConfig",
+    "local_url",
+    "resolved_advertise_url",
+    "uvicorn_options",
+]

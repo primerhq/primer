@@ -170,8 +170,10 @@ EXPOSE 8000
 # runtime_mode) scheduler - so the status code alone certifies nothing.
 # python3 is already on PATH (this is the app's own venv); reuse it to
 # fetch and assert on the body instead of adding a new dependency (jq).
+# With PRIMER_TLS_CERT_FILE in the environment it asks over https (tls_cert_file in a config file alone does not count). It
+# does not check the certificate, which seldom carries the loopback address.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=6 \
-    CMD python3 -c "import json,sys,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:${PRIMER_PORT:-8000}/v1/health', timeout=4)); s=d.get('scheduler',{}); sys.exit(0 if s.get('alive') is True and s.get('degraded') is False else 1)"
+    CMD python3 -c "import json,ssl,sys,urllib.request; d=json.load(urllib.request.urlopen('http${PRIMER_TLS_CERT_FILE:+s}://127.0.0.1:${PRIMER_PORT:-8000}/v1/health', timeout=4, context=ssl._create_unverified_context())); s=d.get('scheduler',{}); sys.exit(0 if s.get('alive') is True and s.get('degraded') is False else 1)"
 
 # Entrypoint renders /app/config.yaml from PRIMER_* env vars, then
 # exec's CMD. The primer CLI requires --config; the rendered file is
