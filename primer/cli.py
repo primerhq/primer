@@ -51,7 +51,7 @@ import yaml
 from pydantic import ValidationError
 
 from primer.api.app import create_app, _build_storage_provider
-from primer.api.config import UVICORN_GRACEFUL_SHUTDOWN_SECONDS, UVICORN_WS_PING_TIMEOUT_SECONDS, AppConfig
+from primer.api.config import AppConfig, uvicorn_options
 from primer.common.log import configure_logging
 from primer.diagnostics.restart import install_restart_signal_handler
 from primer.model.scheduler import RuntimeMode
@@ -228,14 +228,7 @@ def _run_uvicorn(config: AppConfig) -> None:  # pragma: no cover
     """Build the FastAPI app and hand it to uvicorn."""
     app_obj = create_app(config)
     install_restart_signal_handler()
-    uvicorn.run(
-        app_obj,
-        host=config.host,
-        port=config.port,
-        log_level=config.log_level,
-        timeout_graceful_shutdown=UVICORN_GRACEFUL_SHUTDOWN_SECONDS,
-        ws_ping_timeout=UVICORN_WS_PING_TIMEOUT_SECONDS,
-    )
+    uvicorn.run(app_obj, **uvicorn_options(config))
 
 
 @app.command("api")

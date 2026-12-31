@@ -27,6 +27,7 @@ import aiohttp
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import BaseModel, ValidationError
 
+from primer.common.tls import trusting
 from primer.model.except_ import ConfigError, NotFoundError
 from primer.model.runner import (
     CLOSE_BAD_MESSAGE,
@@ -136,10 +137,7 @@ class Identity:
 
 def ssl_context(settings: RunnerSettings) -> ssl.SSLContext:
     """The system's certificate authorities, and the owner's private one when ``ca_file`` names it."""
-    context = ssl.create_default_context()
-    if settings.ca_file is not None:
-        context.load_verify_locations(settings.ca_file)
-    return context
+    return trusting(settings.ca_file)
 
 
 async def run_control(

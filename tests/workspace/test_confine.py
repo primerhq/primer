@@ -39,6 +39,7 @@ from primer.workspace.local.confine import (
     configure_confine_policy,
     current_policy,
 )
+from tests.runner._primer import certificates
 
 
 def make_policy(
@@ -623,6 +624,15 @@ def test_build_policy_custom_sqlite_path(tmp_path, monkeypatch) -> None:
     policy = confine.build_policy(AppConfig(host="127.0.0.1", port=8123, db=db))
     assert policy.db_file == custom.resolve()
     assert policy.loopback_ports == (8123,)
+
+
+def test_build_policy_closes_the_key_primer_serves_https_with(tmp_path, monkeypatch) -> None:
+    """The file behind a link: that is the name the sandbox sees."""
+    monkeypatch.setattr(confine, "_detect_level", lambda: ExecIsolation.BWRAP)
+    certificates(tmp_path)
+    (tmp_path / "live.pem").symlink_to(tmp_path / "leaf.pem")
+    config = AppConfig(tls_cert_file=tmp_path / "live.pem", tls_key_file=tmp_path / "live.pem")
+    assert (tmp_path / "leaf.pem").resolve() in confine.build_policy(config).config_files
 
 
 def test_build_policy_names_the_database_the_server_opens(tmp_path, monkeypatch) -> None:

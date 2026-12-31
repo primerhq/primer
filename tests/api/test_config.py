@@ -10,7 +10,7 @@ import yaml
 from pydantic import ValidationError
 
 import primer.api.config as config_module
-from primer.api.config import AppConfig, local_url, resolved_advertise_url
+from primer.api.config import AppConfig, local_url, resolved_advertise_url, uvicorn_options
 from primer.model.except_ import ConfigError
 from primer.model.provider import (
     PoolConfig,
@@ -27,6 +27,7 @@ from primer.model.scheduler import (
     SchedulerProviderType,
     WorkerConfig,
 )
+from tests.runner._primer import certificates
 
 # Repo root resolved once; used by the config.example.yaml guard below.
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -435,3 +436,50 @@ class TestWorkerPoolHeadroom:
             concurrency=64, max_size=25, runtime_mode=RuntimeMode.API,
         )
         assert cfg.runtime_mode == RuntimeMode.API
+
+
+class TestTlsConfig:
+    """The certificate, its key and the private authority are read at start; the addresses and uvicorn follow them."""
+
+    @pytest.mark.parametrize(
+        ("given", "said"),
+        [
+            ({"tls_cert_file": "leaf.pem"}, "without tls_key_file"),
+            ({"tls_key_file": "leaf.pem"}, "without tls_cert_file"),
+            ({"tls_cert_file": "ca.pem", "tls_key_file": "leaf.pem"}, "not a certificate and its private key"),
+            ({"tls_ca_file": "text.pem"}, "tls_ca_file"),
+            ({"tls_ca_file": "missing.pem"}, "tls_ca_file"),
+            (
+                {"tls_cert_file": "leaf.pem", "tls_key_file": "leaf.pem", "advertise_url": "http://primer.invalid"},
+                "PRIMER_ADVERTISE_URL",
+            ),
+        ],
+    )
+    def test_files_that_do_not_do_are_refused(self, tmp_path: Path, given: dict[str, str], said: str) -> None:
+        certificates(tmp_path)
+        (tmp_path / "text.pem").write_text("nothing")
+        with pytest.raises(ValueError, match=said):
+            AppConfig(**{name: tmp_path / value if name.endswith("_file") else value for name, value in given.items()})
+
+    def test_a_certificate_makes_everything_https(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        ca_file, _ = certificates(tmp_path)
+        monkeypatch.setenv("HOME", str(tmp_path))
+        leaf = tmp_path / "leaf.pem"
+        cfg = AppConfig(
+            host="10.1.2.3", port=9000,
+            tls_cert_file="~/leaf.pem", tls_key_file="~/leaf.pem", tls_ca_file=f"~/{ca_file.name}",
+        )
+        assert cfg.tls_ca_file == ca_file
+        assert resolved_advertise_url(cfg) == "https://10.1.2.3:9000"
+        assert local_url(cfg.model_copy(update={"host": "0.0.0.0"})) == "https://127.0.0.1:9000"
+        assert cfg.auth.cookie_secure is True
+        assert (uvicorn_options(cfg)["ssl_certfile"], uvicorn_options(cfg)["ssl_keyfile"]) == (leaf, leaf)
+
+    @pytest.mark.parametrize("empty", [False, True], ids=["unset", "empty"])
+    def test_without_one_nothing_changes(self, monkeypatch: pytest.MonkeyPatch, empty: bool) -> None:
+        for name in ("CERT", "KEY", "CA") if empty else ():
+            monkeypatch.setenv(f"PRIMER_TLS_{name}_FILE", "")
+        cfg = AppConfig()
+        assert cfg.tls_ca_file is None
+        assert (uvicorn_options(cfg)["ssl_certfile"], uvicorn_options(cfg)["ssl_keyfile"]) == (None, None)
+        assert cfg.auth.cookie_secure is False

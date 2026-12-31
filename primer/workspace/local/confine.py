@@ -133,7 +133,8 @@ class ConfinePolicy:
     private_tmp: bool = False
     #: Closed like ``user_home``: the account's home and primer's, resolved.
     other_homes: tuple[Path, ...] = ()
-    #: The config files the server read, besides the default one: closed like ``config_path``.
+    #: The config files the server read, besides the default one, and the key it serves https with: closed like
+    #: ``config_path``.
     config_files: tuple[Path, ...] = ()
 
 
@@ -412,7 +413,9 @@ def build_policy(config: AppConfig) -> ConfinePolicy:
         level=_detect_level(),
         bwrap=os.path.abspath(shutil.which("bwrap") or "/usr/bin/bwrap"),
         other_homes=others,
-        config_files=config._config_files,
+        config_files=(
+            *config._config_files, *([config.tls_key_file.resolve()] if config.tls_key_file is not None else []),
+        ),
     )
 
 
