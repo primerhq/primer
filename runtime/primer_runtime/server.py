@@ -582,6 +582,8 @@ def main() -> None:
         job = winjob.Job(kill_on_close=True)
         job.add(os.getpid())
     parent_pipe = _parent_pipe_requested()
+    # A primer of an earlier version sets the token under this name as well.
+    os.environ.pop("RUNTIME_TOKEN", None)
     if parent_pipe:
         # Both variables go: the parent-pipe flag, and any token left in the environment so it can never reach a
         # child's environment from here on.

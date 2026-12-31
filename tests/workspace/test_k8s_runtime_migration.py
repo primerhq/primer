@@ -62,13 +62,10 @@ async def test_create_namespaced_secret_called_with_runtime_token():
     assert (
         body["metadata"]["labels"]["app.kubernetes.io/managed-by"] == "primer"
     )
-    # The runtime container reads ``PRIMER_RUNTIME_TOKEN`` (see
-    # primer_runtime.server.build_app); ``RUNTIME_TOKEN`` is the operator-
-    # facing alias. Both must be present so the StatefulSet's ``envFrom``
-    # injects the var the runtime actually starts up against -- without the
-    # canonical key the pod crash-loops on a missing token.
-    assert body["stringData"]["PRIMER_RUNTIME_TOKEN"] == token
-    assert body["stringData"]["RUNTIME_TOKEN"] == token
+    # The runtime reads ``PRIMER_RUNTIME_TOKEN``; without it the pod
+    # crash-loops. No other key may carry the token: every key of the
+    # Secret becomes an env var and commands would inherit it.
+    assert body["stringData"] == {"PRIMER_RUNTIME_TOKEN": token}
 
 
 @pytest.mark.asyncio
@@ -345,7 +342,7 @@ async def test_create_returns_sandbox_workspace_with_wssandbox():
     secret_body = backend._core_v1.create_namespaced_secret.call_args.kwargs[
         "body"
     ]
-    assert rc_kwargs["token"] == secret_body["stringData"]["RUNTIME_TOKEN"]
+    assert rc_kwargs["token"] == secret_body["stringData"]["PRIMER_RUNTIME_TOKEN"]
     # And the WS connection was actually opened.
     mock_client.connect.assert_awaited_once()
 
