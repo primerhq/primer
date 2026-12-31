@@ -1,9 +1,9 @@
-"""Which fields of a stored model hold a secret, so that no query may use them.
+"""Which fields of a stored model hold a secret: no query may use them, and the backends seal them.
 
-A row is stored with its secrets in clear and served masked (pydantic secrets, and values whose serializer reads the
-dump context, such as masked URLs). Predicates, sort keys and cursor keys are compared with the STORED document, so a
-field with such a value anywhere in its type is refused. REST and the tools call :func:`refuse_secret_fields` before a
-query; both backends call :func:`refuse_secret_path` when they render a field.
+A secret is served masked (pydantic secrets, and values whose serializer reads the dump context, such as masked URLs)
+and stored sealed once there is a key. Predicates, sort keys and cursor keys are compared with the STORED document, so
+a field with such a value anywhere in its type is refused. REST and the tools call :func:`refuse_secret_fields` before
+a query; both backends call :func:`refuse_secret_path` when they render a field.
 """
 
 from __future__ import annotations
@@ -165,9 +165,15 @@ def holds_secret(model_cls: type[BaseModel], path: str) -> bool:
     return any(_holds_secret(tp, meta, set()) for tp, meta in nodes)
 
 
+@functools.cache
+def secret_fields_of(model_cls: type[BaseModel]) -> frozenset[str]:
+    """The top-level fields of ``model_cls`` that hold a secret (:func:`holds_secret`)."""
+    return frozenset(name for name in model_cls.model_fields if holds_secret(model_cls, name))
+
+
 def _secret_error(model_cls: type[BaseModel], path: str) -> ValidationError:
     return ValidationError(
-        f"{path!r} holds a secret of {model_cls.__name__} (served masked, stored in clear): it cannot be used in a predicate, "
+        f"{path!r} holds a secret of {model_cls.__name__} (served masked): it cannot be used in a predicate, "
         "an order_by or a cursor",
     )
 
@@ -201,4 +207,4 @@ def refuse_secret_fields(
         refuse_secret_path(model_cls, path)
 
 
-__all__ = ["holds_secret", "refuse_secret_fields", "refuse_secret_path"]
+__all__ = ["holds_secret", "refuse_secret_fields", "refuse_secret_path", "secret_fields_of"]

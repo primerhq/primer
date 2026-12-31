@@ -137,6 +137,10 @@ ReferenceAwareSecret = Annotated[
 ]
 
 
+class StoredSecret(str):
+    """What :func:`dump_for_storage` puts where a ``SecretStr`` was, so a backend can tell which texts to seal."""
+
+
 def dump_for_storage(entity: BaseModel) -> dict[str, Any]:
     """JSON-mode dump with every secret (and masked URL password) in clear, for storage only: never serve it.
 
@@ -160,7 +164,7 @@ def _unmask_secrets(dumped: Any, entity: Any) -> None:
             if value is None or name not in dumped:
                 continue
             if isinstance(value, SecretStr):
-                dumped[name] = value.get_secret_value()
+                dumped[name] = StoredSecret(value.get_secret_value())
             elif isinstance(value, BaseModel):
                 _unmask_secrets(dumped[name], value)
             elif isinstance(value, list):
@@ -174,7 +178,7 @@ def _unmask_list(dumped: Any, items: list[Any]) -> None:
         return
     for i, item in enumerate(items):
         if isinstance(item, SecretStr):
-            dumped[i] = item.get_secret_value()
+            dumped[i] = StoredSecret(item.get_secret_value())
         elif isinstance(item, BaseModel):
             _unmask_secrets(dumped[i], item)
         elif isinstance(item, dict):
@@ -190,7 +194,7 @@ def _unmask_dict(dumped: Any, mapping: dict[Any, Any]) -> None:
         if k not in dumped:
             continue
         if isinstance(v, SecretStr):
-            dumped[k] = v.get_secret_value()
+            dumped[k] = StoredSecret(v.get_secret_value())
         elif isinstance(v, BaseModel):
             _unmask_secrets(dumped[k], v)
         elif isinstance(v, list):
@@ -424,6 +428,7 @@ __all__ = [
     "Describeable",
     "Identifiable",
     "ReferenceAwareSecret",
+    "StoredSecret",
     "dump_for_storage",
     "preserve_masked_secrets",
     "reading_a_stored_row",
