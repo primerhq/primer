@@ -15,7 +15,7 @@ from typing import Any
 
 import aiohttp
 import uvicorn
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 from fastapi import FastAPI
 
 from primer.api.registries import ProviderRegistry
@@ -41,7 +41,7 @@ from primer.runner.control import Identity, run_control
 from primer.runner.settings import RunnerSettings
 from primer.storage.sqlite import SqliteStorageProvider
 from primer.workspace.remote.hub import MachineHub
-from primer.workspace.remote.proof import public_key_text, sign_challenge
+from primer.workspace.remote.proof import MachineKey, public_key_text, sign_challenge
 from tests._support.app import create_test_app
 
 REPORT = RunnerReport(runner_version="1.0.0", os="Linux 6", arch="x86_64")
@@ -127,10 +127,14 @@ async def primer(
 
 
 async def machine(
-    storage: SqliteStorageProvider, provider_id: str = "remote-1", *, name: str = "mac-mini"
-) -> Ed25519PrivateKey:
+    storage: SqliteStorageProvider,
+    provider_id: str = "remote-1",
+    *,
+    name: str = "mac-mini",
+    kind: type[MachineKey] = MLDSA65PrivateKey,
+) -> MachineKey:
     """A joined machine: its provider row, its machine row and the key the test signs with."""
-    key = Ed25519PrivateKey.generate()
+    key = kind.generate()
     await storage.get_storage(WorkspaceProvider).create(
         WorkspaceProvider(
             id=provider_id, provider=WorkspaceProviderType.REMOTE, config=RemoteWorkspaceConfig(machine_name=name)
@@ -160,7 +164,7 @@ class Runner:
         cls,
         session: aiohttp.ClientSession,
         url: str,
-        key: Ed25519PrivateKey,
+        key: MachineKey,
         provider_id: str = "remote-1",
         *,
         report: RunnerReport = REPORT,
@@ -216,12 +220,14 @@ async def eventually(check: Callable[[], Any], seconds: float = 5.0) -> None:
 
 
 @contextlib.asynccontextmanager
-async def running(api: Primer, key: Ed25519PrivateKey, tmp_path: Path, workspaces: Any) -> AsyncIterator[asyncio.Task]:
+async def running(
+    api: Primer, key: MachineKey, tmp_path: Path, workspaces: Any, *, key_folder: Path | None = None
+) -> AsyncIterator[asyncio.Task]:
     """``primer-runner start`` against ``api``, over ``workspaces``, until the test ends."""
     stop = asyncio.Event()
     identity = Identity(provider_id="remote-1", machine_name="mac-mini", private_key=key)
     settings = RunnerSettings(primer_url=api.url, root=tmp_path / "root")
-    task = asyncio.create_task(run_control(settings, identity, workspaces, stop=stop))
+    task = asyncio.create_task(run_control(settings, identity, workspaces, stop=stop, key_folder=key_folder))
     try:
 
         async def connected() -> bool:

@@ -3,7 +3,8 @@
 Shared by the server and the machine-side runner. A value from the other side that is of the wrong shape, signed for
 something else or too old answers None or False, never an exception, and nothing here is logged.
 
-Keys and signatures travel as base64 text: the public key is its 32 raw bytes, the signature 64.
+A machine proves itself with ML-DSA-65, or with Ed25519 when it joined before that: ``POST /v1/runners/key`` replaces
+the older key. Keys and signatures travel as base64 text of their raw bytes, an ML-DSA key with its name before it.
 """
 
 from __future__ import annotations
@@ -16,11 +17,15 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
 
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey, MLDSA65PublicKey
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 from primer.common.signing import timed_serializer
+from primer.model.runner import MAX_KEY_CHARS
+
+type MachineKey = MLDSA65PrivateKey | Ed25519PrivateKey
 
 STREAM_TICKET_SECONDS = 30
 INTERNAL_TICKET_SECONDS = 60
@@ -34,7 +39,7 @@ _INTERNAL_SALT = "primer.runner.internal"
 
 _JOIN_TOKEN_BYTES = 32
 _MAX_JOIN_TOKEN_CHARS = 256
-_MAX_BASE64_CHARS = 128
+_ML_DSA = "ml-dsa-65:"
 _MAX_TICKET_CHARS = 4096
 
 
@@ -78,35 +83,45 @@ def join_token_matches(token: str, stored_hash: str | None) -> bool:
     return digest is not None and stored_hash is not None and hmac.compare_digest(digest, stored_hash)
 
 
-def public_key_text(private_key: Ed25519PrivateKey) -> str:
+def public_key_text(private_key: MachineKey) -> str:
     """The public half of a machine's key, as it is sent and stored."""
-    return base64.b64encode(private_key.public_key().public_bytes_raw()).decode()
+    text = base64.b64encode(private_key.public_key().public_bytes_raw()).decode()
+    return _ML_DSA + text if isinstance(private_key, MLDSA65PrivateKey) else text
 
 
-def read_public_key(public_key: str) -> Ed25519PublicKey | None:
-    raw = _from_base64(public_key)
+def read_public_key(public_key: str) -> MLDSA65PublicKey | Ed25519PublicKey | None:
+    if not isinstance(public_key, str):
+        return None
+    text = public_key.removeprefix(_ML_DSA)
+    raw = _from_base64(text)
     if raw is None:
         return None
     try:
-        return Ed25519PublicKey.from_public_bytes(raw)
-    except ValueError:
+        return (Ed25519PublicKey if text == public_key else MLDSA65PublicKey).from_public_bytes(raw)
+    except (ValueError, UnsupportedAlgorithm):
         return None
 
 
-def sign_challenge(private_key: Ed25519PrivateKey, provider_id: str, nonce: str) -> str:
-    return base64.b64encode(private_key.sign(_challenge_text(provider_id, nonce))).decode()
+def is_post_quantum(public_key: str) -> bool:
+    """Whether a stored or sent key is of the kind a quantum computer cannot forge."""
+    return public_key.startswith(_ML_DSA)
+
+
+def sign_challenge(private_key: MachineKey, provider_id: str, nonce: str) -> str:
+    return _sign(private_key, _challenge_text(provider_id, nonce))
 
 
 def verify_challenge(public_key: str, provider_id: str, nonce: str, signature: str) -> bool:
-    key = read_public_key(public_key)
-    raw = _from_base64(signature)
-    if key is None or raw is None:
-        return False
-    try:
-        key.verify(raw, _challenge_text(provider_id, nonce))
-    except (InvalidSignature, ValueError):
-        return False
-    return True
+    return _verify(public_key, _challenge_text(provider_id, nonce), signature)
+
+
+def sign_new_key(private_key: MachineKey, provider_id: str, new_public_key: str) -> str:
+    """What lets a machine replace its key: the key primer knows signs the next one."""
+    return _sign(private_key, _new_key_text(provider_id, new_public_key))
+
+
+def verify_new_key(public_key: str, provider_id: str, new_public_key: str, signature: str) -> bool:
+    return _verify(public_key, _new_key_text(provider_id, new_public_key), signature)
 
 
 def mint_stream_ticket(secret: str, ticket: StreamTicket) -> str:
@@ -152,8 +167,28 @@ def _challenge_text(provider_id: str, nonce: str) -> bytes:
     return f"primer-runner-v1\n{provider_id}\n{nonce}".encode()
 
 
+def _new_key_text(provider_id: str, new_public_key: str) -> bytes:
+    return f"primer-runner-key-v1\n{provider_id}\n{new_public_key}".encode()
+
+
+def _sign(private_key: MachineKey, text: bytes) -> str:
+    return base64.b64encode(private_key.sign(text)).decode()
+
+
+def _verify(public_key: str, text: bytes, signature: str) -> bool:
+    key = read_public_key(public_key)
+    raw = _from_base64(signature)
+    if key is None or raw is None:
+        return False
+    try:
+        key.verify(raw, text)
+    except (InvalidSignature, ValueError):
+        return False
+    return True
+
+
 def _from_base64(value: object) -> bytes | None:
-    if not isinstance(value, str) or len(value) > _MAX_BASE64_CHARS:
+    if not isinstance(value, str) or len(value) > MAX_KEY_CHARS:
         return None
     try:
         return base64.b64decode(value, validate=True)

@@ -309,6 +309,23 @@ async def test_a_certificate_authority_that_cannot_be_read_is_said_before_the_to
         assert primer.joins == [] and _written(tmp_path / "r") == []
 
 
+async def test_a_primer_that_takes_no_long_key_gets_an_older_one_until_it_is_updated(
+    tmp_path: Path, workspaces: FakeWorkspaces
+) -> None:
+    folder = tmp_path / "r"
+    async with FakePrimer() as primer:
+        primer.longest_key = 128
+        assert (await _join(primer, folder)).exit_code == 0
+        assert [join["token"] for join in primer.joins] == [_TOKEN, _TOKEN]
+        assert primer.joins[0]["public_key"].startswith("ml-dsa-65:")
+        assert primer.joins[1]["public_key"] == _public_key_of(folder)
+
+        running = asyncio.create_task(_cli("start", "--folder", folder))
+        await (await primer.joined()).close(4410)
+        assert (await running).exit_code == 0
+        assert primer.new_keys[0]["public_key"] == _public_key_of(folder)
+
+
 async def test_a_joined_folder_is_only_replaced_with_again(tmp_path: Path) -> None:
     folder = tmp_path / "r"
     async with FakePrimer() as primer:
@@ -323,9 +340,11 @@ async def test_a_joined_folder_is_only_replaced_with_again(tmp_path: Path) -> No
         assert refused.exit_code == 1 and "--again" in refused.output
         assert len(primer.joins) == 1 and (folder / "key.pem").read_bytes() == first_key
 
+        (folder / "key-next.pem").write_bytes(first_key)  # what a trade that never ended left
         assert (await _join(primer, folder, "--again")).exit_code == 0
 
         assert (folder / "key.pem").read_bytes() != first_key
+        assert not (folder / "key-next.pem").exists()
         assert primer.joins[-1]["public_key"] == _public_key_of(folder)
         assert (folder / "runner.yaml").read_text() == owners  # the owner's file, comment and all
 

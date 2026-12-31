@@ -24,20 +24,18 @@ import httpx
 import typer
 import yaml
 from cryptography.exceptions import UnsupportedAlgorithm
-from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from primer.model.workspace import MachineKind
-from primer.runner import policy
+from primer.runner import keys, policy
 from primer.runner.control import Identity, StopReason, run_control, ssl_context
 from primer.runner.settings import RunnerSettings, _is_loopback_host, load_settings
-from primer.workspace.remote.proof import public_key_text
+from primer.workspace.remote.proof import MachineKey, public_key_text
 
 if TYPE_CHECKING:  # never at the top: it brings the Docker adapter with it
     from primer.runner.workspaces import MachineWorkspaces
 
 _SETTINGS_FILE = "runner.yaml"
-_KEY_FILE = "key.pem"
 _MACHINE_FILE = "machine.json"
 #: A new runner.yaml's kubernetes section, written as text so that it keeps its comments (yaml.safe_dump drops them).
 _KUBERNETES_SECTION = """\
@@ -98,40 +96,30 @@ def join(
             f"{folder} is outside your user folder. On Windows the runner's folder must be inside {Path.home()}, so "
             "that only you can read the machine's key."
         )
-    if not again and any((folder / name).exists() for name in (_KEY_FILE, _MACHINE_FILE)):
+    if not again and any((folder / name).exists() for name in (keys.KEY_FILE, _MACHINE_FILE)):
         _fail(f"{folder} already holds a joined machine. Add --again to replace its key.")
     new_settings, settings = _settings_for(folder, url, ca_file)
     context = _context(settings)
     token = _read_token()
-    key = Ed25519PrivateKey.generate()
+    key = keys.new_key()
     try:  # before the token is spent
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         folder.chmod(0o700)
     except OSError as exc:
         _fail(f"cannot use {folder}: {exc.strerror}")
 
-    try:
-        answer = httpx.post(
-            f"{url}/v1/runners/join",
-            json={"token": token, "public_key": public_key_text(key)},
-            verify=context,
-            trust_env=not _is_loopback_host(urlsplit(url).hostname or ""),  # a proxy, except to this machine
-            timeout=30,
-        )
-    except (httpx.HTTPError, httpx.InvalidURL) as exc:
-        _fail(f"cannot reach primer at {url}: {type(exc).__name__}")
+    answer = _send_join(url, token, key, context)
+    if answer.status_code == 422 and not isinstance(key, Ed25519PrivateKey):
+        # An older primer takes no key this long, and refuses it before the token is spent.
+        key = Ed25519PrivateKey.generate()
+        answer = _send_join(url, token, key, context)
     provider_id, machine_name = _read_join_answer(answer, url)
 
     if new_settings is not None:
-        _write_private(folder / _SETTINGS_FILE, new_settings.encode())
-    _write_private(
-        folder / _KEY_FILE,
-        key.private_bytes(
-            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-        ),
-    )
+        keys.write_private(folder / _SETTINGS_FILE, new_settings.encode())
+    keys.save_key(folder, key)
     machine = {"provider_id": provider_id, "machine_name": machine_name}
-    _write_private(folder / _MACHINE_FILE, json.dumps(machine).encode())
+    keys.write_private(folder / _MACHINE_FILE, json.dumps(machine).encode())
     typer.echo(f"Joined as {machine_name}. Start it with: primer-runner start --folder {folder}")
 
 
@@ -178,7 +166,7 @@ async def _run(settings: RunnerSettings, identity: Identity, folder: Path) -> St
         # The local kind probes the sandbox on first use by running a program: in a thread, before a connection to keep
         # up.
         await asyncio.to_thread(workspaces.sandbox)
-        return await run_control(settings, identity, workspaces, stop=stop)
+        return await run_control(settings, identity, workspaces, stop=stop, key_folder=folder)
     finally:
         await workspaces.aclose()
 
@@ -288,6 +276,19 @@ def _read_token() -> str:
     return token
 
 
+def _send_join(url: str, token: str, key: MachineKey, context: ssl.SSLContext) -> httpx.Response:
+    try:
+        return httpx.post(
+            f"{url}/v1/runners/join",
+            json={"token": token, "public_key": public_key_text(key)},
+            verify=context,
+            trust_env=not _is_loopback_host(urlsplit(url).hostname or ""),  # a proxy, except to this machine
+            timeout=30,
+        )
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        _fail(f"cannot reach primer at {url}: {type(exc).__name__}")
+
+
 def _read_join_answer(answer: httpx.Response, url: str) -> tuple[str, str]:
     if answer.status_code == 401:
         _fail("primer did not accept the join token. A token works once, for one hour: create a new one in primer.")
@@ -304,18 +305,6 @@ def _read_join_answer(answer: httpx.Response, url: str) -> tuple[str, str]:
     return provider_id, machine_name
 
 
-def _write_private(path: Path, data: bytes) -> None:
-    """Readable by the owner alone (``mkstemp`` makes it 0600), and there whole or not at all."""
-    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    try:
-        with os.fdopen(handle, "wb") as file:
-            file.write(data)
-        os.replace(temporary, path)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
-
-
 def _load(folder: Path) -> tuple[RunnerSettings, Identity]:
     try:
         settings = load_settings(folder)
@@ -323,10 +312,7 @@ def _load(folder: Path) -> tuple[RunnerSettings, Identity]:
         _fail(str(exc))
     try:
         machine = json.loads((folder / _MACHINE_FILE).read_text())
-        key = serialization.load_pem_private_key((folder / _KEY_FILE).read_bytes(), password=None)
-        if not isinstance(key, Ed25519PrivateKey):
-            raise ValueError
-        identity = Identity(machine["provider_id"], machine["machine_name"], key)
+        identity = Identity(machine["provider_id"], machine["machine_name"], keys.read_key(folder))
     except (OSError, ValueError, KeyError, TypeError, UnsupportedAlgorithm):
         _fail(
             f"{folder} does not hold a joined machine, or its files are damaged. "

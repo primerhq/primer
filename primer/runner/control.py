@@ -7,6 +7,7 @@ No token, ticket, key or env value reaches a log line or answer: an unknown erro
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import platform
@@ -15,9 +16,10 @@ import ssl
 import time
 import traceback
 from collections.abc import Awaitable, Callable, Coroutine
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -47,10 +49,10 @@ from primer.model.runner import (
     RunnerReport,
     WelcomeMessage,
 )
-from primer.runner import streams
+from primer.runner import keys, streams
 from primer.runner.policy import KindUnavailable, PolicyRefusal
 from primer.runner.settings import RunnerSettings
-from primer.workspace.remote.proof import sign_challenge
+from primer.workspace.remote.proof import MachineKey, public_key_text, sign_challenge, sign_new_key
 
 if TYPE_CHECKING:  # never at the top: it brings the Docker adapter with it
     from primer.runner.workspaces import MachineWorkspaces
@@ -72,6 +74,8 @@ _ALIVE_SECONDS = 10.0
 _REPORT_SECONDS = 60.0
 _LONGEST_PAUSE = 15.0  # a connected runner sends every 10 s: a longer pause saves nothing and delays its return
 _SETTLED_SECONDS = 60.0  # a connection that lasted this long starts the pauses again at 1 s
+# How long "unknown machine" is not final for an older key: primer may have taken the new one and its answer been lost.
+_LOST_ANSWER_SECONDS = 600.0
 _UNREADABLE = "primer-runner cannot read this call"
 _PARAMS: dict[str, type[BaseModel]] = {
     "create": CreateParams,
@@ -127,7 +131,7 @@ class Identity:
 
     provider_id: str
     machine_name: str
-    private_key: Ed25519PrivateKey = field(repr=False)
+    private_key: MachineKey = field(repr=False)
 
 
 def ssl_context(settings: RunnerSettings) -> ssl.SSLContext:
@@ -148,13 +152,17 @@ async def run_control(
     sleep: Callable[[float], Coroutine[Any, Any, None]] = asyncio.sleep,
     jitter: Callable[[], float] | None = None,
     clock: Callable[[], float] = time.monotonic,
+    key_folder: Path | None = None,
 ) -> StopReason:
-    """Stay connected to primer until ``stop`` is set or primer ends it for good."""
+    """Stay connected to primer until ``stop`` is set or primer ends it for good. An Ed25519 key in ``key_folder`` is
+    replaced on the way.
+    """
     connector = aiohttp.TCPConnector(ssl=ssl_context(settings))
     async with aiohttp.ClientSession(connector=connector) as session:
         control = _Control(
             settings, identity, workspaces, session,
             carry=carry, sleep=sleep, jitter=jitter or (lambda: random.uniform(0.5, 1.5)), clock=clock,
+            key_folder=key_folder,
         )
         try:
             return await control.run(stop)
@@ -174,6 +182,7 @@ class _Control:
         sleep: Callable[[float], Coroutine[Any, Any, None]],
         jitter: Callable[[], float],
         clock: Callable[[], float],
+        key_folder: Path | None,
     ) -> None:
         self._settings = settings
         self._identity = identity
@@ -183,6 +192,8 @@ class _Control:
         self._sleep = sleep
         self._jitter = jitter
         self._clock = clock
+        self._key_folder = key_folder
+        self._refused_since: float | None = None
         self._connected_at: float | None = None
         # Calls and streams outlive their connection: a dropped link does not cancel a running create.
         self._tasks: set[asyncio.Task[Any]] = set()
@@ -198,7 +209,7 @@ class _Control:
         while not stop.is_set():
             self._connected_at = None
             code = await _unless_stopped(stop, self._connect_once())
-            if code in _FOR_GOOD:
+            if self._is_final(code):
                 return StopReason(code)
             if stop.is_set():
                 break
@@ -209,10 +220,23 @@ class _Control:
             pause = min(pause * 2, _LONGEST_PAUSE)
         return StopReason.STOPPED
 
+    def _is_final(self, code: int | None) -> bool:
+        if code != CLOSE_UNKNOWN_MACHINE or self._older_key() is None:
+            return code in _FOR_GOOD
+        if self._refused_since is None:
+            self._refused_since = self._clock()
+        return self._clock() - self._refused_since >= _LOST_ANSWER_SECONDS
+
+    def _older_key(self) -> Ed25519PrivateKey | None:
+        """The key this run still has to trade."""
+        key = self._identity.private_key
+        return key if self._key_folder is not None and isinstance(key, Ed25519PrivateKey) else None
+
     async def _connect_once(self) -> int | None:
         """One connection, from start to close. The close code, or None when there was none."""
         url = self._url("/v1/runners/connect")
         try:
+            await self._replace_older_key()
             async with self._session.ws_connect(
                 url,
                 proxy=streams.proxy_for(url),
@@ -229,11 +253,49 @@ class _Control:
             log.warning("cannot reach primer: %s%s", type(exc).__name__, f" (HTTP {status})" if status else "")
             return None
 
+    async def _replace_older_key(self) -> None:
+        """Trade an Ed25519 key for an ML-DSA one. No answer or a 5xx is raised, so that it is asked again before the old
+        key is tried: primer may have taken the new one.
+        """
+        old = self._older_key()
+        if old is None:
+            return
+        try:
+            new = keys.next_key(self._key_folder)
+        except OSError as exc:
+            log.warning("cannot make a new key for this machine (%s); it keeps the one it has", type(exc).__name__)
+            return
+        if new is None:
+            return
+        provider_id, public_key = self._identity.provider_id, public_key_text(new)
+        body = {
+            "provider_id": provider_id,
+            "public_key": public_key,
+            "signature": sign_new_key(old, provider_id, public_key),
+        }
+        async with self._session.post(
+            f"{self._settings.primer_url.rstrip('/')}/v1/runners/key",
+            json=body,
+            proxy=streams.proxy_for(self._url("/v1/runners/key")),
+            timeout=aiohttp.ClientTimeout(total=_HANDSHAKE_SECONDS),
+            allow_redirects=False,
+        ) as answer:
+            if answer.status >= 500:
+                answer.raise_for_status()
+            if answer.status != 204:  # 404: an older primer
+                log.info("primer took no new key from this machine (HTTP %d); it keeps the one it has", answer.status)
+                return
+        self._identity = replace(self._identity, private_key=new)
+        with contextlib.suppress(OSError):  # the next start then finds both files and asks again
+            keys.save_key(self._key_folder, new)
+        log.info("this machine has a new key")
+
     async def _serve(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         report = await self._handshake(ws)
         if report is None:
             return
         self._connected_at = self._clock()
+        self._refused_since = None
         keeping = [
             asyncio.create_task(self._keep_alive(ws)),
             asyncio.create_task(self._keep_reporting(ws, report)),

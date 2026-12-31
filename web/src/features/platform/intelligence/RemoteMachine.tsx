@@ -441,6 +441,15 @@ export function MachineSheet({
                   <dd className="text-text">{sandboxLine}</dd>
                 </>
               ) : null}
+              {data.post_quantum_key === false ? (
+                <>
+                  <dt className="text-text-muted">Key</dt>
+                  <dd className="text-text">
+                    An older kind. Update primer-runner on the machine and start
+                    it again to replace it.
+                  </dd>
+                </>
+              ) : null}
             </dl>
             <Section title="What it can run">
               <ul className="flex flex-col gap-1 text-[13px]">

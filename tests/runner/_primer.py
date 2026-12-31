@@ -135,6 +135,9 @@ class FakePrimer:
         self.controls = 0
         self.joins: list[dict[str, Any]] = []
         self.join_answer: tuple[int, Any] = (200, {"provider_id": "remote-1", "machine_name": "office-pc"})
+        self.longest_key = 4500  # 128 in a primer from before the ML-DSA keys
+        self.new_keys: list[dict[str, Any]] = []
+        self.key_answer = 204
         self.streams: asyncio.Queue[Link] = asyncio.Queue()
         self.stream_requests: list[Any] = []
         self.refuse_streams = False
@@ -145,6 +148,7 @@ class FakePrimer:
         app = web.Application()
         app.router.add_get("/v1/runners/connect", self._connect)
         app.router.add_post("/v1/runners/join", self._join)
+        app.router.add_post("/v1/runners/key", self._new_key)
         app.router.add_get("/v1/runners/streams", self._stream)
         self._server, port = await _serve(app, self._ssl)
         self.url = f"{'https' if self._ssl else 'http'}://127.0.0.1:{port}"
@@ -158,7 +162,13 @@ class FakePrimer:
     async def _join(self, request: web.Request) -> web.Response:
         self.joins.append(await request.json())
         status, body = self.join_answer
+        if len(self.joins[-1]["public_key"]) > self.longest_key:
+            status, body = 422, {}
         return web.json_response(body, status=status)
+
+    async def _new_key(self, request: web.Request) -> web.Response:
+        self.new_keys.append(await request.json())
+        return web.Response(status=self.key_answer)
 
     async def _stream(self, request: web.Request) -> web.StreamResponse:
         self.stream_requests.append(request.headers)

@@ -10677,6 +10677,11 @@ export interface components {
             /** @description The runner's latest self-report, as sent. */
             report?: components["schemas"]["RunnerReport"] | null;
             /**
+             * Post Quantum Key
+             * @description Whether the machine proves itself with a key that a quantum computer cannot forge; null without a key. A machine with an older key gets a new one by itself once its primer-runner is updated and started again.
+             */
+            post_quantum_key?: boolean | null;
+            /**
              * Leftovers
              * @description Ids the report carries without a workspace row on this provider and that the machine's own clock says are older than ten minutes.
              */

@@ -11,13 +11,15 @@ import contextlib
 
 import aiohttp
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from primer.model.runner import CreateParams, DestroyParams
 from primer.model.workspace import ContainerTemplateConfig, WorkspaceTemplate
+from primer.runner import keys
 from primer.runner.control import StopReason
 from primer.workspace.remote.hub import MachineCallError
 from primer.workspace.remote.pieces import PieceSocket
-from primer.workspace.remote.proof import mint_internal_ticket
+from primer.workspace.remote.proof import mint_internal_ticket, public_key_text
 
 from tests.api._machines import database, machine, primer, running
 from tests.runner._primer import FakeRuntime, FakeWorkspaces
@@ -60,6 +62,14 @@ async def test_calls_reach_the_runners_workspaces(storage, tmp_path) -> None:
         assert await api.hub.call("remote-1", "destroy", DestroyParams(workspace_id="ws-1"), timeout=10) == {}
         assert workspaces.events[-1] == "destroyed ws-1"
         assert (await api.row()).report.workspace_ids == ["ws-old"]
+
+
+async def test_a_machine_with_an_older_key_comes_online_with_a_new_one(storage, tmp_path) -> None:
+    key = await machine(storage, kind=Ed25519PrivateKey)
+    keys.save_key(tmp_path, key)
+    async with primer(storage) as api, running(api, key, tmp_path, FakeWorkspaces(), key_folder=tmp_path):
+        stored = (await api.row()).public_key
+    assert stored == public_key_text(keys.read_key(tmp_path)) != public_key_text(key)
 
 
 async def test_a_workspace_stream_carries_whole_messages_both_ways(storage, tmp_path) -> None:

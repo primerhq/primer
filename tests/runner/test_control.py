@@ -11,21 +11,23 @@ from pathlib import Path
 import pytest
 from aiohttp import WSMsgType
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
 from primer.model.except_ import ConfigError, NotFoundError
 from primer.model.runner import AliveMessage, ReportMessage
 from primer.model.workspace import MachineKind
+from primer.runner import keys
 from primer.runner.control import Identity, StopReason, run_control
 from primer.runner.policy import KindUnavailable, PolicyRefusal
 from primer.runner.settings import RunnerSettings
-from primer.workspace.remote.proof import public_key_text, verify_challenge
+from primer.workspace.remote.proof import public_key_text, verify_challenge, verify_new_key
 from tests.runner._primer import FakePrimer, FakeWorkspaces, Sleeps, certificates, create_params
 
 _MIB = 1024 * 1024
 
 
-def _identity() -> Identity:
-    return Identity(provider_id="remote-1", machine_name="office-pc", private_key=Ed25519PrivateKey.generate())
+def _identity(kind: type = MLDSA65PrivateKey) -> Identity:
+    return Identity(provider_id="remote-1", machine_name="office-pc", private_key=kind.generate())
 
 
 @asynccontextmanager
@@ -85,6 +87,106 @@ async def test_the_hello_carries_the_confinement_the_workspaces_answer() -> None
         async with FakePrimer() as primer, _running(primer.url, workspaces, identity=_identity()):
             link = await primer.joined()
             assert link.hello.report.sandbox == answered
+
+
+# ---------------------------------------------------------------------------
+# Trading an older key
+# ---------------------------------------------------------------------------
+
+
+@asynccontextmanager
+async def _with_an_older_key(folder: Path, *, answer: int = 204, **options):
+    """A runner that joined with an Ed25519 key, and what primer answers when it asks to trade it."""
+    identity, sleeps = _identity(Ed25519PrivateKey), Sleeps()
+    keys.save_key(folder, identity.private_key)
+    async with FakePrimer() as primer:
+        primer.key_answer = answer
+        async with _running(
+            primer.url, FakeWorkspaces(), identity=identity, sleep=sleeps, key_folder=folder, **options
+        ) as (task, _):
+            yield primer, public_key_text(identity.private_key), sleeps, task
+
+
+def _stored(folder: Path) -> str:
+    return public_key_text(keys.read_key(folder))
+
+
+async def test_an_older_key_is_traded_before_the_first_connection(tmp_path: Path) -> None:
+    async with _with_an_older_key(tmp_path) as (primer, old, sleeps, task):
+        link = await primer.joined(nonce="n-1")
+        [asked] = primer.new_keys
+        assert verify_new_key(old, "remote-1", asked["public_key"], asked["signature"])
+        assert verify_challenge(asked["public_key"], "remote-1", "n-1", link.hello.signature)
+        assert _stored(tmp_path) == asked["public_key"]
+        assert [path.name for path in tmp_path.iterdir()] == ["key.pem"]
+
+        await link.close(1011)
+        await sleeps.wake(1.0)
+        link = await primer.joined()
+        assert len(primer.new_keys) == 1, "the new key is not traded again"
+
+        await link.close(4401)
+        async with asyncio.timeout(5):
+            assert await task is StopReason.UNKNOWN_MACHINE, "a refusal of the new key is final at once"
+
+
+async def test_an_older_primer_leaves_the_key_as_it_is(tmp_path: Path) -> None:
+    async with _with_an_older_key(tmp_path, answer=404) as (primer, old, *_):
+        link = await primer.joined(nonce="n-1")
+        assert verify_challenge(old, "remote-1", "n-1", link.hello.signature)
+        assert _stored(tmp_path) == old
+
+
+async def test_a_trade_with_no_clear_answer_is_asked_again_with_the_same_key(tmp_path: Path) -> None:
+    async with _with_an_older_key(tmp_path, answer=503) as (primer, old, sleeps, _):
+        await _until(lambda: sleeps.asked)
+        assert primer.connections == 0, "primer may have taken the new key, so the old one is not tried"
+        assert _stored(tmp_path) == old
+        primer.key_answer = 204
+        await sleeps.wake(1.0)
+        await primer.joined()
+        first, second = primer.new_keys
+        assert first["public_key"] == second["public_key"] == _stored(tmp_path)
+
+
+async def test_a_machine_whose_answer_was_lost_is_not_ended_by_its_older_key(tmp_path: Path) -> None:
+    """Primer took the new key, and the next to answer is a process that has no such route yet."""
+    async with _with_an_older_key(tmp_path, answer=404) as (primer, _, sleeps, task):
+        await (await primer.link()).close(4401)
+        await _until(lambda: sleeps.asked)
+        primer.key_answer = 204
+        await sleeps.wake(1.0)
+        await primer.joined()
+        assert not task.done()
+
+
+async def test_a_removed_machine_with_an_older_key_gives_up_after_ten_minutes(tmp_path: Path) -> None:
+    now = [0.0]
+    async with _with_an_older_key(tmp_path, answer=401, clock=lambda: now[0]) as (primer, _, sleeps, task):
+        await (await primer.link()).close(4401)
+        await _until(lambda: 1.0 in sleeps.asked)
+        now[0] = 600.0
+        await sleeps.wake(1.0)
+        await (await primer.joined()).close(4401)  # the welcome before it starts the count again
+        await _until(lambda: 2.0 in sleeps.asked)
+        now[0] = 1200.0
+        await sleeps.wake(2.0)
+        await (await primer.link()).close(4401)
+        async with asyncio.timeout(5):
+            assert await task is StopReason.UNKNOWN_MACHINE
+
+
+def test_a_next_key_that_cannot_be_read_is_not_replaced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    left = keys.next_key(tmp_path)
+
+    def busy(*_: object) -> None:
+        raise PermissionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(keys, "read_key", busy)
+        with pytest.raises(PermissionError):
+            keys.next_key(tmp_path)
+    assert public_key_text(keys.next_key(tmp_path)) == public_key_text(left)
 
 
 # ---------------------------------------------------------------------------

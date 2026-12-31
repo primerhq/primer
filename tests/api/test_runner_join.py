@@ -1,4 +1,4 @@
-"""``POST /v1/runners/join``."""
+"""``POST /v1/runners/join`` and ``POST /v1/runners/key``."""
 
 from __future__ import annotations
 
@@ -9,12 +9,13 @@ from datetime import UTC, datetime, timedelta
 import aiohttp
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
 from primer.model.runner import RunnerMachine
 from primer.model.workspace import RemoteWorkspaceConfig, WorkspaceProvider, WorkspaceProviderType
-from primer.workspace.remote.proof import join_token_hash, public_key_text
+from primer.workspace.remote.proof import join_token_hash, public_key_text, sign_new_key
 
-from tests.api._machines import database, primer, test_app
+from tests.api._machines import Runner, database, machine, primer, test_app
 
 TOKEN = "made-up-join-token-0123456789abcdefghij"
 
@@ -44,8 +45,8 @@ async def _waiting_machine(storage, *, token: str = TOKEN, expires_in: float = 3
     )
 
 
-def _key() -> str:
-    return public_key_text(Ed25519PrivateKey.generate())
+def _key(kind: type = MLDSA65PrivateKey) -> str:
+    return public_key_text(kind.generate())
 
 
 async def _join(url: str, token: str, public_key: str) -> tuple[int, dict]:
@@ -58,9 +59,10 @@ def _refusal(body: dict) -> tuple:
     return body.get("type"), body.get("title"), body.get("status"), body.get("detail")
 
 
-async def test_a_token_stores_the_key_and_is_used_up(storage) -> None:
+@pytest.mark.parametrize("kind", [MLDSA65PrivateKey, Ed25519PrivateKey])  # the second: an older runner
+async def test_a_token_stores_the_key_and_is_used_up(storage, kind) -> None:
     await _waiting_machine(storage)
-    public_key = _key()
+    public_key = _key(kind)
     async with primer(storage) as api:
         status, body = await _join(api.url, TOKEN, public_key)
         assert (status, body) == (200, {"provider_id": "remote-1", "machine_name": "mac-mini"})
@@ -129,6 +131,43 @@ async def test_the_token_is_in_no_log_line_and_no_answer(storage, caplog) -> Non
     assert "/v1/runners/join" in logged, "the access log was not captured"
     assert TOKEN not in logged
     assert "made-up-wrong-token" not in logged
+
+
+async def _trade(url: str, signer, new: str, provider_id: str = "remote-1") -> int:
+    body = {"provider_id": provider_id, "public_key": new, "signature": sign_new_key(signer, provider_id, new)}
+    async with aiohttp.ClientSession() as session:
+        async with session.post(f"{url}/v1/runners/key", json=body) as answer:
+            return answer.status
+
+
+async def test_an_older_key_is_traded_once_and_ends_what_it_opened(storage) -> None:
+    old, new = await machine(storage, kind=Ed25519PrivateKey), MLDSA65PrivateKey.generate()
+    async with primer(storage) as api, aiohttp.ClientSession() as session:
+        before = await Runner.connect(session, api.url, old)
+        assert await _trade(api.url, old, public_key_text(new)) == 204
+        assert await before.closed() == 4410
+        assert await _trade(api.url, old, public_key_text(new)) == 204, "the machine may have missed the first answer"
+        await Runner.connect(session, api.url, new)
+        assert await _trade(api.url, old, _key()) == 401
+        assert (await api.row()).public_key == public_key_text(new)
+
+
+@pytest.mark.parametrize(
+    ("case", "status"),
+    [("another machine's key", 401), ("unknown machine", 401), ("a key that was removed", 401), ("an older kind", 422)],
+)
+async def test_a_trade_that_is_refused_changes_nothing(storage, case, status) -> None:
+    old = await machine(storage, kind=Ed25519PrivateKey)
+    if case == "a key that was removed":
+        await storage.get_storage(RunnerMachine).patch_if(
+            "remote-1", {"public_key": None}, where={"public_key": [public_key_text(old)]}
+        )
+    signer = Ed25519PrivateKey.generate() if case == "another machine's key" else old
+    new = _key(Ed25519PrivateKey) if case == "an older kind" else _key()
+    async with primer(storage) as api:
+        before = await api.row()
+        assert await _trade(api.url, signer, new, "remote-2" if case == "unknown machine" else "remote-1") == status
+        assert await api.row() == before
 
 
 async def test_no_runner_route_is_a_tool_or_in_the_api_document(storage) -> None:

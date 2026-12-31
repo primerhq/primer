@@ -235,6 +235,7 @@ _OUTSIDE_THE_SCHEMA = {
     ("POST", "/v1/mcp"),
     ("GET", "/v1/events/stream"),
     ("POST", "/v1/runners/join"),
+    ("POST", "/v1/runners/key"),
     ("POST", "/v1/internal/runners/{}/calls"),
 }
 _OUTSIDE_THE_SCHEMA_PREFIXES = ("/v1/_test/",)

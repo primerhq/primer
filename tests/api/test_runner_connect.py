@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 import aiohttp
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 from pydantic import SecretStr
 
 from primer.api.app import create_app
@@ -108,7 +108,7 @@ async def test_each_bad_hello_closes_with_its_code(storage, session, case, code)
         runner, challenge = await Runner.dial(session, api.url)
         nonce = challenge.nonce
         if case == "wrong key":
-            await runner.ws.send_str(_hello(Ed25519PrivateKey.generate(), nonce))
+            await runner.ws.send_str(_hello(MLDSA65PrivateKey.generate(), nonce))
         elif case == "unknown machine":
             await runner.ws.send_str(
                 _hello(key, nonce, provider_id="remote-2", signature=sign_challenge(key, "remote-2", nonce))

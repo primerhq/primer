@@ -45,6 +45,7 @@ cookie or an API token):
 | Route | Who | What |
 | --- | --- | --- |
 | `POST /v1/runners/join` | the machine, once | trades the one-time token for its key being known |
+| `POST /v1/runners/key` | the machine, once | trades an Ed25519 key for an ML-DSA-65 one |
 | `WS /v1/runners/connect` | the machine | the control connection: challenge, hello, welcome |
 | `WS /v1/runners/streams` | the machine | the machine dials it when primer asks it to open a stream, with a stream ticket; the owner adopts it, a primer process that is not the owner passes it on to the owner |
 | `POST /v1/internal/runners/{id}/calls` | primer's other processes | one call, with an internal ticket |
@@ -92,12 +93,13 @@ to this one now).
 | --- | --- | --- |
 | Wire models, close codes | `primer/model/runner.py` | the challenge/hello/welcome/call/result/report/alive messages, `PROTOCOL`, `RunnerMachine`, `CreateParams` |
 | Pieces | `primer/workspace/remote/pieces.py` | cut a message into 1 MiB pieces, join them back, `PieceSocket` |
-| Proofs and tickets | `primer/workspace/remote/proof.py` | join-token hash, Ed25519 challenge, stream and internal tickets |
+| Proofs and tickets | `primer/workspace/remote/proof.py` | join-token hash, the machine key's signatures, stream and internal tickets |
 | The hub | `primer/workspace/remote/hub.py` | the owner process's live connections, calls, streams |
 | The link | `primer/workspace/remote/link.py` | how any primer process reaches the owner (`MachineLink`) |
 | The backend | `primer/workspace/remote/backend.py` | `RemoteWorkspaceBackend`, a plain `WorkspaceBackend` |
 | Coming back | `primer/workspace/remote/resume.py` | sessions that resume when a machine returns |
 | The runner's shell | `primer/runner/cli.py`, `control.py`, `settings.py`, `policy.py` | join, start, status; the control loop; the machine's settings; the policy |
+| The machine's key | `primer/runner/keys.py` | the key file, and the step from an older key to a new one |
 | The runner's workspaces | `primer/runner/workspaces.py`, `streams.py` | the durable record and the order of the steps; carrying a stream |
 | The three kinds | `primer/runner/kinds/` (`base.py` is the contract), `policy*.py`, `local_runtime.py` | one driver and one policy check per kind: Docker, local, Kubernetes |
 
@@ -109,12 +111,31 @@ moment works once. Wrong, used and expired tokens all answer the same 401 text.
 The token is 256 random bits and lives an hour; only its hash is stored.
 
 The control connection. The owner sends a `challenge` (a 32-byte nonce). The
-runner answers a `hello` signed with its Ed25519 key over
+runner answers a `hello` signed with its machine key over
 `primer-runner-v1\n<provider_id>\n<nonce>`; the owner verifies it against the
 stored public key and sends a `welcome` with a fresh `connection_id`. The runner
 then sends `alive` every 10 s. The owner writes `last_seen_at` every 15 s when a
 frame arrived in the last 30 s, fenced on `connection_id` and `public_key`, so a
 changed address heals itself and a refused write closes the connection.
+
+The machine's key. It is ML-DSA-65, whose signature a quantum computer cannot
+forge. It is stored and sent as `ml-dsa-65:<base64>`; a text without that name is
+an Ed25519 key of a machine that joined before. Such a machine trades its key by
+itself, before it connects: `POST /v1/runners/key` takes
+`{provider_id, public_key, signature}`, signed with the OLD key over
+`primer-runner-key-v1\n<provider_id>\n<new public key>`, and the write is fenced on
+the old key. The runner writes `key-next.pem` first, asks, and then makes it
+`key.pem`. After a crash or a lost answer it asks again with the same key, and
+primer says yes to a key it already has. With no answer the runner asks again before
+it connects. While it still has the older key it takes `4401` as final only ten
+minutes after the first one: primer may have the new key already, and the answer to
+the next try may come from a process that was not updated yet.
+
+An older primer answers 404 to that route and 422 to a join with the new kind of key.
+The runner then uses Ed25519, and trades it once primer is updated. An older process
+closes a connection that uses the new key with `4400`, which is never final. An older
+primer or an older runner cannot use the new key: after going back, the machine joins
+again.
 
 One connection per open workspace. A call to `open_stream` asks the runner to
 dial a stream back to primer; the runner carries the workspace's runtime over

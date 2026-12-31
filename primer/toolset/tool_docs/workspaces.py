@@ -129,17 +129,18 @@ DOCS: dict[str, ToolDoc] = {
             "makes in the console. Admins only."
         ),
         returns=(
-            "{status, machine_name, last_seen_at, report}. ``status`` is ``never_joined``, ``online`` or ``offline``. "
-            "``report`` holds the runner's version, the OS, the kinds of workspace the machine can run (each with the "
-            "reason when it cannot) and the ids of its workspaces. A machine that never joined has only ``status`` and "
-            "``machine_name``."
+            "{status, machine_name, last_seen_at, report, post_quantum_key}. ``status`` is ``never_joined``, "
+            "``online`` or ``offline``. ``report`` holds the runner's version, the OS, the kinds of workspace the "
+            "machine can run (each with the reason when it cannot) and the ids of its workspaces. ``post_quantum_key`` "
+            "is false for a machine that joined with an older kind of key; it gets a new one once its primer-runner is "
+            "updated and started again. A machine that never joined has only ``status`` and ``machine_name``."
         ),
         examples=(
             ToolExample(
                 args={"id": "office-pc"},
                 returns=(
                     '{"status": "online", "machine_name": "office-pc", '
-                    '"last_seen_at": "2026-12-23T09:00:00+00:00", "report": {...}}'
+                    '"last_seen_at": "2026-12-23T09:00:00+00:00", "report": {...}, "post_quantum_key": true}'
                 ),
             ),
         ),

@@ -21,9 +21,11 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from primer.model.except_ import NotFoundError, ValidationError
 from primer.model.runner import (
     CLOSE_BAD_MESSAGE,
+    CLOSE_KEY_REMOVED,
     CLOSE_KIND_UNAVAILABLE,
     CLOSE_WORKSPACE_GONE,
     CLOSE_WORKSPACE_UNAVAILABLE,
+    MAX_KEY_CHARS,
     CreateParams,
     DestroyParams,
     RunnerMachine,
@@ -33,9 +35,11 @@ from primer.model.workspace import WorkspaceProvider, WorkspaceProviderType
 from primer.workspace.remote.hub import MAX_FRAME_BYTES, MachineCallError, MachineHub
 from primer.workspace.remote.proof import (
     CLOCK_SKEW_SECONDS,
+    is_post_quantum,
     join_token_hash,
     read_public_key,
     read_stream_ticket,
+    verify_new_key,
 )
 from primer.workspace.remote.relay import ClientSide, ServerSide, relay
 
@@ -57,7 +61,14 @@ _STREAM_CLOSE = {
 class _Join(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     token: str = Field(..., min_length=1, max_length=256, repr=False)
-    public_key: str = Field(..., min_length=1, max_length=128)
+    public_key: str = Field(..., min_length=1, max_length=MAX_KEY_CHARS)
+
+
+class _NewKey(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    provider_id: str = Field(..., min_length=1, max_length=200)
+    public_key: str = Field(..., min_length=1, max_length=MAX_KEY_CHARS)
+    signature: str = Field(..., min_length=1, max_length=MAX_KEY_CHARS)
 
 
 class _Call(BaseModel):
@@ -105,7 +116,7 @@ async def _deny(websocket: WebSocket, status: int) -> None:
 async def join(body: _Join, request: Request) -> dict[str, str]:
     """A machine trades its one-time token for its key being known."""
     if read_public_key(body.public_key) is None:
-        raise ValidationError("public_key is not an Ed25519 public key")
+        raise ValidationError("public_key is not a machine key")
     refused = HTTPException(401, detail=_JOIN_REFUSED)
     digest = join_token_hash(body.token)
     if digest is None:
@@ -141,6 +152,37 @@ async def join(body: _Join, request: Request) -> dict[str, str]:
         raise refused
     log.info("machine %.64r joined", machine.id)
     return {"provider_id": machine.id, "machine_name": provider.config.machine_name}
+
+
+@runners_router.post("/runners/key", include_in_schema=False, status_code=204)
+async def replace_key(body: _NewKey, request: Request) -> None:
+    """A machine that joined with an Ed25519 key trades it for an ML-DSA one, which the old key signs.
+
+    Asked again with the key that is already stored it says yes again: the machine may not have heard the first answer.
+    """
+    if not is_post_quantum(body.public_key) or read_public_key(body.public_key) is None:
+        raise ValidationError("public_key is not an ML-DSA-65 public key")
+    machines = request.app.state.storage_provider.get_storage(RunnerMachine)
+    machine = await machines.get(body.provider_id)
+    old = None if machine is None else machine.public_key
+    if old == body.public_key:
+        return
+    refused = HTTPException(401, detail="unknown machine or key")
+    if old is None or is_post_quantum(old):
+        raise refused
+    if not verify_new_key(old, body.provider_id, body.public_key, body.signature):
+        raise refused
+    try:
+        written = await machines.patch_if(
+            body.provider_id, {"public_key": body.public_key, "connection_id": None}, where={"public_key": [old]}
+        )
+    except NotFoundError:
+        written = None
+    if written is None:
+        raise refused
+    # What another process holds under the old key ends at that process's next look at the row.
+    await _hub(request).drop(body.provider_id, CLOSE_KEY_REMOVED)
+    log.info("machine %.64r has a new key", body.provider_id)
 
 
 @runners_router.websocket("/runners/connect")
