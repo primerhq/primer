@@ -15,6 +15,7 @@ import {
 import { cn } from "@/lib/cn";
 import { linkText } from "./links";
 import { MarkdownRenderer } from "./MarkdownRenderer";
+import { LiveAnswerContext } from "./answer-parts/contexts";
 import { CountdownTimer, ElapsedTimer } from "./ElapsedTimer";
 import { ToolCallCard } from "./ToolCallCard";
 import type {
@@ -432,7 +433,9 @@ export function ActiveStreamingTurn({ canDecide }: { canDecide: boolean }) {
         className="absolute inset-y-0 left-0 w-0.5 rounded-full bg-accent"
         style={{ animation: "primer-live-rail 1.8s ease-in-out infinite" }}
       />
-      {nodes}
+      <LiveAnswerContext.Provider value={true}>
+        {nodes}
+      </LiveAnswerContext.Provider>
       {isActive ? (
         <div
           className="mt-2 flex items-center gap-2"

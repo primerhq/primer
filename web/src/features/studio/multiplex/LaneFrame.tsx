@@ -5,6 +5,7 @@ import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useToastStore } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { AnswerBoxContext } from "../session/answer-parts/contexts";
 import { SessionContext } from "../session/session-store";
 import type { Lane } from "./lanes";
 
@@ -107,7 +108,14 @@ export function LaneFrame({
             </span>
           ) : null}
         </header>
-        {children}
+        {lane.depth === 0 ? (
+          children
+        ) : (
+          // The box sends to the top session: a child's replies are only words.
+          <AnswerBoxContext.Provider value="">
+            {children}
+          </AnswerBoxContext.Provider>
+        )}
       </article>
     </SessionContext.Provider>
   );

@@ -36,6 +36,7 @@ import { Composer } from "./Composer";
 import { AgentModelPicker } from "./AgentModelPicker";
 import { ContextLine } from "./ContextLine";
 import { TraceDrawer } from "./TraceDrawer";
+import { AnswerBoxContext } from "./answer-parts/contexts";
 import { readGates } from "./gates";
 import { failureWords } from "./session-store";
 
@@ -214,17 +215,19 @@ export function SessionView({
 
         {ended ? <EndedBanner session={session} /> : null}
 
-        <TranscriptList
-          gates={gates}
-          canDecide={canWrite}
-          hasOlder={hasOlder}
-          onLoadEarlier={onLoadEarlier}
-          onGateResolved={onGateResolved}
-          onOpenTrace={(turnNo) => {
-            setTraceTurnNo(turnNo ?? null);
-            setTraceOpen(true);
-          }}
-        />
+        <AnswerBoxContext.Provider value={canWrite ? sid : ""}>
+          <TranscriptList
+            gates={gates}
+            canDecide={canWrite}
+            hasOlder={hasOlder}
+            onLoadEarlier={onLoadEarlier}
+            onGateResolved={onGateResolved}
+            onOpenTrace={(turnNo) => {
+              setTraceTurnNo(turnNo ?? null);
+              setTraceOpen(true);
+            }}
+          />
+        </AnswerBoxContext.Provider>
 
         <PublicCards sid={sid} />
 

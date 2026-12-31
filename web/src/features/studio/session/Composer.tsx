@@ -15,7 +15,12 @@ import { Paperclip, Send, Square, X } from "lucide-react";
 import { Button, Tooltip, useToastStore } from "@/components/ui";
 import { apiPost, apiPut } from "@/api/client";
 import { sendOptimisticMessage } from "./session-store";
-import { NO_MESSAGE, useDrafts, type Attachment } from "../drafts";
+import {
+  messageBoxId,
+  NO_MESSAGE,
+  useDrafts,
+  type Attachment,
+} from "../drafts";
 import { cn } from "@/lib/cn";
 
 interface SlashCommand {
@@ -281,6 +286,7 @@ export function Composer({
 
         <textarea
           ref={textareaRef}
+          id={messageBoxId(sid)}
           value={text}
           disabled={readOnly}
           aria-label="Message"

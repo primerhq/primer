@@ -11,6 +11,7 @@ import { useCanWrite } from "../use-can-write";
 import { AgentModelPicker } from "../session/AgentModelPicker";
 import { Composer } from "../session/Composer";
 import { ContextLine } from "../session/ContextLine";
+import { AnswerBoxContext } from "../session/answer-parts/contexts";
 import type { SessionRow } from "../session/SessionHeader";
 import {
   rowRunning,
@@ -168,11 +169,13 @@ function TreeChat({
           </span>
         ))}
       </output>
-      <VirtualRows
-        keys={rows.map((row) => row.key)}
-        renderRow={(index) => rows[index]?.node()}
-        testId="multiplex-scroll"
-      />
+      <AnswerBoxContext.Provider value={canWrite ? sid : ""}>
+        <VirtualRows
+          keys={rows.map((row) => row.key)}
+          renderRow={(index) => rows[index]?.node()}
+          testId="multiplex-scroll"
+        />
+      </AnswerBoxContext.Provider>
       {/* The top session's only: a child's is asked in the child's own chat. */}
       <PublicCards sid={sid} />
       <Composer

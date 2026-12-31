@@ -10,19 +10,26 @@
 //
 // The inline parser respects word boundaries around `_` (my_var_name is never
 // mangled into italics), allows only http:/https:/mailto: hrefs (javascript:
-// URLs are neutralized), and fenced code blocks get a lightweight keyword /
-// string / comment / number tokenizer (no heavy syntax-highlight bundle).
+// URLs are neutralized).
+//
+// Under an AnswerBoxContext the source is an answer, and JSX tags with a fixed
+// set of names are drawn as parts (answer-parts/). They are read, never run.
 
-import {
-  createContext,
-  memo,
-  useContext,
-  useState,
-  type ReactNode,
-} from "react";
-import { Check, Copy } from "lucide-react";
+import { createContext, memo, useContext, type ReactNode } from "react";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
+import { CodeBlock } from "./CodeBlock";
 import { urlAt, WebLink } from "./links";
+import { AnswerBoxContext, LiveAnswerContext } from "./answer-parts/contexts";
+import { InlinePart } from "./answer-parts/InlinePart";
+import { PartBlock } from "./answer-parts/PartBlock";
+import {
+  isBlockPart,
+  isInlinePart,
+  partNameAt,
+  partReader,
+  type Part,
+} from "./answer-parts/read";
 
 // ---- block splitting --------------------------------------------------------
 
@@ -33,6 +40,8 @@ type BlockType =
   | "list"
   | "table"
   | "hr"
+  | "part"
+  | "unfinished-part"
   | "paragraph";
 
 interface Block {
@@ -50,6 +59,8 @@ const LIST_RE = /^\s{0,3}(?:[-*+]|(\d+)[.)])\s+/;
 // A line's indentation and the markers of the lists that start on it.
 const LEAD_RE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*/;
 const TABLE_RE = /^\s*\|?/;
+// Answers and documents are untrusted: nesting past this stays plain text.
+const MAX_DEPTH = 10;
 
 // The pattern that closes the fence a line opens, or null if it opens none.
 function fenceCloser(line: string): RegExp | null {
@@ -127,10 +138,37 @@ function readList(
   return { items, end: i };
 }
 
+// What a source may hold: nothing but markdown, the parts of an answer, or the
+// parts of an answer that is still being written.
+type Parts = "none" | "answer" | "live";
+
+const startsPart = (line: string): boolean =>
+  isBlockPart(partNameAt(line, line.length - line.trimStart().length));
+
 // Split the source into top-level blocks. A line-based scan groups consecutive
 // lines of the same construct; fenced code consumes until its closing fence.
-export function splitBlocks(source: string): Block[] {
+export function splitBlocks(source: string, parts: Parts = "none"): Block[] {
   const lines = source.split("\n");
+  // Where each line starts in the source, for the one reader of its parts.
+  const starts: number[] = [];
+  for (let at = 0, n = 0; n < lines.length; n += 1) {
+    starts.push(at);
+    at += (lines[n] as string).length + 1;
+  }
+  let read: ReturnType<typeof partReader> | undefined;
+  // The part to draw where line `n` starts. A tag that is broken or never
+  // closed stays text, but while the answer is written the rest may still come.
+  const partOf = (n: number): Part | "unfinished" | null => {
+    const line = lines[n];
+    if (parts === "none" || line === undefined || !startsPart(line))
+      return null;
+    read ??= partReader(source);
+    const part = read(
+      (starts[n] as number) + line.length - line.trimStart().length,
+    );
+    const whole = part !== "unfinished" && part?.closed !== false;
+    return whole || parts === "live" ? part : null;
+  };
   const blocks: Block[] = [];
   let i = 0;
 
@@ -144,6 +182,28 @@ export function splitBlocks(source: string): Block[] {
     // Blank line: skip (block separator).
     if (line.trim() === "") {
       i += 1;
+      continue;
+    }
+
+    // A part of an answer, to its closing tag.
+    const part = partOf(i);
+    if (part === "unfinished") {
+      // The rest of the tag may still come: only its own paragraph waits.
+      blocks.push({ type: "unfinished-part", text: "" });
+      do i += 1;
+      while ((lines[i] ?? "").trim() !== "");
+      continue;
+    }
+    if (part !== null) {
+      const text = source.slice(starts[i], part.end).trim();
+      blocks.push({ type: "part", text });
+      // Go on after the part: what is left of its last line is a line too.
+      while ((starts[i] as number) + (lines[i] as string).length < part.end) {
+        i += 1;
+      }
+      const stop = (starts[i] as number) + (lines[i] as string).length;
+      lines[i] = source.slice(part.end, stop);
+      starts[i] = part.end;
       continue;
     }
 
@@ -229,7 +289,8 @@ export function splitBlocks(source: string): Block[] {
         HR_RE.test(cur) ||
         HEADING_RE.test(cur) ||
         QUOTE_RE.test(cur) ||
-        LIST_RE.test(cur)
+        LIST_RE.test(cur) ||
+        partOf(i) !== null
       ) {
         break;
       }
@@ -279,12 +340,25 @@ function DocumentLink({
   );
 }
 
+// Where a run of text stands. A link cannot hold another link, nor a button, and
+// parts stand in parts only so deep.
+interface Within {
+  bareLinks: boolean;
+  label: boolean;
+  depth: number;
+}
+
 // Render inline markdown into React nodes. Handles `code`, **bold**, *italic*,
 // _italic_ (word-boundary only), ~~strike~~, [links](safe-url) and
 // [links](document/path), and web addresses written out. No HTML is ever
-// injected; a javascript: URL degrades to plain text. A link's own label is
-// read with bareLinks off: a link cannot hold another.
-export function renderInline(text: string, bareLinks = true): ReactNode[] {
+// injected; a javascript: URL degrades to plain text.
+export function renderInline(
+  text: string,
+  within: Within = { bareLinks: true, label: false, depth: 0 },
+): ReactNode[] {
+  const { bareLinks, label: inLabel, depth } = within;
+  const inLink: Within = { ...within, bareLinks: false, label: true };
+  let read: ReturnType<typeof partReader> | undefined;
   const nodes: ReactNode[] = [];
   let literal = "";
   let key = 0;
@@ -326,7 +400,7 @@ export function renderInline(text: string, bareLinks = true): ReactNode[] {
         flush();
         nodes.push(
           <strong key={key++}>
-            {renderInline(text.slice(i + 2, end), bareLinks)}
+            {renderInline(text.slice(i + 2, end), within)}
           </strong>,
         );
         i = end + 2;
@@ -340,9 +414,7 @@ export function renderInline(text: string, bareLinks = true): ReactNode[] {
       if (end > i + 2) {
         flush();
         nodes.push(
-          <del key={key++}>
-            {renderInline(text.slice(i + 2, end), bareLinks)}
-          </del>,
+          <del key={key++}>{renderInline(text.slice(i + 2, end), within)}</del>,
         );
         i = end + 2;
         continue;
@@ -355,9 +427,7 @@ export function renderInline(text: string, bareLinks = true): ReactNode[] {
       if (end > i + 1 && text[end + 1] !== "*") {
         flush();
         nodes.push(
-          <em key={key++}>
-            {renderInline(text.slice(i + 1, end), bareLinks)}
-          </em>,
+          <em key={key++}>{renderInline(text.slice(i + 1, end), within)}</em>,
         );
         i = end + 1;
         continue;
@@ -386,7 +456,7 @@ export function renderInline(text: string, bareLinks = true): ReactNode[] {
           flush();
           nodes.push(
             <em key={key++}>
-              {renderInline(text.slice(i + 1, closed), bareLinks)}
+              {renderInline(text.slice(i + 1, closed), within)}
             </em>,
           );
           i = closed + 1;
@@ -407,7 +477,7 @@ export function renderInline(text: string, bareLinks = true): ReactNode[] {
             flush();
             nodes.push(
               <WebLink key={key++} url={url}>
-                {renderInline(label, false)}
+                {renderInline(label, inLink)}
               </WebLink>,
             );
             i = closeParen + 1;
@@ -418,7 +488,7 @@ export function renderInline(text: string, bareLinks = true): ReactNode[] {
             flush();
             nodes.push(
               <DocumentLink key={key++} url={url}>
-                {renderInline(label, false)}
+                {renderInline(label, inLink)}
               </DocumentLink>,
             );
             i = closeParen + 1;
@@ -426,6 +496,30 @@ export function renderInline(text: string, bareLinks = true): ReactNode[] {
           }
           // Anything else (javascript:, data:, ...): keep the source as text.
         }
+      }
+    }
+
+    // A part that stands in a line of text.
+    if (ch === "<" && depth < MAX_DEPTH && isInlinePart(partNameAt(text, i))) {
+      read ??= partReader(text);
+      const part = read(i);
+      if (part !== null && part !== "unfinished" && part.closed) {
+        flush();
+        nodes.push(
+          <InlinePart
+            key={key++}
+            source={text.slice(i, part.end)}
+            plain={inLabel}
+          >
+            {renderInline(part.inner, {
+              ...within,
+              bareLinks: false,
+              depth: depth + 1,
+            })}
+          </InlinePart>,
+        );
+        i = part.end;
+        continue;
       }
     }
 
@@ -448,144 +542,8 @@ export function renderInline(text: string, bareLinks = true): ReactNode[] {
   return nodes;
 }
 
-// ---- lightweight code tokenizer ---------------------------------------------
-
-const KEYWORDS = new Set([
-  "abstract",
-  "and",
-  "as",
-  "async",
-  "await",
-  "break",
-  "case",
-  "catch",
-  "class",
-  "const",
-  "continue",
-  "def",
-  "del",
-  "do",
-  "else",
-  "elseif",
-  "end",
-  "enum",
-  "except",
-  "export",
-  "extends",
-  "false",
-  "finally",
-  "for",
-  "from",
-  "function",
-  "if",
-  "import",
-  "in",
-  "is",
-  "let",
-  "loop",
-  "match",
-  "mod",
-  "module",
-  "new",
-  "not",
-  "or",
-  "pass",
-  "print",
-  "raise",
-  "return",
-  "select",
-  "self",
-  "then",
-  "true",
-  "try",
-  "var",
-  "while",
-  "with",
-  "yield",
-]);
-
-type TokenKind = "plain" | "string" | "comment" | "number" | "keyword";
-
-const TOKEN_RE =
-  /('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|(\/\/[^\n]*|#[^\n]*)|(\/\*[\s\S]*?\*\/)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)/g;
-
-const TOKEN_CLASS: Record<TokenKind, string> = {
-  plain: "",
-  string: "text-success",
-  comment: "text-text-muted italic",
-  number: "text-info",
-  keyword: "text-accent",
-};
-
-function tokenizeCode(code: string): ReactNode[] {
-  const nodes: ReactNode[] = [];
-  let last = 0;
-  let key = 0;
-  TOKEN_RE.lastIndex = 0;
-  for (;;) {
-    const m = TOKEN_RE.exec(code);
-    if (m == null) break;
-    if (m.index > last) nodes.push(code.slice(last, m.index));
-    const [full, str, lineComment, blockComment, num, ident] = m;
-    let kind: TokenKind = "plain";
-    if (str != null) kind = "string";
-    else if (lineComment != null || blockComment != null) kind = "comment";
-    else if (num != null) kind = "number";
-    else if (ident != null && KEYWORDS.has(ident)) kind = "keyword";
-    const cls = TOKEN_CLASS[kind];
-    nodes.push(
-      <span key={key++} className={cls || undefined}>
-        {full}
-      </span>,
-    );
-    last = m.index + full.length;
-  }
-  if (last < code.length) nodes.push(code.slice(last));
-  return nodes;
-}
-
-// ---- the code block component (copy button + language label) ----------------
-
-function CodeBlock({ code, lang }: { code: string; lang?: string }): ReactNode {
-  const [copied, setCopied] = useState(false);
-
-  const copy = (): void => {
-    void navigator.clipboard?.writeText(code).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
-  };
-
-  return (
-    <div className="my-3 overflow-hidden rounded-md border border-border-subtle bg-bg-1">
-      <div className="flex items-center justify-between border-b border-border-subtle px-3 py-1.5">
-        <span className="font-mono text-xs text-text-muted">
-          {lang ?? "code"}
-        </span>
-        <button
-          type="button"
-          aria-label="Copy code"
-          onClick={copy}
-          className="rounded p-1 text-text-muted hover:bg-bg-hover hover:text-text"
-        >
-          {copied ? (
-            <Check aria-hidden="true" size={14} />
-          ) : (
-            <Copy aria-hidden="true" size={14} />
-          )}
-        </button>
-      </div>
-      <pre className="overflow-x-auto p-3 font-mono text-xs leading-relaxed">
-        <code>{tokenizeCode(code)}</code>
-      </pre>
-    </div>
-  );
-}
-
 // ---- the memoized block -----------------------------------------------------
 
-// Answers and documents are untrusted: nesting past this stays plain text.
-const MAX_DEPTH = 10;
 // A list item or a quote adds no margin of its own around what it holds.
 const FLUSH = "[&>:first-child]:mt-0 [&>:last-child]:mb-0";
 
@@ -645,6 +603,15 @@ export const MarkdownBlock = memo(function MarkdownBlock({
       return <TableBlock text={text} />;
     case "hr":
       return <hr className="my-3 border-border-subtle" />;
+    case "part":
+      return (
+        <PartBlock
+          source={text}
+          content={(inner) => <Blocks source={inner} depth={depth + 1} />}
+        />
+      );
+    case "unfinished-part":
+      return <Skeleton className="my-3 h-16 w-full" />;
     default:
       return <p className="my-2">{renderInline(text)}</p>;
   }
@@ -712,8 +679,10 @@ function Blocks({
   source: string;
   depth: number;
 }): ReactNode {
+  const inAnswer = useContext(AnswerBoxContext) !== null;
+  const live = useContext(LiveAnswerContext);
   if (depth >= MAX_DEPTH) return renderInline(source);
-  return splitBlocks(source)
+  return splitBlocks(source, inAnswer ? (live ? "live" : "answer") : "none")
     .map((block, i) => ({ block, key: `blk-${i}` }))
     .map(({ block, key }) => (
       <MarkdownBlock

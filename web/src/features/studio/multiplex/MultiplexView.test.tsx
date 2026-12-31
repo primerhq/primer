@@ -24,6 +24,9 @@ const OLD_TREE = "sess-eeeeeeeee555";
 // Sessions with nothing below, one per test that must start with an empty store.
 const LATE = "sess-fffffffff666";
 const BAD = "sess-ggggggggg777";
+// Two with parts in their answers, one below the other.
+const PARTS = "sess-hhhhhhhhh888";
+const PARTS_BELOW = "sess-iiiiiiiii999";
 
 const session = (id: string, workspace_id: string, name: string) => ({
   id,
@@ -55,6 +58,15 @@ const LOGS: Record<string, unknown[]> = {
   [OLD_CHAT]: LONG,
   [OLD_TREE]: LONG,
   [BAD]: LONG,
+  [PARTS]: [record(1, "assistant_token", 2, "<Reply>Go on</Reply>")],
+  [PARTS_BELOW]: [
+    record(
+      1,
+      "assistant_token",
+      3,
+      '<Badge tone="info">built</Badge> <Reply>Ship it</Reply>',
+    ),
+  ],
   [LATE]: [
     record(1, "user_input", 1, "Wait for me"),
     record(2, "assistant_token", 2, "Still reading."),
@@ -122,6 +134,22 @@ const ANSWERS: Record<string, unknown> = {
   ...solo(OLD_TREE, "An old tree"),
   ...solo(LATE, "A late join"),
   ...solo(BAD, "A bad read"),
+  [`/sessions/${PARTS}`]: session(PARTS, "ws-a", "An answer with parts"),
+  [`/sessions/${PARTS}/descendants`]: {
+    total: 1,
+    running: 0,
+    needs_person: 0,
+    hidden: 0,
+    items: [
+      treeRow(PARTS_BELOW, {
+        name: "Parts below",
+        workspace_id: "ws-a",
+        parent_session_id: PARTS,
+        depth: 1,
+        session_state: "parked",
+      }),
+    ],
+  },
   [`/workspaces/ws-b/sessions/${MAILS}/yields/pending`]: {
     items: [
       {
@@ -239,6 +267,41 @@ test("a press on a session in the bar dims the others until it is pressed again"
   expect(page).not.toHaveClass("opacity-35");
   await userEvent.click(pick);
   expect(mails).not.toHaveClass("opacity-35");
+});
+
+test("parts are drawn, and only the top session's reply is a button", async () => {
+  open(<MultiplexView wid="ws-a" sid={PARTS} />);
+  expect(
+    await screen.findByRole("button", { name: "Go on" }),
+  ).toBeInTheDocument();
+  const row = await rowWith("Ship it");
+  expect(within(row).getByText("built")).toBeInTheDocument();
+  expect(within(row).queryByRole("button", { name: "Ship it" })).toBeNull();
+});
+
+test.each([
+  ["a session's own chat", <SessionView key="chat" wid="ws-a" sid={PARTS} />],
+  ["the multiplexed chat", <MultiplexView key="tree" wid="ws-a" sid={PARTS} />],
+])("in %s a person who may only read gets a reply as text", async (_, view) => {
+  answering((path) => {
+    if (path === "/auth/status")
+      return Promise.resolve({
+        ...(ANSWERS["/auth/status"] as object),
+        role: "user",
+      });
+    return path === "/workspaces/ws-a/access"
+      ? Promise.resolve({ your_level: "read" })
+      : undefined;
+  });
+  open(view);
+  expect(await screen.findByText("Go on")).toBeInTheDocument();
+  await waitFor(() =>
+    expect(mockedGet).toHaveBeenCalledWith(
+      "/workspaces/ws-a/access",
+      expect.anything(),
+    ),
+  );
+  expect(screen.queryByRole("button", { name: "Go on" })).toBeNull();
 });
 
 test("a session that is gone says so", async () => {
