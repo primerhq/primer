@@ -42,7 +42,7 @@ from primer.api.registries import (
 )
 from primer.api.route_tools import validate_curated_route_declarations
 from primer.api.version import APP_VERSION
-from primer.common.tls import POST_QUANTUM_TLS
+from primer.common.tls import POST_QUANTUM_TLS, trusting
 from primer.model.provider import SemanticSearchProvider
 from primer.model.scheduler import RuntimeMode, SchedulerProviderType
 from primer.secret.invalidation import registries_of
@@ -271,6 +271,8 @@ def _make_lifespan(config: AppConfig):
             )
         from primer.workspace.factory import RemoteDeps
 
+        process_tls = trusting(config.tls_ca_file)
+
         workspace_registry = WorkspaceRegistry(
             storage_provider,
             subprocess_timeout_seconds=config.subprocess_timeout_seconds,
@@ -282,6 +284,7 @@ def _make_lifespan(config: AppConfig):
                 owner_url=lambda: resolved_advertise_url(config),
                 # A worker-only process holds no machine's connection, so it never dials itself.
                 local_url=None if config.runtime_mode == RuntimeMode.WORKER else local_url(config),
+                tls=process_tls,
             ),
         )
         from primer.toolset.oauth.service import ToolsetOAuthService
@@ -483,7 +486,7 @@ def _make_lifespan(config: AppConfig):
         app.state.workspace_registry = workspace_registry
         # The remote machines' connections to this process.
         app.state.machine_hub = MachineHub(
-            storage_provider, owner_url=lambda: resolved_advertise_url(config), secret=session_secret,
+            storage_provider, owner_url=lambda: resolved_advertise_url(config), secret=session_secret, tls=process_tls,
         )
         app.state.system_toolset = system_toolset
         app.state.misc_toolset = misc_toolset

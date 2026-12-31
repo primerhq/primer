@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import ssl
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -50,6 +51,7 @@ class MachineLink:
         secret: str,
         owner_url: Callable[[], str],
         local_url: str | None = None,
+        tls: ssl.SSLContext | None = None,
     ) -> None:
         self._machines = storage_provider.get_storage(RunnerMachine)
         self.provider_id = provider_id
@@ -58,6 +60,8 @@ class MachineLink:
         # This process's own advertised address, and where it reaches itself (None in a process that serves no API).
         self._owner_url = owner_url
         self._local_url = local_url
+        # Whom this process trusts when it calls another one over https; None: the system's authorities.
+        self._tls = tls
         self._session: aiohttp.ClientSession | None = None
 
     async def machine(self) -> RunnerMachine:
@@ -80,6 +84,7 @@ class MachineLink:
                 headers=self._bearer(workspace_id, method),
                 timeout=aiohttp.ClientTimeout(total=timeout + _CALL_MARGIN_SECONDS, sock_connect=_CONNECT_SECONDS),
                 allow_redirects=False,
+                server_hostname=self._server_name(base),
             ) as response:
                 if response.status != 200:
                     raise self._turned_away(row, base, response.status, await _detail(response))
@@ -105,6 +110,7 @@ class MachineLink:
                     headers=self._bearer(workspace_id, "stream"),
                     max_msg_size=2 * PIECE_BYTES,
                     timeout=aiohttp.ClientWSTimeout(ws_close=_CLOSE_SECONDS),
+                    server_hostname=self._server_name(base),
                 )
                 try:
                     await ws.send_str(json.dumps({"env": env}))
@@ -130,7 +136,7 @@ class MachineLink:
         if self._session is None or self._session.closed:
             # Streams are long-lived connections: no limit on how many at once, and no overall deadline on one.
             self._session = aiohttp.ClientSession(
-                connector=aiohttp.TCPConnector(limit=0),
+                connector=aiohttp.TCPConnector(limit=0, ssl=self._tls or True),
                 timeout=aiohttp.ClientTimeout(total=None, sock_connect=_CONNECT_SECONDS),
             )
         return self._session
@@ -140,6 +146,12 @@ class MachineLink:
         if self._local_url is not None and row.owner_url == self._owner_url():
             return self._local_url
         return str(row.owner_url).rstrip("/")
+
+    def _server_name(self, base: str) -> str | None:
+        """The name to look for in the certificate when this process dials itself over loopback: the advertised one."""
+        if base != self._local_url or not base.startswith("https:"):
+            return None
+        return urlsplit(self._owner_url()).hostname
 
     def _bearer(self, workspace_id: str, action: str) -> dict[str, str]:
         ticket = mint_internal_ticket(self._secret, self.provider_id, workspace_id, action)
@@ -154,6 +166,13 @@ class MachineLink:
         )
 
     def _unreachable(self, row: RunnerMachine, base: str, exc: BaseException) -> MachineOfflineError:
+        if isinstance(exc, aiohttp.ClientConnectorCertificateError):
+            why = getattr(exc.certificate_error, "verify_message", None) or type(exc.certificate_error).__name__
+            return self._offline(
+                row,
+                f"the certificate of the primer process at {_shown(base)} was refused ({why}); check "
+                "PRIMER_ADVERTISE_URL on that process and PRIMER_TLS_CA_FILE on this one",
+            )
         return self._offline(
             row,
             f"no answer from the primer process at {_shown(base)}, which holds its connection ({type(exc).__name__}); "

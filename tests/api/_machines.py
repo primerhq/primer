@@ -75,17 +75,20 @@ async def database(tmp_path: Path) -> AsyncIterator[SqliteStorageProvider]:
 
 
 @contextlib.asynccontextmanager
-async def serving(app: FastAPI) -> AsyncIterator[str]:
-    """``app`` on a loopback port; its address."""
+async def serving(app: FastAPI, certificate: Path | None = None) -> AsyncIterator[str]:
+    """``app`` on a loopback port; its address. Over https with ``certificate``, a file that also holds its key."""
     server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=0, lifespan="off", log_config=None, log_level="debug")
+        uvicorn.Config(
+            app, host="127.0.0.1", port=0, lifespan="off", log_config=None, log_level="debug",
+            ssl_certfile=certificate, ssl_keyfile=certificate,
+        )
     )
     task = asyncio.create_task(server.serve())
     try:
         async with asyncio.timeout(5):
             while not server.started:
                 await asyncio.sleep(0.01)
-        yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+        yield f"http{'s' if certificate else ''}://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
     finally:
         server.should_exit = True
         await task
@@ -107,17 +110,18 @@ async def primer(
     storage: SqliteStorageProvider,
     *,
     owner_url: Callable[[str], str] | None = None,
-    **hub_seconds: float,
+    certificate: Path | None = None,
+    **hub_options: Any,
 ) -> AsyncIterator[Primer]:
     """One API process on ``storage``. Its hub learns the address it listens on, and uses the test's short times."""
     app = test_app(storage)
-    async with serving(app) as url:
+    async with serving(app, certificate) as url:
         hub = MachineHub(
             storage,
             owner_url=(lambda: owner_url(url)) if owner_url else (lambda: url),
             secret=app.state.session_secret,
             on_connected=_nothing,
-            **hub_seconds,
+            **hub_options,
         )
         app.state.machine_hub = hub
         try:

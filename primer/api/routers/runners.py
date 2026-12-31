@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import ssl
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -198,17 +199,20 @@ async def streams(websocket: WebSocket) -> None:
     ticket = read_stream_ticket(hub.secret, raw)
     if ticket is None:
         await _deny(websocket, 401)
-    elif await hub.adopt_stream(ticket, websocket):
+        return
+    if _FORWARDED in websocket.headers:
+        hub.note_peer(websocket)
+    if await hub.adopt_stream(ticket, websocket):
         await websocket.state.released.wait()
     elif ticket.owner_url == hub.owner_url() or _FORWARDED in websocket.headers:
         await _deny(websocket, 401)
     else:
-        await _forward(websocket, ticket.owner_url, raw)
+        await _forward(websocket, ticket.owner_url, raw, hub.tls)
 
 
-async def _forward(websocket: WebSocket, owner_url: str, ticket: str) -> None:
+async def _forward(websocket: WebSocket, owner_url: str, ticket: str, tls: ssl.SSLContext | None) -> None:
     """A load balancer brought the stream to another API process than the one that asked for it: pass it on."""
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=tls or True)) as session:
         try:
             owner = await session.ws_connect(
                 f"{owner_url.rstrip('/')}/v1/runners/streams",
@@ -220,7 +224,8 @@ async def _forward(websocket: WebSocket, owner_url: str, ticket: str) -> None:
             return
         except (aiohttp.ClientError, OSError) as exc:  # the host only: an address can hold a password
             log.warning(
-                "cannot reach %s, which asked for a stream (%s); check PRIMER_ADVERTISE_URL there",
+                "cannot reach %s, which asked for a stream (%s); check PRIMER_ADVERTISE_URL there, and over https "
+                "PRIMER_TLS_CA_FILE here",
                 urlsplit(owner_url).hostname, type(exc).__name__,
             )
             await _deny(websocket, 503)
@@ -242,6 +247,7 @@ async def internal_call(provider_id: str, body: _Call, request: Request) -> dict
         _bearer(request.headers), provider_id=provider_id, workspace_id=params.workspace_id, action=body.method
     ):
         raise HTTPException(401, detail="not a ticket for this call")
+    hub.note_peer(request)
     try:
         value = await hub.call(provider_id, body.method, params, timeout=body.timeout)
     except MachineCallError as exc:
@@ -265,6 +271,7 @@ async def internal_stream(websocket: WebSocket, provider_id: str, workspace_id: 
     ):
         await _deny(websocket, 401)
         return
+    hub.note_peer(websocket)
     if not hub.connected(provider_id):
         await _deny(websocket, 503)
         return

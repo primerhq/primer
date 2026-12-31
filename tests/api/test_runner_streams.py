@@ -10,10 +10,12 @@ import tracemalloc
 import aiohttp
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from starlette.requests import HTTPConnection
 
 from primer.common.log import _NO_FRAME_DUMPS
+from primer.common.tls import trusting
 from primer.model.runner import CallMessage, OpenStreamParams, RunnerMachine
-from primer.workspace.remote.hub import MachineCallError
+from primer.workspace.remote.hub import MachineCallError, MachineHub
 from primer.workspace.remote.proof import (
     StreamTicket,
     mint_internal_ticket,
@@ -23,6 +25,7 @@ from primer.workspace.remote.proof import (
 )
 
 from tests.api._machines import Runner, database, eventually, machine, primer
+from tests.runner._primer import certificates
 
 SECRET_VALUE = "made-up-env-value-5f2a91"
 
@@ -177,8 +180,18 @@ async def test_a_stream_without_a_good_ticket_is_refused_before_it_is_accepted(s
             assert await _refused(_dial_stream(session, api.url, ticket)) == 401
 
 
-async def test_another_process_passes_the_stream_to_the_owner(storage, session, key) -> None:
-    async with primer(storage) as owner, primer(storage) as other:
+@pytest.mark.parametrize("https", [False, True], ids=["http", "https"])
+async def test_another_process_passes_the_stream_to_the_owner(storage, key, tmp_path, monkeypatch, https) -> None:
+    ca_file, _ = certificates(tmp_path)
+    leaf, tls = (tmp_path / "leaf.pem", trusting(ca_file)) if https else (None, None)
+    async with (
+        aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=tls or True)) as session,
+        primer(storage, certificate=leaf) as owner,
+        primer(storage, certificate=leaf, tls=tls) as other,
+    ):
+        noted = []
+        for api in (owner, other):
+            monkeypatch.setattr(api.hub, "note_peer", lambda _, api=api: noted.append(api))
         runner = await Runner.connect(session, owner.url, key)
         opening = asyncio.create_task(owner.hub.open_stream("remote-1", "ws-1", {}))
         call = await runner.call()
@@ -196,6 +209,36 @@ async def test_another_process_passes_the_stream_to_the_owner(storage, session, 
             await ours.receive_bytes()
         assert closed.value.code == 4001
         owner.hub.release(ours)
+        assert noted == [owner], "a machine's own stream is no peer"
+
+
+@pytest.mark.parametrize(
+    ("client", "scheme", "before", "after"),
+    [
+        ("10.0.0.1", "http", None, None),
+        ("10.0.0.2", "http", None, False),
+        ("10.0.0.2", "https", None, True),
+        ("10.0.0.2", "ws", True, False),
+        ("10.0.0.2", "wss", False, False),
+    ],
+    ids=["this machine", "plain", "https", "one plain after https", "https after one plain"],
+)
+async def test_how_another_machine_reached_this_process_is_noted(
+    storage, caplog: pytest.LogCaptureFixture, client, scheme, before, after
+) -> None:
+    hub = MachineHub(storage, owner_url=lambda: "http://10.0.0.1:8000", secret="made-up")
+    hub.peers_encrypted = before
+    connection = HTTPConnection(
+        {
+            "type": "http" if scheme.startswith("http") else "websocket", "scheme": scheme, "path": "/",
+            "query_string": b"", "headers": [], "client": (client, 50000), "server": ("10.0.0.1", 8000),
+        }
+    )
+    for _ in range(2):
+        hub.note_peer(connection)
+    assert hub.peers_encrypted is after
+    warned = [r for r in caplog.records if "PRIMER_TLS_CERT_FILE" in r.getMessage()]
+    assert len(warned) == (1 if after is False and before is not False else 0)
 
 
 async def test_a_forwarded_stream_is_not_forwarded_again(storage, session, key) -> None:
