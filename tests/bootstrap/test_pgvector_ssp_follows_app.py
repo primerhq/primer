@@ -40,11 +40,13 @@ def _catalogue(has_collections: bool):
     return check
 
 
-def _db(*, schema: str = "public", password: str = "pw", host: str = "db", pool: PoolConfig | None = None) -> StorageProviderConfig:
+def _db(
+    *, schema: str = "public", password: str = "pw", host: str = "db", pool: PoolConfig | None = None, **tls: str
+) -> StorageProviderConfig:
     return StorageProviderConfig(
         provider=StorageProviderType.POSTGRES,
         config=PostgresConfig(hostname=host, port=5432, database="shared", username="u", password=password, db_schema=schema,
-                              pool=pool or PoolConfig()),
+                              pool=pool or PoolConfig(), **tls),
     )
 
 
@@ -144,5 +146,20 @@ async def test_an_unreadable_catalogue_keeps_the_schema(tmp_path, monkeypatch):
 
         monkeypatch.setattr("primer.vector.pgvector.catalogue_has_collections", boom)
         assert (await _run(sp, tmp_path, _db(schema="tenant_a"))).config.db_schema == "public"
+    finally:
+        await sp.aclose()
+
+
+async def test_the_apps_tls_setting_reaches_the_row_and_an_unset_one_clears_nothing(tmp_path):
+    sp = await _provider(tmp_path)
+    try:
+        made = await _run(sp, tmp_path, _db(tls="verify-full", tls_ca="/etc/postgres/ca.pem"))
+        assert (made.config.tls, made.config.tls_ca) == ("verify-full", "/etc/postgres/ca.pem")
+
+        moved = await _run(sp, tmp_path, _db(tls="require"))
+        assert (moved.config.tls, moved.config.tls_ca) == ("require", None)
+
+        kept = await _run(sp, tmp_path, _db())
+        assert kept.config.tls == "require"
     finally:
         await sp.aclose()

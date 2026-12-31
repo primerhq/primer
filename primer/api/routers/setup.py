@@ -427,14 +427,14 @@ def _uses_tls(conn: Any) -> bool | None:
     return None if get_extra_info is None else get_extra_info("ssl_object") is not None
 
 
-async def _postgres_link(name: str, pool: Any) -> LinkStatus:
+async def _postgres_link(name: str, pool: Any, tls: str | None = None) -> LinkStatus:
     try:
         async with asyncio.timeout(_LINK_CHECK_SECONDS):
             async with pool.acquire(timeout=_LINK_CHECK_SECONDS) as conn:
                 encrypted = _uses_tls(conn)
     except Exception:  # noqa: BLE001 - a database that does not answer is "not known", never an error page
         encrypted = None
-    verified = os.environ.get("PGSSLMODE") == "verify-full"
+    verified = (tls or os.environ.get("PGSSLMODE")) == "verify-full"
     return LinkStatus(name=name, kind="postgres", encrypted=encrypted, verified=verified)
 
 
@@ -442,10 +442,11 @@ async def _postgres_links(storage_provider: Any, vector_stores: Any) -> list[Lin
     """The main database and each vector store this process has open. Opens no store."""
     checks = []
     if isinstance(storage_provider, PostgresStorageProvider):
-        checks.append(_postgres_link("database", storage_provider.pool))
+        tls = storage_provider._config.tls  # noqa: SLF001 - the provider has no public accessor
+        checks.append(_postgres_link("database", storage_provider.pool, tls))
     if vector_stores is not None:
         checks += [
-            _postgres_link(row_id, provider.pool)
+            _postgres_link(row_id, provider.pool, provider.config.tls)
             for row_id, provider in vector_stores.open_providers().items()
             if isinstance(provider, PgVectorStoreProvider)
         ]

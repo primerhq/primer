@@ -178,6 +178,8 @@ Full-text search uses the Postgres GIN index on `to_tsvector('english', content)
 
 `AppConfig.db` (default `None`) holds the provider config, and `db_schema` only overrides the Postgres schema for tests. With no `db`, `_build_storage_provider` (`primer/api/_app_bootstrap.py`) uses SQLite at `~/.primer/db/data.sqlite`. Variables are `PRIMER_DB__PROVIDER`, `PRIMER_DB__CONFIG__...`; precedence is in [rest-api](rest-api.md).
 
+**Encrypting the Postgres connection.** `tls` (`disable`, `prefer`, `require`, `verify-full`; `PRIMER_DB__CONFIG__TLS`) and `tls_ca` (PEM text or a file path, only with `verify-full`; `PRIMER_DB__CONFIG__TLS_CA`) become asyncpg's arguments in `connect_arguments` (`primer/common/postgres_tls.py`), which the storage pool, the vector pools and the vector probes all use. Unset leaves the driver's own choice: `PGSSLMODE`, else TLS when the server offers it. `verify-full` checks the certificate against `tls_ca`, or the system's CAs, and the host name; with it asyncpg reads none of the `PGSSL*` certificate variables or `~/.postgresql` files, so no client certificate is sent. A Unix socket host uses no TLS. `GET /v1/setup/protection` tells an admin which connections are encrypted, read from primer's own end of each.
+
 ```mermaid
 sequenceDiagram
     participant L as lifespan

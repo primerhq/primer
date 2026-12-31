@@ -23,6 +23,7 @@ import asyncpg
 from pgvector import HalfVector
 from pgvector.asyncpg import register_vector
 
+from primer.common.postgres_tls import connect_arguments
 from primer.int.vector_store import VectorCollectionNotRegisteredError, VectorStore
 from primer.int.vector_store_provider import (
     MaintenanceAction,
@@ -55,14 +56,7 @@ async def probe_postgres_reachable(config: PgVectorConfig) -> None:
     """Open a bare asyncpg connection and run a trivial query. No CREATE SCHEMA, no CREATE EXTENSION -- those are
     ``VectorStoreProvider.initialize()``'s job. Used by the ``/v1/ssp`` probe endpoint and by bootstrap.
     """
-    conn = await asyncpg.connect(
-        host=config.hostname,
-        port=config.port,
-        user=config.username,
-        password=config.password.get_secret_value(),
-        database=config.database,
-        timeout=10.0,
-    )
+    conn = await asyncpg.connect(**connect_arguments(config), timeout=10.0)
     try:
         await conn.fetchval("SELECT 1")
     finally:
@@ -74,10 +68,7 @@ async def catalogue_has_collections(config: PgVectorConfig) -> bool:
     asks before it moves the reserved provider to another schema, so a move never orphans them. Creates nothing.
     """
     schema = _sanitize_schema(config.db_schema)
-    conn = await asyncpg.connect(
-        host=config.hostname, port=config.port, user=config.username, password=config.password.get_secret_value(),
-        database=config.database, timeout=10.0,
-    )
+    conn = await asyncpg.connect(**connect_arguments(config), timeout=10.0)
     try:
         if await conn.fetchval("SELECT to_regclass($1)", f'"{schema}".primer_collections') is None:
             return False
@@ -222,6 +213,7 @@ class PgVectorStoreProvider(VectorStoreProvider):
         # connection would otherwise hang until command_timeout.
         keepalive = keepalive_init_hook(cfg.pool, pool_name="pgvector")
         warn_unenforced_pool_options(cfg.pool, pool_name="pgvector")
+        connect = connect_arguments(cfg)  # outside the try: an unreadable CA stays a ConfigError
 
         async def _init(conn: asyncpg.Connection) -> None:
             if keepalive is not None:
@@ -233,11 +225,7 @@ class PgVectorStoreProvider(VectorStoreProvider):
             # acquire_timeout (an unbounded acquire waits forever on a saturated pool).
             self._pool = BoundedPool(
                 await asyncpg.create_pool(
-                    host=cfg.hostname,
-                    port=cfg.port,
-                    user=cfg.username,
-                    password=cfg.password.get_secret_value(),
-                    database=cfg.database,
+                    **connect,
                     min_size=cfg.pool.min_size,
                     max_size=cfg.pool.max_size,
                     timeout=cfg.pool.acquire_timeout,

@@ -166,6 +166,29 @@ class _PostgresBaseConfig(BaseModel):
         default_factory=PoolConfig,
         description="Connection pool settings.",
     )
+    # No default: unset leaves the driver's own choice, so an operator's PGSSLMODE still counts.
+    tls: Literal["disable", "prefer", "require", "verify-full"] | None = Field(
+        default=None,
+        description=(
+            "How the connection is encrypted: 'disable', 'prefer' (when the server offers it), 'require', or "
+            "'verify-full' (required, and the server's certificate and name are checked). Unset: the PGSSLMODE "
+            "variable when it is set, else 'prefer'."
+        ),
+    )
+    tls_ca: str | None = Field(
+        default=None,
+        description=(
+            "The CA that signs the server's certificate, as PEM text or the path of a file. Used with tls "
+            "'verify-full', which takes the system's CAs when this is unset."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _validate_tls_ca(self) -> "_PostgresBaseConfig":
+        # An empty one is unset: a compose file often passes an empty variable.
+        if self.tls_ca and self.tls != "verify-full":
+            raise ValueError("tls_ca is used with tls 'verify-full': set that, or leave tls_ca out")
+        return self
 
 
 class PostgresConfig(_PostgresBaseConfig):

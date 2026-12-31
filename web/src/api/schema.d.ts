@@ -11910,6 +11910,16 @@ export interface components {
             /** @description Connection pool settings. */
             pool?: components["schemas"]["PoolConfig"];
             /**
+             * Tls
+             * @description How the connection is encrypted: 'disable', 'prefer' (when the server offers it), 'require', or 'verify-full' (required, and the server's certificate and name are checked). Unset: the PGSSLMODE variable when it is set, else 'prefer'.
+             */
+            tls?: ("disable" | "prefer" | "require" | "verify-full") | null;
+            /**
+             * Tls Ca
+             * @description The CA that signs the server's certificate, as PEM text or the path of a file. Used with tls 'verify-full', which takes the system's CAs when this is unset.
+             */
+            tls_ca?: string | null;
+            /**
              * Distance Metric
              * @description Distance metric used when this provider creates a NEW collection (``cosine``, ``l2`` or ``ip``); a collection that already exists keeps the metric stored at creation time (the store refuses a different metric on recreate, and the indexing path keeps going under the stored metric).
              * @default cosine
@@ -11995,6 +12005,16 @@ export interface components {
             db_schema: string;
             /** @description Connection pool settings. */
             pool?: components["schemas"]["PoolConfig"];
+            /**
+             * Tls
+             * @description How the connection is encrypted: 'disable', 'prefer' (when the server offers it), 'require', or 'verify-full' (required, and the server's certificate and name are checked). Unset: the PGSSLMODE variable when it is set, else 'prefer'.
+             */
+            tls?: ("disable" | "prefer" | "require" | "verify-full") | null;
+            /**
+             * Tls Ca
+             * @description The CA that signs the server's certificate, as PEM text or the path of a file. Used with tls 'verify-full', which takes the system's CAs when this is unset.
+             */
+            tls_ca?: string | null;
             /**
              * Distance Metric
              * @description Distance metric used when this provider creates a NEW collection (``cosine``, ``l2`` or ``ip``); a collection that already exists keeps the metric stored at creation time (the store refuses a different metric on recreate, and the indexing path keeps going under the stored metric).

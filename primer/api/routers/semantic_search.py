@@ -124,6 +124,14 @@ def _postgres_family_fields() -> list[dict[str, Any]]:
         _form_field("username", "Username", "text", required=True),
         _form_field("password", "Password", "password", required=True),
         _form_field("database", "Database", "text", required=True),
+        _form_field(
+            "tls", "Encryption (TLS)", "enum", options=["disable", "prefer", "require", "verify-full"],
+            help_="Unset: the PGSSLMODE variable, else prefer. verify-full also checks the server's certificate and name.",
+        ),
+        _form_field(
+            "tls_ca", "CA certificate", "text",
+            help_="PEM text or a file path, used with verify-full. Empty: the system's CAs.",
+        ),
     ]
 
 

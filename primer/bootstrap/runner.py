@@ -358,6 +358,8 @@ class BootstrapRunner:
                 password=pg.password,
                 db_schema=pg.db_schema,      # two installs on one database keep to a schema each (GI-1)
                 pool=pg.pool,
+                tls=pg.tls,
+                tls_ca=pg.tls_ca,
             )
             source = "the app's Postgres storage settings"
         else:
@@ -421,7 +423,7 @@ class BootstrapRunner:
         pg = db.config
         app_cfg = PgVectorConfig(
             hostname=pg.hostname, port=pg.port, database=pg.database, username=pg.username, password=pg.password,
-            db_schema=pg.db_schema, pool=pg.pool,
+            db_schema=pg.db_schema, pool=pg.pool, tls=pg.tls, tls_ca=pg.tls_ca,
         )
         try:
             existing = await self._ssp_storage.get(RESERVED_PGVECTOR_SSP)
@@ -431,8 +433,8 @@ class BootstrapRunner:
             logger.warning("bootstrap: could not bring the reserved pgvector provider in step with the app", exc_info=True)
 
     async def _converge_pgvector_ssp(self, existing: Any, app_cfg: PgVectorConfig) -> None:
-        """Keep the reserved row's password, pool and schema in step with the app's, only while it points at the app's
-        own server.
+        """Keep the reserved row's password, pool, schema and TLS setting in step with the app's, only while it points
+        at the app's own server. TLS follows only when the app sets it: a row's own setting is never cleared.
 
         The schema moves only while its current one holds no vector collections, so no vector table is orphaned. The
         operator's tuning is never touched.
@@ -447,6 +449,8 @@ class BootstrapRunner:
             changes["password"] = app_cfg.password
         if old.pool != app_cfg.pool:
             changes["pool"] = app_cfg.pool
+        if app_cfg.tls is not None and (old.tls, old.tls_ca) != (app_cfg.tls, app_cfg.tls_ca):
+            changes.update(tls=app_cfg.tls, tls_ca=app_cfg.tls_ca)
         if old.db_schema != app_cfg.db_schema:
             from primer.vector import pgvector
 

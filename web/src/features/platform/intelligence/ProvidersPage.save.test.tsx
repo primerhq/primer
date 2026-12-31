@@ -205,6 +205,8 @@ const PGVECTOR: Full<Schemas["SemanticSearchProvider"]> = {
     hnsw_ef_search: 80,
     reindex_cron: "0 3 * * *",
     use_halfvec: true,
+    tls: "verify-full",
+    tls_ca: "/etc/postgres/ca.pem",
   },
   secret_referrer: "user-1",
 };

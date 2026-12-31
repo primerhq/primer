@@ -58,7 +58,9 @@ async def test_postgres_family_types_share_the_connection_fields(client) -> None
     body = (await client.get("/v1/ssp/_types")).json()
     for kind in ("pgvector", "pgvectorscale"):
         keys = {f["key"] for f in body[kind]["config_fields"]}
-        assert keys == {"hostname", "port", "username", "password", "database"}
+        assert keys == {"hostname", "port", "username", "password", "database", "tls", "tls_ca"}
+        tls = next(f for f in body[kind]["config_fields"] if f["key"] == "tls")
+        assert (tls["type"], tls["options"]) == ("enum", ["disable", "prefer", "require", "verify-full"])
         pw = next(f for f in body[kind]["config_fields"] if f["key"] == "password")
         assert pw["type"] == "password"
 
