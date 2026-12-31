@@ -234,6 +234,7 @@ test("a press on a session in the bar dims the others until it is pressed again"
   ).getByRole("button", { name: /^Landing page/ });
   await userEvent.click(pick);
   expect(pick).toHaveAttribute("aria-pressed", "true");
+  expect(pick.querySelector("svg.lucide-check")).not.toBeNull();
   expect(mails).toHaveClass("opacity-35");
   expect(page).not.toHaveClass("opacity-35");
   await userEvent.click(pick);

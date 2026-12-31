@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import type { SessionDescendants } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { countsText, olderText } from "../session-tree";
@@ -55,6 +56,10 @@ export function TreeBar({
                 : "border-border-subtle",
             )}
           >
+            {/* The border colour alone does not show which is picked. */}
+            {picked === lane.sid ? (
+              <Check aria-hidden="true" size={12} className="shrink-0" />
+            ) : null}
             <LaneDot live={lane.state === "working"} />
             <span className="min-w-0 truncate">{lane.name}</span>
             <span
