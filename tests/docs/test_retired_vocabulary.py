@@ -132,6 +132,7 @@ _CHAT_OK = re.compile(
     r"|Plain chat and the"          # the README transition banner
     r"|outlives a chat"            # the 1.0 pillar name
     r"|messaging platform"
+    r"|Multiplexed Chat"           # the console's view of a session tree, by its menu label
 )
 
 _CHAT_RE = re.compile(r"\b[Cc]hats?\b")
