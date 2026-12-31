@@ -38,6 +38,8 @@ from primer.model.provider import (
     StorageProviderType,
 )
 from primer.model.scheduler import RuntimeMode
+from primer.model.workspace import RemoteWorkspaceConfig, WorkspaceProvider, WorkspaceProviderType
+from tests.runner._primer import certificates
 
 
 # ---------------------------------------------------------------------------
@@ -260,3 +262,16 @@ async def test_lifespan_recovers_running_session_into_claim_engine(
         assert (ClaimKind.SESSION, "sess-recovered") in leases, (
             f"recovered lease not in engine; got keys: {list(leases.keys())}"
         )
+
+
+async def test_calls_to_other_primer_processes_trust_the_configured_authority(tmp_path: Path, tmp_db_path: Path) -> None:
+    ca_file, _ = certificates(tmp_path)
+    config = _make_cfg(auto_bootstrap=False, db_path=tmp_db_path).model_copy(update={"tls_ca_file": ca_file})
+    machine = WorkspaceProvider(
+        id="remote-1", provider=WorkspaceProviderType.REMOTE, config=RemoteWorkspaceConfig(machine_name="mac-mini")
+    )
+    app = create_app(config)
+    async with app.router.lifespan_context(app):
+        link = app.state.workspace_registry._factory(machine)._link
+        for trusted in (link._tls, app.state.machine_hub.tls):
+            assert "test ca" in str(trusted.get_ca_certs())

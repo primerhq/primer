@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ssl
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,6 +29,7 @@ class RemoteDeps:
     secret: str = field(repr=False)  # signs the tickets of the internal routes
     owner_url: Callable[[], str]  # this process's own advertised address
     local_url: str | None = None  # where this process reaches itself; None when it serves no API
+    tls: ssl.SSLContext | None = field(default=None, repr=False)  # whom to trust when another process is called over https
 
 
 class WorkspaceBackendFactory:
@@ -101,6 +103,7 @@ class WorkspaceBackendFactory:
                 secret=remote.secret,
                 owner_url=remote.owner_url,
                 local_url=remote.local_url,
+                tls=remote.tls,
             )
             return RemoteWorkspaceBackend(link, subprocess_timeout_seconds=subprocess_timeout_seconds)
         raise ConfigError(

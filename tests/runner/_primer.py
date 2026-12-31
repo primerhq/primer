@@ -294,8 +294,10 @@ class Sleeps:
                 await self._new.wait()
 
 
-def certificates(folder: Path) -> tuple[Path, ssl.SSLContext]:
-    """A private certificate authority on disk, and a server context for 127.0.0.1 signed by it."""
+def certificates(folder: Path, name: str | None = None) -> tuple[Path, ssl.SSLContext]:
+    """A private certificate authority on disk, and a server context for ``name`` (127.0.0.1) signed by it. ``leaf.pem``
+    holds the server's certificate and its key.
+    """
     now = datetime.datetime.now(datetime.UTC)
     day = datetime.timedelta(days=1)
 
@@ -320,7 +322,9 @@ def certificates(folder: Path) -> tuple[Path, ssl.SSLContext]:
 
     ca_key, key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
     ca = build("test ca", ca_key, "test ca", ca_key, authority=True)
-    address = x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))])
+    address = x509.SubjectAlternativeName(
+        [x509.DNSName(name) if name else x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]
+    )
     leaf = build("primer", key, "test ca", ca_key, authority=False, extension=address)
 
     pem = serialization.Encoding.PEM

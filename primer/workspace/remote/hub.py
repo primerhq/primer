@@ -11,12 +11,14 @@ import asyncio
 import contextlib
 import logging
 import secrets
+import ssl
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
+from starlette.requests import HTTPConnection
 from starlette.websockets import WebSocket
 
 from primer.int.storage_provider import StorageProvider
@@ -117,12 +119,17 @@ class MachineHub:
         quiet_seconds: float = _QUIET_SECONDS,
         hello_seconds: float = _HELLO_SECONDS,
         stream_seconds: float = _STREAM_SECONDS,
+        tls: ssl.SSLContext | None = None,
     ) -> None:
         self._machines = storage_provider.get_storage(RunnerMachine)
         # Asked for at each use: a changed address then heals itself at the next heartbeat.
         self.owner_url = owner_url
         self.secret = secret
         self.on_connected = on_connected
+        # Whom this process trusts when it passes a stream on over https; None: the system's authorities.
+        self.tls = tls
+        # How processes on other machines reached this one: None until one did, False once one came without https.
+        self.peers_encrypted: bool | None = None
         # One reader per process: it remembers which tickets were used.
         self.internal_tickets = InternalTickets(secret)
         self._heartbeat_seconds = heartbeat_seconds
@@ -136,6 +143,22 @@ class MachineHub:
         self._watching: asyncio.Task[None] | None = None
         self._tasks: set[asyncio.Task[None]] = set()
         self._registering = asyncio.Lock()
+
+    def note_peer(self, connection: HTTPConnection) -> None:
+        """Note how another process of this deployment reached this one. On one machine both ends have the same address:
+        nothing left it, so that does not count.
+        """
+        client = connection.client.host if connection.client else None
+        if client is None or client == (connection.scope.get("server") or (None,))[0]:
+            return
+        if connection.url.scheme in ("https", "wss"):
+            self.peers_encrypted = self.peers_encrypted is not False
+        elif self.peers_encrypted is not False:
+            self.peers_encrypted = False
+            log.warning(
+                "another primer process reached this one from %s without https; PRIMER_TLS_CERT_FILE and "
+                "PRIMER_TLS_KEY_FILE make primer serve it", client,
+            )
 
     def connected(self, provider_id: str) -> bool:
         """Whether this process holds the machine's connection."""
