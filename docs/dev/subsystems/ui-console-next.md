@@ -84,6 +84,15 @@ route, so a stale bookmark lands on the console instead of a 404.
   fold. At most 50 sessions are drawn, the top one and the newest below it, and
   each keeps the colour it was given while the view is open (`lanes.ts`,
   `--lane-N` in `tokens.css`).
+- Rich answers (`web/src/features/studio/session/answer-parts/`): an answer can
+  hold parts written like JSX. `read.ts` reads a fixed set of names and literal
+  values; nothing in an answer runs, and whatever is not a part stays text.
+  Parts are drawn only under `AnswerBoxContext`, so files and documents show the
+  tag as it was written. A suggested reply fills the message box and never
+  sends: what an agent was talked into writing must not speak for the person.
+  An empty `AnswerBoxContext` is an answer the box does not send to (a child's
+  in `Multiplexed Chat`, any for a person who may only read): its reply is only
+  words.
 - Wire contract from the server schema: `web/scripts/gen-api-types.mjs`
   generates `web/src/api/schema.d.ts` from the running server's OpenAPI schema
   (`pnpm gen:api`); API types are generated, not hand-maintained.
