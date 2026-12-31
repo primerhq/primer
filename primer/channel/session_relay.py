@@ -11,6 +11,7 @@ import logging
 
 from primer.channel.adapter import PromptEnvelope
 from primer.channel.reply_binding import resolve_reply_binding
+from primer.common.answer_parts import plain_answer
 from primer.model.except_ import NotFoundError
 from primer.session.terminals import is_delegated, is_graph_end, is_session_terminal
 
@@ -270,7 +271,7 @@ async def _read_final_window(log) -> bytes | None:
 
 
 async def read_session_final_text(workspace_io, session_id: str) -> str | None:
-    """The final text from ``messages.jsonl``, or None; never raises.
+    """The final text from ``messages.jsonl`` with its parts written plain, or None; never raises.
 
     Reads only the end of the file when the workspace can read a range (:func:`_read_final_window`).
     """
@@ -306,7 +307,8 @@ async def read_session_final_text(workspace_io, session_id: str) -> str | None:
             return None
         lines_last_first = _lines_from_the_end(raw)
 
-    return derive_session_final_text(_parse_tail(lines_last_first))
+    text = derive_session_final_text(_parse_tail(lines_last_first))
+    return None if text is None else plain_answer(text)
 
 
 __all__ = [
