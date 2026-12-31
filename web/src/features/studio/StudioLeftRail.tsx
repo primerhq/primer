@@ -343,7 +343,7 @@ function WorkspaceSessions({
   const { pathname } = useLocation();
   const query = useSessionTree(wsId);
   const [deleting, setDeleting] = useState<SessionTreeRow | null>(null);
-  const open = /\/(?:s|canvas|graph|audit)\/([^/]+)$/.exec(pathname)?.[1];
+  const open = /\/(?:s|m|canvas|graph|audit)\/([^/]+)$/.exec(pathname)?.[1];
 
   const openSession = (row: SessionTreeRow) =>
     navigate(
@@ -407,6 +407,17 @@ function WorkspaceSessions({
               <ContextMenuItem onSelect={() => openSession(row)}>
                 Open
               </ContextMenuItem>
+              {row.below.total > 0 ? (
+                <ContextMenuItem
+                  onSelect={() =>
+                    navigate(
+                      `/studio/w/${encodeURIComponent(row.workspace_id)}/m/${encodeURIComponent(row.session_id)}`,
+                    )
+                  }
+                >
+                  Multiplexed Chat
+                </ContextMenuItem>
+              ) : null}
               {row.parent_workspace_id ? (
                 <ContextMenuItem onSelect={() => openStarter(row)}>
                   Open the session that started it

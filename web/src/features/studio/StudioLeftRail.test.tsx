@@ -291,6 +291,36 @@ describe("StudioLeftRail", () => {
     expect(screen.queryAllByText("Delete session")).toHaveLength(shown);
   });
 
+  it("offers a multiplexed chat only where there is something below", async () => {
+    sessions = [
+      treeRow("sess-1", {
+        name: "Has below",
+        below: { total: 2, running: 0, needs_person: 0 },
+      }),
+      treeRow("sess-2", { name: "Nothing below" }),
+    ];
+    await expandAlpha();
+
+    fireEvent.contextMenu(
+      await screen.findByRole("treeitem", { name: /Has below/ }),
+    );
+    await waitFor(() =>
+      expect(screen.getByText("Multiplexed Chat")).toBeInTheDocument(),
+    );
+    await userEvent.click(screen.getByText("Multiplexed Chat"));
+    expect(await screen.findByTestId("path")).toHaveTextContent(
+      "/studio/w/ws-alpha/m/sess-1",
+    );
+
+    fireEvent.contextMenu(
+      screen.getByRole("treeitem", { name: /Nothing below/ }),
+    );
+    await waitFor(() =>
+      expect(screen.getByText("Copy session ID")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText("Multiplexed Chat")).not.toBeInTheDocument();
+  });
+
   it("never shows internal jargon for pending items", async () => {
     mockedGet.mockImplementation(async (path: string) => {
       if (path.startsWith("/workspaces")) {

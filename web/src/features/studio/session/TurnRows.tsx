@@ -17,7 +17,11 @@ import { linkText } from "./links";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { CountdownTimer, ElapsedTimer } from "./ElapsedTimer";
 import { ToolCallCard } from "./ToolCallCard";
-import type { OptimisticMessage, TranscriptItem } from "./session-store";
+import type {
+  OptimisticMessage,
+  SessionStoreHandle,
+  TranscriptItem,
+} from "./session-store";
 import {
   failureWords,
   useAgentPhase,
@@ -25,7 +29,7 @@ import {
   useRetryAt,
   useRetryReason,
   useSessionHandle,
-  useSessionStatus,
+  useSessionStoreState,
   useTurnActiveOptimistic,
   useTurnStartedAt,
   useTurnStatus,
@@ -315,6 +319,20 @@ function RetryRow({ canDecide }: { canDecide: boolean }) {
   );
 }
 
+// Whether a session's turn runs, or is about to.
+export function useTurnIsLive(handle: SessionStoreHandle): boolean {
+  return useSessionStoreState(
+    handle,
+    (s) =>
+      s.sessionStatus !== "ended" &&
+      (s.turnActiveOptimistic ||
+        s.turnStatus === "running" ||
+        s.turnStatus === "claimable" ||
+        s.turnStatus === "arming" ||
+        s.agentPhase != null),
+  );
+}
+
 // ---- the ONE component subscribed to liveStream -----------------------------
 
 // Renders the in-flight turn: a calm 2px accent live pulse hairline on the
@@ -330,18 +348,10 @@ function RetryRow({ canDecide }: { canDecide: boolean }) {
 export function ActiveStreamingTurn({ canDecide }: { canDecide: boolean }) {
   const liveParts = useLiveParts();
   const turnStatus = useTurnStatus();
-  const sessionStatus = useSessionStatus();
   const agentPhase = useAgentPhase();
   const turnStartedAt = useTurnStartedAt();
   const turnActiveOptimistic = useTurnActiveOptimistic();
-
-  const isActive =
-    sessionStatus !== "ended" &&
-    (turnActiveOptimistic ||
-      turnStatus === "running" ||
-      turnStatus === "claimable" ||
-      turnStatus === "arming" ||
-      agentPhase != null);
+  const isActive = useTurnIsLive(useSessionHandle());
 
   if (!isActive && liveParts.length === 0) return null;
 

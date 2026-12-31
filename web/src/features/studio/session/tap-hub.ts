@@ -23,9 +23,14 @@
 //     session stores of the workspace.
 //   - A hidden tab holds no stream (api/visibility.ts); it resumes from the
 //     cursor and the catch-up read when shown.
+//
+// retainTreeTap() opens the same kind of stream for a session and everything
+// below it, in any workspace: a browser allows six connections to one server,
+// so a tree must not take one per workspace.
 
 import { isPageHidden, watchVisibility } from "@/api/visibility";
 import {
+  applyFrame,
   catchUpSession,
   catchUpSessionStatus,
   highWater,
@@ -34,6 +39,7 @@ import {
   storesForWorkspace,
   storeHasTranscriptReader,
   type ConnState,
+  type SessionStoreHandle,
 } from "./session-store";
 
 export type TapFrameListener = (frame: Record<string, unknown>) => void;
@@ -54,8 +60,16 @@ const CATCHUP_CONCURRENCY = 4;
 const BACKOFF_MIN_MS = 1000;
 const BACKOFF_MAX_MS = 30_000;
 
+// What one stream reads and where its frames go.
+interface Feed {
+  url: () => string;
+  route: (frame: Record<string, unknown>) => void;
+  onOpen: () => void;
+  onConnState: (state: ConnState) => void;
+}
+
 interface Hub {
-  wid: string;
+  feed: Feed;
   es: EventSource | null;
   refs: number;
   connState: ConnState;
@@ -71,11 +85,9 @@ interface Hub {
 
 const HUBS = new Map<string, Hub>();
 
-function getHub(wid: string): Hub {
-  const existing = HUBS.get(wid);
-  if (existing) return existing;
-  const hub: Hub = {
-    wid,
+function newHub(feed: Feed): Hub {
+  return {
+    feed,
     es: null,
     refs: 0,
     connState: "connecting",
@@ -87,6 +99,17 @@ function getHub(wid: string): Hub {
     retryTimer: null,
     unwatch: null,
   };
+}
+
+function getHub(wid: string): Hub {
+  const existing = HUBS.get(wid);
+  if (existing) return existing;
+  const hub = newHub({
+    url: () => cursorUrl(wid),
+    route: (frame) => routeFrameToSessionStore(wid, frame),
+    onOpen: () => catchUpStores(wid),
+    onConnState: (state) => setWorkspaceConnState(wid, state),
+  });
   HUBS.set(wid, hub);
   return hub;
 }
@@ -116,11 +139,11 @@ function isDuplicateFrame(hub: Hub, ev: Record<string, unknown>): boolean {
 // Sessions an open transcript reads come first; a session left out resumes from
 // the catch-up read instead. Bare URL when no store is observed (the tap then
 // starts each session at its high-water mark, live-from-connect).
-function cursorUrl(hub: Hub): string {
-  const base = `/v1/workspaces/${encodeURIComponent(hub.wid)}/tap`;
+function cursorUrl(wid: string): string {
+  const base = `/v1/workspaces/${encodeURIComponent(wid)}/tap`;
   // Only RETAINED stores (a consumer holds them) contribute to the resume
   // cursor; a store nobody holds resumes from its REST seed when reopened.
-  const stores = storesForWorkspace(hub.wid).filter(
+  const stores = storesForWorkspace(wid).filter(
     (st) => st.refs > 0 && highWater(st) > 0,
   );
   if (stores.length === 0) return base;
@@ -146,7 +169,7 @@ function cursorUrl(hub: Hub): string {
 }
 
 // At most this many concurrent catch-up reads, however many stores are live.
-function mapLimit<T>(
+export function mapLimit<T>(
   items: T[],
   limit: number,
   fn: (item: T) => Promise<void> | void,
@@ -171,8 +194,8 @@ function mapLimit<T>(
 // attached late backfills the gap instead of waiting for a page refresh. Only
 // stores a transcript reads get the full catch-up; a status-only store gets its
 // status from one tail read. At most CATCHUP_CONCURRENCY reads run at once.
-function catchUpStores(hub: Hub): void {
-  const live = storesForWorkspace(hub.wid).filter((st) => st.refs > 0);
+function catchUpStores(wid: string): void {
+  const live = storesForWorkspace(wid).filter((st) => st.refs > 0);
   void mapLimit(live, CATCHUP_CONCURRENCY, (store) =>
     storeHasTranscriptReader(store)
       ? catchUpSession(store)
@@ -180,8 +203,9 @@ function catchUpStores(hub: Hub): void {
   );
 }
 
-function notifyStoresConnState(hub: Hub): void {
-  setWorkspaceConnState(hub.wid, hub.connState);
+function setConnState(hub: Hub, state: ConnState): void {
+  hub.connState = state;
+  hub.feed.onConnState(state);
 }
 
 function closeEs(hub: Hub): void {
@@ -209,21 +233,18 @@ function open(hub: Hub): void {
   if (hub.es != null || hub.refs <= 0 || isPageHidden()) return;
   let es: EventSource;
   try {
-    es = new EventSource(cursorUrl(hub), { withCredentials: true });
+    es = new EventSource(hub.feed.url(), { withCredentials: true });
   } catch {
-    hub.connState = "error";
-    notifyStoresConnState(hub);
+    setConnState(hub, "error");
     return;
   }
   hub.es = es;
-  hub.connState = "connecting";
-  notifyStoresConnState(hub);
+  setConnState(hub, "connecting");
 
   es.onopen = () => {
     hub.retryMs = 0;
-    hub.connState = "live";
-    notifyStoresConnState(hub);
-    catchUpStores(hub);
+    setConnState(hub, "live");
+    hub.feed.onOpen();
   };
 
   es.onmessage = (e: MessageEvent) => {
@@ -246,12 +267,11 @@ function open(hub: Hub): void {
         // no-op
       }
     }
-    routeFrameToSessionStore(hub.wid, ev);
+    hub.feed.route(ev);
   };
 
   es.onerror = () => {
-    hub.connState = "error";
-    notifyStoresConnState(hub);
+    setConnState(hub, "error");
     // A non-200 answer (a proxy's 502 while the API restarts, the server's
     // 503) closes it for good (readyState 2): reopen it while anyone still
     // listens, backing off 1 s to 30 s.
@@ -267,14 +287,22 @@ function open(hub: Hub): void {
   };
 }
 
-function releaseHub(wid: string): void {
-  const hub = HUBS.get(wid);
-  if (hub == null) return;
+// The first holder opens the stream, the last one closes it.
+function hold(hub: Hub): void {
+  hub.refs += 1;
+  if (hub.refs === 1) {
+    hub.unwatch = watchVisibility(
+      () => open(hub),
+      () => disconnect(hub),
+    );
+  }
+}
+
+function letGo(hub: Hub): void {
   hub.refs -= 1;
   if (hub.refs <= 0) {
     hub.unwatch?.();
     disconnect(hub);
-    HUBS.delete(wid);
   }
 }
 
@@ -286,21 +314,46 @@ export function retainWorkspaceTap(
   listener: TapFrameListener,
 ): () => void {
   const hub = getHub(wid);
-  hub.refs += 1;
   hub.listeners.add(listener);
-  if (hub.refs === 1) {
-    hub.unwatch = watchVisibility(
-      () => open(hub),
-      () => disconnect(hub),
-    );
-  }
+  hold(hub);
   let released = false;
   return () => {
     if (released) return;
     released = true;
     hub.listeners.delete(listener);
-    releaseHub(wid);
+    letGo(hub);
+    if (hub.refs <= 0) HUBS.delete(wid);
   };
+}
+
+export interface TreeFeed {
+  /** The store of a session of the tree, or null when it is not drawn. */
+  store: (sid: string) => SessionStoreHandle | null;
+  /** The server now listens for this session: read what came before. */
+  onJoined: (sid: string) => void;
+}
+
+// Retain the stream of a session and everything below it. It has no resume
+// cursor: each connection names every session it listens for with `joined`.
+// A frame that an open workspace's stream also carries is used once: the store
+// drops a record by its seq and a delta by its frame_id.
+export function retainTreeTap(rootSid: string, tree: TreeFeed): () => void {
+  const hub = newHub({
+    url: () => `/v1/sessions/${encodeURIComponent(rootSid)}/tap`,
+    route: (frame) => {
+      const sid = typeof frame.session_id === "string" ? frame.session_id : "";
+      if (frame.class === "joined") {
+        tree.onJoined(sid);
+        return;
+      }
+      const store = tree.store(sid);
+      if (store != null) applyFrame(store, frame);
+    },
+    onOpen: () => undefined,
+    onConnState: () => undefined,
+  });
+  hold(hub);
+  return () => letGo(hub);
 }
 
 // Test/introspection surface: how many live hubs (== EventSources) exist.

@@ -667,6 +667,8 @@ export interface SessionStoreHandle {
   recordsBySeq: CanonicalRecord[];
   recordMap: Map<number, CanonicalRecord>;
   finalizedPartIds: Set<string>;
+  // The delta frames already used: two open streams can carry the same one.
+  seenFrames: Set<string>;
   legacyRecords: CanonicalRecord[];
   pendingDeltas: Map<string, string>;
   flushTimer: ReturnType<typeof setTimeout> | null;
@@ -724,6 +726,7 @@ export function getSessionStore(wid: string, sid: string): SessionStoreHandle {
     recordsBySeq: [],
     recordMap: new Map(),
     finalizedPartIds: new Set(),
+    seenFrames: new Set(),
     legacyRecords: [],
     pendingDeltas: new Map(),
     flushTimer: null,
@@ -1107,10 +1110,31 @@ function flushDeltas(handle: SessionStoreHandle): void {
   if (changed) handle.store.setState({ liveParts: next });
 }
 
+// Whether this delta frame is new to the store. The oldest ids are forgotten:
+// two streams of one server are never this many frames apart.
+const SEEN_FRAMES = 500;
+function isNewFrame(
+  handle: SessionStoreHandle,
+  frame: Record<string, unknown>,
+): boolean {
+  const id = asString(frame.frame_id);
+  if (id == null) return true;
+  if (handle.seenFrames.has(id)) return false;
+  handle.seenFrames.add(id);
+  if (handle.seenFrames.size > SEEN_FRAMES) {
+    for (const oldest of handle.seenFrames) {
+      handle.seenFrames.delete(oldest);
+      break;
+    }
+  }
+  return true;
+}
+
 function applyDeltaFrame(
   handle: SessionStoreHandle,
   frame: Record<string, unknown>,
 ): void {
+  if (!isNewFrame(handle, frame)) return;
   const cls = frame.class;
   const partId = typeof frame.part_id === "string" ? frame.part_id : null;
 
@@ -1607,6 +1631,7 @@ const DUMMY_HANDLE: SessionStoreHandle = {
   recordsBySeq: [],
   recordMap: new Map(),
   finalizedPartIds: new Set(),
+  seenFrames: new Set(),
   legacyRecords: [],
   pendingDeltas: new Map(),
   flushTimer: null,
@@ -1647,11 +1672,6 @@ export function useOptimisticMessages(): OptimisticMessage[] {
 export function useTurnStatus(): string | null {
   const handle = useSessionHandle();
   return useSessionStoreState(handle, (s) => s.turnStatus);
-}
-
-export function useSessionStatus(): string | null {
-  const handle = useSessionHandle();
-  return useSessionStoreState(handle, (s) => s.sessionStatus);
 }
 
 export function useAgentPhase(): AgentPhase | null {
