@@ -116,7 +116,7 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
     manifest = json.loads(Path("scripts/data/tools_universal_m0_manifest.json").read_text())
     expected = {(r["operation_id"], r["method"], r["path"], r["skip_code"])
                 for r in manifest["rows"] if r["state"] == "skip"}
-    assert len(body["skips"]) == 40
+    assert len(body["skips"]) == 41
     assert {(r["operation_id"], r["method"], r["path"], r["skip_code"])
             for r in body["skips"]} == expected
     assert all(row["reason"] == row["skip_code"].replace("_", " ") for row in body["skips"])
@@ -136,9 +136,10 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
         ("GET", "/v1/artifact_sites"),
         ("PUT", "/v1/artifact_sites"),
     }
-    # 424 after the artifact routes, 428 after those for what people allowed and which sites pages use.
-    # 428 operations: 240 generated from the OpenAPI spec, 148 curated,
-    assert body["coverage_counts"] == {"operations": 428, "generated": 240, "curated": 148, "skip": 40}
+    # 424 after the artifact routes, 428 after those for what people allowed and which sites pages use, 429 after
+    # the session tree's live stream.
+    # 429 operations: 240 generated from the OpenAPI spec, 148 curated,
+    assert body["coverage_counts"] == {"operations": 429, "generated": 240, "curated": 148, "skip": 41}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"
     assert items["internal_collections__get_config"]["default_approval"] is None

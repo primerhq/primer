@@ -217,6 +217,7 @@ async def _seed_session(
     agent_id: str = "ag-1",
     last_seq: int = 0,
     status: SessionStatus = SessionStatus.RUNNING,
+    parent: str | None = None,
 ) -> WorkspaceSession:
     sp = app.state.storage_provider
     session = WorkspaceSession(
@@ -226,6 +227,7 @@ async def _seed_session(
         status=status,
         created_at=_NOW,
         last_seq=last_seq,
+        parent_session_id=parent,
     )
     await sp.get_storage(WorkspaceSession).create(session)
     return session
@@ -251,6 +253,22 @@ async def _login_cookie(app) -> str:
         cookie = client.cookies.get("primer_session")
         assert cookie, "login did not set primer_session cookie"
         return cookie
+
+
+async def _reader_cookie(app, admin_cookie: str, *, username: str = "reader", role: str = "user") -> tuple[str, str]:
+    """A second account made by the admin: its ``primer_session`` cookie and its user id."""
+    from primer.model.storage import OffsetPage
+    from primer.model.user import User
+
+    account = {"username": username, "password": "readerpw123"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", cookies={"primer_session": admin_cookie}) as admin:
+        assert (await admin.post("/v1/admin/users", json={**account, "role": role})).status_code == 201
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        assert (await c.post("/v1/auth/login", json=account)).status_code == 200
+        cookie = c.cookies.get("primer_session")
+    users = app.state.storage_provider.get_storage(User)
+    user = next(u for u in (await users.list(OffsetPage(offset=0, length=10))).items if u.username == username)
+    return cookie, user.id
 
 
 # ===========================================================================
@@ -743,24 +761,15 @@ async def test_tap_ends_at_the_first_batch_after_a_revoke(app, workspace_registr
     """Final access review F8: the tap re-checks the person's level on each batch, so a stream opened before a revoke ends with the
     refusal a fresh connect gets (the missing-workspace answer) instead of streaming the next batch."""
     from primer.model.access import Access
-    from primer.model.storage import OffsetPage
-    from primer.model.user import User
     from primer.model.workspace import Workspace
 
     wid, sid = "w-rev", "s-rev"
     ws = await _ensure_workspace(app, workspace_registry, wid)
     await _seed_session(app, workspace_id=wid, session_id=sid, last_seq=0)
-    admin_cookie = await _login_cookie(app)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", cookies={"primer_session": admin_cookie}) as admin:
-        assert (await admin.post("/v1/admin/users", json={"username": "reader", "password": "readerpw123"})).status_code == 201
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
-        assert (await c.post("/v1/auth/login", json={"username": "reader", "password": "readerpw123"})).status_code == 200
-        cookie = c.cookies.get("primer_session")
-    users = app.state.storage_provider.get_storage(User)
-    reader = next(u for u in (await users.list(OffsetPage(offset=0, length=10))).items if u.username == "reader")
+    cookie, reader_id = await _reader_cookie(app, await _login_cookie(app))
     workspaces = app.state.storage_provider.get_storage(Workspace)
     row = await workspaces.get(wid)
-    await workspaces.update(row.model_copy(update={"access": Access(owners=["someone"], grants={reader.id: "read"}, rev=1)}))
+    await workspaces.update(row.model_copy(update={"access": Access(owners=["someone"], grants={reader_id: "read"}, rev=1)}))
     bus, router = await _wire_tap_router(app)
     try:
         async with _SSEConnection(app, f"/v1/workspaces/{wid}/tap", cookie=cookie) as conn:
