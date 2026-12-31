@@ -18,13 +18,27 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from pydantic import BaseModel
 
 from primer.common.url_userinfo import mask_userinfo
 from primer.model.common import StoredSecret
-from primer.model.except_ import ValidationError
+from primer.model.except_ import RowDecodeError, ValidationError
 from primer.storage.secret_fields import secret_fields_of
 
-__all__ = ["SealError", "SecretKey", "Sealer", "is_sealed_text", "key_ids_in"]
+__all__ = [
+    "SESSION_SECRET_PLACE",
+    "KeyState",
+    "SealError",
+    "SecretKey",
+    "Sealer",
+    "is_sealed_text",
+    "key_ids_in",
+    "open_stored_row",
+    "open_stored_session_secret",
+]
+
+#: The place the session secret of ``system_state`` is sealed for (:meth:`Sealer.seal_text`).
+SESSION_SECRET_PLACE = ("system_state", "singleton", "session_secret")
 
 _KEY_INFO = b"primer/stored-secrets/v2"
 _ID_INFO = b"primer/stored-secrets/key-id"
@@ -56,6 +70,15 @@ class SecretKey:
         return cls(id=_derive(text, _ID_INFO, 8).hex(), aead=AESGCM(_derive(text, _KEY_INFO, 32)))
 
 
+class KeyState(BaseModel):
+    """What the database records about its encryption: the id of the key in use, and what is still to be rewritten
+    (``"plain"``, or the id of an earlier key).
+    """
+
+    key_id: str
+    pending: list[str] = []
+
+
 def is_sealed_text(value: Any) -> bool:
     """Whether ``value`` has the sealed form (not proof that it opens)."""
     return isinstance(value, str) and _SEALED.fullmatch(value) is not None
@@ -66,14 +89,19 @@ def key_ids_in(doc: Any) -> frozenset[str]:
     return frozenset(found[1] for _, text in _leaves(doc, ()) if (found := _SEALED.fullmatch(text)))
 
 
+def _key(key: Any) -> str:
+    """A dict key as JSON writes it, so the place is the same when the row is read back."""
+    return key if isinstance(key, str) else json.dumps(key)
+
+
 def _leaves(value: Any, path: tuple) -> Iterator[tuple[tuple, str]]:
     """``(path, text)`` for every text in ``value``; a list position is a number."""
     if isinstance(value, str):
         yield path, value
     elif isinstance(value, dict):
         for key, sub in value.items():
-            yield from _leaves(sub, (*path, key))
-    elif isinstance(value, list):
+            yield from _leaves(sub, (*path, _key(key)))
+    elif isinstance(value, (list, tuple)):
         for index, sub in enumerate(value):
             yield from _leaves(sub, (*path, index))
 
@@ -83,8 +111,8 @@ def _walk(value: Any, path: tuple, leaf: Callable[[str, tuple], str]) -> Any:
     if isinstance(value, str):
         return leaf(value, path)
     if isinstance(value, dict):
-        return {key: _walk(sub, (*path, key), leaf) for key, sub in value.items()}
-    if isinstance(value, list):
+        return {key: _walk(sub, (*path, _key(key)), leaf) for key, sub in value.items()}
+    if isinstance(value, (list, tuple)):
         return [_walk(sub, (*path, index), leaf) for index, sub in enumerate(value)]
     return value
 
@@ -259,3 +287,26 @@ class Sealer:
         except (InvalidTag, ValueError):
             raise SealError(f"{where}: does not open here (copied from another place, or damaged)") from None
         return opened.decode("utf-8", "surrogatepass")
+
+
+def open_stored_row(sealer: Sealer, model_cls: Any, table: str, row_id: str, doc: dict) -> dict:
+    """:meth:`Sealer.open_row` for a backend: a secret that does not open is the stored data's fault."""
+    try:
+        return sealer.open_row(model_cls, table, row_id, doc)
+    except SealError as exc:
+        raise RowDecodeError(
+            f"a secret of {model_cls.__name__} row {row_id!r} cannot be opened with the encryption key in use",
+            cause=exc,
+        ) from exc
+
+
+def open_stored_session_secret(sealer: Sealer, value: str | None) -> str | None:
+    """The stored session secret, opened; ``None`` when there is none."""
+    if value is None:
+        return None
+    try:
+        return sealer.open_text(*SESSION_SECRET_PLACE, value=value)
+    except SealError as exc:
+        raise RowDecodeError(
+            "the stored session secret cannot be opened with the encryption key in use", cause=exc,
+        ) from exc

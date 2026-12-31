@@ -5,6 +5,7 @@ write it describes.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -71,6 +72,12 @@ class EventStore(ABC):
         """Delete events older than ``older_than`` with ``id <= keep_after_id`` (the lowest active cursor), returning
         the count.
         """
+
+    async def rewrite_payloads(self, kinds: Sequence[str], rewrite: Callable[[Any], Any]) -> int:
+        """Replace the stored payload of every event of an entity kind in ``kinds`` with ``rewrite(payload)``, and
+        return how many changed. A store that keeps events overrides this.
+        """
+        return 0
 
     # -- cursors ----------------------------------------------------------
 

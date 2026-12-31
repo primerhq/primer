@@ -69,10 +69,10 @@ def test_a_guard_that_names_another_value_or_already_allows_none_is_left_alone()
     assert normalise_where(_Doc, {"count": [1], "label": ["x", None]}) == {"count": [1], "label": ["x", None]}
 
 
-def test_nullable_factory_secret_required_and_unknown_fields_are_never_normalised():
+def test_nullable_factory_required_and_unknown_fields_are_never_normalised():
     """A nullable field's None means a stored null (a stale 30 must not apply over it); a factory is never called; a
-    secret's default would be masked, not what is stored; a required or unknown field has no default to name."""
-    where = {"timeout": [30], "items": [[]], "secret": ["hunter2", "**********"], "required": ["r"], "nope": [0]}
+    required or unknown field has no default to name."""
+    where = {"timeout": [30], "items": [[]], "required": ["r"], "nope": [0]}
     assert normalise_where(_Doc, where) == {k: list(v) for k, v in where.items()}
 
 

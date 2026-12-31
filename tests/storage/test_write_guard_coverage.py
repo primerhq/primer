@@ -21,6 +21,7 @@ import pytest_asyncio
 
 import primer.channel.correlation as correlation_module
 import primer.storage.sqlite as sqlite_module
+import primer.storage.sqlite_sealed as sqlite_sealed_module
 from primer.channel.correlation import CorrelationStore
 from primer.model.provider import SqliteConfig
 from primer.storage.sqlite import SqliteStorageProvider
@@ -93,8 +94,9 @@ def _find_unguarded_commits(module) -> list[str]:
     return finder.violations
 
 
-def test_sqlite_provider_has_no_unguarded_commits() -> None:
-    violations = _find_unguarded_commits(sqlite_module)
+@pytest.mark.parametrize("module", [sqlite_module, sqlite_sealed_module], ids=["provider", "raw rows"])
+def test_sqlite_provider_has_no_unguarded_commits(module) -> None:
+    violations = _find_unguarded_commits(module)
     assert violations == [], (
         "commit() on the shared SQLite connection found outside "
         f"_write_guard(): {violations}"

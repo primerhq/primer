@@ -22,6 +22,7 @@ from primer.storage._ddl import (
     execute_idempotent_ddl,
 )
 from primer.storage.postgres import PostgresStorage
+from primer.storage.sealing import Sealer
 
 
 class _ScriptedConn:
@@ -129,7 +130,7 @@ class _FakePool:
 
 
 def _storage_with_pool(pool: _FakePool) -> PostgresStorage:
-    provider = SimpleNamespace(schema="public", acquire_timeout=5.0, pool=pool)
+    provider = SimpleNamespace(schema="public", acquire_timeout=5.0, pool=pool, sealer=Sealer())
     return PostgresStorage(provider, ApiToken)  # type: ignore[arg-type]
 
 

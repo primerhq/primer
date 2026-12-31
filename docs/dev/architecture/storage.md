@@ -112,13 +112,25 @@ A predicate (`primer/model/storage.py`) is a binary tree of `Predicate`, `FieldR
 
 Pages are `OffsetPage(offset, length)` or `CursorPage(cursor, length)`, `length` 1 to 200, and the response mirrors the request. Ordering always ends with `id ASC`.
 
-- **A secret-bearing field cannot be filtered or sorted on**, because the database compares the stored document, which holds it in clear. `holds_secret` marks a field whose type tree holds a masked value anywhere. `refuse_secret_fields` is called by the list and find routes and tools (422), and both SQL renderers refuse the path again.
+- **A secret-bearing field cannot be filtered or sorted on**, because the database compares the stored document, where the secret is sealed or, without a key, in clear. `holds_secret` marks a field whose type tree holds a masked value anywhere. `refuse_secret_fields` is called by the list and find routes and tools (422), and both SQL renderers refuse the path again.
 - **A cursor belongs to its request.** It holds only the served values of this request's sort keys plus `id`; `_decode_cursor_for` accepts exactly those, with plain-type values checked, and answers 400 otherwise.
+
+### Secrets in a row
+
+Stored secrets are encrypted. `secret_fields_of` (`primer/storage/secret_fields.py`) names the fields of a model that can hold one: every `SecretStr`, and any URL with a password. The provider's `sealer` (`primer/storage/sealing.py`) seals them on `create`, `update` and `patch_if` and opens them where a backend reads a row, so a caller never sees the sealed form. A sealed value is `v2.<key id>.<nonce and ciphertext>` (AES-256-GCM), bound to its table, row id and field path: copied anywhere else it does not open. `system_state.session_secret` is sealed the same way. Where the key comes from is in [secrets](../subsystems/secrets.md).
+
+- A secret that does not open fails the read with `RowDecodeError`. Without a key a provider stores text as it is and cannot read a sealed row.
+- A secret given in the sealed form is refused on write (`ValidationError`), so nobody can plant one.
+- `patch_if` seals its values before the statement. Its rewrite in the same transaction seals any other secret of the row that is still plain.
+- A `where` guard cannot compare a secret, because no two seals are alike: `PatchSpecError` unless every allowed value is `None`. Guard another field.
+- The change event of a write carries the sealed document.
+
+For the start and for key commands, `raw_rows` and `write_raw` read and compare-and-set a row as stored, and `raw_session_secret` and `write_raw_session_secret` do the same for the session secret; none of them appends an event or moves `updated_at`. `drop_old_copies` removes replaced values from disk (SQLite rewrites the file and empties the write-ahead log), `rewrite_payloads` of the event store rewrites stored event payloads, and `KeyState` (`system_state.encryption`) records the key id and what is still to be rewritten.
 
 ## 4. How to add a new implementation
 
-1. Subclass `StorageProvider` and implement its abstract operations (lifecycle, the three stores, the `system_state` setters and `migration_lock`). `ping` has a default.
-2. Subclass `Storage` (`get`, `create`, `update`, `update_unless`, `patch_if`, `delete`, `list`, `find`). Use the shared table-name rule, serialise with `dump_for_storage`, and translate predicates with the same meaning.
+1. Subclass `StorageProvider` and implement its abstract operations (lifecycle, the three stores, the `system_state` setters and `migration_lock`). `ping` has a default, and so does the raw access for stored secrets, which stores nothing sealed: a real backend implements it.
+2. Subclass `Storage` (`get`, `create`, `update`, `update_unless`, `patch_if`, `delete`, `list`, `find`). Use the shared table-name rule, serialise with `dump_for_storage`, seal and open each row with `provider.sealer`, and translate predicates with the same meaning.
 3. Reuse the cursor helpers (`primer/storage/_cursor.py`); only the keyset `WHERE` is backend-specific.
 4. Add the enum value and config arm with its validator (`primer/model/providers/storage.py`), and the factory branch with a lazy import.
 5. Map backend errors to `ConflictError`, `NotFoundError`, `BadRequestError`, `ProviderError`, `ServerError` and `ConfigError`.
@@ -129,7 +141,7 @@ Pages are `OffsetPage(offset, length)` or `CursorPage(cursor, length)`, `length`
 ### Shared rules
 
 - Table names are the lowercased class name; `Session` and `WorkspaceSession` both use `sessions`.
-- Every write and comparison uses `dump_for_storage`: secrets and masked URLs are stored in clear, so a fingerprint taken from an ordinary dump is wrong.
+- Every write and comparison uses `dump_for_storage`: it holds secrets and URL passwords as they are (sealed on the way into the row, see [Secrets in a row](#secrets-in-a-row)), so a fingerprint taken from an ordinary dump is wrong.
 - Predicates have two translators (`_predicate.py`, `_sqlite_predicate.py`), kept in step by the contract test: numeric casts from field types, an empty `IN` is false, an unknown field is `BadRequestError`.
 
 ### Postgres
@@ -166,7 +178,7 @@ The tables are one `id` + `data` shape, so there is no DDL versioning. What is v
 
 A fresh install (`is_fresh_install`, judged from the rows, not only the bootstrap marker) is stamped with `LATEST_VERSION` and runs nothing.
 
-**Adding a step:** add `mNNN_<slug>.py` with `version`, `description` and `async apply(sp)`, and append it to `MIGRATIONS`. Page rows with `primer.storage.migrations._rows`. Old rows may need a view class of the same name (the table comes from the class name) with `extra="allow"` so unknown fields survive. Never edit a shipped step. A step that moves seeded agents moves only rows still equal to the previous definition; a digest of it is enough.
+**Adding a step:** add `mNNN_<slug>.py` with `version`, `description` and `async apply(sp)`, and append it to `MIGRATIONS`. Page rows with `primer.storage.migrations._rows`. Old rows may need a view class of the same name (the table comes from the class name) with `extra="allow"` so unknown fields survive. Never edit a shipped step. A view class declares no secret, so it keeps a sealed value as text: a step may not move one to another table, row id or field path (it would not open), and may not write a new secret through a view (it would be stored plain). A step that moves seeded agents moves only rows still equal to the previous definition; a digest of it is enough.
 
 ### The `document_content` table
 

@@ -20,6 +20,7 @@ import pytest
 
 from primer.model.agent import Agent, AgentModel
 from primer.storage.postgres import PostgresStorage
+from primer.storage.sealing import Sealer
 
 
 class _FakeRow(dict):
@@ -37,6 +38,7 @@ class _FakeProvider:
     """Minimal stand-in for PostgresStorageProvider."""
 
     schema = "public"
+    sealer = Sealer()
 
     def __init__(self) -> None:
         self.pool = _ExplodingPool()

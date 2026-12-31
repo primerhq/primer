@@ -242,7 +242,7 @@ class RowDecodeError(PrimerError):
     """A stored row no longer decodes into its model (500). The message NEVER holds the stored values (credentials);
     pydantic's error is on ``cause``.
 
-    ``patch_if`` does not raise this: there the bad document is the caller's own patch.
+    ``patch_if`` raises it only for a secret it cannot open: any other bad document there is the caller's own patch.
     """
 
 
