@@ -76,7 +76,9 @@ def session_prompt_fragment(session: Any, parent_session_id: str | None) -> str:
 
 
 _PARENT_LINES = """
-You were started by session `{parent_session_id}`. When you need a decision from it, message it with message_session.
+You were started by session `{parent_session_id}`, your parent. When you need a decision or an input from it, call message_session
+with session_id `{parent_session_id}` and your question as text, then end your turn.
+Its answer comes as a new user message that starts with [from session {parent_session_id} (agent <agent_id>)].
 It sees when you finish, so do not send it a message only to say so."""
 
 

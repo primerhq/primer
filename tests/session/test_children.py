@@ -11,7 +11,7 @@ import pytest
 import pytest_asyncio
 
 from primer.model.provider import SqliteConfig
-from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
+from primer.model.workspace_session import AgentSessionBinding, GraphSessionBinding, SessionStatus, WorkspaceSession
 from primer.session.children import NotAChildError, descendants, live_parent_id, resolve_child
 from primer.storage.postgres import PostgresStorageProvider
 from primer.storage.sqlite import SqliteStorageProvider
@@ -43,9 +43,10 @@ class Tree:
     def id(self, name: str) -> str:
         return self.prefix + name
 
-    async def add(self, name: str, parent: str | None = None) -> None:
+    async def add(self, name: str, parent: str | None = None, *, graph: bool = False) -> None:
         await self.sp.get_storage(WorkspaceSession).create(WorkspaceSession(
-            id=self.id(name), workspace_id="ws-1", binding=AgentSessionBinding(agent_id="agent-1"),
+            id=self.id(name), workspace_id="ws-1",
+            binding=GraphSessionBinding(graph_id="graph-1") if graph else AgentSessionBinding(agent_id="agent-1"),
             status=SessionStatus.WAITING, created_at=datetime.now(UTC),
             parent_session_id=None if parent is None else self.id(parent),
         ))
@@ -117,10 +118,12 @@ async def test_resolve_child_answers_for_any_depth_and_refuses_the_rest(sp: Any,
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("name", "parent"), [("a", "root"), ("root", None), ("lost", None)])
-async def test_a_parent_that_points_nowhere_reads_as_no_parent(sp: Any, name: str, parent: str | None) -> None:
+@pytest.mark.parametrize(("name", "parent"), [("a", "root"), ("root", None), ("lost", None), ("step", None)])
+async def test_a_parent_that_cannot_answer_reads_as_no_parent(sp: Any, name: str, parent: str | None) -> None:
     tree = await _family(sp)
     await tree.add("lost", "deleted")
+    await tree.add("run", graph=True)
+    await tree.add("step", "run")
     row = await sp.get_storage(WorkspaceSession).get(tree.id(name))
 
     assert await live_parent_id(sp, row) == (None if parent is None else tree.id(parent))

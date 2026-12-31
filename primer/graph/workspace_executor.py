@@ -42,7 +42,6 @@ from primer.observability.turn_log_writer import (
 )
 from primer.workspace.instructions import workspace_instructions_parts
 from primer.workspace.local import rooted
-from primer.workspace.session import session_prompt_fragment
 
 
 if TYPE_CHECKING:
@@ -115,12 +114,11 @@ provider_registry: Any | None = None,
         tool_calls_as_claims_enabled: bool = False,
         workspace_instructions: str | None = None,
         session_base_prompt: str | None = None,
-        session_parent_id: str | None = None,
         workspace_is_prime: bool = False,
     ) -> None:
         wrapped_agent_resolver = self._wrap_agent_resolver(
             agent_resolver, workspace_session, workspace_instructions,
-            session_base_prompt, session_parent_id,
+            session_base_prompt,
         )
         wrapped_tool_manager_resolver = self._wrap_tool_manager_resolver(
             tool_manager_resolver, workspace_session, identity
@@ -147,7 +145,6 @@ provider_registry: Any | None = None,
         # The session's launch-time base prompt; subgraph children
         # re-wrap the RAW resolver, so it is handed to them again the same way.
         self._session_base_prompt = session_base_prompt
-        self._session_parent_id = session_parent_id
         self._identity = identity
         # The run's workspace is the install's default (the prime workspace): the Primer agent's manager prompt part
         # renders only on such runs.
@@ -313,13 +310,14 @@ provider_registry: Any | None = None,
         workspace_session: "AgentSession | None",
         workspace_instructions: str | None = None,
         session_base_prompt: str | None = None,
-        session_parent_id: str | None = None,
     ) -> Callable[[str], Awaitable["Agent"]]:
         """Append the workspace's ``system_prompt_fragment``, then its agents.md, to every agent.
 
         The fragment needs the holder session; the instructions are the workspace's and do not, so a legacy graph
         session without a holder still has its agents follow them. ``session_base_prompt`` is the session's launch-time
         base prompt: it comes FIRST, ahead of the agent's own prompt, for every node agent.
+        A node agent is not told of the session's parent: an answer starts the graph again and never reaches the node
+        that asked.
         """
         if (
             workspace_session is None
@@ -332,7 +330,7 @@ provider_registry: Any | None = None,
             agent = await base(agent_id)
             prepended = [session_base_prompt] if session_base_prompt else []
             appended = [
-                *([session_prompt_fragment(workspace_session, session_parent_id)] if workspace_session is not None else []),
+                *([workspace_session.system_prompt_fragment] if workspace_session is not None else []),
                 *workspace_instructions_parts(agent, workspace_instructions),
             ]
             if not prepended and not appended:
@@ -822,7 +820,6 @@ provider_registry: Any | None = None,
             # including subgraph levels.
             workspace_instructions=self._workspace_instructions,
             session_base_prompt=self._session_base_prompt,
-            session_parent_id=self._session_parent_id,
             workspace_is_prime=self._workspace_is_prime,
             tool_manager_resolver=self._raw_tool_manager_resolver,
             graph_resolver=self._graph_resolver,
