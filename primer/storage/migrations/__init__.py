@@ -22,6 +22,7 @@ from primer.storage.migrations.m052_retry_delay import M052RetryDelay
 from primer.storage.migrations.m053_object_store_rename import M053ObjectStoreRename
 from primer.storage.migrations.m054_primer_two_passes import M054PrimerTwoPasses
 from primer.storage.migrations.m055_primer_rich_answers import M055PrimerRichAnswers
+from primer.storage.migrations.m056_primer_live_blocks import M056PrimerLiveBlocks
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +55,7 @@ class Migration(Protocol):
 #: Ordered registry, from ``BASELINE + 1`` on. Index position is not significant; ``version`` is.
 MIGRATIONS: tuple[Migration, ...] = (
     M050DropSessionReports(), M051PrimerChildSessions(), M052RetryDelay(), M053ObjectStoreRename(),
-    M054PrimerTwoPasses(), M055PrimerRichAnswers(),
+    M054PrimerTwoPasses(), M055PrimerRichAnswers(), M056PrimerLiveBlocks(),
 )
 
 #: Highest version this build knows how to apply: the last migration's, or the baseline when there is none (never ``len``).
