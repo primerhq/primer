@@ -46,9 +46,14 @@ def seed_scripted_agent(
     return ids
 
 
-def start_session(client: httpx.Client, ids: dict, instructions: str, *, auto_start: bool) -> str:
-    r = client.post(f"/v1/workspaces/{ids['workspace']}/sessions", json={
+def start_session(
+    client: httpx.Client, ids: dict, instructions: str, *, auto_start: bool,
+    name: str | None = None, parent: str | None = None, workspace: str | None = None,
+) -> str:
+    """A session of the seeded agent, in the seeded workspace unless ``workspace`` names another."""
+    r = client.post(f"/v1/workspaces/{workspace or ids['workspace']}/sessions", json={
         "binding": {"kind": "agent", "agent_id": ids["agent"]}, "initial_instructions": instructions, "auto_start": auto_start,
+        "name": name, "parent_session_id": parent,
     })
     assert r.status_code == 201, f"create session failed: {r.status_code} {r.text}"
     return r.json()["id"]
