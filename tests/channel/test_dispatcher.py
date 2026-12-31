@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from primer.channel.adapter import PromptEnvelope
@@ -39,6 +41,16 @@ async def test_dispatch_fans_out_to_all_adapters():
     await d.dispatch_prompt(envelope=_env())
     assert len(a.posted) == 1
     assert len(b.posted) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kind", "posted"), [("inform", "ok"), ("tool_approval", "<Badge>ok</Badge>")])
+async def test_dispatch_writes_parts_plain_except_in_an_approval(kind, posted):
+    a = NullChannelAdapter()
+    await a.initialize()
+    d = ChannelDispatcher(registry=_StubRegistry([a]))
+    await d.dispatch_prompt(envelope=replace(_env(kind=kind), prompt="<Badge>ok</Badge>"))
+    assert a.posted[0].prompt == posted
 
 
 @pytest.mark.asyncio

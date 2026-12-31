@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from primer.channel.adapter import PromptEnvelope
+from primer.common.answer_parts import plain_answer
 
 
 if TYPE_CHECKING:
@@ -37,6 +38,9 @@ class ChannelDispatcher:
             binding, adapters = await self._registry.route_for_workspace(envelope.workspace_id)
         if not adapters:
             return []
+        # A channel cannot draw an answer's parts. An approval stays as written: it must show the call as it is.
+        if envelope.kind != "tool_approval":
+            envelope = replace(envelope, prompt=plain_answer(envelope.prompt))
         anchor = getattr(binding, "anchor", None)
         shared = bool(getattr(binding, "shared_anchor", False))
         if anchor and not envelope.thread_anchor and not (shared and envelope.kind == "ask_user"):

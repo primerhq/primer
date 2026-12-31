@@ -198,7 +198,7 @@ async def test_the_workspace_read_surface_derives_the_final_text():
     from primer.channel.session_relay import read_session_final_text
 
     lines = "\n".join(json.dumps(r) for r in [
-        {"seq": 1, "kind": "assistant_token", "payload": {"text": "the answer"}},
+        {"seq": 1, "kind": "assistant_token", "payload": {"text": "<Badge>the answer</Badge>"}},
         {"seq": 2, "kind": "done", "payload": {"stop_reason": "stop"}},
     ])
 
