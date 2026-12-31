@@ -2,8 +2,9 @@
 
 ``end_graph`` writes the record that closes the graph's turn from ``graph_end_for(executor.last_done_reason,
 executor)``. The failure exits of ``resume_from_checkpoint`` saved ``ENDED/failed`` but never set the executor's
-outcome, so the record said ``done(stop, graph_ended, completed)``. Every test here builds the real executor, parks it,
-resumes a fresh one and reads the record in the log: ``done(error, graph_failed, failed)``.
+outcome, so the record said ``done(stop, graph_ended, completed)``, and the session itself ended ``completed``. Every test here builds
+the real executor, parks it, resumes a fresh one and reads the record in the log, ``done(error, graph_failed, failed)``, and the
+session's end.
 """
 
 from __future__ import annotations
@@ -59,6 +60,7 @@ async def test_a_resumed_agent_node_whose_model_call_fails_gets_a_failure_end(tm
     await graph_resume_coordinator.resume_graph_engine(pool, row, ParkedState.from_jsonable(blob))
 
     _is_the_failure_end(records(fake_workspace_io))
+    assert pool.end_session_calls == ["failed"], "the session says how its graph ended"
 
 
 async def test_a_rejected_approval_gets_a_failure_end() -> None:
@@ -97,6 +99,7 @@ async def test_a_rejected_approval_gets_a_failure_end() -> None:
     await graph_resume_coordinator.resume_graph_engine(pool, session, state)
 
     _is_the_failure_end(_records(io))
+    assert (pool.end_session_calls, pool.end_details) == (["failed"], ["tool_approval_rejected"])
 
 
 async def test_a_resumed_tool_wait_node_that_fails_gets_a_failure_end(monkeypatch) -> None:
@@ -119,6 +122,7 @@ async def test_a_resumed_tool_wait_node_that_fails_gets_a_failure_end(monkeypatc
     await resume_graph_tool_wait(pool, session, state)
 
     _is_the_failure_end(_records(io))
+    assert pool.end_session_calls == ["failed"]
 
 
 async def test_a_resumed_graph_that_succeeds_still_gets_the_clean_end(tmp_path, monkeypatch, fake_workspace_io, fake_event_bus, fake_storage_provider) -> None:
@@ -141,3 +145,4 @@ async def test_a_resumed_graph_that_succeeds_still_gets_the_clean_end(tmp_path, 
 
     ends = _graph_ends(records(fake_workspace_io))
     assert len(ends) == 1 and ends[0]["payload"] == {"stop_reason": "stop", "raw_reason": "graph_ended", "graph_end": True, "ended_reason": "completed"}, [e["payload"] for e in ends]
+    assert (pool.end_session_calls, pool.end_details) == (["completed"], [None])

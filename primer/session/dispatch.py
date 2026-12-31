@@ -69,7 +69,7 @@ from primer.session.delegation import (
     reset_delegation_sink,
     set_delegation_sink,
 )
-from primer.session.graph_end import graph_end_for
+from primer.session.graph_end import graph_end_for, graph_failure_code
 from primer.session.mutation_lock import IN_LOCK_IO_TIMEOUT_S, session_lifecycle_lock
 from primer.session.mid_turn_steer import MidTurnSteers
 from primer.session.pending_messages import realize_next_pending
@@ -1387,7 +1387,10 @@ async def run_one_session_turn(
                     session,
                     new_status=new_status,
                     ended_reason=ended_reason,
-                    ended_detail=last_done_reason if ended_reason == "failed" and last_done_reason in CUT_STOP_REASONS else None,
+                    ended_detail=(
+                        None if ended_reason != "failed"
+                        else last_done_reason if last_done_reason in CUT_STOP_REASONS else graph_failure_code(executor)
+                    ),
                     executor=executor,
                     expected_epoch=session.binding_epoch,
                 )

@@ -1675,7 +1675,7 @@ class WorkerPool:
             await self._end_session(row, reason="failed")
         return ReleaseOutcome(success=False, drop_lease=True, preserve_park=True)
 
-    async def _end_session(self, session, *, reason: str):
+    async def _end_session(self, session, *, reason: str, detail: str | None = None):
         """Write a terminal ENDED status, announce it (``session.ended`` and the terminal publish, as dispatch.py's
         exits do) and return a drop-lease outcome.
 
@@ -1697,6 +1697,7 @@ class WorkerPool:
                     to_jsonable_python({
                         "status": SessionStatus.ENDED,
                         "ended_reason": reason,
+                        "ended_detail": detail,
                         "ended_at": datetime.now(timezone.utc),
                     }),
                     where={"status": NON_ENDED_STATUSES()},

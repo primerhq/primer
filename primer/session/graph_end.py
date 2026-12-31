@@ -47,4 +47,10 @@ def graph_end_for(last_done_reason: str | None, executor: Any) -> SessionMessage
     return graph_end_record(failed=last_done_reason == GRAPH_FAILED, ended_reason=reason if isinstance(reason, str) else None)
 
 
-__all__ = ["GRAPH_ENDED", "GRAPH_FAILED", "graph_end_for", "graph_end_record"]
+def graph_failure_code(executor: Any) -> str | None:
+    """The code of what failed the graph, read off the executor or the turn driver that wraps it; ``None`` when nothing did."""
+    code = getattr(getattr(executor, "_executor", executor), "_last_ended_detail", None)
+    return code if isinstance(code, str) else None
+
+
+__all__ = ["GRAPH_ENDED", "GRAPH_FAILED", "graph_end_for", "graph_end_record", "graph_failure_code"]

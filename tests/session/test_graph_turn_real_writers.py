@@ -196,7 +196,7 @@ async def test_a_graph_that_runs_out_of_iterations_is_one_closed_failed_window(t
     outcome, row = await _run(tmp_path, fake_storage_provider, fake_workspace_io, fake_event_bus, OK, graph=capped)
 
     lines, records = fake_workspace_io.read_lines(SID), _records(fake_workspace_io)
-    assert row.ended_reason == "failed"
+    assert (row.ended_reason, row.ended_detail) == ("failed", "max_iterations_exceeded")
     graph_error = next(r for r in records if r["kind"] == "error" and not r.get("node_id"))
     assert (graph_error["payload"] or {}).get("code") == "max_iterations_exceeded", [(r["kind"], r.get("node_id")) for r in records]
     assert len(turn_windows(lines)) == 1, "the graph-level error and the graph's end are one failure"

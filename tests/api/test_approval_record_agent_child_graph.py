@@ -101,7 +101,7 @@ class _Pool:
         self._event_bus = SimpleNamespace(publish=None)
         self.reparked = None
 
-    async def _end_session(self, session, *, reason):
+    async def _end_session(self, session, *, reason, detail=None):
         return f"ENDED:{reason}"
 
     async def _load_workspace_for_persist(self, _ws):

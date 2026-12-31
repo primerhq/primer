@@ -287,7 +287,8 @@ answers `woken`, `queued`, `skipped_busy` or `missing`; an operator's Cancel is 
 **Resume failed.** A `resume_failed` subscription restarts sessions instead of delivering text: with a `session_id`,
 that session and every session below it; with a `workspace_id`, all of the workspace. Only sessions that ended `failed`
 are restarted. Cancelled, finished, paused and working ones are left alone, and so is one that ended because its
-workspace was lost: that reason also ends idle sessions. No message is added, so the config takes no
+workspace was lost: that reason also ends idle sessions. A graph that failed because an approval was refused, cancelled
+or ran out of time is left alone too: a restart would only ask again. No message is added, so the config takes no
 `payload_template`. An agent goes on from its history; a graph runs again from its Begin node.
 
 The restarted turn runs as the person whose input it still has to answer, not as the subscription's owner. Neither that

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from primer.coordinator.outage import ends_the_turn
 from primer.model.yield_ import wait_ends_at, wake_gate_id_of
+from primer.session.graph_end import GRAPH_FAILED, graph_end_for, graph_end_record, graph_failure_code
 from primer.worker.yield_resume_registry import ResumeContext, get_resume_hook
 from primer.worker.yield_runtime import (
     classify_approval_payload,
@@ -105,7 +106,6 @@ async def _write_graph_end(pool: "WorkerPool", session, *, reason: str, executor
         if getattr(pool, "_storage", None) is None:
             return
         from primer.model.workspace_session import WorkspaceSession
-        from primer.session.graph_end import graph_end_for, graph_end_record
         from primer.session.persistence import WorkspaceMessageWriter
         from primer.session.seq_reservation import advance_last_seq
         from primer.worker.graph_resume import fresh_session_row_and_last_seq
@@ -128,12 +128,13 @@ async def _write_graph_end(pool: "WorkerPool", session, *, reason: str, executor
 
 
 async def end_graph(pool: "WorkerPool", session, *, reason: str, executor=None):
-    """Close the graph's turn (its end record), then end the session with ``reason``: the order matters, because ending the session can realize a queued steer that reopens it.
-
-    Every coordinator that ends a GRAPH session goes through here (this module's resume and ``tool_wait_resume_coordinator.resume_graph_tool_wait``); a path that does not leaves the window open until the
-    next reopen's divider closes it."""
+    """Close the graph's turn (its end record), then end the session with ``reason``, or failed when ``executor`` reports that the graph did.
+    In this order: ending the session can realize a queued steer that reopens it. Every coordinator that ends a graph session goes through
+    here; a path that does not leaves the window open until the next reopen's divider closes it."""
     await _write_graph_end(pool, session, reason=reason, executor=executor)
-    return await pool._end_session(session, reason=reason)
+    if getattr(executor, "last_done_reason", None) == GRAPH_FAILED:
+        reason = "failed"
+    return await pool._end_session(session, reason=reason, detail=graph_failure_code(executor))
 
 
 def _wake_gate_id(raw_payload) -> str | None:
@@ -381,8 +382,6 @@ async def resume_graph_engine(pool: "WorkerPool", session, parked):
             )
             return await end_graph(pool, session, reason="failed")
 
-    # Drained to completion (the graph's own state.json carries the
-    # real ended_reason; the session row mirrors _GraphTurnDriver).
     return await end_graph(pool, session, reason="completed", executor=executor)
 
 

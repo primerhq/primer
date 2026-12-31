@@ -77,7 +77,10 @@ class ResumeFailedDispatcher:
 
 
 def _is_failed(row: WorkspaceSession) -> bool:
-    return row.status == SessionStatus.ENDED and row.ended_reason == _FAILED
+    """Whether something went wrong. A graph also ends ``failed`` when an approval was not given, and a restart would only ask again."""
+    return (
+        row.status == SessionStatus.ENDED and row.ended_reason == _FAILED and not (row.ended_detail or "").startswith("tool_approval_")
+    )
 
 
 async def _failed_sessions(sub: Subscription, deps: DispatchDeps) -> list[WorkspaceSession] | None:
@@ -96,7 +99,7 @@ async def _failed_sessions(sub: Subscription, deps: DispatchDeps) -> list[Worksp
     cursor: str | None = None
     while True:
         page = await storage.find(query, CursorPage(cursor=cursor, length=_PAGE))
-        found.extend(page.items)
+        found.extend(row for row in page.items if _is_failed(row))
         cursor = page.next_cursor
         if cursor is None:
             return sorted(found, key=lambda row: row.created_at)  # a parent is older than its children
