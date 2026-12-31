@@ -365,6 +365,12 @@ class AppConfig(BaseSettings):
         """Compose passes ``${VAR:-}`` on as an empty variable."""
         return None if value == "" else value
 
+    @field_validator("encryption_key", "encryption_key_file", "encryption_key_old", mode="before")
+    @classmethod
+    def _empty_encryption_setting_is_unset(cls, value: Any) -> Any:
+        """Compose writes ``${VAR:-}`` as an empty variable, which must not count as set."""
+        return None if value == "" else value
+
     @field_validator("public_url", "advertise_url")
     @classmethod
     def _validate_base_url(cls, value: str | None, info: ValidationInfo) -> str | None:

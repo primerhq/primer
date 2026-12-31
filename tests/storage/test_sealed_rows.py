@@ -373,6 +373,23 @@ async def test_stored_event_payloads_can_be_rewritten(sp) -> None:
     assert await events.rewrite_payloads(["another"], lambda p: {}) == 0
 
 
+async def test_full_text_search_still_finds_its_documents_after_the_rewrite(tmp_path) -> None:
+    sp = SqliteStorageProvider(SqliteConfig(path=tmp_path / "docs.sqlite"))
+    await sp.initialize()
+    try:
+        content = sp.get_content_store()
+        await content.ensure_schema()
+        for name, word in (("a", "apple"), ("b", "banana"), ("c", "cherry")):
+            await content.upsert(document_id=name, collection_id="col", path=f"{name}.md", content=word)
+        await content.delete("a")
+
+        await sp.drop_old_copies()
+
+        assert [hit.path for hit in await content.search_fulltext("col", "cherry")] == ["c.md"]
+    finally:
+        await sp.aclose()
+
+
 async def test_sqlite_keeps_no_old_copy_after_the_rewrite(tmp_path) -> None:
     path = tmp_path / "old.sqlite"
     sp = SqliteStorageProvider(SqliteConfig(path=path))

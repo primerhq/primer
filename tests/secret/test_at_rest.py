@@ -16,7 +16,7 @@ import pytest
 from primer.api.config import AppConfig, AuthConfig
 from primer.common.secret_box import SecretBox
 from primer.events import registry
-from primer.model.except_ import ConfigError
+from primer.model.except_ import ConfigError, ProviderError
 from primer.model.providers.llm import LLMProvider
 from primer.model.providers.storage import SqliteConfig, StorageProviderConfig, StorageProviderType
 from primer.model.secret import Secret
@@ -222,6 +222,33 @@ async def test_a_key_file_holding_a_third_key_is_not_used(tmp_path) -> None:
         await _start(_config(tmp_path, encryption_key=KEY2))
 
 
+@pytest.mark.parametrize("change", [False, True], ids=["first key", "key change"])
+async def test_a_file_that_cannot_be_rewritten_never_stops_a_start(tmp_path, caplog, change) -> None:
+    await _seed(_config(tmp_path))
+    config = _config(tmp_path, encryption_key=KEY)
+    if change:
+        await _start(config)
+        config = _config(tmp_path, encryption_key=KEY2, encryption_key_old=KEY)
+    tried = []
+    async with _provider(config) as sp:
+
+        async def locked() -> None:
+            tried.append(True)
+            raise ProviderError("database is locked")
+
+        sp.drop_old_copies = locked
+        stored = await open_storage(config, sp)
+
+    if change:
+        # Only the first sealing rewrites the file, so an old key is never needed because of the file.
+        assert not tried and (await _state(config)).pending == [] and stored.status.old_key_can_go
+        return
+    assert (await _state(config)).pending == ["plain"] and "could not be removed from disk" in caplog.text
+    await _assert_all_under(config, KEY)
+    await _start(config)
+    assert (await _state(config)).pending == []
+
+
 def _killed_after(sp: SqliteStorageProvider, writes: int) -> None:
     real, left = sp.write_raw, [writes]
 
@@ -351,11 +378,10 @@ async def test_a_named_key_file(tmp_path) -> None:
         ({"encryption_key": "s" * 20}, False, None),
         ({"encryption_key": "s" * 16}, False, None),
         ({"encryption_key": "s" * 15}, False, "PRIMER_ENCRYPTION_KEY must be at least 16"),
-        ({"encryption_key": ""}, False, "PRIMER_ENCRYPTION_KEY must be at least 16"),
         ({"auth": AuthConfig(session_secret="s" * 20)}, True, "the session secret must be at least 32"),
         ({"auth": AuthConfig(session_secret="s" * 20)}, False, None),
     ],
-    ids=["new 20", "old 20", "old 16", "old 15", "empty", "new short session secret", "old short session secret"],
+    ids=["new 20", "old 20", "old 16", "old 15", "new short session secret", "old short session secret"],
 )
 async def test_how_long_a_key_and_a_session_secret_set_by_hand_must_be(
     tmp_path, caplog, fields, new_install, refused,

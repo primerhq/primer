@@ -123,9 +123,9 @@ Stored secrets are encrypted. `secret_fields_of` (`primer/storage/secret_fields.
 - A secret given in the sealed form is refused on write (`ValidationError`), so nobody can plant one.
 - `patch_if` seals its values before the statement. Its rewrite in the same transaction seals any other secret of the row that is still plain.
 - A `where` guard cannot compare a secret, because no two seals are alike: `PatchSpecError` unless every allowed value is `None`. Guard another field.
-- The change event of a write carries the sealed document.
+- The change event of a write carries the sealed document, and a read of the event serves the mask.
 
-For the start and for key commands, `raw_rows` and `write_raw` read and compare-and-set a row as stored, and `raw_session_secret` and `write_raw_session_secret` do the same for the session secret; none of them appends an event or moves `updated_at`. `drop_old_copies` removes replaced values from disk (SQLite rewrites the file and empties the write-ahead log), `rewrite_payloads` of the event store rewrites stored event payloads, and `KeyState` (`system_state.encryption`) records the key id and what is still to be rewritten.
+For the start and for key commands, `raw_rows` and `write_raw` read and compare-and-set a row as stored, and `raw_session_secret` and `write_raw_session_secret` do the same for the session secret; none of them appends an event or moves `updated_at`. `drop_old_copies` removes replaced values from disk (SQLite rewrites the file, rebuilds the full-text index and empties the write-ahead log), `rewrite_payloads` of the event store rewrites stored event payloads, and `KeyState` (`system_state.encryption`) records the key id and what is still to be rewritten.
 
 ## 4. How to add a new implementation
 

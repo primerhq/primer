@@ -102,6 +102,10 @@ def redact_payload(payload: Any) -> Any:
     if isinstance(payload, list):
         return [redact_payload(v) for v in payload]
     if isinstance(payload, str):
+        from primer.storage.sealing import is_sealed_text  # here: the storage backends import this module
+
+        if is_sealed_text(payload):  # a sealed URL has no key name that marks it
+            return MASK
         payload = _mask_inflight(payload)
         if "://" in payload and "@" in payload:
             return _redact_leaf(payload)

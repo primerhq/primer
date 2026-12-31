@@ -268,7 +268,8 @@ with Postgres. With none of them, a SQLite install makes its own key file at
 the start (64 random hex characters, mode 0600, never overwritten, the path said
 in the log) and any other install runs without encryption and says how to turn
 it on. An in-memory database gets no file. The key file is closed to workspace
-commands like the database.
+commands like the database. An empty `PRIMER_ENCRYPTION_KEY`, `_FILE` or `_OLD`
+variable counts as unset.
 
 A key has at least 16 characters. A new install also refuses a key or a session
 secret set by hand that is shorter than 32; an install that already runs warns.
@@ -292,8 +293,10 @@ of an earlier key.
 2. `prepare_storage`, then the session secret, then the box.
 3. Under `migration_lock`: seal every secret still plain, the session secret
    included. While something is pending, seal the sealed ones again with the key
-   in use, rewrite the stored change events of the models that hold a secret,
-   remove replaced values from disk (`drop_old_copies`) and clear `pending`.
+   in use, rewrite the stored change events of the models that hold a secret and
+   clear `pending`. The first sealing also removes replaced values from disk
+   (`drop_old_copies`); if that fails the start goes on with a warning and the
+   next one tries again. It never keeps an old key needed.
 
 The state is recorded before any row is written, so a start killed anywhere is
 finished by the next one. A row that does not read is logged by model and id and

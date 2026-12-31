@@ -30,16 +30,18 @@ def test_a_url_leaf_with_a_password_is_masked_wherever_it_sits() -> None:
         "config": {"url": PROXY, "app_name": "primer"},
         "mirrors": [PROXY, "http://plain.local/v1"],
         "nested": {"deeper": {"git_url": "https://ghp_abcdefghij@github.com/org/repo.git"}},
+        "sealed": {"url": "v2.0123abcd." + "A" * 40},  # how a URL with a password is stored
     })
 
     assert out["config"] == {"url": MASKED, "app_name": "primer"}
     assert out["mirrors"] == [MASKED, "http://plain.local/v1"]
     assert out["nested"]["deeper"]["git_url"] == f"https://{MASK}@github.com/org/repo.git"
+    assert out["sealed"] == {"url": MASK}
 
 
 @pytest.mark.parametrize(
     "value",
-    ["http://plain.local/v1", "not a url", "", "user@example.com", "http://host/a@b", 3, None, True],
+    ["http://plain.local/v1", "not a url", "", "user@example.com", "http://host/a@b", "v2.notes", 3, None, True],
 )
 def test_anything_else_passes_through_unchanged(value) -> None:
     assert redact_payload({"x": value}) == {"x": value}
