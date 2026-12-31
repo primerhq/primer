@@ -640,7 +640,7 @@ async def wake_session(
             if armed is not None and settled not in ("promoted", "taken"):
                 await _settle_the_arm(
                     sessions, deps, session_id, armed=armed, to_a_pause=settled == "paused", message_written=message_written,
-                    user_input_record=user_input_record,
+                    user_input_record=user_input_record, by=by,
                 )
         if deps.event_bus is not None:
             try:
@@ -736,6 +736,15 @@ def _held_by(armed: WorkspaceSession) -> dict[str, list[Any]]:
     return {"turn_status": ["arming"], "armed_at": [raw_generation(armed, "armed_at")]}
 
 
+def _runs_as(by: PrincipalRef | None) -> dict[str, Any]:
+    """The fields that name ``by`` as the person of the turn a wake starts, none for a wake with no person. The record of
+    the answer that named the person before goes with them: next to another person no write of the row would pass.
+    """
+    if by is None:
+        return {}
+    return {"turn_person": by, **dict.fromkeys(("turn_person_seq", "turn_person_at", "turn_person_epoch", "turn_person_source_key"))}
+
+
 async def _settle_the_arm(
     sessions: Any,
     deps: SessionWakeDeps,
@@ -745,10 +754,11 @@ async def _settle_the_arm(
     to_a_pause: bool,
     message_written: bool,
     user_input_record: SessionMessageRecord | None = None,
+    by: PrincipalRef | None = None,
 ) -> None:
     """Settle a turn this wake took and did not promote; every exit after the arm comes here. A pause or Cancel that won
-    puts it back to ``idle`` (a RUNNING row with a pause flag goes PAUSED). A written message is promoted bare, so it is
-    not left in a session nothing will run (else the sweeper promotes a stale ``arming``); with no message the turn goes
+    puts it back to ``idle`` (a RUNNING row with a pause flag goes PAUSED). A written message is promoted bare, as
+    ``by``, so it is not left in a session nothing will run (else the sweeper promotes a stale ``arming``); with no message the turn goes
     ``idle``. Every write is fenced on the turn still being this wake's.
     """
     try:
@@ -811,7 +821,7 @@ async def _settle_the_arm(
                     return
         elif message_written:
             promoted = await sessions.patch_if(
-                session_id, {"turn_status": "claimable", "armed_at": None},
+                session_id, to_jsonable_python({"turn_status": "claimable", "armed_at": None, **_runs_as(by)}),
                 where={**held, "status": [s.value for s in (SessionStatus.CREATED, SessionStatus.RUNNING, SessionStatus.WAITING)]},
             )
             if promoted is not None:
@@ -1030,8 +1040,7 @@ async def _write_the_wake(
             fields["interrupt_requested"] = False
         # The person whose input started this turn: the write that arms the turn names it, and the turn runs as it. A
         # wake with no person (a park, yield or approval resume) leaves the person the row already ran with in place.
-        if by is not None:
-            fields["turn_person"] = by
+        fields.update(_runs_as(by))
         # Name the session from its opening instruction, once. The session list needs a readable title; a later rename
         # by the user must never be overwritten, hence the None check rather than a blanket restamp. A peer message's
         # prefix line (the sender's id) is dropped first, so an agent-started session is titled by its task, not the id.
