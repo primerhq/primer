@@ -716,6 +716,38 @@ def test_bwrap_does_not_mount_over_a_server_file_that_is_out_of_sight_already(tm
     assert str(gone_file) not in argv
 
 
+def test_the_key_files_are_closed_like_the_database(tmp_path, monkeypatch) -> None:
+    """Beside a database outside the home, or named by the variable: neither read nor written, on both platforms."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    (tmp_path / "ws").mkdir()
+    monkeypatch.setattr(confine, "_detect_level", lambda: ExecIsolation.BWRAP)
+    # Not under /tmp, which bwrap covers whole.
+    with tempfile.TemporaryDirectory(dir="/var/tmp") as folder:
+        data = Path(folder).resolve()
+        own, named, control = data / "encryption.key", data / "mounted-key", data / "notes.txt"
+        for file in (own, named, control):
+            file.write_text("x")
+        monkeypatch.setenv("PRIMER_ENCRYPTION_KEY_FILE", str(named))
+        db = StorageProviderConfig(provider=StorageProviderType.SQLITE, config=SqliteConfig(path=data / "p.sqlite"))
+        files = confine.build_policy(AppConfig(db=db, encryption_key="k" * 32)).config_files
+
+        def argv(level: ExecIsolation) -> list[str]:
+            policy = replace(make_policy(tmp_path / "home", level=level), config_files=files)
+            return confine.confine("true", workspace_root=tmp_path / "ws", policy=policy, shell=True)
+
+        profile, mounts = argv(ExecIsolation.SANDBOX_EXEC)[2], argv(ExecIsolation.BWRAP)
+
+    for key in (own, named):
+        assert all(f'(deny {op} (literal "{key}"))' in profile for op in ("file-read*", "file-write*"))
+        assert mounts[mounts.index(str(key)) - 2 : mounts.index(str(key))] == ["--ro-bind", "/dev/null"]
+    assert str(control) not in profile and str(control) not in mounts
+    # A runner builds its policy from a config read from nowhere: only the default of its own machine is named.
+    machine = confine.build_policy(AppConfig.model_construct()).config_files
+    default = Path.home().resolve() / ".primer" / "db"
+    assert machine == (default / "encryption.key", default / "encryption.key.part")
+
+
 def test_detect_level_darwin_uses_sandbox_exec(monkeypatch) -> None:
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(

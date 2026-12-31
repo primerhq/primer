@@ -129,6 +129,7 @@ class TestInitBaselinesTheSchema:
         import asyncio
 
         from primer.api.app import _build_storage_provider
+        from primer.secret.at_rest import open_storage
         from primer.storage import migrations as mig
 
         applied: list[int] = []
@@ -148,9 +149,11 @@ class TestInitBaselinesTheSchema:
         assert result.exit_code == 0, result.output
 
         async def _with_storage(fn):
-            sp = _build_storage_provider(cli_mod._load_config(cfg_file, cli_mod.RuntimeMode.API))
+            cfg = cli_mod._load_config(cfg_file, cli_mod.RuntimeMode.API)
+            sp = _build_storage_provider(cfg)
             await sp.initialize()
             try:
+                await open_storage(cfg, sp)  # init sealed the session secret, so a reader needs the key
                 return await fn(sp)
             finally:
                 await sp.aclose()

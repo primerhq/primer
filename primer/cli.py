@@ -316,15 +316,17 @@ def run_init(
         )
         from primer.model.workspace import WorkspaceProvider, WorkspaceTemplate
 
-        from primer.storage.migrations import DatabaseTooOldError, prepare_storage
+        from primer.model.except_ import ConfigError
+        from primer.secret.at_rest import open_storage
 
         storage_provider = _build_storage_provider(cfg)
         await storage_provider.initialize()
         try:
-            # Baseline (or migrate) exactly as the API's first boot does, so that boot has nothing to replay (GR-8).
+            # Exactly as the API's first boot does (the key, then the baseline or the migrations), so that boot has
+            # nothing to replay (GR-8) and init writes no secret plain.
             try:
-                await prepare_storage(storage_provider)
-            except DatabaseTooOldError as exc:
+                await open_storage(cfg, storage_provider)
+            except ConfigError as exc:
                 typer.echo(f"Error: {exc}", err=True)
                 raise typer.Exit(code=1) from exc
             root_dir = Path(cfg.home_dir).expanduser()

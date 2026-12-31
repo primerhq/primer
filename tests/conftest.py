@@ -19,6 +19,7 @@ from functools import wraps
 import pytest
 
 from primer.events.memory_store import InMemoryEventStore
+from primer.int.storage_provider import StorageProvider
 from primer.model.event import Event
 from primer.storage._locking import (
     LockingTransaction, locking_context, current_transaction, model_operation, prepared_models, require_transaction,
@@ -615,8 +616,8 @@ async def seed_model_profile(
     )
 
 
-class _FakeStorageProvider:
-    """In-memory ``StorageProvider`` returning ``_InMemoryStorage`` per model."""
+class _FakeStorageProvider(StorageProvider):
+    """In-memory ``StorageProvider`` returning ``_InMemoryStorage`` per model. It stores nothing sealed."""
 
     def __init__(self) -> None:
         self._stores: dict[type, _InMemoryStorage[Any]] = {}

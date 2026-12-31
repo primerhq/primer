@@ -133,8 +133,8 @@ class ConfinePolicy:
     private_tmp: bool = False
     #: Closed like ``user_home``: the account's home and primer's, resolved.
     other_homes: tuple[Path, ...] = ()
-    #: The config files the server read, besides the default one, and the key it serves https with: closed like
-    #: ``config_path``.
+    #: The config files the server read besides the default one, the key it serves https with and every file that can hold
+    #: the encryption key: closed like ``config_path``.
     config_files: tuple[Path, ...] = ()
 
 
@@ -285,7 +285,7 @@ def _outermost(folders: list[Path]) -> list[Path]:
 
 
 def _denied_files(policy: ConfinePolicy) -> list[Path]:
-    """The server's own files: its config files, and its database with what SQLite keeps beside it."""
+    """The server's own files: its config and key files, and its database with what SQLite keeps beside it."""
     database = [] if policy.db_file is None else [
         policy.db_file, *(Path(f"{policy.db_file}{end}") for end in _DB_JOURNALS)
     ]
@@ -336,6 +336,8 @@ def _local_bin_symlink_roots(user_home: Path, homes: list[Path]) -> list[Path]:
 
 def build_policy(config: AppConfig) -> ConfinePolicy:
     """The boot-time policy from the config and the platform."""
+    from primer.secret.encryption_key import key_files  # here: this module needs ``primer.api`` for types only
+
     # Resolved: the sandbox matches a rule against the real path, so a rule naming a
     # link to a file or folder would close nothing.
     user_home = Path.home().resolve()
@@ -415,6 +417,7 @@ def build_policy(config: AppConfig) -> ConfinePolicy:
         other_homes=others,
         config_files=(
             *config._config_files, *([config.tls_key_file.resolve()] if config.tls_key_file is not None else []),
+            *key_files(config),
         ),
     )
 

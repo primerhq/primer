@@ -99,6 +99,11 @@ class AuthConfig(BaseModel):
 #: lifespan still has time to drain. Shared by both entry points.
 UVICORN_GRACEFUL_SHUTDOWN_SECONDS = 10
 
+
+def default_sqlite_path() -> Path:
+    """The database with no ``db`` set. The encryption key file is made beside it."""
+    return Path.home() / ".primer" / "db" / "data.sqlite"
+
 #: Seconds uvicorn waits for a WebSocket ping's answer, which queues behind the data on the link: its 20 s default
 #: closes a slow but live remote machine. Matches primer-runner's ping; a vanished terminal browser is noticed after 140
 #: s.
@@ -284,11 +289,24 @@ class AppConfig(BaseSettings):
     encryption_key: SecretStr | None = Field(
         default=None,
         description=(
-            "Key material for the values primer stores encrypted: the MCP OAuth tokens and client secrets. At least 16 characters, and the SAME "
-            "value on every server process (the API and each worker), so a value one process sealed another opens. Env: PRIMER_ENCRYPTION_KEY. "
-            "Unset, a key derived from the session secret is used and a warning is logged at start: anyone who can read the database can read "
-            "the session secret too, so the values are then only obfuscated. Changing the key makes every stored value unreadable and the "
-            "toolsets that held them are connected again."
+            "Key text that encrypts the secrets primer stores. The same value on every server process (the API and "
+            "each worker). At least 32 characters on a new install, at least 16 on one that already runs. Env: "
+            "PRIMER_ENCRYPTION_KEY. Unset, the file PRIMER_ENCRYPTION_KEY_FILE names is read, else primer's own key "
+            "file: made on the first start with SQLite, and by `primer encryption on` with Postgres."
+        ),
+    )
+    encryption_key_file: Path | None = Field(
+        default=None,
+        description=(
+            "A file holding the encryption key, for container and cluster secrets. Read when PRIMER_ENCRYPTION_KEY is "
+            "unset; a file that is missing, empty or unreadable stops the start. Env: PRIMER_ENCRYPTION_KEY_FILE."
+        ),
+    )
+    encryption_key_old: SecretStr | None = Field(
+        default=None,
+        description=(
+            "The earlier encryption key, set while the key is changed: the next start encrypts everything with the new "
+            "one and logs when this can be removed. Env: PRIMER_ENCRYPTION_KEY_OLD."
         ),
     )
 

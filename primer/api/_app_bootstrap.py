@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING
 
-from primer.api.config import AppConfig
+from primer.api.config import AppConfig, default_sqlite_path
 
 if TYPE_CHECKING:
     from primer.int.storage_provider import StorageProvider
@@ -129,10 +128,9 @@ def _build_storage_provider(config: AppConfig) -> "StorageProvider":
 
     sp_config = config.db
     if sp_config is None:
-        default_path = Path.home() / ".primer" / "db" / "data.sqlite"
         sp_config = _StorageProviderConfig(
             provider=_StorageProviderType.SQLITE,
-            config=_SqliteConfig(path=default_path),
+            config=_SqliteConfig(path=default_sqlite_path()),
         )
 
     # PRIMER_DB_SCHEMA overrides the Postgres schema (test isolation); SQLite has no schema and ignores it.
