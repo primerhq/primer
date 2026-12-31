@@ -125,3 +125,13 @@ async def test_a_link_that_cannot_be_read_is_not_known(client, app, monkeypatch,
     app.state.storage_provider = _MainDatabase(app.state.storage_provider, _Pool(conn=conn))
 
     assert (await _links(client))["database"]["encrypted"] is None
+
+
+async def test_the_link_between_processes_is_listed_once_another_machine_used_it(client, app):
+    for encrypted in (True, False):
+        app.state.machine_hub.peers_encrypted = encrypted
+        assert await _links(client) == {
+            "between primer processes": {
+                "name": "between primer processes", "kind": "process", "encrypted": encrypted, "verified": encrypted,
+            }
+        }

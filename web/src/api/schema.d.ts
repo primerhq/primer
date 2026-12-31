@@ -1254,8 +1254,8 @@ export interface paths {
         };
         /**
          * Which connections are encrypted
-         * @description The connections primer makes to Postgres and to a remote Docker, and whether each is encrypted. The console's
-         *     Protection card draws it. Admin only, like every setup route.
+         * @description The connections to Postgres, to a remote Docker and between primer processes, and whether each is encrypted. The
+         *     console's Protection card draws it. Admin only, like every setup route.
          */
         get: operations["get_protection_v1_setup_protection_get"];
         put?: never;
@@ -10517,19 +10517,19 @@ export interface components {
         };
         /**
          * LinkStatus
-         * @description One connection primer makes to another service.
+         * @description One connection of this deployment.
          */
         LinkStatus: {
             /**
              * Name
-             * @description 'database', or the id of the provider that makes the connection.
+             * @description 'database', 'between primer processes', or the id of the provider that makes the connection.
              */
             name: string;
             /**
              * Kind
              * @enum {string}
              */
-            kind: "postgres" | "docker";
+            kind: "postgres" | "docker" | "process";
             /**
              * Encrypted
              * @description None when it is not known, as for a database that did not answer.

@@ -406,10 +406,10 @@ _LINK_CHECK_SECONDS = 2.0
 
 
 class LinkStatus(BaseModel):
-    """One connection primer makes to another service."""
+    """One connection of this deployment."""
 
-    name: str = Field(..., description="'database', or the id of the provider that makes the connection.")
-    kind: Literal["postgres", "docker"]
+    name: str = Field(..., description="'database', 'between primer processes', or the id of the provider that makes the connection.")
+    kind: Literal["postgres", "docker", "process"]
     encrypted: bool | None = Field(..., description="None when it is not known, as for a database that did not answer.")
     verified: bool = Field(..., description="The other side's certificate and name are checked.")
 
@@ -466,6 +466,14 @@ async def _docker_links(storage_provider: Any) -> list[LinkStatus]:
     return links
 
 
+def _process_links(hub: Any) -> list[LinkStatus]:
+    """Known only once a primer process on another machine has reached this one."""
+    encrypted = getattr(hub, "peers_encrypted", None)
+    if encrypted is None:
+        return []
+    return [LinkStatus(name="between primer processes", kind="process", encrypted=encrypted, verified=encrypted)]
+
+
 @setup_router.get(
     "/protection",
     response_model=ProtectionResponse,
@@ -474,8 +482,8 @@ async def _docker_links(storage_provider: Any) -> list[LinkStatus]:
 )
 @route_tool(mapping_state="skip", skip_code="console_only")
 async def get_protection(request: Request) -> ProtectionResponse:
-    """The connections primer makes to Postgres and to a remote Docker, and whether each is encrypted. The console's
-    Protection card draws it. Admin only, like every setup route.
+    """The connections to Postgres, to a remote Docker and between primer processes, and whether each is encrypted. The
+    console's Protection card draws it. Admin only, like every setup route.
     """
     storage_provider = get_storage_provider(request)
     vector_stores = getattr(request.app.state, "semantic_search_registry", None)
@@ -483,6 +491,7 @@ async def get_protection(request: Request) -> ProtectionResponse:
         links=[
             *await _postgres_links(storage_provider, vector_stores),
             *await _docker_links(storage_provider),
+            *_process_links(getattr(request.app.state, "machine_hub", None)),
         ]
     )
 
