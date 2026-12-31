@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/api/query-client";
 import { Banner, Button, EmptyState, Skeleton } from "@/components/ui";
+import { PublicCards } from "@/features/artifacts/PublicCard";
 import { useDialogStore } from "@/lib/ui-stores";
 import { useCanWrite } from "../use-can-write";
 import { AgentModelPicker } from "../session/AgentModelPicker";
@@ -172,6 +173,8 @@ function TreeChat({
         renderRow={(index) => rows[index]?.node()}
         testId="multiplex-scroll"
       />
+      {/* The top session's only: a child's is asked in the child's own chat. */}
+      <PublicCards sid={sid} />
       <Composer
         wid={wid}
         sid={sid}
