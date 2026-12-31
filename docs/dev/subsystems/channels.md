@@ -105,6 +105,10 @@ workspace with a bound (split on `\n` only, since other Unicode breaks would cut
 at 15 s: both run before the lease release, and a timed-out post may or
 may not have arrived. There is no start acknowledgement, so a thread appears only when there is something to say.
 
+Only the console draws the parts of an answer (`<Card>`, `<Table>` and the like). `plain_answer`
+(`primer/common/answer_parts.py`) writes them as plain markdown in every prompt the dispatcher posts, except an
+approval, which shows the call as it is, and in the final text read for a relay, a held webhook or a page run.
+
 ### A message comes in
 
 `ChannelInboundRouter.route_event` hands the normalised event to `ChannelEventRouter.route_event`, which returns
