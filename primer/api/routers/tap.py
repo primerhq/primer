@@ -21,6 +21,7 @@ import base64
 import binascii
 import json
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -63,6 +64,8 @@ _KEEPALIVE_INTERVAL_S = 15.0
 _CURSOR_MAX_SESSIONS = 64
 
 _ID_FIELD = "id"
+
+_SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
 
 def _decode_selector(raw: str | None) -> TapSelector:
@@ -203,6 +206,22 @@ def _error_frame(type_: str, detail: str) -> str:
     return f"retry: {_ERROR_RETRY_MS}\nevent: error\ndata: {data}\n\n"
 
 
+def _refusal_frame(exc: AccessDeniedError | NotFoundError) -> str:
+    """The error frame for a level that no longer holds: the refusal a fresh connect would get."""
+    return _error_frame("/errors/forbidden" if isinstance(exc, AccessDeniedError) else "/errors/not-found", str(exc))
+
+
+async def _refusal(watch: WorkspaceAccessWatch | None) -> str | None:
+    """The refusal frame once the person's level no longer holds, else ``None``."""
+    if watch is None:
+        return None
+    try:
+        await watch.check()
+    except (AccessDeniedError, NotFoundError) as exc:
+        return _refusal_frame(exc)
+    return None
+
+
 def _delta_frame(frame: dict) -> str:
     """Render one ephemeral delta frame as a bare SSE ``data:`` line.
 
@@ -276,6 +295,19 @@ class _TapInbox:
         return tag, item
 
 
+async def _pump(sub: Any, put: Callable[[Any], None]) -> None:
+    """Move a subscription's items into the inbox until cancelled."""
+    try:
+        async for item in sub:
+            put(item)
+    except asyncio.CancelledError:
+        pass
+    except StopAsyncIteration:
+        pass
+    except Exception:
+        logger.exception("workspace tap: pump failed")
+
+
 def _recency(row: Any) -> datetime:
     """When ``row`` last did something, for ordering (a row without a turn time falls back to its creation)."""
     return _aware(getattr(row, "last_turn_at", None) or getattr(row, "created_at", None) or _EPOCH)
@@ -313,6 +345,7 @@ async def _stream_tap(
     had_cursor: bool,
     watch: WorkspaceAccessWatch | None = None,
     initial_rows: list[WorkspaceSession] | None = None,
+    live: set[str] | None = None,
 ):
     """Async generator yielding SSE frames for a workspace tap.
 
@@ -322,6 +355,9 @@ async def _stream_tap(
     Maintains ``in_scope`` as ``sid -> (session_row, byte_offset)``, only positive entries. On each tick for a ``sid``
     NOT in ``in_scope``, :func:`_resolve_single_in_scope` checks whether it has entered scope; if so it is added and
     processed, else the tick is skipped WITHOUT caching the negative, so a future tick re-evaluates.
+
+    ``live`` limits the stream to the sessions in it, which the caller may change while it runs. With it, the first item
+    is ``""``, yielded once the stream is subscribed.
     """
     # sid -> (row, byte_offset); only positive entries — no negative cache.
     in_scope: dict[str, tuple[WorkspaceSession, int]] = {}
@@ -344,36 +380,15 @@ async def _stream_tap(
     delta_sub = router.subscribe_delta(workspace_id)
     inbox = _TapInbox()
 
-    async def _pump(sub, put):
-        try:
-            async for item in sub:
-                put(item)
-        except asyncio.CancelledError:
-            pass
-        except StopAsyncIteration:
-            pass
-        except Exception:
-            logger.exception("workspace tap: pump failed")
-
     pump_tick = asyncio.create_task(_pump(tick_sub, inbox.put_tick))
     pump_delta = asyncio.create_task(_pump(delta_sub, inbox.put_delta))
     loop = asyncio.get_running_loop()
     checked_at = float("-inf")
     pinned = pinned_session_ids(selector)
 
-    async def _denied() -> str | None:
-        """The refusal frame once the person's level no longer holds, else ``None`` (F8: checked before every batch that yields)."""
-        if watch is None:
-            return None
-        try:
-            await watch.check()
-        except AccessDeniedError as exc:
-            return _error_frame("/errors/forbidden", str(exc))
-        except NotFoundError as exc:
-            return _error_frame("/errors/not-found", str(exc))
-        return None
-
     try:
+        if live is not None:
+            yield ""
         loaded_at = datetime.now(timezone.utc)  # taken BEFORE the rows are read: a record written while they load is after it
         # A reconnect re-reads the rows now that the subscription is live; a fresh connect can use the ones the route resolved to validate the predicate.
         rows = initial_rows if initial_rows is not None and not had_cursor else await _resolve_in_scope(
@@ -409,7 +424,7 @@ async def _stream_tap(
             except TimeoutError:
                 tag, item = "keepalive", None
             if tag == "keepalive":
-                if (refusal := await _denied()) is not None:
+                if (refusal := await _refusal(watch)) is not None:
                     yield refusal
                     return
                 # Idle: emit a keepalive comment so proxies do not reap us.
@@ -420,9 +435,11 @@ async def _stream_tap(
                 # A stream scoped by a sessions predicate shows only the deltas of the sessions it resolved.
                 if selector.sessions is not None and item.get("session_id") not in in_scope:
                     continue
+                if live is not None and item.get("session_id") not in live:
+                    continue
                 if watch is not None and loop.time() - checked_at >= 1.0:
                     checked_at = loop.time()
-                    if (refusal := await _denied()) is not None:
+                    if (refusal := await _refusal(watch)) is not None:
                         yield refusal
                         return
                 yield _delta_frame(item)
@@ -430,6 +447,8 @@ async def _stream_tap(
 
             wtick = item
             sid = wtick.session_id
+            if live is not None and sid not in live:
+                continue  # not remembered: the session may join the set later
             entry = in_scope.get(sid)
             if entry is None:
                 if pinned is not None and sid not in pinned:
@@ -472,7 +491,7 @@ async def _stream_tap(
                 events = [ev for ev in events if _aware(ev.ts) > since]
 
             _caught_up(sid)  # before the frames: the first one's token must already carry the moved horizon (it may be the last one a client gets)
-            if events and (refusal := await _denied()) is not None:
+            if events and (refusal := await _refusal(watch)) is not None:
                 yield refusal
                 return
             rebound: tuple[str | None, str | None] | None = None
@@ -533,6 +552,51 @@ def usage_frame(usage) -> dict:
     }
 
 
+def _require_tap_user(request: Request) -> None:
+    """401 without a signed-in user, 403 below the ``user`` role: a tap streams live activity."""
+    # The include-time require_auth dep already gates HTTP routes; the principal is read here to fail fast.
+    user = getattr(request.state, "user", None)
+    if not isinstance(user, User):
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "error": "auth_required",
+                "message": "Your session has ended; sign in again.",
+            },
+        )
+    if user.role not in ("user", "admin"):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "error": "forbidden_role",
+                "message": "Your role does not allow this.",
+            },
+        )
+
+
+def _tap_backends(app_state: Any) -> tuple[WorkspaceTapRouter, Any]:
+    """The tap router and the workspace registry; 503 on a server built without one."""
+    router = getattr(app_state, "workspace_tap_router", None)
+    if router is None:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "type": "/errors/subsystem-inactive",
+                "message": "The workspace tap router is not configured on this server.",
+            },
+        )
+    workspace_registry = getattr(app_state, "workspace_registry", None)
+    if workspace_registry is None:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "type": "/errors/subsystem-inactive",
+                "message": "The workspace registry is not configured on this server.",
+            },
+        )
+    return router, workspace_registry
+
+
 @tap_router.get("/workspaces/{workspace_id}/tap")
 @route_tool(mapping_state="curated", curated_tool_ids=("workspaces__workspace_tap",))
 async def workspace_tap(
@@ -558,30 +622,7 @@ async def workspace_tap(
 
     See the module docstring for the auth / selector / cursor contract.
     """
-    # Auth: the include-time require_auth dep already gates HTTP routes, but we
-    # read the principal explicitly to fail fast and mirror the session WS.
-    user = getattr(request.state, "user", None)
-    if not isinstance(user, User):
-        raise HTTPException(
-            status_code=401,
-            detail={
-                "error": "auth_required",
-                "message": "Your session has ended; sign in again.",
-            },
-        )
-    # RBAC role gate: the tap streams live workspace
-    # activity, so it requires at least the ``user`` role. A ``restricted``
-    # account authenticates but may NOT subscribe — 403 forbidden_role (the
-    # HTTP analogue of the session WS 4403 close, mirroring the 401 above and
-    # the include-time require_user dependency).
-    if user.role not in ("user", "admin"):
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "error": "forbidden_role",
-                "message": "Your role does not allow this.",
-            },
-        )
+    _require_tap_user(request)
 
     app_state = request.app.state
     # Access: the tap streams live workspace activity, so it
@@ -589,28 +630,9 @@ async def workspace_tap(
     # 404 before anything about the stream is confirmed.
     person = person_from_request(request)
     await require_workspace(app_state.storage_provider, person, workspace_id, AccessLevel.READ)
-    router = getattr(app_state, "workspace_tap_router", None)
-    if router is None:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "type": "/errors/subsystem-inactive",
-                "message": "The workspace tap router is not configured on this server.",
-            },
-        )
-
+    router, workspace_registry = _tap_backends(app_state)
     storage_provider = app_state.storage_provider
     sessions_storage = storage_provider.get_storage(WorkspaceSession)
-
-    workspace_registry = getattr(app_state, "workspace_registry", None)
-    if workspace_registry is None:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "type": "/errors/subsystem-inactive",
-                "message": "The workspace registry is not configured on this server.",
-            },
-        )
     # Resolve the live workspace IO handle (read_file + state_path) the same
     # way the session WS does. NotFoundError → 404.
     workspace_io = await workspace_registry.get_workspace(workspace_id)
@@ -649,10 +671,7 @@ async def workspace_tap(
     return StreamingResponse(
         generator,
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-        },
+        headers=_SSE_HEADERS,
     )
 
 

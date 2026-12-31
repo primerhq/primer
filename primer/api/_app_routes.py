@@ -282,6 +282,9 @@ def _mount_routers(
     # Workspace tap (read-only SSE): require_user; its WS role gate is in the handler.
     from primer.api.routers.tap import tap_router
     app.include_router(tap_router, prefix=prefix, dependencies=user_dep)
+    # The same frames for a session and everything below it, across workspaces.
+    from primer.api.routers.session_tap import session_tap_router
+    app.include_router(session_tap_router, prefix=prefix, dependencies=user_dep)
     # Yields — session/workspace feature => require_user.
     app.include_router(yields_router.yields_router, prefix=prefix, dependencies=user_dep)
     # Waits (list and cancel): require_user, the same tier as yields.
