@@ -193,3 +193,39 @@ describe.each([
     }
   });
 });
+
+// Multiplexed Chat lane colours (see tokens.css). Per lane n: the text and
+// status tokens clear 4.5:1 on lane-${n}-tint, and lane-${n} itself clears
+// 3.0:1 on its own tint.
+const LANE_TEXT_TOKENS = [
+  "text",
+  "text-secondary",
+  "text-muted",
+  "attention",
+  "danger",
+] as const;
+
+const LANE_NUMBERS = [1, 2, 3, 4, 5, 6] as const;
+
+describe.each([
+  ["dark", dark],
+  ["light", light],
+] as const)("lane tokens (%s theme)", (_name, tokens) => {
+  test.each(LANE_NUMBERS)("lane-%i-tint keeps text tokens >= 4.5:1", (n) => {
+    const bg = requireToken(tokens, `lane-${n}-tint`);
+    for (const token of LANE_TEXT_TOKENS) {
+      expect(
+        contrastRatio(requireToken(tokens, token), bg),
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  test.each(LANE_NUMBERS)("lane-%i clears 3.0:1 on its own tint", (n) => {
+    expect(
+      contrastRatio(
+        requireToken(tokens, `lane-${n}`),
+        requireToken(tokens, `lane-${n}-tint`),
+      ),
+    ).toBeGreaterThanOrEqual(3.0);
+  });
+});

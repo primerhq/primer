@@ -84,6 +84,17 @@ export function ChildSessionsPanel({
       >
         {countsText(data, "below")}
       </button>
+      <button
+        type="button"
+        onClick={() =>
+          navigate(
+            `/studio/w/${encodeURIComponent(wid)}/m/${encodeURIComponent(sid)}`,
+          )
+        }
+        className="rounded-md px-1 py-0.5 text-[13px] text-text-secondary underline-offset-2 hover:underline max-sm:min-h-[44px]"
+      >
+        Multiplexed Chat
+      </button>
       <Sheet
         open={open}
         onOpenChange={setOpen}

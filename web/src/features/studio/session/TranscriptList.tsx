@@ -1,23 +1,7 @@
-// The virtualized transcript. Powered by @tanstack/react-virtual: it mounts
-// ONLY the visible rows (+ overscan), never 20,000+ DOM nodes. Pending gate
-// cards are tethered directly beneath their matching tool_call item;
-// unanchored gates land at the end of the active turn. Optimistic rows and
-// <ActiveStreamingTurn /> sit at the tail.
-//
-// Follow-bottom is smart: a passive scroll listener pauses auto-follow once the
-// user scrolls more than 80px away from the bottom and shows a calm "Jump to
-// latest" button; a ResizeObserver keeps the view pinned to the bottom while
-// following, without synchronous reflow thrashing.
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDown } from "lucide-react";
+// The transcript of one session. Pending gate cards are tethered directly
+// beneath their matching tool_call item; unanchored gates land at the end of
+// the active turn. Optimistic rows and <ActiveStreamingTurn /> sit at the tail.
+import { useMemo, type ReactNode } from "react";
 import { Button } from "@/components/ui";
 import {
   ActiveStreamingTurn,
@@ -28,12 +12,14 @@ import {
 } from "./TurnRows";
 import { ToolCallCard } from "./ToolCallCard";
 import { GateCard, type GateInfo } from "./GateCard";
+import { VirtualRows } from "./VirtualRows";
 import {
   dismissOptimisticMessage,
   retryOptimisticMessage,
   useCompletedItems,
   useOptimisticMessages,
   useSessionIds,
+  type OptimisticMessage,
   type TranscriptItem,
 } from "./session-store";
 
@@ -76,8 +62,6 @@ export function rowKey(
   }
 }
 
-const FOLLOW_THRESHOLD_PX = 80;
-
 export interface TranscriptListProps {
   gates: GateInfo[];
   canDecide: boolean;
@@ -99,9 +83,6 @@ export function TranscriptList({
   const completedItems = useCompletedItems();
   const optimisticMessages = useOptimisticMessages();
   const sessionIds = useSessionIds();
-  const parentRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [follow, setFollow] = useState(true);
 
   const { rows, keys } = useMemo(() => {
     const out: Row[] = [];
@@ -146,57 +127,6 @@ export function TranscriptList({
     return { rows: out, keys: rowKeys };
   }, [completedItems, gates, optimisticMessages, hasOlder]);
 
-  const getItemKey = useCallback(
-    (index: number) => keys[index] ?? index,
-    [keys],
-  );
-
-  const virtualizer = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => parentRef.current,
-    estimateSize: () => 110,
-    overscan: 6,
-    getItemKey,
-  });
-
-  const scrollToBottom = useCallback(() => {
-    const el = parentRef.current;
-    if (el != null) el.scrollTop = el.scrollHeight;
-  }, []);
-
-  // Passive scroll listener: pause auto-follow when the user scrolls away. A
-  // scroll event on a content height not seen before is the list measuring its
-  // rows (or a new row), not the reader: the observer below re-pins it.
-  useEffect(() => {
-    const el = parentRef.current;
-    if (el == null) return undefined;
-    let height = 0;
-    const onScroll = (): void => {
-      const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-      if (distance <= FOLLOW_THRESHOLD_PX) setFollow(true);
-      else if (el.scrollHeight === height) setFollow(false);
-      height = el.scrollHeight;
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, []);
-
-  // While following, keep pinned to the bottom as the content grows. The
-  // observer watches the scroll CONTENT (whose height is the virtualizer's
-  // total size), not the fixed-size viewport, so a growing transcript re-pins
-  // without polling or synchronous reflow thrashing.
-  useEffect(() => {
-    if (!follow) return undefined;
-    const content = contentRef.current;
-    if (content == null) return undefined;
-    const observer = new ResizeObserver(() => {
-      scrollToBottom();
-    });
-    observer.observe(content);
-    return () => observer.disconnect();
-  }, [follow, scrollToBottom]);
-
-  const virtualItems = virtualizer.getVirtualItems();
   const optimisticById = new Map(
     optimisticMessages.map((m) => [m.clientId, m]),
   );
@@ -224,33 +154,7 @@ export function TranscriptList({
         );
       case "optimistic": {
         const msg = optimisticById.get(row.clientId);
-        if (msg == null) return null;
-        return (
-          <UserTurnRow
-            text={msg.text}
-            attachments={msg.attachments}
-            createdAt={msg.createdAt}
-            optimistic={msg}
-            onRetry={() => {
-              if (sessionIds != null) {
-                retryOptimisticMessage(
-                  sessionIds.wid,
-                  sessionIds.sid,
-                  row.clientId,
-                );
-              }
-            }}
-            onDismiss={() => {
-              if (sessionIds != null) {
-                dismissOptimisticMessage(
-                  sessionIds.wid,
-                  sessionIds.sid,
-                  row.clientId,
-                );
-              }
-            }}
-          />
-        );
+        return msg == null ? null : <OptimisticRow message={msg} />;
       }
       case "streaming":
         return <ActiveStreamingTurn canDecide={canDecide} />;
@@ -260,54 +164,37 @@ export function TranscriptList({
   };
 
   return (
-    <div className="relative min-h-0 flex-1">
-      <div
-        ref={parentRef}
-        className="h-full overflow-y-auto px-4 py-3"
-        data-testid="transcript-scroll"
-      >
-        <div
-          ref={contentRef}
-          className="relative min-w-full"
-          style={{ height: `${virtualizer.getTotalSize()}px` }}
-        >
-          {virtualItems.map((virtualRow) => {
-            const row = rows[virtualRow.index];
-            if (row == null) return null;
-            return (
-              <div
-                key={virtualRow.key}
-                data-index={virtualRow.index}
-                ref={virtualizer.measureElement}
-                className="absolute top-0 left-0 w-full"
-                style={{ transform: `translateY(${virtualRow.start}px)` }}
-              >
-                {renderRow(row)}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-      {!follow ? (
-        <Button
-          variant="secondary"
-          size="icon"
-          aria-label="Jump to latest"
-          onClick={() => {
-            setFollow(true);
-            scrollToBottom();
-          }}
-          className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full"
-        >
-          <ArrowDown aria-hidden="true" size={16} />
-        </Button>
-      ) : null}
-    </div>
+    <VirtualRows
+      keys={keys}
+      renderRow={(index) => {
+        const row = rows[index];
+        return row == null ? null : renderRow(row);
+      }}
+      testId="transcript-scroll"
+    />
+  );
+}
+
+// A message of the person that the server has not confirmed yet.
+export function OptimisticRow({ message }: { message: OptimisticMessage }) {
+  const ids = useSessionIds();
+  const act = (how: typeof retryOptimisticMessage) => () => {
+    if (ids != null) how(ids.wid, ids.sid, message.clientId);
+  };
+  return (
+    <UserTurnRow
+      text={message.text}
+      attachments={message.attachments}
+      createdAt={message.createdAt}
+      optimistic={message}
+      onRetry={act(retryOptimisticMessage)}
+      onDismiss={act(dismissOptimisticMessage)}
+    />
   );
 }
 
 // Render one durable transcript item.
-function ItemRow({
+export function ItemRow({
   item,
   onOpenTrace,
 }: {

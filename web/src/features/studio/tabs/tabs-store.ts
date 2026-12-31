@@ -8,7 +8,14 @@
 import { create } from "zustand";
 
 export type DocKind =
-  "session" | "file" | "diff" | "wiki" | "canvas" | "audit" | "graph";
+  | "session"
+  | "multiplex"
+  | "file"
+  | "diff"
+  | "wiki"
+  | "canvas"
+  | "audit"
+  | "graph";
 
 export interface TabItem {
   id: string;

@@ -8,7 +8,13 @@ import { useToastStore } from "@/components/ui";
 import { ConfirmDialog } from "@/features/platform/shared/ConfirmDialog";
 import { useTabsStore } from "../tabs/tabs-store";
 
-const SESSION_TABS = new Set(["session", "canvas", "graph", "audit"]);
+const SESSION_TABS = new Set([
+  "session",
+  "multiplex",
+  "canvas",
+  "graph",
+  "audit",
+]);
 
 // Mounted only while open. What is below is read on every opening, and the
 // button waits for it, because the delete cannot be undone.
@@ -86,7 +92,7 @@ export function DeleteSessionDialog({
       ...(cascade ? items.map((r) => r.session_id) : []),
     ]);
     // Leave first, or the route would open the tab again.
-    const open = /\/(?:s|canvas|graph|audit)\/([^/]+)$/.exec(pathname)?.[1];
+    const open = /\/(?:s|m|canvas|graph|audit)\/([^/]+)$/.exec(pathname)?.[1];
     if (open && gone.has(decodeURIComponent(open))) {
       const at = pathname.split("/")[3];
       navigate(`/studio/w/${at}`);

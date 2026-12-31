@@ -56,6 +56,8 @@ export interface ComposerProps {
   agentPicker?: ReactNode;
   /** A compaction from the slash menu finished. */
   onCompacted?: () => void;
+  /** Whom the message goes to, where more than one session is on the screen. */
+  to?: string;
 }
 
 export function Composer({
@@ -68,6 +70,7 @@ export function Composer({
   contextLine,
   agentPicker,
   onCompacted,
+  to,
 }: ComposerProps) {
   const pushToast = useToastStore((s) => s.push);
   // The unsent message is kept per session: this box is reused between them.
@@ -282,7 +285,11 @@ export function Composer({
           disabled={readOnly}
           aria-label="Message"
           placeholder={
-            readOnly ? "This workspace is read-only" : "Send a message"
+            readOnly
+              ? "This workspace is read-only"
+              : to
+                ? `Message ${to}`
+                : "Send a message"
           }
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}

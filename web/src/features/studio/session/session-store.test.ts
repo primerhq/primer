@@ -821,3 +821,32 @@ describe("failureWords", () => {
     expect(failureWords("workspace_unreachable")?.what).toContain("workspace");
   });
 });
+
+describe("a delta frame that two streams carry", () => {
+  it("adds its text once", () => {
+    vi.useFakeTimers();
+    try {
+      const { wid, sid } = freshIds();
+      const handle = getSessionStore(wid, sid);
+      const frame = (frame_id: string, delta: string) => ({
+        class: "text_delta",
+        session_id: sid,
+        part_id: "p1",
+        kind: "text",
+        delta,
+        frame_id,
+      });
+      for (const one of [
+        frame("f1", "Hel"),
+        frame("f1", "Hel"),
+        frame("f2", "lo"),
+      ]) {
+        applyFrame(handle, one);
+      }
+      vi.advanceTimersByTime(60);
+      expect(handle.store.getState().liveParts[0]?.text).toBe("Hello");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -13,10 +13,6 @@ import { queryKeys } from "@/api/query-client";
 import { useDialogStore } from "@/lib/ui-stores";
 import { useTabsStore, tabIdFor } from "../tabs/tabs-store";
 import { useCanWrite } from "../use-can-write";
-import type {
-  SessionPendingYieldItem,
-  SessionPendingYieldsResp,
-} from "@/api/types";
 import {
   retainSessionStore,
   releaseSessionStore,
@@ -38,41 +34,8 @@ import { Composer } from "./Composer";
 import { AgentModelPicker } from "./AgentModelPicker";
 import { ContextLine } from "./ContextLine";
 import { TraceDrawer } from "./TraceDrawer";
-import type { GateInfo } from "./GateCard";
+import { readGates } from "./gates";
 import { failureWords } from "./session-store";
-
-// One list entry becomes one card. A tool-approval gate carries the literal
-// gated call in its resume metadata; a question carries the prompt and its
-// choices. Every other kind (a machine wait: sleep, watch_files, ...) is not
-// a request for a person and earns no card here.
-function gatesFromPendingItems(items: SessionPendingYieldItem[]): GateInfo[] {
-  const gates: GateInfo[] = [];
-  for (const item of items) {
-    if (item.kind === "approval") {
-      const original = item.resume_metadata?.original_call;
-      gates.push({
-        kind: "approval",
-        tool_call_id: item.tool_call_id ?? "",
-        gate_id: item.gate_id ?? null,
-        event_key: item.event_key ?? null,
-        tool_name: original?.name ?? item.prompt ?? "tool call",
-        arguments: original?.arguments,
-      });
-    } else if (item.kind === "ask_user") {
-      gates.push({
-        kind: "ask",
-        tool_call_id: item.tool_call_id ?? "",
-        gate_id: item.gate_id ?? null,
-        event_key: item.event_key ?? null,
-        prompt: item.prompt ?? "",
-        choices: item.resume_metadata?.choices ?? null,
-        multiple: item.resume_metadata?.multiple ?? false,
-        allow_other: item.resume_metadata?.allow_other ?? true,
-      });
-    }
-  }
-  return gates;
-}
 
 export interface SessionViewProps {
   // Optional overrides: the tab host renders sessions outside a route with
@@ -177,13 +140,7 @@ export function SessionView({
   // entry each. The two single-gate routes are no longer read here.
   const gatesQuery = useQuery({
     queryKey: queryKeys.sessionGates(wid, sid),
-    queryFn: async ({ signal }) => {
-      const resp = await apiGet<SessionPendingYieldsResp>(
-        `/workspaces/${encodeURIComponent(wid)}/sessions/${encodeURIComponent(sid)}/yields/pending`,
-        { signal },
-      );
-      return gatesFromPendingItems(resp.items ?? []);
-    },
+    queryFn: ({ signal }) => readGates(wid, sid, signal),
     enabled: sid !== "" && !ended,
     refetchInterval: 15_000,
   });

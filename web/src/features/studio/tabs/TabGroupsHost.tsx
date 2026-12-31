@@ -42,6 +42,11 @@ const GraphRunViewer = lazy(() =>
     default: m.GraphRunViewer,
   })),
 );
+const MultiplexView = lazy(() =>
+  import("../multiplex/MultiplexView").then((m) => ({
+    default: m.MultiplexView,
+  })),
+);
 
 // ---- the URL grammar --------------------------------------------------------
 
@@ -62,6 +67,8 @@ export function parseDocRoute(pathname: string, wid: string): DocRoute | null {
   switch (head) {
     case "s":
       return tail === "" ? null : { kind: "session", ref: tail };
+    case "m":
+      return tail === "" ? null : { kind: "multiplex", ref: tail };
     case "files":
       return tail === "" ? null : { kind: "file", ref: tail };
     case "wiki":
@@ -85,6 +92,8 @@ export function urlForTab(tab: TabItem, wid: string): string {
   switch (tab.kind) {
     case "session":
       return `/studio/w/${w}/s/${r}`;
+    case "multiplex":
+      return `/studio/w/${w}/m/${r}`;
     case "file":
       return `/studio/w/${w}/files/${tab.ref.split("/").map(encodeURIComponent).join("/")}`;
     case "wiki":
@@ -104,6 +113,8 @@ function titleForDoc(route: DocRoute): string {
   switch (route.kind) {
     case "session":
       return `Session ${route.ref.slice(0, 8)}`;
+    case "multiplex":
+      return "Multiplexed Chat";
     case "file": {
       const parts = route.ref.split("/");
       return parts[parts.length - 1] ?? route.ref;
@@ -258,6 +269,11 @@ export function TabGroupsHost() {
     switch (tab.kind) {
       case "session":
         return <SessionView wid={tab.workspaceId} sid={tab.ref} />;
+      case "multiplex":
+        // Keyed by session: another tree is another set of streams and colours.
+        return (
+          <MultiplexView key={tab.ref} wid={tab.workspaceId} sid={tab.ref} />
+        );
       case "file":
         // Keyed by file: a save in flight stays with the editor that sent it.
         return (

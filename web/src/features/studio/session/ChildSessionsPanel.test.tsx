@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import { apiGet, apiPost } from "@/api/client";
 import { queryKeys } from "@/api/query-client";
@@ -14,6 +14,12 @@ vi.mock("@/api/client", async (importOriginal) => {
   return { ...actual, apiGet: vi.fn(), apiPost: vi.fn() };
 });
 
+// What the panel is routed to, so a test can read where a click went.
+function CurrentPath() {
+  const { pathname } = useLocation();
+  return <p data-testid="path">{pathname}</p>;
+}
+
 function renderPanel(canWrite = true) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -22,6 +28,7 @@ function renderPanel(canWrite = true) {
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <ChildSessionsPanel wid="ws-alpha" sid="root" canWrite={canWrite} />
+        <CurrentPath />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -47,13 +54,13 @@ beforeEach(() => {
 
 it("draws nothing for a session with nothing below", async () => {
   vi.mocked(apiGet).mockResolvedValue({ total: 0, items: [] });
-  const { container, client } = renderPanel();
+  const { client } = renderPanel();
   await waitFor(() =>
     expect(
       client.getQueryState(queryKeys.sessionDescendants("root"))?.status,
     ).toBe("success"),
   );
-  expect(container).toBeEmptyDOMElement();
+  expect(screen.queryByRole("button")).toBeNull();
 });
 
 it("shows the counts, the tree, and stops the whole group", async () => {
@@ -71,6 +78,17 @@ it("shows the counts, the tree, and stops the whole group", async () => {
   expect(apiPost).toHaveBeenCalledWith(
     "/workspaces/ws-alpha/sessions/root/interrupt?with_children=true",
     {},
+  );
+});
+
+it("opens a multiplexed chat of this session", async () => {
+  vi.mocked(apiGet).mockResolvedValue(BELOW);
+  renderPanel();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Multiplexed Chat" }),
+  );
+  expect(await screen.findByTestId("path")).toHaveTextContent(
+    "/studio/w/ws-alpha/m/root",
   );
 });
 
