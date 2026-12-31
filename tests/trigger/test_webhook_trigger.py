@@ -151,8 +151,8 @@ async def test_create_webhook_trigger_mints_token(fake_storage_provider):
         deps=deps,
     )
     assert trigger.config.kind == "webhook"
-    # Service always mints a fresh 32-char hex token.
-    assert len(trigger.config.token) == 32
+    # Service always mints a fresh 64-char hex token.
+    assert len(trigger.config.token) == 64
     assert all(c in "0123456789abcdef" for c in trigger.config.token)
 
 
@@ -168,8 +168,8 @@ async def test_create_webhook_trigger_ignores_caller_supplied_token(fake_storage
         enabled=True,
         deps=deps,
     )
-    # Server-minted: 32 hex chars, not the caller value.
-    assert len(trigger.config.token) == 32
+    # Server-minted: 64 hex chars, not the caller value.
+    assert len(trigger.config.token) == 64
     assert trigger.config.token != "caller_supplied_token_here!!"
 
 
@@ -225,7 +225,7 @@ async def test_rotate_webhook_token_changes_token(fake_storage_provider):
     old_token = trigger.config.token
     updated = await rotate_webhook_token(trigger_id=trigger.id, owner=PrincipalRef.system(), deps=deps)
     assert updated.config.token != old_token
-    assert len(updated.config.token) == 32
+    assert len(updated.config.token) == 64
 
 
 @pytest.mark.asyncio
@@ -271,7 +271,7 @@ async def test_rotate_webhook_token_rejects_non_webhook(fake_storage_provider):
 
 
 @pytest.mark.asyncio
-async def test_update_refuses_a_caller_chosen_token_that_is_not_32_hex(fake_storage_provider):
+async def test_update_refuses_a_caller_chosen_token_of_another_shape(fake_storage_provider):
     """A guessable token (`x`) would give the trigger a public URL anyone can find."""
     from primer.trigger.service import WebhookTokenInvalid, update_trigger
 
@@ -279,9 +279,10 @@ async def test_update_refuses_a_caller_chosen_token_that_is_not_32_hex(fake_stor
     trigger = await create_trigger(
         slug="wh-chosen", name="WH Chosen", description=None, config=WebhookTriggerConfig(), enabled=True, deps=deps,
     )
-    for bad in ("x", "A" * 32, "g" * 32, "a" * 31, "a" * 33):
+    for bad in ("x", "A" * 64, "g" * 64, "a" * 31, "a" * 33, "a" * 63):
         with pytest.raises(WebhookTokenInvalid):
             await update_trigger(trigger_id=trigger.id, config=WebhookTriggerConfig(token=bad), owner=trigger.owner, deps=deps)
-    after = await update_trigger(trigger_id=trigger.id, config=WebhookTriggerConfig(token="ab" * 16), owner=trigger.owner, deps=deps)
-    assert after.config.token == "ab" * 16
+    for good in ("ab" * 16, "ab" * 32):     # the shorter one is from before 2.0
+        after = await update_trigger(trigger_id=trigger.id, config=WebhookTriggerConfig(token=good), owner=trigger.owner, deps=deps)
+        assert after.config.token == good
 

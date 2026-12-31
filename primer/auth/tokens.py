@@ -10,12 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from itsdangerous import (
-    BadSignature,
-    SignatureExpired,
-    URLSafeTimedSerializer,
-)
+from itsdangerous import BadSignature, SignatureExpired
 
+from primer.common.signing import timed_serializer
 
 _SALT = "primer.session.v1"
 
@@ -36,7 +33,7 @@ def sign_session(
     *, user_id: str, username: str, secret: str, src: str = "local", epoch: int = 0,
 ) -> str:
     """Produce a signed cookie value for the given user at session ``epoch``."""
-    s = URLSafeTimedSerializer(secret, salt=_SALT)
+    s = timed_serializer(secret, _SALT)
     return s.dumps({"uid": user_id, "username": username, "src": src, "ep": epoch})
 
 
@@ -46,7 +43,8 @@ def verify_session(
     """The cookie payload, or ``None`` on any failure (missing, expired, forged or malformed)."""
     if not token:
         return None
-    s = URLSafeTimedSerializer(secret, salt=_SALT)
+    # Cookies from before 2.0 are signed with SHA-1. Nobody is signed out by the update; drop this in the release after it.
+    s = timed_serializer(secret, _SALT, read_sha1=True)
     try:
         payload, issued_at = s.loads(token, max_age=max_age_seconds, return_timestamp=True)
     except (SignatureExpired, BadSignature):

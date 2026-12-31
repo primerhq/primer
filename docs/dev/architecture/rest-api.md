@@ -255,6 +255,10 @@ unlink) answer 400 `auth_disabled` before touching anything.
 - `GET /v1/health` answers 200 whenever the process serves HTTP. `GET /v1/ready` makes one database round-trip (3 s
   bound, 503 on failure). No Kubernetes probe uses `/ready`: with one API replica, failing readiness on a database
   blip would take the service down.
+- `post_quantum_tls` in `GET /v1/health` says whether primer's TLS library offers a post-quantum key exchange
+  (`primer/common/tls.py`). OpenSSL does so from 3.5 on, which the image has. Git, the agent programs primer starts and
+  the DuckDuckGo search bring TLS libraries of their own. Primer does not end TLS itself,
+  so what a browser gets depends on the proxy in front, which needs a TLS library that knows X25519MLKEM768 too.
 - `/v1/mcp` (Streamable HTTP): the gate only refuses anonymous callers. The `mcp` scope and the `restricted` floor are
   checked per call (`invoke_exposed`, `primer/mcp/dispatch.py`). `tools/call` resolves a scoped id through a map cached
   on `McpExposure.updated_at` (`build_routing_map`), so **a change that makes a new id callable must move that stamp**;

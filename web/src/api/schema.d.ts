@@ -9621,6 +9621,11 @@ export interface components {
             worker_pool: components["schemas"]["WorkerPoolHealth"];
             /** @description The local-provider workspace rule. Null when this process has no workspace registry to ask. */
             workspaces?: components["schemas"]["WorkspacesHealth"] | null;
+            /**
+             * Post Quantum Tls
+             * @description Whether primer's TLS library offers a post-quantum key exchange, which OpenSSL does from 3.5 on. A connection uses it only when the other side knows it too, and the programs primer starts bring their own.
+             */
+            post_quantum_tls: boolean;
         };
         /**
          * HfModelCheck
@@ -14822,7 +14827,7 @@ export interface components {
          * WebhookTriggerConfig
          * @description Configuration for a webhook trigger.
          *
-         *     ``token`` is a server-minted unguessable URL token (32 hex chars). It
+         *     ``token`` is a server-minted unguessable URL token (64 hex chars). It
          *     is included verbatim in the public webhook URL
          *     ``POST /v1/webhooks/{token}`` and must NEVER be logged in full.
          *

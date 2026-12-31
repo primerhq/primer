@@ -192,7 +192,7 @@ class ToolBridge:
     async def register(self, tools: Sequence[Tool]) -> BridgeStep:
         """Serve exactly ``tools`` (under their alias names) at a fresh per-step URL."""
         await self._ensure_serving()
-        token = secrets.token_urlsafe(16)
+        token = secrets.token_urlsafe(32)
         tools_by_alias = {alias_for(t.id): t for t in tools}
 
         # Per-step control events, created in the running loop. Never a

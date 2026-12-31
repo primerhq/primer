@@ -41,6 +41,7 @@ flowchart LR
 | `primer/access/service.py` | `get_access_view`, `set_access`, `lookup_users`, `update_keeping_access` |
 | `primer/access/workspaces.py` | `require_workspace`, `require_session`, `readable_workspace_ids`, `scope_to_readable_workspaces`, `WorkspaceAccessWatch` |
 | `primer/access/lifecycle.py` | `heir_for`, `hand_over` |
+| `primer/common/signing.py` | `timed_serializer`: every signed cookie, address, pass and ticket, with HMAC-SHA256. Login cookies that a release before 2.0 signed with SHA-1 are still read, and that goes in the release after it |
 
 `set_access` is for owners, takes the whole desired state, refuses an empty owner list, unknown, disabled or restricted users and per-tool flags on kinds without tools, and writes only the `access` block with `patch_if` guarded on `access.rev`.
 

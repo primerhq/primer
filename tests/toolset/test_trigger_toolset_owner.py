@@ -241,7 +241,7 @@ async def test_an_admin_update_that_echoes_the_token_it_read_still_gets_a_new_to
     assert not updated.is_error, updated.output
     stored = await fake_storage_provider.get_storage(Trigger).get(tid)
     assert stored.owner.id == "admin-2"
-    assert stored.config.token != token and len(stored.config.token) == 32
+    assert stored.config.token != token and len(stored.config.token) == 64
 
 
 async def test_two_unattributed_callers_are_not_the_same_owner(fake_storage_provider) -> None:

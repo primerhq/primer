@@ -16,9 +16,10 @@ from typing import Any
 
 import httpx
 import jwt
-from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from itsdangerous import BadSignature, SignatureExpired
 from pydantic import BaseModel, Field
 
+from primer.common.signing import timed_serializer
 from primer.model.except_ import PrimerError
 from primer.model.oidc import OidcProvider
 
@@ -220,7 +221,7 @@ def gen_nonce() -> str:
 
 def sign_state(payload: dict, secret: str) -> str:
     """Sign a state payload (dict) for embedding as the ``state`` param."""
-    s = URLSafeTimedSerializer(secret, salt=_STATE_SALT)
+    s = timed_serializer(secret, _STATE_SALT)
     return s.dumps(payload)
 
 
@@ -228,7 +229,7 @@ def verify_state(token: str, secret: str, max_age: int) -> dict | None:
     """The ``state`` payload when signature and age check out, else ``None``."""
     if not token:
         return None
-    s = URLSafeTimedSerializer(secret, salt=_STATE_SALT)
+    s = timed_serializer(secret, _STATE_SALT)
     try:
         payload = s.loads(token, max_age=max_age)
     except (BadSignature, SignatureExpired):

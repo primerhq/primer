@@ -19,6 +19,9 @@ vi.mock("@/api/client", async (importOriginal) => {
 const mockedGet = vi.mocked(apiGet);
 const mockedPost = vi.mocked(apiPost);
 
+// What the health answer says about its connections.
+let postQuantum = true;
+
 function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -51,6 +54,7 @@ beforeEach(() => {
       return {
         status: "ok",
         version: "1.0.1",
+        post_quantum_tls: postQuantum,
         worker_pool: { in_flight: 0, capacity: 8 },
       };
     }
@@ -95,6 +99,15 @@ describe("DashboardPage", () => {
       const activeCard = screen.getByText("Active sessions").parentElement;
       expect(activeCard?.textContent).toMatch(/\d+/);
     });
+  });
+
+  it.each([
+    [true, /offers a post-quantum key exchange/],
+    [false, /no post-quantum key exchange: .* older than 3\.5/],
+  ])("says what connections offer when it is %s", async (offered, text) => {
+    postQuantum = offered;
+    renderPage();
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it("renders the worker fleet", async () => {

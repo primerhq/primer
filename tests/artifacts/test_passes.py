@@ -6,10 +6,10 @@ from datetime import UTC, datetime
 from random import Random
 
 import pytest
-from itsdangerous import URLSafeTimedSerializer
 
 from primer.access.person import Person
 from primer.artifacts import passes
+from primer.common.signing import timed_serializer
 from primer.model.access import Access
 from primer.model.page_artifact import Need, NeedTool, PageArtifact
 from primer.model.user import User
@@ -53,10 +53,10 @@ async def test_a_pass_says_what_it_was_made_with(pages, sp) -> None:
         "another secret": passes.mint_pass("another secret", claim),
         "no prefix": token[len(passes.PASS_PREFIX):],
         "another salt": passes.PASS_PREFIX
-        + URLSafeTimedSerializer(SECRET, salt="primer-artifact-content").dumps(
+        + timed_serializer(SECRET, "primer-artifact-content").dumps(
             {"p": page.id, "n": 1, "u": "bob", "g": claim.given_at, "e": 0}
         ),
-        "from an older release": passes.PASS_PREFIX + URLSafeTimedSerializer(SECRET, salt=passes._SALT).dumps(
+        "from an older release": passes.PASS_PREFIX + timed_serializer(SECRET, passes._SALT).dumps(
             {"p": page.id, "n": 1, "u": "bob", "g": claim.given_at}
         ),
         "too long": passes.mint_pass(SECRET, _claim(Random(1).randbytes(6000).hex(), 1, "bob", claim.given_at)),

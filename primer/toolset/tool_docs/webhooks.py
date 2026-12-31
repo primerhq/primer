@@ -52,7 +52,7 @@ DOCS: dict[str, ToolDoc] = {
         examples=(
             ToolExample(
                 args={
-                    "token": "0f3a7c2e91b4d65830f2a4c6e8b0d2f4",
+                    "token": "e8d114c55014fa01dba298679ecd6a15b3e2fb4a9062ac5192e7d7d8f8c95b1d",
                     "body": "eyJkZXBsb3ltZW50IjoiY2kifQ==",
                     "signature": "sha256=9b7d3f1a5c8e2b4d6f0a1c3e5b7d9f1a2c4e6b8d0f2a4c6e8b0d1f3a5c7e9b0d",
                     "timestamp": "1796306400",
@@ -87,7 +87,7 @@ DOCS: dict[str, ToolDoc] = {
         examples=(
             ToolExample(
                 args={
-                    "token": "0f3a7c2e91b4d65830f2a4c6e8b0d2f4",
+                    "token": "e8d114c55014fa01dba298679ecd6a15b3e2fb4a9062ac5192e7d7d8f8c95b1d",
                     "delivery_id": "fire-trg-5a9e1c4d8b02-0851-a3f2c1b0",
                 },
                 returns=(

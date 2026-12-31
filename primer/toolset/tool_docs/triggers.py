@@ -99,7 +99,7 @@ DOCS: dict[str, ToolDoc] = {
                 returns=(
                     '{"id":"trg-5a9e1c4d8b02","slug":"ci-events",'
                     '"config":{"kind":"webhook",'
-                    '"token":"0f3a7c2e91b4d65830f2a4c6e8b0d2f4"},'
+                    '"token":"e8d114c55014fa01dba298679ecd6a15b3e2fb4a9062ac5192e7d7d8f8c95b1d"},'
                     '"enabled":true}'
                 ),
             ),

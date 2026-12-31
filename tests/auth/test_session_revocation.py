@@ -17,9 +17,9 @@ from __future__ import annotations
 import httpx
 import pytest
 from httpx import ASGITransport
-from itsdangerous import URLSafeTimedSerializer
 
 from primer.auth.tokens import SessionPayload, sign_session, verify_session
+from primer.common.signing import timed_serializer
 from primer.model.storage import OffsetPage
 from primer.model.user import User
 
@@ -65,7 +65,7 @@ def test_the_cookie_carries_the_session_epoch() -> None:
 
 def test_a_legacy_cookie_without_an_epoch_counts_as_epoch_zero() -> None:
     secret = "x" * 32
-    legacy = URLSafeTimedSerializer(secret, salt="primer.session.v1").dumps(
+    legacy = timed_serializer(secret, "primer.session.v1").dumps(
         {"uid": "u1", "username": "alice", "src": "local"}
     )
     payload = verify_session(token=legacy, secret=secret, max_age_seconds=60)
@@ -75,7 +75,7 @@ def test_a_legacy_cookie_without_an_epoch_counts_as_epoch_zero() -> None:
 
 def test_a_malformed_epoch_is_rejected() -> None:
     secret = "x" * 32
-    forged_shape = URLSafeTimedSerializer(secret, salt="primer.session.v1").dumps(
+    forged_shape = timed_serializer(secret, "primer.session.v1").dumps(
         {"uid": "u1", "username": "alice", "ep": "1"}
     )
     assert verify_session(token=forged_shape, secret=secret, max_age_seconds=60) is None
@@ -204,7 +204,7 @@ from primer.api.routers import auth as _auth_router  # noqa: E402
 @pytest.mark.parametrize("ep", [-1, True, False, 1.0, None, [1]])
 def test_a_negative_bool_or_non_int_epoch_is_rejected(ep) -> None:
     secret = "x" * 32
-    token = URLSafeTimedSerializer(secret, salt="primer.session.v1").dumps(
+    token = timed_serializer(secret, "primer.session.v1").dumps(
         {"uid": "u1", "username": "alice", "ep": ep}
     )
     assert verify_session(token=token, secret=secret, max_age_seconds=60) is None
@@ -214,7 +214,7 @@ def test_a_negative_bool_or_non_int_epoch_is_rejected(ep) -> None:
 async def test_a_legacy_cookie_with_no_epoch_authenticates_against_epoch_zero(client, app):
     await _register_admin(client)
     user = await _user(app.state.storage_provider, "alice")
-    legacy = URLSafeTimedSerializer(app.state.session_secret, salt="primer.session.v1").dumps(
+    legacy = timed_serializer(app.state.session_secret, "primer.session.v1").dumps(
         {"uid": user.id, "username": "alice", "src": "local"}
     )
     assert await _authenticated(app, legacy)

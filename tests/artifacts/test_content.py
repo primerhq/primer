@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import pytest
-from itsdangerous import URLSafeTimedSerializer
 from pydantic import ValidationError
 
 from primer.artifacts import content
 from primer.canvas.html_check import SCRIPT_HOSTS
+from primer.common.signing import timed_serializer
 from primer.int.storage_provider import StorageProvider
 from primer.model.page_artifact import ARTIFACT_SITES_ID, ArtifactSites
 
@@ -28,7 +28,7 @@ def test_a_token_that_is_not_ours_opens_nothing(which: str) -> None:
         "empty": "",
         "changed": f"x{token}",
         "another secret": content.mint_content_token("another secret", page_id="page-1", version=3, viewer="ann"),
-        "another salt": URLSafeTimedSerializer(SECRET, salt="primer.canvas.file.v1").dumps({"p": "page-1", "n": 3, "u": None, "e": 0}),
+        "another salt": timed_serializer(SECRET, "primer.canvas.file.v1").dumps({"p": "page-1", "n": 3, "u": None, "e": 0}),
         "too long": "x" * 5000,
     }
     assert content.read_content_token(SECRET, others[which]) is None
@@ -36,7 +36,7 @@ def test_a_token_that_is_not_ours_opens_nothing(which: str) -> None:
 
 @pytest.mark.parametrize("payload", [[1], {}, {"p": "page-1", "n": 1, "u": None}, {"p": "page-1", "n": 1, "u": None, "e": 0, "x": 1}])
 def test_a_token_of_another_release_opens_nothing(payload: object) -> None:
-    token = URLSafeTimedSerializer(SECRET, salt=content._SALT).dumps(payload)
+    token = timed_serializer(SECRET, content._SALT).dumps(payload)
     assert content.read_content_token(SECRET, token) is None
 
 

@@ -62,10 +62,10 @@ class ParkedSessionOnlyFromYield(Exception):
 
 
 class WebhookTokenInvalid(ValueError):
-    """A caller-chosen webhook token that is not 32 lowercase hex characters (the shape the server mints)."""
+    """A caller-chosen webhook token without the shape the server mints."""
 
 
-_WEBHOOK_TOKEN_SHAPE = re.compile(r"[0-9a-f]{32}")
+_WEBHOOK_TOKEN_SHAPE = re.compile(r"[0-9a-f]{64}|[0-9a-f]{32}")     # 32: minted before 2.0, and still good
 
 
 class TriggerSlugConflict(Exception):
@@ -159,9 +159,9 @@ async def _require_trigger(trigger_id: str, person: Person | None, need: AccessL
 
 
 def _mint_webhook_token() -> str:
-    """Return a 32-hex-char cryptographically random token."""
+    """256 random bits, as 64 hex characters."""
     import secrets
-    return secrets.token_hex(16)  # 16 bytes = 32 hex chars
+    return secrets.token_hex(32)
 
 
 def _validate_config(cfg) -> None:
@@ -376,7 +376,7 @@ async def update_trigger(
             # A token nobody but the caller knows must still be unguessable and unique-looking: only the shape the server mints is kept.
             if not _WEBHOOK_TOKEN_SHAPE.fullmatch(config.token):
                 raise WebhookTokenInvalid(
-                    "a webhook token is 32 lowercase hex characters; leave it empty to keep the stored one, or rotate it for a new one"
+                    "a webhook token is 64 lowercase hex characters; leave it empty to keep the stored one, or rotate it for a new one"
                 )
             adopted = False
         # An update that does not name the flag keeps the stored one (a config body omitting it parses to the model default, which would silently re-enable body-only signatures on a trigger created without them); naming it is the operator's switch.

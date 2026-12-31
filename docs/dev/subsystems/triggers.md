@@ -345,7 +345,7 @@ unknown to update, fire now and delete, and list, get and delete of that subscri
 
 The token is the webhook's only credential, and a POST body becomes the first message of every run it starts.
 
-- It is server-minted (32 hex characters) and served only to the run-as owner and admins (`may_manage_trigger`);
+- It is server-minted (64 hex characters) and served only to the run-as owner and admins (`may_manage_trigger`);
   everyone else gets a mask (`view_for`), and so does every MCP tool call. The server log masks it too
   ([observability](../architecture/observability.md)).
 - Changing the token or `hmac_secret` needs owner. An empty, masked or echoed token keeps the stored one; a masked

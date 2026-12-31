@@ -11,9 +11,10 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from itsdangerous import BadData, URLSafeTimedSerializer
+from itsdangerous import BadData
 
 from primer.artifacts.passes import Pass
+from primer.common.signing import timed_serializer
 
 _SALT = "primer-artifact-approval"
 _TTL_S = 24 * 60 * 60
@@ -38,13 +39,13 @@ def digest(arguments: dict[str, Any]) -> str:
 
 def mint_challenge(secret: str, challenge: Challenge) -> str:
     """The question as it goes to the shell."""
-    return URLSafeTimedSerializer(secret, salt=_SALT).dumps(asdict(challenge))
+    return timed_serializer(secret, _SALT).dumps(asdict(challenge))
 
 
 def read_challenge(secret: str, token: str) -> Challenge | None:
     """The question this install asked less than a day ago, else ``None``."""
     try:
-        payload = URLSafeTimedSerializer(secret, salt=_SALT).loads(token, max_age=_TTL_S)
+        payload = timed_serializer(secret, _SALT).loads(token, max_age=_TTL_S)
         return Challenge(**{**payload, "asked": Pass(**payload["asked"])})
     except (BadData, ValueError, TypeError, KeyError):
         return None

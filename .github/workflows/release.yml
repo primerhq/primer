@@ -179,6 +179,10 @@ jobs:
           docker build -f Dockerfile \
             --build-arg UV_SYNC_EXTRAS="--extra kubernetes --extra docker --extra channels --extra lance --extra s3" \
             -t primer-release-smoke:slim .
+      - name: The image offers a post-quantum key exchange
+        run: >-
+          docker run --rm --entrypoint python3 primer-release-smoke:slim -c
+          "from primer.common.tls import POST_QUANTUM_TLS as offered; raise SystemExit(not offered)"
       # The default Docker workspace runs this image, so a release whose runtime image does not build on either platform
       # must stop here too, before the tag and the PyPI upload.
       - uses: docker/setup-qemu-action@v4

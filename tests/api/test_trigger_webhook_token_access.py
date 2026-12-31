@@ -55,7 +55,7 @@ async def _create_webhook(client, slug: str) -> tuple[str, str]:
     created = await client.post("/v1/triggers", json={"slug": slug, "name": slug, "config": {"kind": "webhook"}})
     assert created.status_code == 201, created.text
     body = created.json()
-    assert len(body["config"]["token"]) == 32
+    assert len(body["config"]["token"]) == 64
     return body["id"], body["config"]["token"]
 
 
@@ -145,7 +145,7 @@ async def test_the_owner_rotates_and_stays_owner(client, app):
 
     assert resp.status_code == 200, resp.text
     new = resp.json()["config"]["token"]
-    assert new != token and len(new) == 32
+    assert new != token and len(new) == 64
     assert (await _stored(app, tid)).owner.id == "user-tok"
 
 
@@ -174,7 +174,7 @@ async def test_an_admin_who_re_saves_a_user_webhook_trigger_gets_a_new_token(cli
     assert resp.status_code == 200, resp.text
     stored = await _stored(app, tid)
     assert stored.owner.role == "admin"
-    assert stored.config.token != token and len(stored.config.token) == 32
+    assert stored.config.token != token and len(stored.config.token) == 64
     assert resp.json()["config"]["token"] == stored.config.token
 
 
@@ -204,7 +204,7 @@ async def test_an_admin_put_that_echoes_the_stored_token_still_gets_a_new_token(
     assert resp.status_code == 200, resp.text
     stored = await _stored(app, tid)
     assert stored.owner.role == "admin"
-    assert stored.config.token != token and len(stored.config.token) == 32
+    assert stored.config.token != token and len(stored.config.token) == 64
 
 
 async def test_the_hmac_secret_mask_in_a_put_body_keeps_the_stored_secret(client, app):
