@@ -113,6 +113,14 @@ def test_every_file_that_can_hold_the_key(tmp_path) -> None:
     assert key_files(_sqlite(":memory:")) == ()
 
 
+@pytest.mark.parametrize("name", ["encryption_key", "encryption_key_file", "encryption_key_old"])
+def test_an_empty_variable_counts_as_unset(monkeypatch, name) -> None:
+    """Compose writes ``${VAR:-}`` as an empty variable."""
+    monkeypatch.setenv(f"PRIMER_{name.upper()}", "")
+
+    assert getattr(AppConfig(), name) is None
+
+
 def test_the_settings_are_read_from_their_variables_and_never_shown(monkeypatch) -> None:
     assert (AppConfig().encryption_key, AppConfig().encryption_key_file, AppConfig().encryption_key_old) == (
         None, None, None,

@@ -25,7 +25,7 @@ from primer.events.redaction import redact_payload
 from primer.events.registry import kind_for_model
 from primer.int.storage_provider import StorageProvider
 from primer.model.common import Identifiable, dump_for_storage, stored_row_context
-from primer.model.except_ import ConfigError, ProviderError
+from primer.model.except_ import ConfigError
 from primer.secret.encryption_key import FoundKey, find_key, key_file_for, make_key_file, read_key_file
 from primer.storage.migrations import check_database, prepare_storage
 from primer.storage.sealing import SESSION_SECRET_PLACE, KeyState, SealError, Sealer, SecretKey, key_ids_in
@@ -39,7 +39,7 @@ __all__ = ["EncryptionStatus", "StoredSecrets", "open_storage", "stored_secret_m
 #: The shortest key text accepted at all, and the shortest one a new install takes: its length is its whole strength.
 _MIN_KEY = 16
 _MIN_NEW_KEY = 32
-#: In ``KeyState.pending``: rows written before there was a key are not all sealed yet.
+#: In ``KeyState.pending``: the first sealing is not finished (rows still plain, or replaced values still on disk).
 _PLAIN = "plain"
 _WRITE_ATTEMPTS = 3
 #: The change-event kinds of the models that hold a secret. Routers register kinds, and ``primer init`` loads none.
@@ -230,12 +230,14 @@ async def _seal_stored(sp: StorageProvider, box: SecretBox) -> KeyState:
         return state
     kinds = {kind for model in stored_secret_models() if (kind := kind_for_model(model))}
     await sp.get_event_store().rewrite_payloads(tuple(sorted(kinds | _SECRET_EVENT_KINDS)), redact_payload)
-    try:
-        await sp.drop_old_copies()
-    except ProviderError as exc:
-        logger.warning("replaced values are still on disk, the next start removes them: %s", exc)
-        return state
-    done = KeyState(key_id=state.key_id, pending=[p for p in state.pending if p != _PLAIN and p[:8] in held])
+    pending = [p for p in state.pending if p != _PLAIN and p[:8] in held]
+    if _PLAIN in state.pending:
+        try:
+            await sp.drop_old_copies()
+        except Exception as exc:  # another process has the file open, the disk is full: never a reason not to start
+            logger.warning("replaced values could not be removed from disk, the next start tries again: %s", exc)
+            pending = [_PLAIN, *pending]
+    done = KeyState(key_id=state.key_id, pending=pending)
     await sp.set_key_state(done)
     return done
 
@@ -308,7 +310,7 @@ def _report(keys: _Keys, state: KeyState) -> None:
     earlier = ", ".join(p for p in state.pending if p != _PLAIN)
     if earlier:
         logger.warning("stored values are still under an earlier key (%s): keep it set until a start finishes", earlier)
-    elif state.pending or keys.old is None:
+    elif keys.old is None:
         return
     elif keys.old_file is not None:
         logger.info(
@@ -329,5 +331,5 @@ def _status(config: AppConfig, keys: _Keys, state: KeyState | None) -> Encryptio
         encrypted=True,
         source=source,
         path=None if found.path is None else str(found.path),
-        old_key_can_go=keys.old is not None and not state.pending,
+        old_key_can_go=keys.old is not None and set(state.pending) <= {_PLAIN},  # rewriting the file needs no key
     )

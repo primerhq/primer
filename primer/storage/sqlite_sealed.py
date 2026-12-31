@@ -69,6 +69,9 @@ class SqliteSealedRows:
             async with self._write_lock:
                 async with self.connection.execute("VACUUM"):
                     pass
+            # VACUUM may renumber rows, and full-text search finds a document by its row number: rebuild that index.
+            await self.get_content_store().ensure_schema()  # takes the write lock itself
+            async with self._write_lock:
                 async with self.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)") as cur:
                     busy = (await cur.fetchone())[0]
         except sqlite3.OperationalError as exc:  # another process holds the database
