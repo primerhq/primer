@@ -27,6 +27,9 @@ export interface MessageDraft {
 
 export const NO_MESSAGE: MessageDraft = { text: "", attachments: [] };
 
+/** The id of a session's message box, for what writes into it to focus it. */
+export const messageBoxId = (sid: string): string => `message-box-${sid}`;
+
 interface DraftsState {
   owner: string | null;
   files: Record<string, FileBuffer>;
