@@ -43,20 +43,25 @@ def _tree(root: Path, *files: str) -> Path:
     return root
 
 
+#: What the build of a console holds, as far as the hook looks.
+WHOLE = (
+    "web/dist/index.html",
+    "web/dist/artifact.html",
+    "web/dist/live/frame.js",
+    "web/dist/live/frame.css",
+    "web/dist/assets/index-a1.js",
+)
+
+
 def test_a_standard_build_with_a_built_console_goes_through(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _tree(tmp_path, "web/dist/index.html", "web/dist/artifact.html", "web/dist/assets/index-a1.js")
+    _tree(tmp_path, *WHOLE)
     _hook(monkeypatch, tmp_path).initialize("standard", {})
 
 
 @pytest.mark.parametrize(
     "built",
-    [
-        (),
-        ("web/dist/artifact.html", "web/dist/assets/index-a1.js"),
-        ("web/dist/index.html", "web/dist/assets/index-a1.js"),
-        ("web/dist/index.html", "web/dist/artifact.html"),
-    ],
-    ids=["no web/dist", "no index.html", "no artifact.html", "no assets"],
+    [(), *(tuple(name for name in WHOLE if name != missing) for missing in WHOLE)],
+    ids=["no web/dist", *(f"no {name.removeprefix('web/dist/')}" for name in WHOLE)],
 )
 def test_a_standard_build_without_a_whole_console_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, built: tuple[str, ...]

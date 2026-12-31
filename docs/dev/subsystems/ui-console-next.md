@@ -93,6 +93,22 @@ route, so a stale bookmark lands on the console instead of a 404.
   An empty `AnswerBoxContext` is an answer the box does not send to (a child's
   in `Multiplexed Chat`, any for a person who may only read): its reply is only
   words.
+- Live blocks (`session/LiveBlock.tsx`, `web/src/live/`): a closed `jsx live`
+  fence in an answer runs in a sealed frame once the answer is complete; until
+  then, and anywhere else, it is a code block.
+  The page is `GET /live-answer/frame?v=<version>`
+  (`primer/canvas/live_answer.py`): one page made of `web/dist/live` (built by
+  `vite.live.config.ts` with React, the parts and the compiler `sucrase`, which
+  the console's bundle never holds), fonts inlined. The response headers are the
+  lock: the policy gives the frame an opaque origin and no load by address, and
+  the console's `frame-src 'self'` keeps it from navigating elsewhere.
+  `Connection-Allowlist: ()` is sent for what no policy rule covers; a browser
+  that does not know the header still leaves a low-level way out, so a block is
+  no place for secrets. The two sides talk over one `MessageChannel`: source and
+  theme go in; `ready`, `size` and `error` come out, each checked, cut and
+  clamped (`protocol.ts`). A block is noted while it starts (`localStorage`) and
+  while a page shows it (`sessionStorage`, cleared at `pagehide`); a note found
+  at the next load means the block waits for Run.
 - Wire contract from the server schema: `web/scripts/gen-api-types.mjs`
   generates `web/src/api/schema.d.ts` from the running server's OpenAPI schema
   (`pnpm gen:api`); API types are generated, not hand-maintained.
@@ -110,13 +126,15 @@ route, so a stale bookmark lands on the console instead of a 404.
 
 ```
 web/
-  index.html, vite.config.ts, vitest.config.ts, biome.json, package.json
+  index.html, vite.config.ts, vite.live.config.ts, vitest.config.ts,
+  biome.json, package.json
   public/                   theme-init.js, fonts, brand assets
   scripts/
     gen-api-types.mjs    OpenAPI schema -> src/api/schema.d.ts
     ux-gate.mjs          the quality gate (bundle budget + browser matrix)
   src/
     main.tsx             the mount
+    live/                the sealed frame of a live block: its own build
     App.tsx              the router; AuthGate, routes, dialogs, palette
     api/                 the HTTP client, the SSE event stream, query keys,
                          the generated schema + types
@@ -183,7 +201,10 @@ the document.
 - `GET /console/` - the SPA shell (`index.html`, `no-cache`).
 - `GET /console/assets/*` - content-hashed bundles, immutable one-year cache.
 - `GET /console/config.json` - the server-side flags (`docs_url`, running
-  version), `no-cache`; the SPA reads it instead of needing an inline script.
+  version, `live_frame`), `no-cache`; the SPA reads it instead of needing an
+  inline script.
+- `GET /live-answer/frame` - the sealed page of a live block, outside `/v1` and
+  without auth: it is the same for everyone.
 - `GET /console-next` and `GET /console-next/<path>` - 307 redirects to the
   matching `/console` route, kept alive for old bookmarks.
 - `GET /v1/events/stream` - the SSE stream the console consumes (served by the

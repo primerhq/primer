@@ -58,5 +58,5 @@ SPECS = (
              "feature", 8,
              related=("human-in-the-loop/artifacts", "human-in-the-loop/canvas", "sessions/messaging-other-sessions"),
              must=("<Stat", "<Chart", "<Table", "<Reply", "<Callout", "<Steps", "<Tabs", "<Progress", "<Badge", "<Columns",
-                   "<Details", "<Card", "never sends")),
+                   "<Details", "<Card", "never sends", "jsx live")),
 )

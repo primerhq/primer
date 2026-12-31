@@ -57,9 +57,12 @@ class OptionalTreeForceIncludeHook(BuildHookInterface):
 
 
 def _is_built_console(dist: str) -> bool:
-    """The two pages the server hands out (the console, and the one around an artifact), and at least one of the files they load."""
+    """The pages the server hands out (the console, the one around an artifact, the frame of a live answer block) and
+    at least one of the files the console loads.
+    """
     assets = os.path.join(dist, "assets")
-    if not all(os.path.isfile(os.path.join(dist, page)) for page in ("index.html", "artifact.html")):
+    built = ("index.html", "artifact.html", "live/frame.js", "live/frame.css")
+    if not all(os.path.isfile(os.path.join(dist, name)) for name in built):
         return False
     return os.path.isdir(assets) and bool(os.listdir(assets))
 

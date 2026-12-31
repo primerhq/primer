@@ -506,6 +506,8 @@ export function apiUpload<T>(
 export interface ConsoleConfig {
   docs_url: string;
   version: string;
+  /** Where the frame of a live block is, when the server has one. */
+  live_frame?: string;
 }
 
 export function fetchConsoleConfig(): Promise<ConsoleConfig> {

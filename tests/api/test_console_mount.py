@@ -62,6 +62,8 @@ async def test_console_serves_index_under_the_strict_csp(app) -> None:
         script_src = _csp_directive(csp, "script-src")
         assert "'unsafe-eval'" not in script_src
         assert "'unsafe-inline'" not in script_src
+        # A frame of a live answer block could navigate itself away: this stops it.
+        assert _csp_directive(csp, "frame-src") == "frame-src 'self'"
 
 
 async def test_hashed_assets_are_immutable(app) -> None:

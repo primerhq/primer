@@ -19,6 +19,7 @@ from starlette.responses import Response
 from primer.api.config import AppConfig
 from primer.api.version import APP_VERSION
 from primer.artifacts.content import CONTENT_PATH
+from primer.canvas.live_answer import live_frame_url
 
 
 logger = logging.getLogger(__name__)
@@ -256,10 +257,14 @@ def _mount_console(app: FastAPI, *, console_dir: Path | None = None, docs_url: s
 
     config.json is registered before the static mount so it wins that path; without ``web/dist`` the mount is skipped.
     """
+    target_dir = console_dir if console_dir is not None else _resolve_console_dist_dir()
 
     @app.get("/console/config.json", include_in_schema=False)
     async def _console_config() -> Response:
-        body = json.dumps({"docs_url": docs_url, "version": APP_VERSION})
+        flags = {"docs_url": docs_url, "version": APP_VERSION}
+        if frame := live_frame_url(target_dir):
+            flags["live_frame"] = frame
+        body = json.dumps(flags)
         return Response(
             content=body,
             media_type="application/json",
