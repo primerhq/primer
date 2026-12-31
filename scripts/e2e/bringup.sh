@@ -287,7 +287,9 @@ echo "[bringup] launching primer on port $PORT..." >&2
 # run, so the reserved local provider row is re-seeded with this root
 # each run and no run inherits another's files.
 mkdir -p "$E2E_DIR/home"
-SERVER_ENV=("PRIMER_WIKI_DIR=$PRIMER_WIKI_DIR" "PRIMER_GIT_ALLOW_LOCAL_URLS=1" "PRIMER_HOME_DIR=$E2E_DIR/home")
+# The encryption key is made up. With it the whole suite runs on encrypted rows, and a restarted server opens them.
+SERVER_ENV=("PRIMER_WIKI_DIR=$PRIMER_WIKI_DIR" "PRIMER_GIT_ALLOW_LOCAL_URLS=1" "PRIMER_HOME_DIR=$E2E_DIR/home"
+    "PRIMER_ENCRYPTION_KEY=made-up-key-of-the-e2e-database-0123456789")
 printf '%s\n' "${SERVER_ENV[@]}" > "$E2E_DIR/server.env"
 (
     # The git-collection journey points its source at a local bare repo; the model only

@@ -5,7 +5,8 @@
 # volume (inside the podman-machine VM, not on the Windows host) — a
 # host bind-mount was tried but the postgres user can't chmod a
 # Windows-mounted directory through podman. The files of the local
-# object store live in the `primer-objects` named volume.
+# object store live in the `primer-objects` named volume, and the key that
+# encrypts stored secrets in `primer-keys`.
 #
 # Container runtime: Podman (rootless or rootful, both work). The file
 # is plain compose-spec so `docker compose` works against it too if
@@ -17,7 +18,8 @@
 #   podman compose logs -f primer     # tail app logs
 #   podman compose logs -f postgres   # tail database logs
 #   podman compose down               # stop + remove containers; keeps volumes
-#   podman compose down -v            # also wipes the primer-pgdata and primer-objects volumes
+#   podman compose down -v            # also wipes the primer-pgdata, primer-objects and primer-keys volumes
+#   podman compose exec primer primer encryption on   # encrypt stored secrets; then: podman compose restart primer
 #
 # AppConfig is driven entirely by environment variables here (the
 # primer service reads PRIMER_* env, no config.yaml needed). To
@@ -103,9 +105,14 @@ services:
       # Local object store files: the app runs as root with home_dir
       # ~/.primer, so bootstrap puts them under /root/.primer/objects.
       - primer-objects:/root/.primer/objects
+      # The key `primer encryption on` makes. Without it the stored secrets
+      # cannot be read, so keep a copy outside this machine.
+      - primer-keys:/root/.primer/keys
 
 volumes:
   primer-pgdata:
     name: primer-pgdata
   primer-objects:
     name: primer-objects
+  primer-keys:
+    name: primer-keys
