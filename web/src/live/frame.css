@@ -1,0 +1,37 @@
+/* The sealed frame's page: the console's own styles, and bare controls that
+   look like controls, since a block writes plain ones. */
+@import "../styles/index.css";
+
+/* A frame is narrower than its window: on a desktop it is not a phone. */
+@theme {
+  --breakpoint-sm: 30rem;
+}
+
+#root {
+  display: flow-root;
+  padding: 4px 12px;
+}
+
+@layer base {
+  button,
+  input,
+  select,
+  textarea {
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: var(--bg-1);
+    padding: 4px 10px;
+  }
+
+  button {
+    background: var(--bg-2);
+    cursor: pointer;
+  }
+
+  input:is([type="checkbox"], [type="radio"], [type="range"]) {
+    border: 0;
+    background: none;
+    padding: 0;
+    accent-color: var(--accent);
+  }
+}

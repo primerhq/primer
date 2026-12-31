@@ -2,8 +2,8 @@
 
 The console never puts canvas content into its own DOM: it mounts ``<iframe src="/canvas/frame?v=<version>"
 sandbox="allow-scripts allow-forms">``, a static page with the CSS, the trusted renderer and the Html bootstrap inlined,
-so it loads nothing. The version is the start of the page's sha256: the current one is cached for a year, any other
-never.
+so it loads nothing. The version is the start of the sha256 of the page and its policy: the current one is
+cached for a year, any other never.
 
 **The CSP header is the canvas's only script control**; the check of ``primer.canvas.html_check`` is an early warning.
 The header gives an opaque origin, allows scripts only inline and from :data:`~primer.canvas.html_check.SCRIPT_HOSTS`,
@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -51,11 +52,11 @@ class FrameShell:
 _cache: dict[Path, tuple[tuple[tuple[str, int, int], ...], FrameShell]] = {}
 
 
-def _stamp(canvas_dir: Path) -> tuple[tuple[str, int, int], ...]:
-    """What the shell is built from, as (file, mtime, size): a changed file builds the shell again."""
+def _stamp(directory: Path, names: tuple[str, ...]) -> tuple[tuple[str, int, int], ...]:
+    """What a page is built from, as (file, mtime, size): a changed file builds the page again."""
     stamps = []
-    for name in FRAME_ASSETS:
-        path = canvas_dir / name
+    for name in names:
+        path = directory / name
         if path.is_file():
             stat = path.stat()
             stamps.append((name, stat.st_mtime_ns, stat.st_size))
@@ -70,17 +71,32 @@ def js_string(source: str) -> str:
     return json.dumps(source, ensure_ascii=True).replace("<", "\\u003c")
 
 
+def cached_shell(directory: Path, names: tuple[str, ...], build: Callable[[], str], policy: str) -> FrameShell:
+    """The page ``build`` makes of the files ``names`` of ``directory``, built once per set of files.
+
+    ``policy`` is in the version: a browser keeps the page with its headers for a year.
+    """
+    key = directory.resolve()
+    stamp = _stamp(directory, names)
+    cached = _cache.get(key)
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    body = build().encode("utf-8")
+    shell = FrameShell(body=body, version=hashlib.sha256(body + policy.encode("ascii")).hexdigest()[:16])
+    _cache[key] = (stamp, shell)
+    return shell
+
+
 def build_frame_shell(ui_dir: Path) -> FrameShell:
     """The frame shell of ``ui_dir`` (the console's ``ui/``), built once per set of files and cached per path.
 
     Raises ``ValueError`` when ``ui/canvas/frame.html`` lacks a placeholder, and ``OSError`` when a file is missing.
     """
     canvas_dir = Path(ui_dir) / "canvas"
-    key = canvas_dir.resolve()
-    stamp = _stamp(canvas_dir)
-    cached = _cache.get(key)
-    if cached is not None and cached[0] == stamp:
-        return cached[1]
+    return cached_shell(canvas_dir, FRAME_ASSETS, lambda: _page(canvas_dir), frame_csp(own_origin=None))
+
+
+def _page(canvas_dir: Path) -> str:
     template = (canvas_dir / "frame.html").read_text(encoding="utf-8")
     inlined: dict[str, str] = {}
     for placeholder, name in _REQUIRED:
@@ -92,11 +108,7 @@ def build_frame_shell(ui_dir: Path) -> FrameShell:
             raise ValueError(f"ui/canvas/frame.html has no {placeholder} placeholder for {name}")
         inlined[placeholder] = f"window.{variable} = {js_string((canvas_dir / name).read_text(encoding='utf-8'))};"
     # One pass over the template only: what a file inlines is never read for another placeholder.
-    page = re.sub("|".join(re.escape(p) for p in inlined), lambda m: inlined[m.group(0)], template)
-    body = page.encode("utf-8")
-    shell = FrameShell(body=body, version=hashlib.sha256(body).hexdigest()[:16])
-    _cache[key] = (stamp, shell)
-    return shell
+    return re.sub("|".join(re.escape(p) for p in inlined), lambda m: inlined[m.group(0)], template)
 
 
 def frame_url(ui_dir: Path) -> str:
@@ -117,11 +129,16 @@ def frame_csp(*, own_origin: str | None) -> str:
 
 
 def frame_headers(*, version_ok: bool, own_origin: str | None) -> dict[str, str]:
-    """The frame response's headers: its policy, framed only by the console's origin, no referrer, no sniffing, cached
-    for a year only when the request named the current version.
+    """The canvas frame response's headers."""
+    return sealed_headers(frame_csp(own_origin=own_origin), version_ok=version_ok)
+
+
+def sealed_headers(csp: str, *, version_ok: bool) -> dict[str, str]:
+    """A sealed frame's response headers: its policy, framed only by the console's origin, no referrer, no sniffing,
+    cached for a year only when the request named the current version.
     """
     return {
-        "Content-Security-Policy": frame_csp(own_origin=own_origin),
+        "Content-Security-Policy": csp,
         "X-Frame-Options": "SAMEORIGIN",
         "Referrer-Policy": "no-referrer",
         "X-Content-Type-Options": "nosniff",
@@ -143,9 +160,11 @@ __all__ = [
     "FrameShell",
     "HOST_RE",
     "build_frame_shell",
+    "cached_shell",
     "frame_csp",
     "frame_headers",
     "frame_url",
     "js_string",
     "own_origin_of",
+    "sealed_headers",
 ]

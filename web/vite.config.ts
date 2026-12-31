@@ -15,6 +15,7 @@ export default defineConfig({
     proxy: {
       "/v1": { target: "http://127.0.0.1:9000", changeOrigin: false, ws: true },
       "/canvas": { target: "http://127.0.0.1:9000", changeOrigin: false },
+      "/live-answer": { target: "http://127.0.0.1:9000", changeOrigin: false },
       "^/a/": { target: "http://127.0.0.1:9000", changeOrigin: false },
       "^/files/": { target: "http://127.0.0.1:9000", changeOrigin: false },
       "/console/config.json": { target: "http://127.0.0.1:9000", changeOrigin: false },

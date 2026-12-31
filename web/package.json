@@ -6,7 +6,7 @@
   "packageManager": "pnpm@10.34.10",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && vite build --config vite.live.config.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "biome check src",
@@ -50,6 +50,7 @@
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.93.0",
     "react-router-dom": "^7.18.8",
+    "sucrase": "^3.35.1",
     "tailwind-merge": "^3.7.3",
     "zod": "^3.25.76",
     "zustand": "^5.1.0"

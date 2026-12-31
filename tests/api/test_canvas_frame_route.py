@@ -88,7 +88,7 @@ def _paths(app) -> set[str]:
 
 def test_the_public_canvas_routes_are_mounted_outside_v1(app):
     paths = _paths(app)
-    assert "/canvas/frame" in paths
+    assert "/canvas/frame" in paths and "/live-answer/frame" in paths
     assert not any(p.startswith("/v1/canvas/frame") for p in paths)
 
 
@@ -98,7 +98,7 @@ def test_a_worker_never_mounts_the_public_canvas_routes(monkeypatch):
         runtime_mode=RuntimeMode.WORKER,
         scheduler=SchedulerProviderConfig(provider=SchedulerProviderType.IN_MEMORY, config=InMemorySchedulerConfig()),
     ))
-    assert not any(p.startswith("/canvas") for p in _paths(app))
+    assert not any(p.startswith(("/canvas", "/live-answer")) for p in _paths(app))
 
 
 async def test_an_install_without_the_frame_answers_404(raw_client, tmp_path, monkeypatch):

@@ -1,8 +1,8 @@
 """The canvas HTTP surface.
 
-``canvas_public_router`` (outside ``/v1``, no auth, never in WORKER mode) serves the sandboxed frame shell and
-capability URLs of workspace files: the frame's origin sends no cookie, so a file URL is its own credential, and every
-refusal is the same 404. ``canvas_router``: reading a session's canvas is part of the session read and marks no event
+``canvas_public_router`` (outside ``/v1``, no auth, never in WORKER mode) serves the sandboxed frame shells (the
+canvas's and that of a live block in an answer) and capability URLs of workspace files: the frame's origin sends no
+cookie, so a file URL is its own credential, and every refusal is the same 404. ``canvas_router``: reading a session's canvas is part of the session read and marks no event
 read; writing it or clicking puts input into the session and needs full on its workspace. ``canvas_settings_router`` is
 the admin's.
 """
@@ -37,8 +37,9 @@ from primer.api.deps import (
 from primer.api.errors import common_responses
 from primer.canvas import files as canvas_files
 from primer.canvas.decompile import MAX_EVENT_LINES, decompile
-from primer.canvas.frame import FrameShell, build_frame_shell, frame_headers, own_origin_of
+from primer.canvas.frame import FrameShell, build_frame_shell, frame_headers, own_origin_of, sealed_headers
 from primer.canvas.lang import CanvasLangError, LangError, parse_program
+from primer.canvas.live_answer import LIVE_ALLOWLIST, LIVE_CSP, live_shell
 from primer.canvas.ops import MAX_SOURCE_CHARS, CanvasOp, ensure_ops_fit, ops_errors, ops_to_statements
 from primer.canvas.service import (
     CanvasApplyRefused,
@@ -113,6 +114,22 @@ async def canvas_frame(request: Request, v: str | None = Query(default=None, max
         headers=frame_headers(
             version_ok=v == shell.version, own_origin=own_origin_of(request.url.scheme, request.headers.get("host")),
         ),
+    )
+
+
+@canvas_public_router.get("/live-answer/frame", include_in_schema=False)
+async def live_answer_frame(v: str | None = Query(default=None, max_length=64)) -> Response:
+    """The sealed frame of a live block in an answer, cached like the canvas frame. 404 without a console build."""
+    from primer.api import _app_middleware
+
+    shell = live_shell(_app_middleware._resolve_console_dist_dir())
+    if shell is None:
+        raise HTTPException(status_code=404, detail="This install has no live answer frame.")
+    headers = sealed_headers(LIVE_CSP, version_ok=v == shell.version)
+    return Response(
+        content=shell.body,
+        media_type="text/html; charset=utf-8",
+        headers={**headers, "Connection-Allowlist": LIVE_ALLOWLIST},
     )
 
 

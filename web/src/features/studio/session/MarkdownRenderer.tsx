@@ -19,6 +19,7 @@ import { createContext, memo, useContext, type ReactNode } from "react";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/cn";
 import { CodeBlock } from "./CodeBlock";
+import { LiveBlock, MAX_SOURCE } from "./LiveBlock";
 import { urlAt, WebLink } from "./links";
 import { AnswerBoxContext, LiveAnswerContext } from "./answer-parts/contexts";
 import { InlinePart } from "./answer-parts/InlinePart";
@@ -48,10 +49,13 @@ interface Block {
   type: BlockType;
   text: string;
   lang?: string;
+  /** A closed `jsx live` fence: in a finished answer it runs. */
+  runs?: boolean;
 }
 
 const HR_RE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
-const FENCE_RE = /^\s{0,3}(`{3,}|~{3,})\s*([\w+-]*)\s*$/;
+// A fence line: its mark, its language, and whatever else it says.
+const FENCE_RE = /^\s{0,3}(`{3,}|~{3,})\s*([\w+-]*)([^`]*)$/;
 const HEADING_RE = /^\s{0,3}(#{1,6})\s+(.*)$/;
 const QUOTE_RE = /^\s{0,3}>/;
 // Captures the number of a numbered item; a bullet has none.
@@ -211,16 +215,24 @@ export function splitBlocks(source: string, parts: Parts = "none"): Block[] {
     const closeRe = fenceCloser(line);
     if (closeRe != null) {
       const lang = FENCE_RE.exec(line)?.[2] || undefined;
+      const live =
+        lang === "jsx" && FENCE_RE.exec(line)?.[3]?.trim() === "live";
       const body: string[] = [];
+      let closed = false;
       i += 1;
-      while (i < lines.length) {
+      while (i < lines.length && !closed) {
         // Code indented along with its fence starts at the fence's column.
         const cur = dedent(lines[i] ?? "", indentOf(line));
         i += 1;
-        if (closeRe.test(cur)) break;
-        body.push(cur);
+        closed = closeRe.test(cur);
+        if (!closed) body.push(cur);
       }
-      blocks.push({ type: "fenced-code", text: body.join("\n"), lang });
+      const code = {
+        type: "fenced-code" as const,
+        text: body.join("\n"),
+        lang,
+      };
+      blocks.push(live && closed ? { ...code, runs: true } : code);
       continue;
     }
 
@@ -547,6 +559,26 @@ export function renderInline(
 // A list item or a quote adds no margin of its own around what it holds.
 const FLUSH = "[&>:first-child]:mt-0 [&>:last-child]:mb-0";
 
+// Code runs only in an answer, and there only in the frame of a LiveBlock. Not
+// while it is written: the stored turn would start it again and lose its state.
+function Fenced({
+  code,
+  lang,
+  runs,
+}: {
+  code: string;
+  lang?: string;
+  runs: boolean;
+}) {
+  const inAnswer = useContext(AnswerBoxContext) !== null;
+  const writing = useContext(LiveAnswerContext);
+  return runs && inAnswer && !writing && code.length <= MAX_SOURCE ? (
+    <LiveBlock source={code} />
+  ) : (
+    <CodeBlock code={code} lang={lang} />
+  );
+}
+
 // React.memo: when streaming appends to the last block, earlier blocks keep
 // identical primitive props and do NOT re-render (their DOM and text selection
 // are preserved).
@@ -554,16 +586,18 @@ export const MarkdownBlock = memo(function MarkdownBlock({
   type,
   text,
   lang,
+  runs = false,
   depth = 0,
 }: {
   type: BlockType;
   text: string;
   lang?: string;
+  runs?: boolean;
   depth?: number;
 }) {
   switch (type) {
     case "fenced-code":
-      return <CodeBlock code={text} lang={lang} />;
+      return <Fenced code={text} lang={lang} runs={runs} />;
     case "heading":
       return (
         <p className="my-2 text-[15px] font-semibold text-text">
@@ -690,6 +724,7 @@ function Blocks({
         type={block.type}
         text={block.text}
         lang={block.lang}
+        runs={block.runs}
         depth={depth}
       />
     ));
