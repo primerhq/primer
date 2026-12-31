@@ -650,6 +650,8 @@ export interface SessionStoreState {
   // active: the activity indicator shows while the POST is still in flight.
   turnActiveOptimistic: boolean;
   hasOlder: boolean;
+  // Which page the last read failed on, if it failed.
+  readFailed: "newest" | "older" | null;
   totalRecords: number;
 }
 
@@ -682,6 +684,8 @@ export interface SessionStoreHandle {
   refs: number;
   evictTimer: ReturnType<typeof setTimeout> | null;
   catchUpInFlight: boolean;
+  // Where a catch-up asked for during that read starts, once it is done.
+  catchUpNext: number | null;
   // Log lines read back from the end: where the next older page starts. Not
   // the records held: a history line counts on the server and draws nothing.
   tailRead: number;
@@ -712,6 +716,7 @@ function initialState(): SessionStoreState {
     turnNo: null,
     turnActiveOptimistic: false,
     hasOlder: false,
+    readFailed: null,
     totalRecords: 0,
   };
 }
@@ -743,6 +748,7 @@ export function getSessionStore(wid: string, sid: string): SessionStoreHandle {
     refs: 0,
     evictTimer: null,
     catchUpInFlight: false,
+    catchUpNext: null,
     tailRead: 0,
   };
   STORES.set(key, handle);
@@ -1006,6 +1012,17 @@ export interface SessionRowSync {
   turn_no?: number | null;
   retry_at?: string | null;
   retry_reason?: string | null;
+}
+
+// Whether a turn can be stopped. A parked turn reads idle in turn_status while
+// the row still says running.
+export function rowRunning(row: SessionRowSync): boolean {
+  return (
+    row.turn_status === "running" ||
+    row.turn_status === "claimable" ||
+    row.turn_status === "arming" ||
+    row.status === "running"
+  );
 }
 
 // The two retry fields that go with a phase, from a row or a phase frame.
@@ -1468,11 +1485,16 @@ const CATCHUP_MAX_PAGES = 10;
 // what permanently fixes the stuck-streaming-parts bug on reconnect.
 export async function catchUpSession(
   handle: SessionStoreHandle,
+  from: number = highWater(handle),
 ): Promise<void> {
-  if (handle.catchUpInFlight) return;
+  if (handle.catchUpInFlight) {
+    // The read in flight may be past this point already: go again after it.
+    handle.catchUpNext = Math.min(from, handle.catchUpNext ?? from);
+    return;
+  }
   handle.catchUpInFlight = true;
   const all: CanonicalRecord[] = [];
-  let afterSeq = highWater(handle);
+  let afterSeq = from;
   let pages = 0;
   try {
     for (;;) {
@@ -1512,6 +1534,11 @@ export async function catchUpSession(
     commitDurable(handle, all);
   }
   handle.catchUpInFlight = false;
+  const next = handle.catchUpNext;
+  if (next !== null) {
+    handle.catchUpNext = null;
+    await catchUpSession(handle, next);
+  }
 }
 
 // A status-only catch-up for stores no transcript reads (a pulse dot): one
@@ -1556,11 +1583,11 @@ const SEED_PAGE = 200;
 // One page counted from the end of the log, offset 0 being the newest. The
 // server counts every line, so the position is kept in lines. Appends shift a
 // later page towards newer lines: it can repeat records, never skip one.
-// False when the read failed.
+// Null when the read failed.
 async function readTailPage(
   handle: SessionStoreHandle,
   offset: number,
-): Promise<boolean> {
+): Promise<CanonicalRecord[] | null> {
   try {
     const older = offset > 0 ? `&offset=${offset}` : "";
     const res = await apiGet<{ items: IncomingRecord[]; total?: number }>(
@@ -1585,25 +1612,31 @@ async function readTailPage(
     const total = typeof res.total === "number" ? res.total : handle.tailRead;
     handle.store.setState({
       hasOlder: items.length > 0 && handle.tailRead < total,
+      readFailed: null,
     });
-    return true;
+    return records;
   } catch {
-    return false;
+    // Not knowing what is there is not having read it all.
+    const readFailed = offset === 0 ? "newest" : "older";
+    handle.store.setState({ hasOlder: true, readFailed });
+    return null;
   }
 }
 
-// Seed the store with the NEWEST page of the log.
+// Seed the store with the NEWEST page of the log. Answers that page's newest
+// seq, where a catch-up starts, or null when the read failed.
 export async function seedSessionTail(
   handle: SessionStoreHandle,
-): Promise<void> {
-  await readTailPage(handle, 0);
+): Promise<number | null> {
+  const page = await readTailPage(handle, 0);
+  return page === null ? null : Math.max(0, ...page.map((rec) => rec.seq));
 }
 
 // The next OLDER page. False when the read failed.
-export function loadEarlierRecords(
+export async function loadEarlierRecords(
   handle: SessionStoreHandle,
 ): Promise<boolean> {
-  return readTailPage(handle, handle.tailRead);
+  return (await readTailPage(handle, handle.tailRead)) !== null;
 }
 
 // Older pages one after another, while `next` names a store that somebody
@@ -1676,6 +1709,7 @@ const DUMMY_HANDLE: SessionStoreHandle = {
   refs: 0,
   evictTimer: null,
   catchUpInFlight: false,
+  catchUpNext: null,
   tailRead: 0,
 };
 

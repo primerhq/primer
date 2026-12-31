@@ -20,6 +20,7 @@ import type { SessionRow } from "../session/SessionHeader";
 import {
   catchUpSession,
   getSessionStore,
+  loadEarlierRecords,
   readEarlier,
   releaseSessionStore,
   retainSessionStore,
@@ -104,19 +105,28 @@ interface Held {
   joined: boolean;
 }
 
-// Fill one store. A session the server joined meanwhile is read once more from
-// there on: its first read may be older than the stream.
-async function fill(one: Held): Promise<void> {
-  await seedSessionTail(one.store);
-  // A newest page of history lines alone would place the session nowhere in
-  // the list, and its older ones would never be asked for.
-  await readEarlier(() => {
-    const { tailRead, recordsBySeq, store } = one.store;
-    const empty = tailRead > 0 && recordsBySeq.length === 0;
-    return empty && store.getState().hasOlder ? one.store : null;
+// A newest page of history lines alone would place the session nowhere in the
+// list, and its older ones would never be asked for.
+const place = (store: SessionStoreHandle): Promise<void> =>
+  readEarlier(() => {
+    const unplaced = store.tailRead > 0 && store.recordsBySeq.length === 0;
+    return unplaced && store.store.getState().hasOlder ? store : null;
   });
+
+// A first read that failed is the person's to retry: a catch-up would read the
+// log from its start instead.
+const neverRead = (store: SessionStoreHandle): boolean =>
+  store.tailRead === 0 && store.store.getState().readFailed !== null;
+
+async function fill(one: Held): Promise<void> {
+  const newest = await seedSessionTail(one.store);
+  await place(one.store);
   one.read = true;
-  if (one.joined) await catchUpSession(one.store);
+  // A session the server joined meanwhile is read on from the end of that page,
+  // not of the store: the stream may be ahead, with lines missing in between.
+  if (one.joined && !neverRead(one.store)) {
+    await catchUpSession(one.store, newest ?? undefined);
+  }
 }
 
 // Hold the stores of the lanes, fill the new ones, and keep the stream open.
@@ -149,7 +159,7 @@ function useFeed(sid: string, stores: SessionStoreHandle[]): void {
         const one = all.get(id);
         if (one === undefined) return;
         one.joined = true;
-        if (one.read) void catchUpSession(one.store);
+        if (one.read && !neverRead(one.store)) void catchUpSession(one.store);
       },
     });
     return () => {
@@ -216,7 +226,8 @@ function useMerged(lanes: Lane[], stores: SessionStoreHandle[]): Merged {
         store.store.subscribe((now, was) => {
           if (
             now.durableVersion !== was.durableVersion ||
-            now.hasOlder !== was.hasOlder
+            now.hasOlder !== was.hasOlder ||
+            now.readFailed !== was.readFailed
           ) {
             notify();
           }
@@ -231,8 +242,8 @@ function useMerged(lanes: Lane[], stores: SessionStoreHandle[]): Merged {
   const version = useSyncExternalStore(subscribe, () =>
     stores
       .map(({ store }) => {
-        const { durableVersion, hasOlder } = store.getState();
-        return `${durableVersion}${hasOlder ? "+" : ""}`;
+        const { durableVersion, hasOlder, readFailed } = store.getState();
+        return `${durableVersion}${hasOlder ? "+" : ""}${readFailed ?? ""}`;
       })
       .join(),
   );
@@ -291,6 +302,16 @@ export function useTreeSessions(wid: string, sid: string) {
     });
   };
 
+  // The sessions whose log could not be read, to be said and tried again.
+  const unread = lanes.flatMap((lane, i) => {
+    const store = stores[i];
+    const failed = store?.store.getState().readFailed;
+    if (!store || !failed) return [];
+    const again = failed === "newest" ? seedSessionTail : loadEarlierRecords;
+    const retry = (): void => void again(store).then(() => place(store));
+    return [{ lane, first: failed === "newest", retry }];
+  });
+
   return {
     session: session.data,
     gone: isGone(session.error),
@@ -303,6 +324,7 @@ export function useTreeSessions(wid: string, sid: string) {
     ),
     merged,
     gates,
+    unread,
     loadEarlier,
   };
 }

@@ -21,6 +21,9 @@ const MAILS = "sess-ccccccccc333";
 // Two long sessions, one for each view that pages back through a log.
 const OLD_CHAT = "sess-ddddddddd444";
 const OLD_TREE = "sess-eeeeeeeee555";
+// Sessions with nothing below, one per test that must start with an empty store.
+const LATE = "sess-fffffffff666";
+const BAD = "sess-ggggggggg777";
 
 const session = (id: string, workspace_id: string, name: string) => ({
   id,
@@ -51,6 +54,11 @@ const LONG = [
 const LOGS: Record<string, unknown[]> = {
   [OLD_CHAT]: LONG,
   [OLD_TREE]: LONG,
+  [BAD]: LONG,
+  [LATE]: [
+    record(1, "user_input", 1, "Wait for me"),
+    record(2, "assistant_token", 2, "Still reading."),
+  ],
   [TOP]: [
     record(1, "user_input", 1, "Get the launch ready"),
     HISTORY,
@@ -62,6 +70,17 @@ const LOGS: Record<string, unknown[]> = {
   ],
   [MAILS]: [record(1, "assistant_token", 4, "Draft one is ready.")],
 };
+
+const solo = (id: string, name: string) => ({
+  [`/sessions/${id}`]: session(id, "ws-a", name),
+  [`/sessions/${id}/descendants`]: {
+    total: 0,
+    running: 0,
+    needs_person: 0,
+    hidden: 0,
+    items: [],
+  },
+});
 
 const ANSWERS: Record<string, unknown> = {
   "/auth/status": {
@@ -99,15 +118,10 @@ const ANSWERS: Record<string, unknown> = {
       }),
     ],
   },
-  [`/sessions/${OLD_CHAT}`]: session(OLD_CHAT, "ws-a", "An old chat"),
-  [`/sessions/${OLD_TREE}`]: session(OLD_TREE, "ws-a", "An old tree"),
-  [`/sessions/${OLD_TREE}/descendants`]: {
-    total: 0,
-    running: 0,
-    needs_person: 0,
-    hidden: 0,
-    items: [],
-  },
+  ...solo(OLD_CHAT, "An old chat"),
+  ...solo(OLD_TREE, "An old tree"),
+  ...solo(LATE, "A late join"),
+  ...solo(BAD, "A bad read"),
   [`/workspaces/ws-b/sessions/${MAILS}/yields/pending`]: {
     items: [
       {
@@ -264,4 +278,171 @@ test.each([
     .filter((path) => path.startsWith(`/sessions/${sid}/messages?tail=1`))
     .map((path) => new URL(path, "http://log").searchParams.get("offset"));
   expect(offsets).toEqual([null, "200", "400"]);
+});
+
+// What the stream says, on the one stream the view holds.
+const send = (frame: Record<string, unknown>) =>
+  FakeEventSource.opened[0]?.onmessage?.({
+    data: JSON.stringify(frame),
+  } as MessageEvent);
+
+// The default answers, with some paths answered differently.
+function answering(other: (path: string) => Promise<unknown> | undefined) {
+  const usual = mockedGet.getMockImplementation();
+  mockedGet.mockImplementation(
+    async (path: string) => other(path) ?? usual?.(path),
+  );
+}
+
+test("an answer goes to the child that asked and keeps what is typed elsewhere", async () => {
+  let asked = true;
+  const question = {
+    session_id: PAGE,
+    kind: "ask_user",
+    tool_call_id: "tc-2",
+    gate_id: "g-2",
+    event_key: "k-2",
+    prompt: "Which colour?",
+    resume_metadata: {},
+  };
+  answering((path) => {
+    if (path === `/workspaces/ws-a/sessions/${PAGE}/yields/pending`) {
+      return Promise.resolve({ items: asked ? [question] : [] });
+    }
+    if (path === `/sessions/${TOP}/descendants`) {
+      return Promise.resolve({
+        total: 2,
+        running: 0,
+        needs_person: 2,
+        hidden: 0,
+        items: [PAGE, MAILS].map((id) =>
+          treeRow(id, {
+            name: id === PAGE ? "Landing page" : "Mails",
+            workspace_id: id === PAGE ? "ws-a" : "ws-b",
+            parent_session_id: TOP,
+            depth: 1,
+            session_state: "parked",
+            needs_person: true,
+          }),
+        ),
+      });
+    }
+    return undefined;
+  });
+  mockedPost.mockImplementation(async () => {
+    asked = false;
+    return {};
+  });
+  open();
+  const box = (row: HTMLElement) =>
+    within(row).getByRole("textbox", { name: "Your answer" });
+  const page = await rowWith("Which colour?");
+  await userEvent.type(
+    box(await rowWith("Send to the whole list?")),
+    "Only to staff",
+  );
+  await userEvent.type(box(page), "Blue");
+  await userEvent.click(
+    within(page).getByRole("button", { name: "Send answer" }),
+  );
+  expect(mockedPost).toHaveBeenCalledWith(
+    `/sessions/${PAGE}/ask_user/respond`,
+    { tool_call_id: "tc-2", response: "Blue", gate_id: "g-2" },
+  );
+  await waitFor(() => expect(screen.queryByText("Which colour?")).toBeNull());
+  expect(box(await rowWith("Send to the whole list?"))).toHaveValue(
+    "Only to staff",
+  );
+});
+
+test.each([
+  ["running", "Stop"],
+  ["waiting", "Send"],
+])(
+  "a parked top session whose row says %s offers %s",
+  async (status, label) => {
+    answering((path) =>
+      path === `/sessions/${TOP}`
+        ? Promise.resolve({
+            ...session(TOP, "ws-a", "Plan the launch"),
+            status,
+          })
+        : undefined,
+    );
+    open();
+    await rowWith("I started two sessions.");
+    expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+  },
+);
+
+test("catches up from the end of the first read, and again on a rejoin", async () => {
+  const first = `/sessions/${LATE}/messages?tail=1&limit=200`;
+  const usual = mockedGet.getMockImplementation();
+  let answerFirst: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    answerFirst = resolve;
+  });
+  mockedGet.mockImplementation(async (path: string) => {
+    if (path === first) await held;
+    return usual?.(path);
+  });
+  const catchUps = () =>
+    mockedGet.mock.calls
+      .map(([path]) => path)
+      .filter((path) => path.includes("/messages?after_seq="));
+  const joined = { class: "joined", session_id: LATE, workspace_id: "ws-a" };
+  open(<MultiplexView wid="ws-a" sid={LATE} />);
+  await waitFor(() => expect(mockedGet).toHaveBeenCalledWith(first));
+  send(joined);
+  // The stream runs ahead of the read that is still out.
+  send({
+    class: "assistant_token",
+    session_id: LATE,
+    seq: 9,
+    ts: "2026-01-01T10:09:00Z",
+    payload: { text: "Streamed words" },
+  });
+  answerFirst();
+  await waitFor(() =>
+    expect(catchUps()).toEqual([
+      `/sessions/${LATE}/messages?after_seq=2&limit=1000`,
+    ]),
+  );
+  send(joined);
+  await waitFor(() =>
+    expect(catchUps().slice(1)).toEqual([
+      `/sessions/${LATE}/messages?after_seq=9&limit=1000`,
+    ]),
+  );
+});
+
+test("a read that fails is said by name and can be tried again", async () => {
+  // The end of the address of the page that fails.
+  let down: string | null = "limit=200";
+  answering((path) =>
+    down !== null &&
+    path.startsWith(`/sessions/${BAD}/messages?tail=1`) &&
+    path.endsWith(down)
+      ? Promise.reject(new ApiError({ status: 503, title: "Unavailable" }))
+      : undefined,
+  );
+  const retry = () =>
+    userEvent.click(screen.getByRole("button", { name: "Retry A bad read" }));
+  open(<MultiplexView wid="ws-a" sid={BAD} />);
+  expect(
+    await screen.findByText("Could not load the messages of A bad read."),
+  ).toBeInTheDocument();
+  down = "&offset=200";
+  await retry();
+  await screen.findByText("The latest words");
+  expect(screen.queryByText(/Could not load/)).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Load earlier messages" }),
+  );
+  expect(
+    await screen.findByText("Could not load earlier messages of A bad read."),
+  ).toBeInTheDocument();
+  down = null;
+  await retry();
+  await waitFor(() => expect(screen.queryByText(/Could not load/)).toBeNull());
 });

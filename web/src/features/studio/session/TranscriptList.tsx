@@ -38,6 +38,18 @@ export function gateIdentity(gate: GateInfo): string {
   return gate.gate_id ?? gate.event_key ?? `tcid:${gate.tool_call_id}`;
 }
 
+// Keys for one list of gate rows: an identity and which of that identity, so
+// two rows without ids stay two and answering one never remounts the other.
+export function gateKeys(): (gate: GateInfo, scope?: string) => string {
+  const seen = new Map<string, number>();
+  return (gate, scope = "") => {
+    const identity = `${scope}${gateIdentity(gate)}`;
+    const n = seen.get(identity) ?? 0;
+    seen.set(identity, n + 1);
+    return `gate:${identity}:${n}`;
+  };
+}
+
 // The stable key of one non-gate row. The gate-row keys carry an occurrence
 // suffix computed once per list (two gates can share one identity when the
 // park minted no gate ids and the provider repeated a call id), so the
@@ -113,17 +125,10 @@ export function TranscriptList({
     for (const msg of optimisticMessages)
       out.push({ kind: "optimistic", clientId: msg.clientId });
     out.push({ kind: "streaming" });
-    // The row keys, computed once: a gate row's key carries its occurrence
-    // among the gates of one identity, so two identical identities stay two
-    // distinct rows (and answering one never remounts the other's slot).
-    const occurrence = new Map<string, number>();
-    const rowKeys = out.map((row, index) => {
-      if (row.kind !== "gate") return rowKey(row, index);
-      const identity = gateIdentity(row.gate);
-      const n = occurrence.get(identity) ?? 0;
-      occurrence.set(identity, n + 1);
-      return `gate:${identity}:${n}`;
-    });
+    const gateKey = gateKeys();
+    const rowKeys = out.map((row, index) =>
+      row.kind === "gate" ? gateKey(row.gate) : rowKey(row, index),
+    );
     return { rows: out, keys: rowKeys };
   }, [completedItems, gates, optimisticMessages, hasOlder]);
 
