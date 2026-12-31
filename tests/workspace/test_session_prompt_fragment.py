@@ -34,13 +34,15 @@ def test_the_fragment_keeps_the_sessions_own_list_apart_from_the_shared_one():
     assert "The wiki page `runbooks/maintain-todos` has the rules." in text
 
 
-def test_a_session_with_a_parent_reads_two_more_lines_after_the_first():
+def test_a_session_with_a_parent_reads_how_to_reach_it_after_the_first_line():
     alone = workspace_system_prompt_fragment("ses-1")
     first, rest = alone.split("\n", 1)
 
     assert workspace_system_prompt_fragment("ses-1", "ses-0") == (
         f"{first}\n"
-        "You were started by session `ses-0`. When you need a decision from it, message it with message_session.\n"
+        "You were started by session `ses-0`, your parent. When you need a decision or an input from it, call message_session\n"
+        "with session_id `ses-0` and your question as text, then end your turn.\n"
+        "Its answer comes as a new user message that starts with [from session ses-0 (agent <agent_id>)].\n"
         "It sees when you finish, so do not send it a message only to say so.\n"
         f"{rest}"
     )
