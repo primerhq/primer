@@ -40,6 +40,31 @@ interface WorkerStatsRow {
   duration_count?: number;
 }
 
+// One link the installation stores its data behind, as GET /setup/protection
+// reports it. ``encrypted`` is null when the server cannot tell yet.
+interface LinkStatus {
+  name: string;
+  kind: "postgres" | "docker";
+  encrypted: boolean | null;
+  verified: boolean;
+}
+
+interface Protection {
+  links: LinkStatus[];
+}
+
+// One row of the Protection card: the badge text and tone for a link's state.
+function linkState(link: LinkStatus): {
+  text: string;
+  tone: "success" | "warn" | "neutral";
+} {
+  if (link.encrypted === null) return { text: "Not known", tone: "neutral" };
+  if (!link.encrypted) return { text: "Not encrypted", tone: "warn" };
+  return link.verified
+    ? { text: "Encrypted, certificate checked", tone: "success" }
+    : { text: "Encrypted", tone: "success" };
+}
+
 interface SetupState {
   complete?: boolean;
   missing?: string[];
@@ -71,6 +96,50 @@ function meanDuration(rows: WorkerStatsRow[]): string {
   if (count === 0) return "-";
   const ms = (total / count) * 1000;
   return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms.toFixed(0)} ms`;
+}
+
+// The admin-only Protection card: one row per data link the installation
+// stores its data behind. Drawn only when the read answered with at least
+// one link; hidden while loading, on failure, for a non-admin, or when the
+// answer carries no links.
+function ProtectionCard({ isAdmin }: { isAdmin: boolean }) {
+  const protection = useQuery({
+    queryKey: ["system", "protection"],
+    queryFn: ({ signal }) =>
+      apiGet<Protection>("/setup/protection", { signal }),
+    enabled: isAdmin,
+  });
+  const links = protection.data?.links;
+  if (
+    !isAdmin ||
+    protection.isLoading ||
+    protection.isError ||
+    !links ||
+    links.length === 0
+  ) {
+    return null;
+  }
+  return (
+    <section className="rounded-lg border border-border-subtle bg-bg-elev p-4">
+      <h2 className="text-[15px] font-semibold text-text">Protection</h2>
+      <ul className="mt-3 flex flex-col gap-2">
+        {links.map((link) => {
+          const state = linkState(link);
+          return (
+            <li
+              key={`${link.kind}:${link.name}`}
+              className="flex items-center justify-between gap-3 text-[13px]"
+            >
+              <span className="min-w-0 break-words font-mono text-[12px] text-text">
+                {link.name}
+              </span>
+              <Badge tone={state.tone}>{state.text}</Badge>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
 }
 
 export function DashboardPage() {
@@ -382,6 +451,8 @@ export function DashboardPage() {
           </p>
         ) : null}
       </section>
+
+      <ProtectionCard isAdmin={isAdmin} />
 
       <ConfirmDialog
         open={removeOpen}

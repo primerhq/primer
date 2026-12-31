@@ -22,6 +22,9 @@ const mockedPost = vi.mocked(apiPost);
 // What the health answer says about its connections.
 let postQuantum = true;
 
+// What GET /setup/protection answers.
+let protection: Record<string, unknown> = {};
+
 function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -40,6 +43,7 @@ function renderPage() {
 beforeEach(() => {
   vi.clearAllMocks();
   useToastStore.setState({ toasts: [] });
+  protection = {};
   mockedGet.mockImplementation(async (path: string) => {
     if (path.startsWith("/auth/status")) {
       return {
@@ -80,6 +84,9 @@ beforeEach(() => {
     if (path.startsWith("/setup/state")) {
       return { complete: true, missing: [], predicates: [] };
     }
+    if (path.startsWith("/setup/protection")) {
+      return protection;
+    }
     return {};
   });
   mockedPost.mockResolvedValue({});
@@ -115,6 +122,66 @@ describe("DashboardPage", () => {
     expect(await screen.findByText("test-worker")).toBeInTheDocument();
     expect(screen.getByText("active")).toBeInTheDocument();
     expect(screen.getByText("Drain")).toBeInTheDocument();
+  });
+
+  it("shows every link's protection state", async () => {
+    protection = {
+      links: [
+        { name: "postgres", kind: "postgres", encrypted: true, verified: true },
+        { name: "docker", kind: "docker", encrypted: true, verified: false },
+        {
+          name: "postgres-replica",
+          kind: "postgres",
+          encrypted: false,
+          verified: false,
+        },
+        {
+          name: "docker-cache",
+          kind: "docker",
+          encrypted: null,
+          verified: false,
+        },
+      ],
+    };
+    renderPage();
+    expect(await screen.findByText("Protection")).toBeInTheDocument();
+    expect(
+      screen.getByText("Encrypted, certificate checked"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Encrypted")).toBeInTheDocument();
+    expect(screen.getByText("Not encrypted")).toBeInTheDocument();
+    expect(screen.getByText("Not known")).toBeInTheDocument();
+  });
+
+  it("never draws the card, nor asks the endpoint, for a person who is no admin", async () => {
+    mockedGet.mockImplementation(async (path: string) => {
+      if (path.startsWith("/auth/status")) {
+        return {
+          has_user: true,
+          authenticated: true,
+          role: "user",
+          username: "ann",
+          sign_in_method: "session",
+        };
+      }
+      return {};
+    });
+    renderPage();
+    expect(await screen.findByText("Server status")).toBeInTheDocument();
+    const asked = mockedGet.mock.calls.map(([path]) => path);
+    expect(asked.some((p) => p.startsWith("/setup/protection"))).toBe(false);
+    expect(screen.queryByText("Protection")).not.toBeInTheDocument();
+  });
+
+  it("draws no card when the answer carries no links", async () => {
+    protection = {};
+    renderPage();
+    expect(await screen.findByText("Server status")).toBeInTheDocument();
+    await waitFor(() => {
+      const asked = mockedGet.mock.calls.map(([path]) => path);
+      expect(asked.some((p) => p.startsWith("/setup/protection"))).toBe(true);
+    });
+    expect(screen.queryByText("Protection")).not.toBeInTheDocument();
   });
 
   it("emits an error toast with requestId when Drain fails", async () => {

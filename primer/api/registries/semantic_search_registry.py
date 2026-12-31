@@ -62,6 +62,10 @@ class SemanticSearchRegistry(PerRowRegistry["VectorStoreProvider"]):
         """The row's live VectorStoreProvider, cached per id."""
         return await self._get(ssp_id)
 
+    def open_providers(self) -> dict[str, "VectorStoreProvider"]:
+        """The providers this process has built, by row id. Builds none."""
+        return dict(self._instances)
+
     async def get_store(self, ssp_id: str) -> "VectorStore":
         """Convenience: resolve provider + return its VectorStore. Use when only the VectorStore interface is needed and provider lifecycle is managed elsewhere."""
         p = await self.get_provider(ssp_id)
