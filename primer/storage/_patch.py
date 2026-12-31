@@ -79,6 +79,8 @@ def json_equal(a: Any, b: Any) -> bool:
         return a.keys() == b.keys() and all(json_equal(a[k], b[k]) for k in a)
     if isinstance(a, list) and isinstance(b, list):
         return len(a) == len(b) and all(json_equal(x, y) for x, y in zip(a, b))
+    if isinstance(a, str) and isinstance(b, str):  # a StoredSecret compares as its text
+        return a == b
     return type(a) is type(b) and a == b
 
 
@@ -89,6 +91,8 @@ def json_identical(a: Any, b: Any) -> bool:
         return a.keys() == b.keys() and all(json_identical(a[k], b[k]) for k in a)
     if isinstance(a, list) and isinstance(b, list):
         return len(a) == len(b) and all(json_identical(x, y) for x, y in zip(a, b))
+    if isinstance(a, str) and isinstance(b, str):  # a StoredSecret compares as its text
+        return a == b
     return type(a) is type(b) and a == b
 
 
