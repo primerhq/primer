@@ -13,7 +13,6 @@ import asyncio
 import logging
 import os
 from typing import Any, Literal
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
@@ -461,8 +460,8 @@ async def _docker_links(storage_provider: Any) -> list[LinkStatus]:
         if not isinstance(config, ContainerWorkspaceConfig) or config.runtime != "docker":
             continue
         if isinstance(config.connection, ContainerConnectionRemote):
-            # https is checked against the system's CAs, ssh against the known hosts.
-            secure = urlsplit(config.connection.url).scheme in ("https", "ssh")
+            # TLS checks the CA and the host name, ssh the known hosts.
+            secure = config.connection.encrypted
             links.append(LinkStatus(name=row.id, kind="docker", encrypted=secure, verified=secure))
     return links
 

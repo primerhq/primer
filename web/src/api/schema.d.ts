@@ -8342,22 +8342,22 @@ export interface components {
             kind: "remote";
             /**
              * Url
-             * @description Remote runtime endpoint, e.g. tcp://docker:2375.
+             * @description Remote runtime endpoint, e.g. tcp://docker:2376. With any of the certificate fields set, a tcp:// or http:// endpoint is reached over TLS.
              */
             url: string;
             /**
              * Tls Ca
-             * @description PEM CA cert for mTLS.
+             * @description PEM of the CA that signs Docker's certificate. The system's CAs when unset.
              */
             tls_ca?: string | null;
             /**
              * Tls Cert
-             * @description PEM client cert for mTLS.
+             * @description PEM client certificate, together with tls_key.
              */
             tls_cert?: string | null;
             /**
              * Tls Key
-             * @description PEM client key for mTLS.
+             * @description PEM client key, together with tls_cert.
              */
             tls_key?: string | null;
         };

@@ -9,6 +9,7 @@ from datetime import datetime
 from decimal import Decimal, localcontext
 from enum import Enum
 from typing import Annotated, Any, ClassVar, Literal
+from urllib.parse import urlsplit
 
 from pydantic import (
     BaseModel,
@@ -1236,12 +1237,41 @@ class ContainerConnectionSocket(BaseModel):
     socket_path: str = Field(..., description="Unix socket to the container runtime.")
 
 
+CERT_AND_KEY_TOGETHER = "a client certificate needs both tls_cert and tls_key"
+
+
 class ContainerConnectionRemote(BaseModel):
     kind: Literal["remote"] = "remote"
-    url: str = Field(..., description="Remote runtime endpoint, e.g. tcp://docker:2375.")
-    tls_ca: str | None = Field(default=None, description="PEM CA cert for mTLS.")
-    tls_cert: str | None = Field(default=None, description="PEM client cert for mTLS.")
-    tls_key: ReferenceAwareSecret | None = Field(default=None, description="PEM client key for mTLS.")
+    url: str = Field(
+        ...,
+        description=(
+            "Remote runtime endpoint, e.g. tcp://docker:2376. With any of the certificate fields set, a tcp:// or "
+            "http:// endpoint is reached over TLS."
+        ),
+    )
+    tls_ca: str | None = Field(
+        default=None,
+        description="PEM of the CA that signs Docker's certificate. The system's CAs when unset.",
+    )
+    tls_cert: str | None = Field(default=None, description="PEM client certificate, together with tls_key.")
+    tls_key: ReferenceAwareSecret | None = Field(default=None, description="PEM client key, together with tls_cert.")
+
+    @model_validator(mode="after")
+    def _certificate_and_key_together(self, info: ValidationInfo) -> "ContainerConnectionRemote":
+        # A stored row with half a pair still loads; the connection refuses it with the same sentence.
+        if bool(self.tls_cert) != bool(self.tls_key) and not reading_a_stored_row(info):
+            raise ValueError(CERT_AND_KEY_TOGETHER)
+        return self
+
+    @property
+    def uses_certificates(self) -> bool:
+        """A certificate field is set, on an endpoint that can be reached over TLS: not ssh or a socket."""
+        fields = self.tls_ca or self.tls_cert or self.tls_key
+        return bool(fields) and urlsplit(self.url).scheme in ("tcp", "http", "https")
+
+    @property
+    def encrypted(self) -> bool:
+        return urlsplit(self.url).scheme in ("https", "ssh") or self.uses_certificates
 
 
 ContainerConnectionConfig = Annotated[
