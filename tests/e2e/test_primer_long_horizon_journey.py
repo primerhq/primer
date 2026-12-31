@@ -1,8 +1,8 @@
-"""Primer checks completion on an unattended session: it answers, replies to the finish check and ends completed, with
-the answer, not the reply, as its last message.
+"""Primer checks completion after tool work, on an unattended session and in a conversation: it answers, replies to the
+finish check and ends with the answer, not the reply, as its last message.
 
-A chat that used a tool is answered once. The check's notice is on the outgoing prompt only, so the mock matches the
-check call by it. The seeded Primer is shared server state: its model is re-pointed at the mock and restored.
+The check's notice is on the outgoing prompt only, so the mock matches the check call by it. The seeded Primer is shared
+server state: its model is re-pointed at the mock and restored.
 """
 
 from __future__ import annotations
@@ -173,7 +173,7 @@ async def test_primer_answers_the_completion_check_after_tool_work(
                 f"/v1/workspace_providers/wp-ph-{suffix}"
             )
 
-        # A chat is answered once, tool round or not: one call per round, no notice and no continuations key.
+        # A conversation that used a tool is checked the same way: the reply is reasoning, the answer stays the last.
         wid = await make_local_workspace(
             authed_client, suffix=f"ph2-{suffix}", root=tmp_path
         )
@@ -197,11 +197,11 @@ async def test_primer_answers_the_completion_check_after_tool_work(
             assert _assistant_texts(items) == [chat_answer], items
 
             reqs = _requests_for(registry, chat_model)
-            assert [_has_notice(r) for r in reqs] == [False, False], reqs
+            assert [_has_notice(r) for r in reqs] == [False, False, True], reqs
 
             terminal = await wait_turn_end(authed_client, sid)
             assert terminal["finish_reason"] == "stop", terminal
-            assert "continuations" not in terminal, terminal
+            assert terminal["continuations"] == 1, terminal
         finally:
             await authed_client.delete(f"/v1/workspaces/{wid}")
             await authed_client.delete(

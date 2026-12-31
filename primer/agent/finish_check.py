@@ -12,10 +12,11 @@ from primer.model.chat import Done, Message, ReasoningDelta, StreamEvent, TextDe
 
 #: Asked on the outgoing prompt of the check round only, never kept in history.
 TURN_CONTINUATION_NOTICE = (
-    "Your last message would end the turn. Before it can stand, answer: what completion condition does "
-    "the task you were given require? What evidence in this conversation establishes that the condition "
-    "is satisfied? What work remains unfinished? If the evidence does not establish the condition, "
-    "continue working with tool calls instead of ending the turn. Only the message that ends the turn is "
+    "Your last message would end the turn. Before it can stand, check the whole task once more: read what "
+    "you were asked from the start and list everything it requires. What evidence in this conversation "
+    "proves each item? What is missing or unproved? If anything is, continue working with tool calls "
+    "instead of ending the turn. What you handed to another session, a wait or a person is not missing: "
+    "its result arrives as a message. Only the message that ends the turn is "
     "delivered. If your last message stands as the complete answer, say so and it is delivered as you "
     "wrote it. If it must change, start with New answer: and write the whole answer again, not only what "
     "changed. If you have exhausted the meaningful courses of action, the delivered answer must say what "
@@ -24,11 +25,12 @@ TURN_CONTINUATION_NOTICE = (
 
 #: The same under a ``response_format``: the reply has room for the answer only, so the answer is what it asks for.
 FORMAT_CONTINUATION_NOTICE = (
-    "Your last message would end the turn. Check it first: what completion condition does the task you were "
-    "given require, what evidence in this conversation establishes that the condition is satisfied, and what "
-    "work remains unfinished? If the evidence does not establish the condition, continue working with tool "
-    "calls instead of ending the turn. Otherwise write the complete answer again in the required format and "
-    "nothing else, corrected where it must change: only the message that ends the turn is delivered."
+    "Your last message would end the turn. Check the whole task once more first: read what you were asked from "
+    "the start and list everything it requires. What evidence in this conversation proves each item, and what "
+    "is missing or unproved? What you handed to another session, a wait or a person is not missing: its result "
+    "arrives as a message. If anything is missing or unproved, continue working with tool calls instead of "
+    "ending the turn. Otherwise write the complete answer again in the required format and nothing else, "
+    "corrected where it must change: only the message that ends the turn is delivered."
 )
 
 #: Closes the outgoing prompt of every later round of a checked turn.

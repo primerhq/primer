@@ -1165,8 +1165,8 @@ class _BaseAgentExecutor(ABC):
         return parts
 
     def _turn_is_autonomous(self) -> bool:
-        """Whether this executor's turns are self-driving: a chat gets no turn-continuation check, because with a user
-        present the model ending the turn is correct. Base answers False; subclasses with a session override it. A
+        """Whether this executor's turns are self-driving. The finish check runs on an unattended (autonomous) turn,
+        and on any other turn once it has run a tool. Base answers False; subclasses with a session override it. A
         subagent and a graph node call the loop themselves and pass nothing.
         """
         return False
