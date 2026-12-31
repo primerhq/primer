@@ -125,6 +125,7 @@ def test_acting_part_rules() -> None:
         "brevity is for the reply",
         "change nothing unasked",
         "make a page (the artifacts tools)",
+        "sessions/rich-answers",
     ):
         assert phrase in text, phrase
 
@@ -429,8 +430,8 @@ async def test_a_user_may_call_get_datetime_through_call_tool(fake_storage_provi
 
 
 def test_primer_prompt_within_budget() -> None:
-    """The largest rendered branch (the admin identity in prime) is 4513 tokens
-    by the code's char-fallback estimate (the branches range 4189 to 4513); the
+    """The largest rendered branch (the admin identity in prime) is 4593 tokens
+    by the code's char-fallback estimate (the branches range 4269 to 4593); the
     budget pins it plus ten percent, rounded up to a multiple of ten.
 
     Measured with, from the repo root:
@@ -475,4 +476,4 @@ def test_primer_prompt_within_budget() -> None:
             counts.append(count_tokens_char_fallback(
                 messages=[Message(role="system", parts=[TextPart(text=rendered)])],
             ))
-    assert max(counts) <= 4970, f"the largest rendered branch grew past the budget: {counts}"
+    assert max(counts) <= 5060, f"the largest rendered branch grew past the budget: {counts}"
