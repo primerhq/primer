@@ -163,6 +163,24 @@ around it (`web/src/artifact/`) makes the calls the page asks for, as the person
   the id to its end, also when somebody else answers what it waits for or writes to its session. What a page writes to
   a session takes a turn of its own: it waits for the turn under way, and with files or tools, which the queue cannot
   hold, it is refused with 409 until the session rests.
+- **Tools, agents and graphs** a page runs over routes of its own (`page_calls.py`, `page_runs.py`), which only a pass
+  opens and the API's description leaves out. The gate lets these through, and each route checks its own item. A tool
+  that can run by itself answers at once. When its toolset does not answer, nothing runs: 409 with the reason. One that
+  its toolset lists as working on a workspace or waiting, or that needs the yes of somebody else, runs in a session of
+  its own. An agent or a graph is a session too, in the viewer's own workspace (`mine`) or in the one the page was made
+  in (`artifact`), where everybody who may open that workspace can read it. Only the page that started it reaches it, and
+  only for the viewer who started it.
+- **An approval** is never the page's to give. For a tool that runs by itself the route answers 202 with a `challenge`,
+  and the shell brings it back to `/a/_approve/<id>` with the viewer's session; the record of the decision is written
+  first and is what makes it count once. For a run the shell answers over the usual approval route. When the approvers of
+  the policy leave the viewer out, the pop-up names who decides. A page that is closed decides nothing. A question that
+  goes away while the viewer reads it leaves a note in its place, so no other one comes up under their hand. After a no
+  or such a note, the next pop-up can also take back what the page may do. A no counts also once that is taken back.
+- **The shell follows runs** (`web/src/artifact/runs.ts`) over one event stream per workspace, however many there are,
+  because a browser opens six connections to a server over all its tabs. The stream says when to look, and the state of
+  the run says whether it rests. A new stream takes over from the one before it a moment after it opens; what both bring
+  is told apart by `seq` and `frame_id`. A session that a refused turn paused rests as `failed`. Text while it is
+  written is not sent again, so a page can miss the words from before its stream was open; the text at the end is whole.
 - **A new route** is judged by its tag. One under a new tag is refused to pages until the tag stands in one of the
   lists in `never.py`, and `tests/artifacts/test_never.py` fails until then.
 

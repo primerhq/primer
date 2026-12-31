@@ -7,8 +7,9 @@ import re
 from datetime import datetime
 from typing import Annotated, ClassVar, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
+from primer.common.toolset_ids import canonical_toolset_id
 from primer.model.access import Owned
 from primer.model.common import Identifiable
 
@@ -24,6 +25,15 @@ _PLAIN = r"[^\x00-\x1f\x7f-\x9f\u00ad\u061c\u115f\u1160\u180e\u200b\u200e\u200f\
 PLAIN_TEXT = rf"^{_PLAIN}+$"
 NeedId = Annotated[str, Field(min_length=1, max_length=200, pattern=PLAIN_TEXT)]
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+
+
+def _named_as_now(tool: str) -> str:
+    """The id with the name its toolset has now. An old name still works, and would pass for another tool."""
+    toolset, separator, name = tool.rpartition("__")
+    return f"{canonical_toolset_id(toolset)}{separator}{name}"
+
+
+ToolId = Annotated[NeedId, AfterValidator(_named_as_now)]
 
 
 class PageFile(BaseModel):
@@ -81,7 +91,7 @@ class NeedTool(BaseModel):
         default="tool",
         description="Always ``tool``; it marks the need as one on a tool.",
     )
-    id: NeedId = Field(
+    id: ToolId = Field(
         ...,
         description="Id of the tool, as `toolset__tool`.",
     )

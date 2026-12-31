@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 
 
 class _GZipExceptMcp(GZipMiddleware):
-    """Bypass gzip for MCP and the event stream: compression buffers chunked SSE, so events never arrive.
+    """Bypass gzip for MCP and the event streams: compression buffers chunked SSE, so events never arrive. Of one that it leaves alone
+    it still holds the head back until something happens, and the page's shell waits for that head to know that its stream is open.
 
     A stored file or an artifact's file goes out as it is, or its length would be lost and its byte ranges wrong.
     """
@@ -33,7 +34,7 @@ class _GZipExceptMcp(GZipMiddleware):
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             path = scope.get("path", "")
-            if path.startswith(("/v1/mcp", "/v1/events/stream", "/files/", "/a/_content/")) or path.endswith(
+            if path.startswith(("/v1/mcp", "/v1/events/stream", "/v1/page/runs/events", "/files/", "/a/_content/")) or path.endswith(
                 "/stored_files/content"
             ):
                 await self.app(scope, receive, send)

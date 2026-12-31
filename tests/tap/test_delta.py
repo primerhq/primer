@@ -4,7 +4,7 @@ Covers the load-bearing contracts that the spec pins:
 
 * :class:`primer.tap.delta.DeltaBuffer` - per-part_id accumulation, 100 ms
   batch, ``part_start`` / ``*_delta`` / ``part_end`` framing, oversized
-  payload split at the ~7600-byte safe cap, and swallow-on-publish-failure
+  payload split at the ~7500-byte safe cap, and swallow-on-publish-failure
   (a degraded bus must never error the turn).
 * :func:`primer.session.persistence.translate_stream_event` - the live path
   feeds the sink for TextDelta / ReasoningDelta / ToolCallDelta while the
@@ -185,9 +185,9 @@ async def test_buffer_splits_oversized_delta_at_safe_cap() -> None:
     text_deltas = [c[1] for c in calls.calls if c[1]["class"] == "text_delta"]
     # 8000 bytes of "a" (1 byte each) must split into >= 2 frames.
     assert len(text_deltas) >= 2
-    # Each chunk is within the 7600-byte safe cap.
+    # Each chunk is within the 7500-byte safe cap.
     for frame in text_deltas:
-        assert len(frame["delta"].encode("utf-8")) <= 7600
+        assert len(frame["delta"].encode("utf-8")) <= 7500
     # Reassembled content is intact.
     assert "".join(f["delta"] for f in text_deltas) == "a" * 8000
 

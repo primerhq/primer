@@ -3781,7 +3781,7 @@ def _extract_yield_prompt(tool_name: str, metadata: dict) -> str:
 
     Per-kind extraction:
     * ``ask_user``   → the ``prompt`` string the agent emitted.
-    * ``_approval``  → ``original_call.name`` (the tool awaiting approval).
+    * ``_approval``  → the tool awaiting approval, with its toolset.
     * ``watch_files``→ the watched paths joined as a comma-separated string.
     * ``sleep``      → ``"<N>s"`` from ``requested_seconds``.
     * others         → empty string (callers may flag as unknown).
@@ -3789,8 +3789,10 @@ def _extract_yield_prompt(tool_name: str, metadata: dict) -> str:
     if tool_name == "ask_user":
         return str(metadata.get("prompt") or "")
     if tool_name == "_approval":
-        original = metadata.get("original_call") or {}
-        return str(original.get("name") or "")
+        original, inner = metadata.get("original_call") or {}, metadata.get("via_call_tool") or {}
+        name = str(original.get("name") or "")
+        # A call through ``call_tool`` is kept by the tool's own name, which another toolset can have too.
+        return f"{inner['toolset_id']}__{name}" if inner.get("toolset_id") and name else name
     if tool_name == "watch_files":
         paths = metadata.get("paths") or []
         return ", ".join(str(p) for p in paths)

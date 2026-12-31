@@ -20,6 +20,7 @@ from primer.artifacts.access import may_see
 from primer.artifacts.needs import more_than
 from primer.model.except_ import ConflictError, NotFoundError
 from primer.model.page_artifact import ArtifactPermission, Need, PageArtifact, PageVersion, page_version_id
+from primer.model.principal import Principal
 from primer.model.user import User
 
 if TYPE_CHECKING:
@@ -51,10 +52,27 @@ class Holder:
 
     person: Person
     user: User | None
-    page_id: str
+    claim: Pass
     items: list[Need]
     #: What the version on the screen asks for. The viewer may have allowed an older one more, and that is not this one's.
     needs: list[Need]
+
+    @property
+    def page_id(self) -> str:
+        """The page that calls."""
+        return self.claim.page_id
+
+    def principal(self) -> Principal:
+        """The viewer, as the actor of what the page does."""
+        return Principal(
+            type="user" if self.user is not None else "system",
+            id=self.user.id if self.user is not None else NO_SIGN_IN,
+            display=self.user.username if self.user is not None else NO_SIGN_IN,
+            role=self.user.role if self.user is not None else None,
+            source="internal",
+            user_id=self.person.user_id,
+            artifact_id=self.page_id,
+        )
 
 
 def mint_pass(secret: str, claim: Pass) -> str:
@@ -155,7 +173,7 @@ async def holder_of(sp: StorageProvider, claim: Pass, *, auth_enabled: bool) -> 
     if page is None or not await may_see(sp, person, page, claim.version):
         return None
     needs = await _needs(sp, page, claim.version)
-    return Holder(person=person, user=user, page_id=page.id, items=row.items, needs=needs) if needs is not None else None
+    return Holder(person=person, user=user, claim=claim, items=row.items, needs=needs) if needs is not None else None
 
 
 __all__ = [

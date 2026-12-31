@@ -172,6 +172,7 @@ async def start_workspace_session(
     priority: int | None = None,
     fire_priority: int | None = None,
     fire_metadata: TriggerFireMetadata | None = None,
+    own_graph: Graph | None = None,
 ) -> WorkspaceSession:
     """Full create flow shared by the REST route and the workspaces tool: validate workspace + binding (+ graph_input vs
     Begin.input_schema), allocate the on-disk slot via deps.workspace_registry, then persist via create_session. Raises
@@ -183,7 +184,8 @@ async def start_workspace_session(
     ``metadata`` is the caller's and may not name a key in :data:`RESERVED_SESSION_METADATA_KEYS` (ValidationError,
     422); ``system_metadata`` is an internal creator's (a trigger fire's provenance) and is stored over it.
     ``trusted_starter`` is separate from ``initiated_by`` on purpose: only a server-authenticated human create path may
-    opt the initial USER_INPUT into responder attribution.
+    opt the initial USER_INPUT into responder attribution. ``own_graph`` is a graph that is stored nowhere: the one the
+    binding carries as its snapshot.
     """
     reserved = sorted(RESERVED_SESSION_METADATA_KEYS.intersection(metadata or {}))
     if reserved:
@@ -217,7 +219,7 @@ async def start_workspace_session(
                 f"Agent {binding.agent_id!r} does not exist"
             )
     elif isinstance(binding, GraphSessionBinding):
-        resolved_graph = await graphs.get(binding.graph_id)
+        resolved_graph = own_graph or await graphs.get(binding.graph_id)
         if resolved_graph is None or level_of(person_from_ref(initiated_by), resolved_graph.access) is None:
             raise ValidationError(
                 f"Graph {binding.graph_id!r} does not exist"
@@ -294,7 +296,7 @@ async def start_workspace_session(
     bound_source = resolved_agent if resolved_agent is not None else resolved_graph
     if bound_source is None:
         raise ValidationError("session creation requires an agent or graph binding")
-    sources = [bound_source]
+    sources = [bound_source] if own_graph is None else []
     if external_tools:
         if resolved_agent is not None:
             if not resolved_agent.allow_external_tools:

@@ -9,6 +9,7 @@ every writer must be on this list with its reason:
 * the external-tool park is exempt: it is invocation-scoped, never gated, its park is ``external_call``, and has no
   card.
 * the two "show all" routes re-emit a parked call whole in their RESPONSE; they write no park.
+* an artifact page's call is decided before anything runs: it is never parked, and only its record is written.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ SETTLED = {
     ("primer/graph/_checkpoint.py", "_project_gated_call"): "passes the stamp on (the one projection both the Inbox row and the channel dispatch entry are built with)",
     ("primer/agent/external_tools.py", "call"): "exempt: never an _approval park",
     ("primer/api/routers/workspaces.py", "_pending_item"): "response: the whole call, by design",
+    ("primer/api/routers/page_calls.py", "answer_approval"): "exempt: a record of a decided call, never a park",
 }
 
 

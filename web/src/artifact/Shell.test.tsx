@@ -81,6 +81,15 @@ async function shown() {
         return (error as PageError).code;
       }
     },
+    /** Call a tool, and what became of it: the answer, or the code of the refusal. */
+    tool: async (signal = call.signal) => {
+      const request = { tool: "send", arguments: { to: "x" } };
+      try {
+        return await handlers?.tool?.(request, { ...call, signal });
+      } catch (error) {
+        return (error as PageError).code;
+      }
+    },
   };
 }
 
@@ -375,6 +384,115 @@ describe("a page that calls primer", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     },
   );
+
+  it.each([
+    ["Approve", "sent"],
+    ["Close", "rejected"],
+  ])("asks about a call, and takes %s for its answer", async (name, became) => {
+    const asked = { tool: "send", arguments: { to: "x" }, reason: null };
+    serve({
+      "/a/_pass/page-1": passed(3),
+      "/v1/page/tool": () => json({ ...asked, challenge: "c-1" }, 202),
+      "/a/_approve/page-1": () => json("sent"),
+    });
+    const page = await shown();
+    const answered = page.tool();
+
+    const popup = await screen.findByRole("dialog", {
+      name: "Allow this call?",
+    });
+    expect(popup).toHaveTextContent("Sales");
+    expect(screen.getByLabelText("Arguments")).toHaveTextContent('"to": "x"');
+    await waitFor(() => expect(screen.getByText("Approve")).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name }));
+
+    expect(await answered).toBe(became);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("puts no question in the place of one the page took back", async () => {
+    const answers = ["first", "second"];
+    serve({
+      "/a/_pass/page-1": passed(3),
+      "/v1/page/tool": () =>
+        json(
+          { tool: answers.shift(), arguments: {}, reason: null, challenge: "" },
+          202,
+        ),
+      "/a/_approve/page-1": () => json("sent"),
+    });
+    const page = await shown();
+    const leaving = new AbortController();
+    void page.tool(leaving.signal);
+    const name = { name: "Allow this call?" };
+    expect(await screen.findByRole("dialog", name)).toHaveTextContent("first");
+    const second = page.tool();
+    await act(async () => {});
+
+    act(() => leaving.abort());
+    expect(screen.queryByRole("dialog", name)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "You are not asked this any more" }),
+    ).toBeVisible();
+    await userEvent.click(screen.getByText("Close"));
+
+    expect(await screen.findByRole("dialog", name)).toHaveTextContent("second");
+    await waitFor(() => expect(screen.getByText("Approve")).toBeEnabled());
+    await userEvent.click(screen.getByText("Approve"));
+    expect(await second).toBe("sent");
+  });
+
+  it("lets the viewer stop a page that asks again after a no", async () => {
+    const back = vi.fn(() => new Response(null, { status: 204 }));
+    serve({
+      "/a/_pass/page-1": passed(3),
+      "/a/_permission/page-1": back,
+      "/v1/page/tool": () =>
+        json({ tool: "send", arguments: {}, reason: null, challenge: "" }, 202),
+      "/a/_approve/page-1": () => new Response(null, { status: 204 }),
+    });
+    const page = await shown();
+    const calls = [page.tool(), page.tool(), page.tool()];
+    const press = async (button: string) => {
+      const found = await screen.findByRole("button", { name: button });
+      await waitFor(() => expect(found).toBeEnabled());
+      await userEvent.click(found);
+    };
+
+    await press("Reject");
+    await press("Reject all and stop this page");
+
+    expect(await Promise.all(calls)).toEqual(Array(3).fill("rejected"));
+    await waitFor(() => expect(back).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await page.tool()).toBe("not-allowed");
+  });
+
+  it("lets the viewer stop a page that takes each question back", async () => {
+    const back = vi.fn(() => json({}, 500));
+    serve({
+      "/a/_pass/page-1": passed(3),
+      "/a/_permission/page-1": back,
+      "/v1/page/tool": () =>
+        json({ tool: "send", arguments: {}, reason: null, challenge: "" }, 202),
+    });
+    const page = await shown();
+    const leaving = new AbortController();
+    void page.tool(leaving.signal);
+    await screen.findByRole("dialog", { name: "Allow this call?" });
+    expect(screen.queryByText("Stop this page")).not.toBeInTheDocument();
+    act(() => leaving.abort());
+
+    await userEvent.click(await screen.findByText("Stop this page"));
+
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByRole("dialog", {
+        name: "The page is stopped for now",
+      }),
+    ).toHaveTextContent("primer could not take back what you allow it");
+    expect(await page.tool()).toBe("not-allowed");
+  });
 
   it("asks a visitor to sign in, and brings them back", async () => {
     const leave = vi

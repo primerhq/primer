@@ -1,3 +1,4 @@
+import type { Approval } from "@/artifact/ApprovalPopup";
 import { PageError, type PortCall } from "@/artifact/frame-port";
 
 /** One thing a page asks for: the server's `Need`. */
@@ -7,10 +8,13 @@ export type Need =
   | { kind: "api"; method: string; path: string }
   | { kind: "everything" };
 
-/** What the viewer is asked. The answer is whether they said yes. */
-export type Ask = (
-  question: { kind: "permission"; missing: Need[] } | { kind: "sign-in" },
-) => Promise<boolean>;
+export type Question =
+  | { kind: "permission"; missing: Need[] }
+  | { kind: "sign-in" }
+  | { kind: "approval"; approval: Approval };
+
+/** What the viewer is asked. The answer is whether they said yes. Once `gone`, it is asked no more, and the answer is no. */
+export type Ask = (question: Question, gone?: AbortSignal) => Promise<boolean>;
 
 interface Page {
   id: string;
@@ -36,7 +40,8 @@ const notAllowed = () =>
     "The viewer did not allow this page to use primer.",
   );
 
-async function send(address: string | URL, init: RequestInit) {
+/** A request with the viewer's own session, which the page never gets to make. */
+export async function send(address: string | URL, init: RequestInit) {
   try {
     return await fetch(address, { cache: "no-store", ...init });
   } catch (error) {
@@ -45,7 +50,7 @@ async function send(address: string | URL, init: RequestInit) {
   }
 }
 
-const asJson = (method: string, body: unknown): RequestInit => ({
+export const asJson = (method: string, body: unknown): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
@@ -66,6 +71,34 @@ async function refusalIn(response: Response) {
   };
 }
 
+/** What an answer holds, or why there is none. */
+export async function answerIn<T>(response: Response): Promise<T> {
+  if (response.status >= 500)
+    throw new PageError("unreachable", "primer has a problem right now.");
+  const text = await response.text();
+  if (response.ok) return (text ? JSON.parse(text) : null) as T;
+  let why: unknown;
+  try {
+    const { detail, extensions } = JSON.parse(text);
+    why = extensions?.errors?.[0]?.msg ?? detail;
+  } catch {
+    // not from primer
+  }
+  throw new PageError(
+    response.status === 404 ? "gone" : "failed",
+    typeof why === "string" ? why : "primer did not take this.",
+  );
+}
+
+/** Whether the server could read the path as one that is for the shell. One that cannot be read may be anything. */
+function isForTheShell(url: URL): boolean {
+  try {
+    return decodeURIComponent(url.pathname).startsWith("/v1/page/");
+  } catch {
+    return true;
+  }
+}
+
 /** The calls of one page to primer, made as its viewer. The pass stays in here: the page asks, and gets the answer. */
 export class PageCalls {
   private pass: { token: string; until: number } | null = null;
@@ -73,6 +106,8 @@ export class PageCalls {
   /** Why the page gets nothing until it asks again on a click, and since when. */
   private refused: PageError | null = null;
   private refusedAt = 0;
+  /** The viewer took everything back and primer does not know it yet. */
+  private standing = false;
 
   constructor(
     private readonly page: Page,
@@ -84,40 +119,18 @@ export class PageCalls {
   readonly fetch = async (data: unknown, call: PortCall): Promise<void> => {
     const { path, method, headers, body } = data as PageRequest;
     const url = new URL(String(path), window.location.origin);
+    // What is under /v1/page/ answers the shell, which knows what of it is for the page.
     if (
       url.origin !== window.location.origin ||
-      !url.pathname.startsWith("/v1/")
+      !url.pathname.startsWith("/v1/") ||
+      isForTheShell(url)
     )
       throw new PageError(
         "not-allowed",
         "A page can call addresses under /v1/ only.",
       );
-    const attempt = async () => {
-      const token = await this.currentPass();
-      call.signal.throwIfAborted();
-      const own = new Headers(headers);
-      own.set("Authorization", `Bearer ${token}`);
-      const response = await send(url, {
-        method,
-        headers: own,
-        body,
-        credentials: "omit",
-        redirect: "error",
-        signal: call.signal,
-      });
-      const refusal = await refusalIn(response);
-      if (refusal?.code === "pass-not-good" && this.pass?.token === token)
-        this.pass = null;
-      return { response, refusal };
-    };
-    let { response, refusal } = await attempt();
-    // Nothing ran: the viewer allowed something in another tab, or the pass grew old on the way.
-    if (refusal?.code === "pass-not-good")
-      ({ response, refusal } = await attempt());
-    if (refusal?.code === "pass-not-good")
-      throw new PageError("gone", refusal.detail);
-    if (refusal?.code === "missing-item" || refusal?.code === "not-allowed")
-      throw new PageError(refusal.code, refusal.detail, refusal.missing);
+    const { signal } = call;
+    const response = await this.request(url, { method, headers, body, signal });
 
     call.part({
       status: response.status,
@@ -132,12 +145,41 @@ export class PageCalls {
     }
   };
 
+  /** One request with the pass. Throws when the viewer or the pass is in the way; any other refusal is an answer. */
+  async request(address: string | URL, init: RequestInit): Promise<Response> {
+    const attempt = async () => {
+      const token = await this.currentPass();
+      init.signal?.throwIfAborted();
+      const headers = new Headers(init.headers);
+      headers.set("Authorization", `Bearer ${token}`);
+      const response = await send(address, {
+        ...init,
+        headers,
+        credentials: "omit",
+        redirect: "error",
+      });
+      const refusal = await refusalIn(response);
+      if (refusal?.code === "pass-not-good" && this.pass?.token === token)
+        this.pass = null;
+      return { response, refusal };
+    };
+    let { response, refusal } = await attempt();
+    // Nothing ran: the viewer allowed something in another tab, or the pass grew old on the way.
+    if (refusal?.code === "pass-not-good")
+      ({ response, refusal } = await attempt());
+    if (refusal?.code === "pass-not-good")
+      throw new PageError("gone", refusal.detail);
+    if (refusal?.code === "missing-item" || refusal?.code === "not-allowed")
+      throw new PageError(refusal.code, refusal.detail, refusal.missing);
+    return response;
+  }
+
   /** The page wants the viewer to be asked, also when they said no before. Only a click gets it that, and not the one that said no. */
   readonly allow = async (): Promise<void> => {
     const clicked =
       navigator.userActivation?.isActive &&
       Date.now() - this.refusedAt > CLICK_MS;
-    if (this.refused && !clicked) throw this.refused;
+    if (this.refused && (this.standing || !clicked)) throw this.refused;
     this.refused = null;
     await this.currentPass();
   };
@@ -151,12 +193,20 @@ export class PageCalls {
 
   /** The viewer takes back what they allowed. */
   async takeBack(): Promise<void> {
+    // At once and here, whatever primer answers.
+    this.standing = true;
+    this.pass = null;
+    this.refuse(notAllowed());
     const response = await send(`/a/_permission/${this.page.id}`, {
       method: "DELETE",
     });
     if (!response.ok) throw new Error("This could not be taken back.");
-    this.pass = null;
-    this.refuse(notAllowed());
+    this.standing = false;
+  }
+
+  /** Throws when the page gets nothing any more: what was on its way then must not ask the viewer. */
+  check() {
+    if (this.refused) throw this.refused;
   }
 
   private refuse(why: PageError): PageError {

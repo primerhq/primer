@@ -19,6 +19,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -32,9 +33,9 @@ DELTA_EVENT_SUFFIX = ":delta"
 
 # Postgres caps NOTIFY payloads at 8000 bytes (primer/bus/postgres.py raises above MAX_NOTIFY_PAYLOAD_BYTES = 7900). A
 # delta NOTIFY body is ``{"event_key": "session:{sid}:delta", "payload": {frame JSON}}``; the event_key, JSON wrapper
-# and the frame's fixed fields cost ~230 bytes, so a safe delta-string cap keeping the whole body under 7900 is ~7600
+# and the frame's fixed fields cost ~280 bytes, so a safe delta-string cap keeping the whole body under 7900 is ~7500
 # bytes.
-_MAX_DELTA_BYTES = 7600
+_MAX_DELTA_BYTES = 7500
 
 # Flush cadence for the periodic batch. Aligns with the WorkspaceMessageWriter 100 ms buffer
 # (primer/session/persistence.py) so a delta and its eventual durable record land in the same ~100 ms window.
@@ -101,6 +102,8 @@ class DeltaFrame(BaseModel):
     kind: str | None = None
     # Non-empty for *_delta frames; None for part_start / part_end.
     delta: str | None = None
+    # Tells one frame from another, for a client that reads two streams while it moves from one to the other.
+    frame_id: str = Field(default_factory=lambda: uuid4().hex)
 
 
 class PhaseFrame(BaseModel):

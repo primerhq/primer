@@ -42,6 +42,23 @@ it("takes no yes from somebody in the middle of clicking", () => {
 });
 
 it.each<[string, Need[], number]>([
+  ["only reads", [{ kind: "collection", id: "notes", change: false }], 0],
+  ["runs a tool", [{ kind: "tool", id: "misc__calculate" }], 1],
+])("says who may read the runs of a page that %s", (_what, missing, times) => {
+  render(
+    <PermissionPrompt
+      title="Sales"
+      author={null}
+      missing={missing}
+      onAnswer={vi.fn()}
+    />,
+  );
+  expect(screen.queryAllByText(/for everybody there to read/)).toHaveLength(
+    times,
+  );
+});
+
+it.each<[string, Need[], number]>([
   ["reads", [{ kind: "api", method: "GET", path: "/v1/agents" }], 0],
   ["changes", [{ kind: "collection", id: "notes", change: true }], 1],
   ["may do everything", [{ kind: "everything" }], 1],
