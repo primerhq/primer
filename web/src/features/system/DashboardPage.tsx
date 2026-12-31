@@ -44,7 +44,7 @@ interface WorkerStatsRow {
 // reports it. ``encrypted`` is null when the server cannot tell yet.
 interface LinkStatus {
   name: string;
-  kind: "postgres" | "docker";
+  kind: "postgres" | "docker" | "process";
   encrypted: boolean | null;
   verified: boolean;
 }
