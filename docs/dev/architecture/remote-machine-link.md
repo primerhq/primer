@@ -154,6 +154,20 @@ stream there. When the machine's `owner_url` is this process's own advertised
 address, the link uses this machine's loopback address instead, because a server
 on `0.0.0.0` cannot always be reached from its own machine on its own address.
 
+HTTPS between processes. With `tls_cert_file` and `tls_key_file` primer serves
+HTTPS itself, its derived address starts with `https://`, and the session cookie
+is `Secure`. The caller checks the certificate of every `https://` owner, for the
+name in its `advertise_url`; `tls_ca_file` adds a private authority to the
+system's. An `http://` `advertise_url` stops the start of a process that serves
+HTTPS. A single process with remote machines also dials itself, over loopback, and
+looks for its advertised name. So a certificate that carries a name always needs
+`PRIMER_ADVERTISE_URL` with that name: the derived address is an IP address. The
+files are read at start, and the key must have no passphrase. The key file found
+then is closed to workspace commands, like the config files, so restart primer
+after every renewal, also when only a link moved. The process that is reached
+notes whether another machine came over HTTPS (`MachineHub.note_peer`) and logs
+one warning when it did not; machines trust a private authority with `--ca-file`.
+
 ## 7. Testing patterns
 
 The runner's tests drive a real local WebSocket server (`tests/runner/_primer.py`
