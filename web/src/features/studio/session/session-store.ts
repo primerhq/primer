@@ -19,7 +19,13 @@
 
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { useStore } from "zustand";
-import { createContext, useContext } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+} from "react";
 import { apiGet, apiPost, ApiError } from "@/api/client";
 
 // ---- wire shapes we accept (kept loose on purpose: the normalizer's job) ----
@@ -676,6 +682,9 @@ export interface SessionStoreHandle {
   refs: number;
   evictTimer: ReturnType<typeof setTimeout> | null;
   catchUpInFlight: boolean;
+  // Log lines read back from the end: where the next older page starts. Not
+  // the records held: a history line counts on the server and draws nothing.
+  tailRead: number;
 }
 
 const STORES = new Map<string, SessionStoreHandle>();
@@ -734,6 +743,7 @@ export function getSessionStore(wid: string, sid: string): SessionStoreHandle {
     refs: 0,
     evictTimer: null,
     catchUpInFlight: false,
+    tailRead: 0,
   };
   STORES.set(key, handle);
   scheduleEvict(handle);
@@ -1543,14 +1553,18 @@ export function storeHasTranscriptReader(handle: SessionStoreHandle): boolean {
 
 const SEED_PAGE = 200;
 
-// Seed the store with the NEWEST page of the log (tail=1). Returns true when
-// older records exist (so the transcript shows "Load earlier messages").
-export async function seedSessionTail(
+// One page counted from the end of the log, offset 0 being the newest. The
+// server counts every line, so the position is kept in lines. Appends shift a
+// later page towards newer lines: it can repeat records, never skip one.
+// False when the read failed.
+async function readTailPage(
   handle: SessionStoreHandle,
+  offset: number,
 ): Promise<boolean> {
   try {
+    const older = offset > 0 ? `&offset=${offset}` : "";
     const res = await apiGet<{ items: IncomingRecord[]; total?: number }>(
-      `/sessions/${encodeURIComponent(handle.sid)}/messages?tail=1&limit=${SEED_PAGE}`,
+      `/sessions/${encodeURIComponent(handle.sid)}/messages?tail=1&limit=${SEED_PAGE}${older}`,
     );
     const items = Array.isArray(res.items) ? res.items : [];
     const records: CanonicalRecord[] = [];
@@ -1563,40 +1577,63 @@ export async function seedSessionTail(
       if (insertRecord(handle, rec)) merged += 1;
     }
     if (merged > 0) commitDurable(handle, records);
-    const total =
-      typeof res.total === "number" ? res.total : handle.recordsBySeq.length;
-    return total > handle.recordsBySeq.length;
+    // The newest page starts the position over: more than a page may have
+    // arrived since. An older one moves it only from where it began.
+    if (offset === 0 || offset === handle.tailRead) {
+      handle.tailRead = offset + items.length;
+    }
+    const total = typeof res.total === "number" ? res.total : handle.tailRead;
+    handle.store.setState({
+      hasOlder: items.length > 0 && handle.tailRead < total,
+    });
+    return true;
   } catch {
     return false;
   }
 }
 
-// Load the next OLDER page (tail paging counts offset from the end). Returns
-// true when even older records remain.
-export async function loadEarlierRecords(
+// Seed the store with the NEWEST page of the log.
+export async function seedSessionTail(
+  handle: SessionStoreHandle,
+): Promise<void> {
+  await readTailPage(handle, 0);
+}
+
+// The next OLDER page. False when the read failed.
+export function loadEarlierRecords(
   handle: SessionStoreHandle,
 ): Promise<boolean> {
-  try {
-    const res = await apiGet<{ items: IncomingRecord[]; total?: number }>(
-      `/sessions/${encodeURIComponent(handle.sid)}/messages?tail=1&limit=${SEED_PAGE}&offset=${handle.recordsBySeq.length}`,
-    );
-    const items = Array.isArray(res.items) ? res.items : [];
-    const records: CanonicalRecord[] = [];
-    for (const item of items) {
-      const rec = normalizeRecord(item);
-      if (rec != null) records.push(rec);
-    }
-    let merged = 0;
-    for (const rec of records) {
-      if (insertRecord(handle, rec)) merged += 1;
-    }
-    if (merged > 0) commitDurable(handle, records);
-    const total =
-      typeof res.total === "number" ? res.total : handle.recordsBySeq.length;
-    return total > handle.recordsBySeq.length;
-  } catch {
-    return false;
+  return readTailPage(handle, handle.tailRead);
+}
+
+// Older pages one after another, while `next` names a store that somebody
+// still holds: a page can add nothing to show, so one is often not enough.
+export async function readEarlier(
+  next: () => SessionStoreHandle | null,
+): Promise<void> {
+  for (let store = next(); store !== null && store.refs > 0; store = next()) {
+    if (!(await loadEarlierRecords(store))) return;
   }
+}
+
+// One press starts one run of pages, and the run ends with the view.
+export function useReadEarlier(): (
+  next: () => SessionStoreHandle | null,
+) => Promise<void> {
+  const busy = useRef(false);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  return useCallback(async (next) => {
+    if (busy.current) return;
+    busy.current = true;
+    await readEarlier(() => (open.current ? next() : null));
+    busy.current = false;
+  }, []);
 }
 
 // ---- React binding (proper selector hooks, no inline subscribe lambdas) ----
@@ -1639,6 +1676,7 @@ const DUMMY_HANDLE: SessionStoreHandle = {
   refs: 0,
   evictTimer: null,
   catchUpInFlight: false,
+  tailRead: 0,
 };
 
 // The store for the current session context, or a stable no-op store when

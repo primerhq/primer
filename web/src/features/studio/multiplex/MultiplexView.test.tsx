@@ -4,8 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { ApiError, apiGet, apiPost } from "@/api/client";
 import { TooltipProvider } from "@/components/ui";
+import { HISTORY, readLog } from "@/test/log";
 import { treeRow } from "@/test/session-tree";
 import { FakeEventSource } from "@/test/stream";
+import { SessionView } from "../session/SessionView";
 import { MultiplexView } from "./MultiplexView";
 
 vi.mock("@/api/client", async (importOriginal) => {
@@ -16,6 +18,9 @@ vi.mock("@/api/client", async (importOriginal) => {
 const TOP = "sess-aaaaaaaaa111";
 const PAGE = "sess-bbbbbbbbb222";
 const MAILS = "sess-ccccccccc333";
+// Two long sessions, one for each view that pages back through a log.
+const OLD_CHAT = "sess-ddddddddd444";
+const OLD_TREE = "sess-eeeeeeeee555";
 
 const session = (id: string, workspace_id: string, name: string) => ({
   id,
@@ -36,9 +41,19 @@ const record = (seq: number, kind: string, minute: number, text: string) => ({
   payload: { text },
 });
 
+// Longer than two pages, with nothing to draw in the middle one.
+const LONG = [
+  record(1, "user_input", 0, "The very first words"),
+  ...Array.from({ length: 500 }, () => HISTORY),
+  record(2, "assistant_token", 9, "The latest words"),
+];
+
 const LOGS: Record<string, unknown[]> = {
+  [OLD_CHAT]: LONG,
+  [OLD_TREE]: LONG,
   [TOP]: [
     record(1, "user_input", 1, "Get the launch ready"),
+    HISTORY,
     record(2, "assistant_token", 2, "I started two sessions."),
   ],
   [PAGE]: [
@@ -84,6 +99,15 @@ const ANSWERS: Record<string, unknown> = {
       }),
     ],
   },
+  [`/sessions/${OLD_CHAT}`]: session(OLD_CHAT, "ws-a", "An old chat"),
+  [`/sessions/${OLD_TREE}`]: session(OLD_TREE, "ws-a", "An old tree"),
+  [`/sessions/${OLD_TREE}/descendants`]: {
+    total: 0,
+    running: 0,
+    needs_person: 0,
+    hidden: 0,
+    items: [],
+  },
   [`/workspaces/ws-b/sessions/${MAILS}/yields/pending`]: {
     items: [
       {
@@ -102,16 +126,14 @@ const ANSWERS: Record<string, unknown> = {
 const mockedGet = vi.mocked(apiGet);
 const mockedPost = vi.mocked(apiPost);
 
-function open() {
+function open(view = <MultiplexView wid="ws-a" sid={TOP} />) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <MemoryRouter>
-          <MultiplexView wid="ws-a" sid={TOP} />
-        </MemoryRouter>
+        <MemoryRouter>{view}</MemoryRouter>
       </TooltipProvider>
     </QueryClientProvider>,
   );
@@ -132,7 +154,7 @@ beforeEach(() => {
   mockedGet.mockReset();
   mockedGet.mockImplementation(async (path: string) => {
     const log = /^\/sessions\/([^/]+)\/messages/.exec(path)?.[1];
-    if (log) return { items: LOGS[log] ?? [], total: LOGS[log]?.length ?? 0 };
+    if (log) return readLog(LOGS[log] ?? [], path);
     return ANSWERS[path] ?? {};
   });
 });
@@ -174,6 +196,8 @@ test("one stream serves the tree, and a typed message goes to the top session", 
   expect(FakeEventSource.opened.map((es) => es.url)).toEqual([
     `/v1/sessions/${TOP}/tap`,
   ]);
+  // Every line is read, though not every line draws a message.
+  expect(screen.queryByRole("button", { name: /Load earlier/ })).toBeNull();
   const box = screen.getByRole("textbox", { name: "Message" });
   await waitFor(() =>
     expect(box).toHaveAttribute("placeholder", "Message Plan the launch"),
@@ -212,4 +236,32 @@ test("a session that is gone says so", async () => {
   expect(
     await screen.findByText("This session no longer exists"),
   ).toBeInTheDocument();
+});
+
+test.each([
+  [
+    "a session's own chat",
+    OLD_CHAT,
+    <SessionView key="chat" wid="ws-a" sid={OLD_CHAT} />,
+  ],
+  [
+    "the multiplexed chat",
+    OLD_TREE,
+    <MultiplexView key="tree" wid="ws-a" sid={OLD_TREE} />,
+  ],
+])("%s loads earlier messages to the first one", async (_, sid, view) => {
+  open(view);
+  await screen.findByText("The latest words");
+  expect(screen.queryByText("The very first words")).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Load earlier messages" }),
+  );
+  expect(await screen.findByText("The very first words")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Load earlier/ })).toBeNull();
+  // One press read on past the page that drew nothing, by lines.
+  const offsets = mockedGet.mock.calls
+    .map(([path]) => path)
+    .filter((path) => path.startsWith(`/sessions/${sid}/messages?tail=1`))
+    .map((path) => new URL(path, "http://log").searchParams.get("offset"));
+  expect(offsets).toEqual([null, "200", "400"]);
 });
