@@ -1,5 +1,5 @@
-"""Migrations 50, 51, 54 and 55: the session report subscriptions go, and an unedited Primer row learns to hand off
-work as child sessions, to work in two passes, then to put cards and charts in an answer."""
+"""Migrations 50, 51 and 54 to 56: the session report subscriptions go, and an unedited Primer row learns to hand off
+work as child sessions, to work in two passes, to put cards and charts in an answer, then that a live block runs."""
 
 from __future__ import annotations
 
@@ -19,11 +19,15 @@ from primer.storage.migrations._primer_row import Agent as StoredAgent
 from primer.storage.migrations.m051_primer_child_sessions import M051PrimerChildSessions
 from primer.storage.migrations.m054_primer_two_passes import M054PrimerTwoPasses
 from primer.storage.migrations.m055_primer_rich_answers import M055PrimerRichAnswers
+from primer.storage.migrations.m056_primer_live_blocks import M056PrimerLiveBlocks
 from primer.storage.postgres import PostgresStorageProvider
 from primer.storage.sqlite import SqliteStorageProvider
 from tests.pg_gate import explicit_port, postgres_marks, require_postgres_url
 
 _WHAT = "the primer row migration tests"
+
+#: What migration 56 adds to the prompt it replaces.
+_ADDED_56 = ", a code block marked jsx live that runs"
 
 #: What migration 55 adds to the prompt it replaces, with the separator before it.
 _ADDED_55 = (
@@ -116,8 +120,12 @@ def _undo(prompt: list[str], changes: tuple[tuple[str, str], ...]) -> list[str]:
     return prompt
 
 
+def _primer_before_56() -> list[str]:
+    return _undo(list(PRIMER_PROMPT), ((_ADDED_56, ""),))
+
+
 def _primer_before_55() -> list[str]:
-    return _undo(list(PRIMER_PROMPT), ((_ADDED_55, ""),))
+    return _undo(_primer_before_56(), ((_ADDED_55, ""),))
 
 
 def _primer_before_54() -> list[str]:
@@ -200,13 +208,18 @@ async def test_a_1_0_row_reaches_the_new_prompt_and_ten_steps_through_51_then_54
 
 
 @pytest.mark.parametrize(("edit", "moves"), [({}, True), ({"system_prompt": ["mine now"]}, False)], ids=["unedited", "edited"])
-async def test_55_moves_only_an_unedited_prompt_and_leaves_the_steps(sp, edit, moves):
-    seeded = _seed(_primer_before_55(), **{"turn_continuation_steps": 3, **edit})
+@pytest.mark.parametrize(
+    ("migration", "before"),
+    [(M055PrimerRichAnswers, _primer_before_55), (M056PrimerLiveBlocks, _primer_before_56)],
+    ids=["55", "56"],
+)
+async def test_a_prompt_migration_moves_only_an_unedited_row_and_leaves_the_steps(sp, migration, before, edit, moves):
+    seeded = _seed(before(), **{"turn_continuation_steps": 3, **edit})
     agents = sp.get_storage(StoredAgent)
     await agents.create(seeded)
 
-    await M055PrimerRichAnswers().apply(sp)
-    await M055PrimerRichAnswers().apply(sp)
+    await migration().apply(sp)
+    await migration().apply(sp)
 
     row = await agents.get("primer")
     assert row.system_prompt == (list(PRIMER_PROMPT) if moves else seeded.system_prompt)

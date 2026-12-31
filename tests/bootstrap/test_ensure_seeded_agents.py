@@ -18,7 +18,7 @@ from primer.model.workspace import WorkspaceTemplate
 
 #: sha256 of the description, the system prompt and the sorted tools of the
 #: definition the factory builds now.
-CURRENT_DIGEST = "5d0dd02eadebff9062d10dcdd0941a4b77fd1d43cb209cd1fe55ed3a6ae8271c"
+CURRENT_DIGEST = "0b17a822f899b3c77bc3558c3c432faa730be1fae2314af949ecc87731fb56cc"
 
 #: The retired specialist ids: a fresh install must not seed them.
 RETIRED_SPECIALISTS = ("builder", "planner", "explorer", "tool-runner")
