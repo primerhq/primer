@@ -548,9 +548,8 @@ class DockerRuntimeAdapter(ContainerRuntimeAdapter):
 
         # Merge caller env with runtime-required vars.
         merged_env = dict(env)
-        # Both names: the runtime reads PRIMER_RUNTIME_TOKEN, the K8s Secret uses RUNTIME_TOKEN.
+        # Only the name the runtime takes out of its environment: under any other name every command would inherit it.
         merged_env["PRIMER_RUNTIME_TOKEN"] = token
-        merged_env["RUNTIME_TOKEN"] = token
         merged_env[WORKSPACE_ROOT_ENV_NAME] = workdir
 
         host_config: dict[str, Any] = {

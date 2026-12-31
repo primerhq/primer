@@ -314,6 +314,7 @@ async def test_fresh_custom_volume_is_initialized_by_isolated_root_helper_before
     assert final.config["User"] == "1234:5678"
     assert final.config["WorkingDir"] == TARGET
     assert "PRIMER_RUNTIME_TOKEN=runtime-secret" in final.config["Env"]
+    assert not any(item.startswith("RUNTIME_TOKEN=") for item in final.config["Env"])
     assert final.config["HostConfig"]["Mounts"][0] == {
         "Type": "volume",
         "Source": VOLUME,

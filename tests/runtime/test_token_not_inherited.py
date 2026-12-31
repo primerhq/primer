@@ -58,6 +58,7 @@ def _server_env(token: str | None, workspace_root: Path, port: int) -> dict[str,
     }
     if token is not None:
         env["PRIMER_RUNTIME_TOKEN"] = token
+        env["RUNTIME_TOKEN"] = token     # as an earlier primer sets it
     return env
 
 
@@ -204,7 +205,7 @@ async def test_a_command_sees_the_environment_but_not_the_runtime_token(live_ser
     # Control: the command really inherits the server's environment.
     assert _MARKER_NAME in text, "the marker variable is missing from the command environment"
     # The token's own name and value are gone, so nothing an agent runs can read the secret with `env`.
-    assert "PRIMER_RUNTIME_TOKEN" not in text, "the runtime token variable is inherited by commands"
+    assert "RUNTIME_TOKEN" not in text, "the runtime token variable is inherited by commands"
     assert _TOKEN not in text, "the runtime token value is visible to commands"
 
 
@@ -218,7 +219,7 @@ async def test_a_command_with_env_extra_still_cannot_reach_the_token(live_server
         finally:
             await ws.close()
     assert "override-value" in text, "env_extra must reach the command"
-    assert "PRIMER_RUNTIME_TOKEN" not in text, "the runtime token variable is inherited with env_extra set"
+    assert "RUNTIME_TOKEN" not in text, "the runtime token variable is inherited with env_extra set"
     assert _TOKEN not in text, "the runtime token value is visible with env_extra set"
 
 
@@ -233,7 +234,7 @@ async def test_a_terminal_command_cannot_reach_the_token(live_server) -> None:
         text = await _pty_env(session, port, _TOKEN)
     # Control: the terminal's shell ran and printed its environment, as the exec test asserts the marker.
     assert _MARKER_NAME in text, "the marker variable is missing from the terminal environment"
-    assert "PRIMER_RUNTIME_TOKEN" not in text, "the runtime token variable is inherited by terminal commands"
+    assert "RUNTIME_TOKEN" not in text, "the runtime token variable is inherited by terminal commands"
     assert _TOKEN not in text, "the runtime token value is visible to terminal commands"
 
 
