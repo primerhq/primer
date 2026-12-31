@@ -18,6 +18,7 @@ import {
   releaseSessionStore,
   getSessionStore,
   seedSessionTail,
+  rowRunning,
   setWorkspaceConnState,
   syncSessionRow,
   useReadEarlier,
@@ -84,12 +85,7 @@ export function SessionView({
 
   const session = sessionQuery.data ?? null;
   const ended = session?.status === "ended";
-  const sessionRunning =
-    session != null &&
-    (session.turn_status === "running" ||
-      session.turn_status === "claimable" ||
-      session.turn_status === "arming" ||
-      session.status === "running");
+  const sessionRunning = session != null && rowRunning(session);
 
   // Mirror the row's live-turn fields into the session store so the
   // activity indicator (ActiveStreamingTurn) can read them: the row is the

@@ -12,12 +12,12 @@ import { Composer } from "../session/Composer";
 import { ContextLine } from "../session/ContextLine";
 import type { SessionRow } from "../session/SessionHeader";
 import {
+  rowRunning,
   SessionContext,
   useOptimisticMessages,
-  useTurnStatus,
 } from "../session/session-store";
 import { TraceDrawer } from "../session/TraceDrawer";
-import { gateIdentity, OptimisticRow } from "../session/TranscriptList";
+import { gateKeys, OptimisticRow } from "../session/TranscriptList";
 import { VirtualRows } from "../session/VirtualRows";
 import { tabIdFor, useTabsStore } from "../tabs/tabs-store";
 import { LaneFrame } from "./LaneFrame";
@@ -78,14 +78,14 @@ function TreeChat({
   const queryClient = useQueryClient();
   const canWrite = useCanWrite(wid);
   const sending = useOptimisticMessages();
-  const turnStatus = useTurnStatus();
   const [picked, setPicked] = useState<string | null>(null);
   const [traceOpen, setTraceOpen] = useState(false);
   const toggleTrace = (): void => setTraceOpen((was) => !was);
 
   const top = lanes[0];
   const dims = (id: string): boolean => picked !== null && picked !== id;
-  const running = turnStatus !== null && turnStatus !== "idle";
+  const running = rowRunning(session);
+  const gateKey = gateKeys();
 
   // Drawn in this order; the keys and the rows are two views of one list.
   const rows = [
@@ -111,9 +111,8 @@ function TreeChat({
       key: row.key,
       node: () => <LaneRow row={row} dimmed={dims(row.lane.sid)} />,
     })),
-    ...gates.map(({ lane, gate }, i) => ({
-      // A park without ids can repeat one identity: the place tells them apart.
-      key: `gate:${lane.sid}:${gateIdentity(gate)}:${i}`,
+    ...gates.map(({ lane, gate }) => ({
+      key: gateKey(gate, `${lane.sid}:`),
       node: () => (
         <LaneGateRow lane={lane} gate={gate} dimmed={dims(lane.sid)} />
       ),
@@ -150,6 +149,24 @@ function TreeChat({
         picked={picked}
         onPick={setPicked}
       />
+      <output className="block max-h-24 shrink-0 overflow-y-auto px-4 text-[12px] text-text-muted">
+        {read.unread.map(({ lane, first, retry }) => (
+          <span key={lane.sid} className="flex items-center gap-2">
+            <span className="min-w-0 truncate">
+              Could not load {first ? "the messages" : "earlier messages"} of{" "}
+              {lane.name}.
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Retry ${lane.name}`}
+              onClick={retry}
+            >
+              Retry
+            </Button>
+          </span>
+        ))}
+      </output>
       <VirtualRows
         keys={rows.map((row) => row.key)}
         renderRow={(index) => rows[index]?.node()}

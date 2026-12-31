@@ -312,6 +312,24 @@ describe("the SS_catchUp regression (zero stuck streaming parts)", () => {
   });
 });
 
+describe("a catch-up asked while one is in flight", () => {
+  it("runs after it, from where it was asked", async () => {
+    const { wid, sid } = freshIds();
+    const handle = getSessionStore(wid, sid);
+    mockedGet.mockResolvedValue({ items: [], total: 0 });
+    await Promise.all([
+      catchUpSession(handle, 7),
+      catchUpSession(handle, 9),
+      catchUpSession(handle, 3),
+    ]);
+    expect(mockedGet.mock.calls.map(([path]) => path)).toEqual(
+      [7, 3].map(
+        (seq) => `/sessions/${sid}/messages?after_seq=${seq}&limit=1000`,
+      ),
+    );
+  });
+});
+
 describe("real messages.jsonl mirror rows", () => {
   it("normalizeRecord drops assistant and tool mirror rows, keeps user rows", () => {
     // Assistant/tool mirror rows are ALWAYS represented chronologically by
