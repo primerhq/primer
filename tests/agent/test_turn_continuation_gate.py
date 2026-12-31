@@ -2,9 +2,9 @@
 
 When the model ends the turn with a final message (no tool calls) and the agent's step budget has a step left, the loop
 makes one more model call in the SAME turn, with one outgoing-only system notice (TURN_CONTINUATION_NOTICE) asking for
-the task's completion condition and the evidence that it is met. The check runs on an unattended (autonomous) turn,
-and on a graph's agent node or a subagent once it has run a tool; never in a chat. A step is a normal round of the
-turn: it cannot extend any cap, the deadline and a Stop still win. Only the message that ends the turn is delivered,
+everything the task requires and the evidence for it. The check runs on an unattended (autonomous) turn, and on any
+other turn once it has run a tool. A step is a normal round of the turn: it cannot extend any cap, the deadline and a
+Stop still win. Only the message that ends the turn is delivered,
 so the reply to the check replaces the earlier one only when it says it is a new answer. Off by default.
 """
 
@@ -193,12 +193,12 @@ async def test_off_field_is_the_byte_identical_path() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("autonomous", "rounds", "checked"),
-    [(False, 0, False), (False, 1, False), (None, 0, False), (None, 1, True)],
+    [(False, 0, False), (False, 1, True), (None, 0, False), (None, 1, True)],
     ids=["chat", "chat after a tool", "node or subagent", "node or subagent after a tool"],
 )
 async def test_who_is_asked_again(autonomous: bool | None, rounds: int, checked: bool) -> None:
-    # A person reads a chat's answer, so it is never asked again. A node or a subagent is, once it has run a tool;
-    # without one its reply to the check would replace the answer it hands on.
+    # A turn that is not unattended, a chat included, is asked once it has run a tool. Without one a person reads the
+    # answer, and a node or a subagent's reply to the check would replace the answer it hands on.
     llm = _RecordingLLM(*[_tool_round(1)] * rounds, _answer_round(), _answer_round())
     events, _, continuations, _ = await _drive(llm, steps=1, autonomous=autonomous)
 

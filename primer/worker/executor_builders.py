@@ -504,8 +504,9 @@ async def build_agent_executor(pool: "WorkerPool", session: WorkspaceSession, wo
         # without any resume plumbing.
         session_base_prompt=session.base_prompt,
         session_parent_id=await live_parent_id(pool._storage, session),
-        # The loop's turn-continuation gate applies to self-driving turns only. A chat's conversation is started by a
-        # trigger and so is autonomous for how it ends, but a person reads each answer: it is not asked.
+        # The finish check runs on an unattended (autonomous) turn, and on any other turn once it has run a tool. A
+        # conversation a trigger started is autonomous for how it ends, but a person reads each answer: it counts as
+        # any other turn.
         autonomous=session_is_autonomous(session) and not (session.metadata or {}).get(RELAY_EVERY_TURN_KEY),
         # The prime-workspace flag the Primer agent's manager prompt part renders on.
         workspace_is_prime=await _workspace_is_prime(pool._storage, session.workspace_id),

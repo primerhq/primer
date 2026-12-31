@@ -76,8 +76,9 @@ builds or deploys the site any more.
 Media is captured against one pinned primer commit served locally, after
 the story recordings have run, so the views hold real data. Record on an
 empty instance with its own home folder, and set `turn_continuation_steps`
-of its `primer` agent to 0: a fired run is unattended, so one that runs that
-agent shows its answer twice.
+of its `primer` agent to 0: the finish check runs on an unattended
+(autonomous) turn, and on any other turn once it has run a tool, so a recorded
+run of that agent shows the check's reply.
 A take is a real run with text nobody has read yet: before it is published,
 read every picture of the cut for people's names, mail addresses, local
 paths and tokens.

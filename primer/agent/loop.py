@@ -468,11 +468,12 @@ async def run_agent_turn(
       (non-content events may precede it) raises :class:`~primer.model.chat.TurnStreamOverflow` instead of yielding it
       (the ``llm_call`` telemetry is still yielded). A stream that streamed content first fails as a
       ``TurnStreamFailure``.
-    * ``autonomous``: who gets the turn-continuation gate (``Agent.turn_continuation_steps``): a final message with
-      steps left makes one more model call in the SAME turn, with :data:`TURN_CONTINUATION_NOTICE` on the outgoing
-      prompt. True is an unattended session, always gated; False a chat, never; None a turn with no session of its own
-      (a graph's agent node, a subagent), gated once it has run a tool round. That call's reply replaces the message only
-      when it calls tools or says it is a new answer (:mod:`primer.agent.finish_check`); else it is logged as reasoning.
+    * ``autonomous``: True for an unattended session, False for a conversation, None for a turn with no session of its
+      own (a graph's agent node, a subagent). The turn-continuation gate (``Agent.turn_continuation_steps``) runs on an
+      unattended (autonomous) turn, and on any other turn once it has run a tool: a final message with steps left makes
+      one more model call in the SAME turn, with :data:`TURN_CONTINUATION_NOTICE` on the outgoing prompt. That call's
+      reply replaces the message only when it calls tools or says it is a new answer (:mod:`primer.agent.finish_check`);
+      else it is logged as reasoning.
     * ``continuations_out``: the steps spent, appended once on the model-stop exit (0 if none); the cap, deadline, error
       and overflow exits append nothing.
 
@@ -507,8 +508,8 @@ async def run_agent_turn(
 
     tool_round = initial_tool_round
     # The turn-continuation budget (``Agent.turn_continuation_steps``), spent on an unattended (autonomous) turn, and on
-    # a graph's agent node or a subagent once it has run a tool; never in a chat, where the person is the check.
-    # Per run of the turn, like ``turn_deadline``: a park/resume re-entry gets a fresh one.
+    # any other turn once it has run a tool. Per run of the turn, like ``turn_deadline``: a park/resume re-entry gets a
+    # fresh one.
     turn_continuation_steps = max(0, int(getattr(agent, "turn_continuation_steps", 0)))
     continuations_fired = 0
     # Active while the next call answers the check: the questioned message's ``Done`` and that call's content wait there.
@@ -960,7 +961,7 @@ async def run_agent_turn(
             # crossed) or, once the steps are spent and tool work followed the last check, ends with the terminal record
             # saying the gate ran.
             will_continue_turn = (
-                (autonomous or (autonomous is None and tool_round > 0))
+                (autonomous or tool_round > 0)
                 and turn_continuation_steps > 0
                 and not out_of_room
                 and no_content is None
@@ -1146,7 +1147,7 @@ async def run_agent_turn(
         ]
         if not tool_calls:
             # The turn-continuation gate: with a ``turn_continuation_steps`` step left, the final message does not end
-            # the turn yet; one more call in the SAME turn asks the model to justify the completion condition first (the
+            # the turn yet; one more call in the SAME turn asks the model to prove each thing the task requires (the
             # notice rides the outgoing prompt only). Caps, the deadline and a Stop still bound it (decided above).
             if will_continue_turn:
                 continuations_fired += 1

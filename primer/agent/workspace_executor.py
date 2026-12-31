@@ -856,8 +856,8 @@ class WorkspaceAgentExecutor(_BaseAgentExecutor):
 
     def _turn_is_autonomous(self) -> bool:
         # The session row's interactive-vs-autonomous signal (primer/session/autonomy.py, read at build time: one
-        # executor is built per turn): the turn-continuation gate (primer/agent/loop.py) applies to self-driving turns
-        # only - with a user present, the model ending the turn is the correct thing.
+        # executor is built per turn): the turn-continuation gate (primer/agent/loop.py) asks a self-driving turn even
+        # when it ran no tool.
         return self._autonomous
 
     def _append_only(self) -> bool:
