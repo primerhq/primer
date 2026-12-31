@@ -23,6 +23,7 @@ import { Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { useAuth } from "@/features/auth/useAuth";
 import { SectionSwitcher } from "@/features/shell/SectionSwitcher";
+import { StoredSecretsNotice } from "./StoredSecretsNotice";
 
 // Every System page is lazy-loaded so the cold-boot entry bundle stays
 // small; the fallback is a skeleton, never a bare "Loading..." string.
@@ -193,6 +194,7 @@ export function SystemShell() {
           basePath="/system"
         />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
+          <StoredSecretsNotice />
           <div className="mx-auto flex min-h-0 w-full max-w-[1380px] flex-1 flex-col">
             <Suspense fallback={<PageFallback />}>
               <Routes>
