@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Annotated, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import AfterValidator, BaseModel, Field
 
@@ -19,6 +19,7 @@ KEPT_VERSIONS = 20
 #: Most things one page asks for: the viewer reads them all before they say yes.
 MAX_NEEDS = 50
 MAX_TITLE = 200
+MAX_DESCRIPTION = 500
 #: What a page brings into a question to its viewer: no control characters, none that show nothing, and none that change the direction of
 #: the text around it.
 _PLAIN = r"[^\x00-\x1f\x7f-\x9f\u00ad\u061c\u115f\u1160\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0]"
@@ -170,6 +171,44 @@ class Snapshot(BaseModel):
     )
 
 
+#: Only the people it or its workspace is shared with, everybody signed in, or anybody.
+Visibility = Literal["restricted", "authenticated", "public"]
+
+
+class PublicRequest(BaseModel):
+    """Somebody asks to open a page to people who are not signed in. An owner answers, in the console."""
+
+    by: str | None = Field(
+        default=None,
+        description="Who asks, or whose run does, when known.",
+    )
+    at: datetime = Field(
+        ...,
+        description="When it was asked.",
+    )
+    session_id: str | None = Field(
+        default=None,
+        description="The session it was asked in, when it was one.",
+    )
+
+
+class PublicConfirmed(BaseModel):
+    """The owner's yes to a page that opens without a sign-in."""
+
+    by: str | None = Field(
+        default=None,
+        description="The owner who said yes, when known.",
+    )
+    at: datetime = Field(
+        ...,
+        description="When they did.",
+    )
+
+
+#: What a page has that is not public: written whenever it is taken off, so that the next time asks again.
+NOT_PUBLIC: dict[str, Any] = {"anonymous": False, "public_request": None, "public_confirmed": None}
+
+
 class PageArtifact(Owned, Identifiable):
     """A page: a draft nobody sees yet, and the numbered versions people do see."""
 
@@ -199,6 +238,14 @@ class PageArtifact(Owned, Identifiable):
         default=False,
         description="Opens without a sign-in. Kept apart from `access`, which is rebuilt when sharing changes.",
     )
+    public_request: PublicRequest | None = Field(
+        default=None,
+        description="Set while the page waits for its owner's yes to go public.",
+    )
+    public_confirmed: PublicConfirmed | None = Field(
+        default=None,
+        description="The owner's yes that made the page public.",
+    )
     draft: Snapshot | None = Field(
         default=None,
         description="The working draft; empty when nothing is being worked on.",
@@ -225,8 +272,8 @@ class PageArtifact(Owned, Identifiable):
     )
 
     @property
-    def visibility(self) -> Literal["restricted", "authenticated", "public"]:
-        """Who may see the page: anybody, everybody signed in, or only the people it or its workspace is shared with."""
+    def visibility(self) -> Visibility:
+        """Who may see the page."""
         if self.anonymous:
             return "public"
         if self.access.public:
@@ -322,9 +369,11 @@ __all__ = [
     "ArtifactPermission",
     "ArtifactSites",
     "KEPT_VERSIONS",
+    "MAX_DESCRIPTION",
     "MAX_FILES",
     "MAX_NEEDS",
     "MAX_TITLE",
+    "NOT_PUBLIC",
     "Need",
     "NeedAgent",
     "NeedApi",
@@ -336,8 +385,11 @@ __all__ = [
     "PageArtifact",
     "PageFile",
     "PageVersion",
+    "PublicConfirmed",
+    "PublicRequest",
     "SLUG",
     "Site",
     "Snapshot",
+    "Visibility",
     "page_version_id",
 ]

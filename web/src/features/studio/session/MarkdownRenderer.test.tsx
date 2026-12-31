@@ -120,6 +120,21 @@ describe("inline parsing", () => {
     expect(em?.textContent).toBe("hello");
   });
 
+  it("links to artifacts and stored files of this server", () => {
+    render(
+      <MarkdownRenderer source="[Sales](/a/weekly-sales) [Report](/files/f1/r.pdf) [Notes](/notes/a)" />,
+    );
+    expect(screen.getByRole("link", { name: "Sales" })).toHaveAttribute(
+      "href",
+      "/a/weekly-sales",
+    );
+    expect(screen.getByRole("link", { name: "Report" })).toHaveAttribute(
+      "href",
+      "/files/f1/r.pdf",
+    );
+    expect(screen.queryByRole("link", { name: "Notes" })).toBeNull();
+  });
+
   it("neutralizes javascript: links but keeps http/https/mailto", () => {
     const { container } = render(
       <p>

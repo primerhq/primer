@@ -136,8 +136,8 @@ flight per token and at most 1024 tracked tokens. A failed stamp warns once per 
 
 ### Calls of an artifact page
 
-An artifact (`/a/<address>`) runs in a frame without an origin: no cookie, no storage, and no way to `/v1`. The bar
-around it (`web/src/artifact/`) makes the calls the page asks for, as the person looking at it, with a pass.
+An [artifact](../subsystems/artifacts.md) (`/a/<address>`) runs in a frame without an origin: no cookie, no storage, and
+no way to `/v1`. The bar around it (`web/src/artifact/`) makes the calls the page asks for, as the person looking at it, with a pass.
 
 - **What a page may do** is what it asked for (`needs`: agents, graphs, tools, collections, single routes, or
   everything) and the viewer allowed. The answer is one row per page and viewer (`ArtifactPermission`), written and
@@ -155,6 +155,7 @@ around it (`web/src/artifact/`) makes the calls the page asks for, as the person
   page may read and never change. What stands there works on after the page is closed, for everybody and without the
   page's limits. Firing a trigger is the one exception: it does what its owner wrote. For the same reason a page creates
   agents and graphs but changes none, and never says what a session runs next (`binding`, `resume`, tool results).
+- **Other pages** a page may read and never make or change: what it published would open for others under its viewer's name.
 - **What a page brings along** is refused where it is used, for its calls and its runs alike, through
   `Person.artifact_id`: a `${secret:NAME}`, the source of a collection, the overrides and the reply binding of a new
   workspace. A webhook's token is masked for it, also when an admin is looking.

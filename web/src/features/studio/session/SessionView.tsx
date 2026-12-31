@@ -32,6 +32,7 @@ import { SessionHeader, type SessionRow } from "./SessionHeader";
 import { SessionLineage } from "./SessionLineage";
 import { TranscriptList } from "./TranscriptList";
 import { WaitControls } from "./WaitControls";
+import { PublicCards } from "@/features/artifacts/PublicCard";
 import { TodoPanel } from "../todos/TodoPanel";
 import { Composer } from "./Composer";
 import { AgentModelPicker } from "./AgentModelPicker";
@@ -266,6 +267,8 @@ export function SessionView({
             setTraceOpen(true);
           }}
         />
+
+        <PublicCards sid={sid} />
 
         <WaitControls sid={sid} session={session} canDecide={canWrite} />
 

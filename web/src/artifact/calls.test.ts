@@ -299,4 +299,18 @@ describe("PageCalls", () => {
     await calls.allow();
     expect((await run(calls)).head.status).toBe(200);
   });
+
+  it("can be allowed again when it was taken back after all", async () => {
+    const { calls } = make();
+    await run(calls);
+    vi.mocked(fetch).mockResolvedValueOnce(json({}, 502));
+    await expect(calls.takeBack()).rejects.toThrow();
+    permissions = [json([])];
+    expect(await calls.allowed()).toEqual([]);
+
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 6001 });
+    clickedJustNow(true);
+    await calls.allow();
+    expect((await run(calls)).head.status).toBe(200);
+  });
 });

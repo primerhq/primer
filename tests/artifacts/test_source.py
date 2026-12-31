@@ -110,6 +110,15 @@ async def test_one_file_is_a_page_of_its_own(source) -> None:
     assert entry == "report.html"
 
 
+async def test_a_walk_over_too_much_is_not_finished(disk, sp, stores, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("primer.artifacts.source._MOST_ENTRIES", 3)
+    for path in ("site/index.html", "site/a/1.txt", "site/b/2.txt"):
+        await disk.write_file(path, b"x")
+
+    with pytest.raises(BadRequestError, match="there are more here"):
+        await from_disk(sp, stores, disk, "site")
+
+
 async def test_a_link_is_taken_under_the_name_it_was_asked_for(disk, sp, stores) -> None:
     await disk.write_file("out/report-7.html", b"<h1>Seven</h1>")
     (disk.root / "latest.html").symlink_to(disk.root / "out" / "report-7.html")

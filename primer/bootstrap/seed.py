@@ -16,6 +16,7 @@ import logging
 from primer.common.toolset_ids import toolset_id_spellings
 from primer.model.common import Identifiable
 from primer.model.except_ import ConflictError, NotFoundError
+from primer.model.provider import Toolset
 from primer.model.storage import OffsetPage
 from primer.model.tool_approval import ToolApprovalPolicy
 from primer.storage import raw_generation
@@ -491,6 +492,18 @@ async def ensure_system_event_subscriptions(storage_provider) -> list[str]:
     return created
 
 
+async def warn_of_hidden_toolsets(storage_provider) -> None:
+    """Name each stored toolset that has the id of a built-in one. It was made before primer had that one, and nothing runs it now."""
+    from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS
+
+    for toolset_id, _ in await storage_provider.get_storage(Toolset).find_ids(None):
+        if toolset_id in RESERVED_TOOLSET_IDS:
+            logger.warning(
+                "the toolset %r has the name of a built-in one, so its tools are not used any more; make it again under another name",
+                toolset_id,
+            )
+
+
 async def run_ensure_pass(
     storage_provider,
     *,
@@ -521,6 +534,8 @@ async def run_ensure_pass(
             logger.exception("seed: step %s failed: %s", name, exc)
             result.errors.append((name, repr(exc)))
             return None
+
+    await _step("hidden_toolsets", lambda: warn_of_hidden_toolsets(storage_provider))
 
     created_policies = await _step(
         "crud_approval_policies",
@@ -623,4 +638,5 @@ __all__ = [
     "default_profile_id",
     "EnsureResult",
     "run_ensure_pass",
+    "warn_of_hidden_toolsets",
 ]

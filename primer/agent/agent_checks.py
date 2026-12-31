@@ -167,6 +167,7 @@ async def check_graph_node_profiles(
 async def _unreadable_toolset_ids(tool_ids: Iterable[str], *, storage_provider: "StorageProvider", person: Person) -> list[str]:
     """The toolsets named by ``tool_ids`` whose stored row ``person`` holds no level on, and none of whose named tools is public."""
     from primer.access.policy import level_of, tool_is_public
+    from primer.access.tools import is_built_in
 
     named: dict[str, list[str]] = {}
     for tool_id in tool_ids:
@@ -175,9 +176,11 @@ async def _unreadable_toolset_ids(tool_ids: Iterable[str], *, storage_provider: 
         named.setdefault(toolset_id, []).append(tool_id[len(raw) + 2:] if tool_id.startswith(raw + "__") else tool_id)
     hidden: list[str] = []
     for toolset_id, names in named.items():
+        if is_built_in(toolset_id):
+            continue
         row = await storage_provider.get_storage(Toolset).get(toolset_id)
         if row is None or level_of(person, row.access) is not None:
-            continue  # built-in (no row), or readable
+            continue  # nothing to read, or readable
         if not any(tool_is_public(row.access, name) for name in names):
             hidden.append(toolset_id)
     return hidden

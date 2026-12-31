@@ -33,7 +33,7 @@ SPECS = (
              "Connect Slack, Telegram and Discord: providers, channels, inbound bindings and reply bindings.",
              "section", 80),
     PageSpec("human-in-the-loop", "Human in the loop",
-             "Ask a person, tell a person, show a file and draw on the canvas: every way an agent reaches the user.",
+             "Ask a person, tell a person, show a file, draw on the canvas and make web pages: every way an agent reaches the user.",
              "section", 90),
     PageSpec("toolsets", "Toolsets",
              "The built-in, MCP and Python toolsets, and how to list, describe and call their tools.",

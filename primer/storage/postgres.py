@@ -708,6 +708,8 @@ _HOT_FIELD_INDEXES: dict[str, list[tuple[str, bool, str]]] = {
         ("slug_uniq", True, "((data->>'slug'))"),
         ("workspace_id", False, "((data->>'workspace_id'))"),
         ("access_members", False, "USING GIN ((data->'access'->'members'))"),
+        # Every open session asks for those that wait in it.
+        ("asked_in", False, "((data->'public_request'->>'session_id')) WHERE ((data->'public_request'->>'session_id') IS NOT NULL)"),
     ],
     "graph": [
         ("access_members", False, "USING GIN ((data->'access'->'members'))"),

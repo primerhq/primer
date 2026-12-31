@@ -30,6 +30,7 @@ from primer.toolset.collections import build_collections_toolset
 from primer.toolset.crud import build_crud_toolset
 from primer.toolset.misc import build_misc_toolset
 from primer.toolset.stored_files import build_stored_files_toolset
+from primer.toolset.artifacts import build_artifacts_toolset
 from primer.toolset.system import build_system_toolset
 from primer.toolset.trigger import build_trigger_toolset_provider
 from primer.toolset.workspace_ext import build_workspace_ext_toolset
@@ -90,6 +91,9 @@ async def test_no_internal_tool_raises_anything_but_a_primer_error_or_a_yield_on
         "workspace_ext": build_workspace_ext_toolset(storage_provider=sp),
         "canvas": build_canvas_toolset(storage_provider=sp),
         "stored_files": build_stored_files_toolset(storage_provider=sp, object_store_registry=MagicMock()),
+        "artifacts": build_artifacts_toolset(
+            storage_provider=sp, object_store_registry=MagicMock(), provider_registry=MagicMock(),
+        ),
         "workspaces": build_workspaces_toolset(storage_provider=sp, workspace_registry=AsyncMock()),
     }
     escapes: dict[tuple, str] = {}

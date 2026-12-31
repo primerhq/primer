@@ -1,7 +1,7 @@
 """M5 curated-route annotation contract.
 
-Every one of the 138 reviewed curated operations (80 CRUD verbs via the
-explicit ``curated_tool_ids`` verb maps + 58 standalone routes) must carry
+Every one of the 148 reviewed curated operations (80 CRUD verbs via the
+explicit ``curated_tool_ids`` verb maps + 68 standalone routes) must carry
 route metadata whose ``curated_tool_ids`` match the reviewed manifest, and a
 route that declares an unknown curated id must fail the build loudly instead
 of drifting into a silent row.
@@ -65,7 +65,7 @@ def test_every_manifest_curated_operation_is_annotated(built_app, manifest_rows)
     """Every curated row resolves to curated metadata with the reviewed ids."""
     metadata_by = _metadata_by_method_path(built_app)
     curated = [row for row in manifest_rows if row["state"] == "curated"]
-    assert len(curated) == 139
+    assert len(curated) == 148
     for row in curated:
         metadata = metadata_by.get((row["method"], row["path"]))
         assert metadata is not None, (

@@ -22,7 +22,7 @@ from primer.model.chat import Tool
 
 @lru_cache(maxsize=1)
 def built_in_providers() -> dict[str, ToolsetProvider]:
-    """The eleven curated toolsets' providers, keyed by toolset id. Shared and cached: read them, do not change them."""
+    """The twelve curated toolsets' providers, keyed by toolset id. Shared and cached: read them, do not change them."""
     from primer.api.config import AppConfig
     from primer.api.registries import ProviderRegistry
     from primer.toolset.canvas import build_canvas_toolset
@@ -31,6 +31,7 @@ def built_in_providers() -> dict[str, ToolsetProvider]:
     from primer.toolset.diagnostics import build_diagnostics_toolset
     from primer.toolset.misc import build_misc_toolset
     from primer.toolset.stored_files import build_stored_files_toolset
+    from primer.toolset.artifacts import build_artifacts_toolset
     from primer.toolset.system import build_system_toolset
     from primer.toolset.trigger import build_trigger_toolset_provider
     from primer.toolset.web import build_web_toolset
@@ -66,6 +67,9 @@ def built_in_providers() -> dict[str, ToolsetProvider]:
         "misc": build_misc_toolset(),
         "canvas": build_canvas_toolset(storage_provider=sp),
         "stored_files": build_stored_files_toolset(storage_provider=sp, object_store_registry=MagicMock()),
+        "artifacts": build_artifacts_toolset(
+            storage_provider=sp, object_store_registry=MagicMock(), provider_registry=MagicMock(),
+        ),
         "diagnostics": build_diagnostics_toolset(
             config=AppConfig(),
             storage_provider=sp,

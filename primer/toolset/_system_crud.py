@@ -194,12 +194,14 @@ async def _toolset_read_refusal(
 ) -> ToolCallResult | None:
     """READ on the toolset row under the id the model spelled; ``None`` when it clears or there is no row to check.
 
-    Reserved and built-in ids have no storage row, so the check skips them: there is no row whose access could be read. A
+    A built-in id skips the check, and so does an id with no row: there is no row whose access could be read. A
     row the caller holds no level on answers exactly like a missing one: the door's own not-found words
     (``not_found_note``) when the door has an idiom of its own, the plain "does not exist" otherwise.
     """
+    from primer.access.tools import is_built_in
+
     row = await registry.storage_provider.get_storage(Toolset).get(canonical_toolset_id(spelled_id))
-    if row is None:
+    if row is None or is_built_in(spelled_id):
         return None
     person = _owned_person(ctx)
     # A row the person holds no level on still opens to the tools it marks public. The door passes, then lists, describes

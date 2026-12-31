@@ -18,6 +18,7 @@ from primer.toolset.canvas import CANVAS_TOOLSET_ID
 from primer.toolset.collections import COLLECTIONS_TOOLSET_ID
 from primer.toolset.crud import CRUD_TOOLSET_ID
 from primer.toolset.stored_files import STORED_FILES_TOOLSET_ID
+from primer.toolset.artifacts import ARTIFACTS_TOOLSET_ID
 from primer.toolset.trigger import TRIGGER_TOOLSET_ID
 from primer.toolset.workspace_ext import WORKSPACE_EXT_TOOLSET_ID
 from primer.toolset.workspaces import WORKSPACES_TOOLSET_ID
@@ -86,6 +87,10 @@ CONFIRMED_NOT_INTERRUPTIBLE = {
     (SYSTEM_TOOLSET_ID, "reset_prime_instructions"),
     # A folder goes in several transactions
     (STORED_FILES_TOOLSET_ID, "delete_file"),
+    # People and visibility are two writes
+    (ARTIFACTS_TOOLSET_ID, "set_artifact_access"),
+    # What viewers allowed the page goes after the page itself
+    (ARTIFACTS_TOOLSET_ID, "delete_artifact"),
 }
 
 EXAMINED_AND_INTERRUPTIBLE = {
@@ -121,6 +126,12 @@ EXAMINED_AND_INTERRUPTIBLE = {
     # A copy can take long, so a Stop must not wait for it: each file arrives whole or not at all, and the ones before it stay
     (STORED_FILES_TOOLSET_ID, "copy_from_workspace"),
     (STORED_FILES_TOOLSET_ID, "copy_to_workspace"),
+    # One transaction, after bytes that a sweep removes when nothing came to name them
+    (ARTIFACTS_TOOLSET_ID, "create_artifact"),
+    (ARTIFACTS_TOOLSET_ID, "update_draft"),
+    (ARTIFACTS_TOOLSET_ID, "publish_artifact"),
+    (ARTIFACTS_TOOLSET_ID, "unpublish_artifact"),
+    (ARTIFACTS_TOOLSET_ID, "activate_version"),
 }
 
 

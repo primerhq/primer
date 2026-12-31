@@ -18,6 +18,7 @@ from primer.model.workspace import (
     WorkspaceRuntimeMeta,
     WorkspaceTemplate,
 )
+from tests._support.toolset_rows import seed_public_toolset_rows
 
 
 class _LiveWorkspace:
@@ -129,3 +130,13 @@ async def test_a_failing_step_does_not_stop_the_others(fake_storage_provider):
     assert await fake_storage_provider.get_storage(ToolApprovalPolicy).get(
         crud_policy_id("create_agent")
     ) is not None
+
+
+async def test_a_stored_toolset_with_the_name_of_a_built_in_one_is_named_in_the_log(fake_storage_provider, caplog):
+    await seed_public_toolset_rows(fake_storage_provider, "artifacts", "mine")
+
+    result = await run_ensure_pass(fake_storage_provider, workspace_registry=_Registry())
+
+    warned = [record.getMessage() for record in caplog.records if "name of a built-in one" in record.getMessage()]
+    assert len(warned) == 1 and "'artifacts'" in warned[0]
+    assert "hidden_toolsets" not in dict(result.errors)

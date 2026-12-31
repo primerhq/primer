@@ -255,6 +255,8 @@ def _mount_routers(
     app.include_router(workspaces_router.files_router, prefix=prefix, dependencies=user_dep)
     from primer.api.routers.stored_files import stored_files_router
     app.include_router(stored_files_router, prefix=prefix, dependencies=user_dep)
+    from primer.api.routers.artifacts import artifacts_router
+    app.include_router(artifacts_router, prefix=prefix, dependencies=user_dep)
     # Collection<->Workspace mounts — import/list/detach a collection into a
     # running workspace; a workspace sub-resource like files => require_user.
     app.include_router(workspaces_router.log_router, prefix=prefix, dependencies=user_dep)

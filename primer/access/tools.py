@@ -25,6 +25,16 @@ ToolUse = frozenset[str] | None
 _PAGE = 200
 
 
+def is_built_in(toolset_id: str) -> bool:
+    """Whether primer itself runs this toolset.
+
+    An older install may still hold a row of its own under such an id: nothing runs it, so its access decides nothing.
+    """
+    from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS     # lazy: the registry module imports a great deal
+
+    return canonical_toolset_id(toolset_id) in RESERVED_TOOLSET_IDS
+
+
 async def toolset_use(sp: "StorageProvider", person: Person, toolset_ids: Iterable[str]) -> dict[str, ToolUse]:
     """For each id in ``toolset_ids`` (as spelled), the tools ``person`` may use: ``None`` every tool, a set only those, an empty set none."""
     ids = list(dict.fromkeys(toolset_ids))
@@ -40,14 +50,16 @@ async def toolset_use(sp: "StorageProvider", person: Person, toolset_ids: Iterab
             Predicate(left=FieldRef(name="id"), op=Op.IN, right=Value(value=chunk)), OffsetPage(offset=0, length=_PAGE),
         )
         rows.update({r.id: r for r in page.items})
-    from primer.api.registries.provider_registry import RESERVED_TOOLSET_ROW_IDS     # lazy: the registry module imports a great deal
+    from primer.api.registries.provider_registry import RESERVED_TOOLSET_ROW_IDS     # lazy, as above
 
     out: dict[str, ToolUse] = {}
     for spelled in ids:
         canonical = canonical_toolset_id(spelled)
         row = rows.get(canonical)
-        if row is None:
-            out[spelled] = None if canonical in RESERVED_TOOLSET_ROW_IDS else frozenset()   # a missing row is "not available", never "built-in" (GX-2)
+        if is_built_in(canonical) or (row is None and canonical in RESERVED_TOOLSET_ROW_IDS):
+            out[spelled] = None
+        elif row is None:
+            out[spelled] = frozenset()      # a missing row is "not available", never "built-in" (GX-2)
         elif level_of(person, row.access) is not None:
             out[spelled] = None
         else:
@@ -70,4 +82,4 @@ async def user_may_use_toolset(sp: "StorageProvider", user_id: str, toolset_id: 
     return await may_use_toolset(sp, Person(user_id, user.role), toolset_id)
 
 
-__all__ = ["ToolUse", "may_use_toolset", "toolset_use", "user_may_use_toolset"]
+__all__ = ["ToolUse", "is_built_in", "may_use_toolset", "toolset_use", "user_may_use_toolset"]

@@ -28,6 +28,7 @@ SETUP_TAGS = frozenset({
     "embedding_providers", "event-subscriptions", "events", "internal-collections", "llm-providers", "llm_providers",
     "model-profiles", "model_profiles", "providers", "secrets", "semantic-search-providers", "speech", "ssp", "toolsets",
     "triggers", "web-fetch", "web-search", "workers", "workspace-providers", "workspace-templates", "workspace_providers",
+    "artifacts",    # a page made by a page would open for others under the name of whoever looked at the first
 })
 
 #: Tags whose routes are never a page's.
@@ -89,6 +90,9 @@ NEVER_TOOLS = frozenset({
     "system__get_egress_policy", "system__set_egress_policy", "system__update_canvas_settings",
     "system__get_toolset_auth_status", "system__lookup_users", "system__reset_prime_instructions",
     "workspaces__get_remote_machine",
+    # Other pages.
+    "artifacts__activate_version", "artifacts__create_artifact", "artifacts__delete_artifact", "artifacts__publish_artifact",
+    "artifacts__set_artifact_access", "artifacts__unpublish_artifact", "artifacts__update_draft",
     # The setup.
     "crud__create_python_toolset", "crud__create_trigger", "crud__update_python_toolset_source", "crud__update_trigger",
     "system__check_huggingface_models", "system__create_channel", "system__create_channel_provider",

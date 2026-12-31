@@ -115,7 +115,7 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
     manifest = json.loads(Path("scripts/data/tools_universal_m0_manifest.json").read_text())
     expected = {(r["operation_id"], r["method"], r["path"], r["skip_code"])
                 for r in manifest["rows"] if r["state"] == "skip"}
-    assert len(body["skips"]) == 31
+    assert len(body["skips"]) == 36
     assert {(r["operation_id"], r["method"], r["path"], r["skip_code"])
             for r in body["skips"]} == expected
     assert all(row["reason"] == row["skip_code"].replace("_", " ") for row in body["skips"])
@@ -133,8 +133,9 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine"),
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine/leftovers/{workspace_id}"),
     }
-    # 410 operations: 240 generated from the OpenAPI spec, 139 curated,
-    assert body["coverage_counts"] == {"operations": 410, "generated": 240, "curated": 139, "skip": 31}
+    # 424 after the artifact routes.
+    # 424 operations: 240 generated from the OpenAPI spec, 148 curated,
+    assert body["coverage_counts"] == {"operations": 424, "generated": 240, "curated": 148, "skip": 36}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"
     assert items["internal_collections__get_config"]["default_approval"] is None
@@ -241,8 +242,9 @@ async def test_full_lifespan_catalogue_covers_the_reviewed_tool_inventory(tmp_pa
     # 477 after the waits routes (two generated waits route tools and two
     # curated system tools; non-blocking waits), 478 after the
     # remote-machine status tool (remote workspace provider), 479 after the
-    # list of object store problems, 487 after the stored files tools.
-    assert len(reviewed) == 487
+    # list of object store problems, 487 after the stored files tools,
+    # 496 after the artifacts tools.
+    assert len(reviewed) == 496
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
             body = await _catalogue(client)

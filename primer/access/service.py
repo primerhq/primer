@@ -4,6 +4,7 @@ enforce the same rules.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -122,8 +123,9 @@ async def set_access(
     what: str,
     allow_public_tools: bool = False,
     use_only: bool = False,
+    also: Mapping[str, Any] | None = None,
 ) -> AccessView:
-    """Replace the sharing of ``entity_id`` (owners only), writing ``access`` alone, guarded on its ``rev``.
+    """Replace the sharing of ``entity_id`` (owners only), writing ``access`` and the fields of ``also``, guarded on its ``rev``.
 
     ``use_only`` (infrastructure) allows only ``read`` grants, meaning use: no owners and no tool flags, and only admins
     can edit it.
@@ -163,7 +165,7 @@ async def set_access(
     )
     # A row written before ``rev`` existed has no stored leaf; the default 0 then matches an absent one.
     guard = [current.rev, None] if current.rev == 0 else [current.rev]
-    written = await storage.patch_if(entity_id, {"access": new.model_dump(mode="json")}, where={("access", "rev"): guard})
+    written = await storage.patch_if(entity_id, {"access": new.model_dump(mode="json"), **(also or {})}, where={("access", "rev"): guard})
     if written is None:
         raise ConflictError(f"the sharing of {what} changed meanwhile; reload it")
     return _view(written.access, refs, level_of(person, written.access))

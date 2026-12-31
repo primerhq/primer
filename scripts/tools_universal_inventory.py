@@ -24,13 +24,13 @@ from typing import Any
 
 
 HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "put"})
-EXPECTED_OPERATION_COUNT = 410
-EXPECTED_PATH_COUNT = 280
-EXPECTED_TOOL_COUNT = 487
+EXPECTED_OPERATION_COUNT = 424
+EXPECTED_PATH_COUNT = 290
+EXPECTED_TOOL_COUNT = 496
 #: The reviewed state split of the operations, and the curated operations whose two tools are aggregated under one
 #: review (the "pairs" of the curated annotation). Pinned here, the single place the tests read them from;
 #: validate_manifest checks the manifest against them.
-EXPECTED_STATE_COUNTS = {"generated": 240, "curated": 139, "skip": 31}
+EXPECTED_STATE_COUNTS = {"generated": 240, "curated": 148, "skip": 36}
 EXPECTED_CURATION_PAIR_COUNT = 9
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
@@ -46,6 +46,8 @@ HUMAN_SIGN_IN_PATHS = frozenset(
         ("GET", "/v1/auth/sso/{provider_id}/callback"),
         ("GET", "/v1/auth/sso/{provider_id}/login"),
         ("POST", "/v1/auth/sso/{provider_id}/link"),
+        # The owner's own yes to a page that opens without a sign-in.
+        ("POST", "/v1/artifacts/{artifact_id}/public"),
     }
 )
 #: The console-only workspace operations that serve the browser, not an agent (commit 4):
@@ -81,6 +83,11 @@ CONSOLE_ONLY_PATHS = frozenset(
         # The console draws the session tree and the panel below a session from these; agents have list_my_sessions.
         ("GET", "/v1/sessions/{session_id}/descendants"),
         ("GET", "/v1/workspaces/{workspace_id}/session_tree"),
+        # What the Artifacts page does besides the tools: rename, the table of versions, and the sharing dialog.
+        ("PATCH", "/v1/artifacts/{artifact_id}"),
+        ("GET", "/v1/artifacts/{artifact_id}/versions"),
+        ("GET", "/v1/artifacts/{artifact_id}/access"),
+        ("PUT", "/v1/artifacts/{artifact_id}/access"),
     }
 )
 
@@ -272,6 +279,7 @@ async def _enumerate_builtin_catalogue(storage: Any) -> list[ToolRecord]:
     from primer.toolset.crud import build_crud_toolset
     from primer.toolset.diagnostics import build_diagnostics_toolset
     from primer.toolset.misc import build_misc_toolset
+    from primer.toolset.artifacts import build_artifacts_toolset
     from primer.toolset.stored_files import build_stored_files_toolset
     from primer.toolset.system import build_system_toolset
     from primer.toolset.trigger import build_trigger_toolset_provider
@@ -317,6 +325,9 @@ async def _enumerate_builtin_catalogue(storage: Any) -> list[ToolRecord]:
     registry._canvas_toolset_provider = build_canvas_toolset(storage_provider=storage)  # noqa: SLF001
     registry._stored_files_toolset_provider = build_stored_files_toolset(  # noqa: SLF001
         storage_provider=storage, object_store_registry=object(), workspace_registry=workspace_registry,
+    )
+    registry._artifacts_toolset_provider = build_artifacts_toolset(  # noqa: SLF001
+        storage_provider=storage, object_store_registry=object(), provider_registry=registry, workspace_registry=workspace_registry,
     )
     registry._diagnostics_toolset_provider = build_diagnostics_toolset(  # noqa: SLF001
         config=AppConfig(),

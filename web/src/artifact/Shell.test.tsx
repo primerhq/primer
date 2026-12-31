@@ -123,7 +123,7 @@ describe("Shell", () => {
     expect(fetched.mock.calls[0]?.[0]).toBe("/a/_open/sales");
     expect(screen.getByText("by ann")).toBeInTheDocument();
     expect(screen.queryByText("Draft")).not.toBeInTheDocument();
-    expect(document.title).toBe("Sales");
+    await waitFor(() => expect(document.title).toBe("Sales"));
     const frame = screen.getByTitle("Sales");
     expect(frame).toHaveAttribute("src", PAGE.content_url);
     expect(frame.getAttribute("sandbox")).not.toMatch(
