@@ -994,10 +994,9 @@ class KubernetesWorkspaceBackend(BaseWorkspaceBackend):
                     "app.kubernetes.io/managed-by": "primer",
                 },
             },
-            # The runtime reads PRIMER_RUNTIME_TOKEN; RUNTIME_TOKEN is the operator alias. Every key becomes an env var.
+            # Every key becomes an env var. Only the name the runtime takes out of its environment: any other is inherited by every command.
             "stringData": {
                 "PRIMER_RUNTIME_TOKEN": token,
-                "RUNTIME_TOKEN": token,
             },
         }
         assert self._core_v1 is not None
