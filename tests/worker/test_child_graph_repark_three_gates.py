@@ -118,7 +118,7 @@ class _Pool:
         self.ended: list[str] = []
         self.world = world
 
-    async def _end_session(self, session, *, reason):
+    async def _end_session(self, session, *, reason, detail=None):
         self.ended.append(reason)
         return f"ENDED:{reason}"
 

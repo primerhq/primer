@@ -328,7 +328,7 @@ class _ResumePool:
     async def _build_graph_executor(self, session, workspace):
         return object()
 
-    async def _end_session(self, session, *, reason: str):
+    async def _end_session(self, session, *, reason: str, detail=None):
         self.end_session_calls.append(reason)
         return f"ENDED:{reason}"
 

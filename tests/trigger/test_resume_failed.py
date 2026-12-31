@@ -147,6 +147,16 @@ async def test_what_did_not_fail_is_left_alone(stage, target, status, reason):
     assert await stage.sessions.get("s-1") == before
 
 
+@pytest.mark.parametrize("target", [{"session_id": "s-1"}, {"workspace_id": "ws-1"}])
+@pytest.mark.parametrize("how", ["rejected", "timeout", "cancelled"])
+async def test_a_graph_nobody_approved_is_left_alone(stage, target, how):
+    """It failed because of an answer, or for want of one. A restart would ask again, each time the trigger fires."""
+    await stage.session("s-1")
+    await stage.change("s-1", ended_detail=f"tool_approval_{how}")
+    assert (await stage.fire(await stage.subscribe(**target)))["error_code"] == "skipped_nothing_failed"
+    assert stage.restarted == []
+
+
 async def test_a_second_fire_does_not_restart_what_runs_again(stage):
     await stage.session("s-1")
     trigger_id = await stage.subscribe(session_id="s-1")

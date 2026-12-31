@@ -87,7 +87,7 @@ async def _resume(monkeypatch, tasks: list[ToolCallTask], *, outstanding: list[s
     async def _build_executor(_s, _w):
         return executor
 
-    async def _end_session(_session, *, reason):
+    async def _end_session(_session, *, reason, detail=None):
         ended.append(reason)
         return "ended"
 

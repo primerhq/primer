@@ -51,9 +51,9 @@ class _OrderRecordingPool(EngineFakePool):
         self._io = io
         self.records_when_ended: list[int] = []
 
-    async def _end_session(self, session, *, reason: str):
+    async def _end_session(self, session, *, reason: str, detail=None):
         self.records_when_ended.append(len(self._io.read_lines("gs-1")))
-        return await super()._end_session(session, reason=reason)
+        return await super()._end_session(session, reason=reason, detail=detail)
 
 
 def _assert_one_failure_end(io: FakeWorkspaceIO, pool: _OrderRecordingPool) -> None:
@@ -293,8 +293,7 @@ async def test_a_tool_wait_repark_the_turn_cannot_take_ends_the_turn_failed(monk
 
 # ---- N3: a drained resume records how the graph REALLY ended -------------------------------------
 #
-# The coordinator ends a drained resumed graph `completed` whatever the graph's own ended reason was (a known, separate ticket: the row's reason). The RECORD is the executor's truth, built with
-# `graph_end_for(executor.last_done_reason, executor)`, so a window never says `completed` for a graph that failed.
+# The record is the executor's truth, built with `graph_end_for(executor.last_done_reason, executor)`, and so is the end of the session: neither says `completed` for a graph that failed.
 
 
 async def _drained(monkeypatch, executor):
@@ -317,9 +316,11 @@ async def _drained(monkeypatch, executor):
 
 @pytest.mark.asyncio
 async def test_a_drained_resume_of_a_graph_that_failed_records_the_failure(monkeypatch) -> None:
-    outcome, pool, io = await _drained(monkeypatch, SimpleNamespace(last_done_reason="graph_failed", _last_ended_reason="max_iterations"))
+    outcome, pool, io = await _drained(monkeypatch, SimpleNamespace(
+        last_done_reason="graph_failed", _last_ended_reason="max_iterations", _last_ended_detail="max_iterations_exceeded",
+    ))
 
-    assert outcome == "ENDED:completed" and pool.end_session_calls == ["completed"], "the row's reason stays what it was (the ticket)"
+    assert outcome == "ENDED:failed" and (pool.end_session_calls, pool.end_details) == (["failed"], ["max_iterations_exceeded"])
     record = _records(io)[-1]
     assert (record["kind"], record["node_id"], record["payload"]["stop_reason"], record["payload"]["raw_reason"], record["payload"]["ended_reason"]) == ("done", None, "error", "graph_failed", "max_iterations")
 

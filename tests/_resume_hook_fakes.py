@@ -212,6 +212,7 @@ class EngineFakePool:
         self._engine = NoopClaimEngine()
         self._executor_factory = executor_factory
         self.end_session_calls: list[str] = []
+        self.end_details: list[str | None] = []
         self.repark_calls: list = []
         self.agent_tool_result_session_ids: list = []
         self.agent_tool_result_tcids: list[str] = []   # every reply the engine delivered, by its tool_call_id
@@ -225,8 +226,9 @@ class EngineFakePool:
     async def _build_graph_executor(self, session, workspace):
         return await self._executor_factory()
 
-    async def _end_session(self, session, *, reason: str):
+    async def _end_session(self, session, *, reason: str, detail=None):
         self.end_session_calls.append(reason)
+        self.end_details.append(detail)
         return f"ENDED:{reason}"
 
     def _repark_graph_outcome(self, session, repark, *, node_tool_call_seq=None):
