@@ -14,7 +14,7 @@ from primer.model.access import AccessLevel
 from primer.model.except_ import ConflictError
 from primer.model.storage import CursorPage, FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.workspace import Workspace
-from primer.model.workspace_session import SessionState, SessionStatus, WorkspaceSession
+from primer.model.workspace_session import GraphSessionBinding, SessionState, SessionStatus, WorkspaceSession
 from primer.model.yield_ import YIELD_KIND_PREFIXES
 
 # The most ids one ``IN`` query carries, and the most rows one page returns.
@@ -127,11 +127,13 @@ async def resolve_child(storage_provider: Any, *, caller_id: str, session_id: st
 
 
 async def live_parent_id(storage_provider: Any, row: WorkspaceSession) -> str | None:
-    """The row's parent while that session exists: a parent id that points nowhere reads as no parent."""
+    """The row's parent, for its prompt, while that session can answer: a parent id that points nowhere reads as no
+    parent, and so does a graph, which never reads a message.
+    """
     if row.parent_session_id is None:
         return None
     parent = await storage_provider.get_storage(WorkspaceSession).get(row.parent_session_id)
-    return None if parent is None else row.parent_session_id
+    return None if parent is None or isinstance(parent.binding, GraphSessionBinding) else row.parent_session_id
 
 
 async def _by_ids(storage_provider: Any, model: type, ids: Sequence[str]) -> list[Any]:

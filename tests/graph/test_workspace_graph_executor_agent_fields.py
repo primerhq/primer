@@ -8,6 +8,7 @@ every node of a workspace-bound graph: the same defect as ``WorkspaceAgentExecut
 
 from __future__ import annotations
 
+from inspect import signature
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,6 +19,7 @@ from primer.model.graph import Graph, _AgentNodeRef, _BeginNode, _EndNode, _Grap
 from primer.model_profile import ResolvedModel
 from primer.model.model_profile import ModelProfileConfig
 from primer.workspace.instructions import workspace_instructions_part
+from primer.workspace.session import workspace_system_prompt_fragment
 from tests.graph.test_workspace_executor import _FakeLLM, _make_state_repo
 
 FRAGMENT = "WORKSPACE-FRAGMENT"
@@ -69,6 +71,21 @@ async def test_the_system_prompt_gains_the_fragment_and_the_original_is_untouche
 
     assert seen.system_prompt == ["base prompt", FRAGMENT]
     assert agent.system_prompt == ["base prompt"]
+
+
+async def test_a_node_agent_of_a_child_session_is_not_told_to_ask_the_parent() -> None:
+    """An answer starts the graph again: it never reaches the node that asked."""
+    async def base(_agent_id: str) -> Agent:
+        return _non_default_agent()
+
+    session = SimpleNamespace(
+        session_id="ses-1", parent_session_id="ses-0", system_prompt_fragment=workspace_system_prompt_fragment("ses-1"),
+    )
+    seen = await WorkspaceGraphExecutor._wrap_agent_resolver(base, session)("node-agent")  # type: ignore[arg-type]
+
+    assert seen.system_prompt[-1] == workspace_system_prompt_fragment("ses-1")
+    assert "your parent" not in seen.system_prompt[-1]
+    assert "session_parent_id" not in signature(WorkspaceGraphExecutor.__init__).parameters
 
 
 async def test_the_resolved_agent_shares_no_mutable_list_with_the_original() -> None:
