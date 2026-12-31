@@ -17,6 +17,7 @@ from primer.model.system_state import SystemState
 if TYPE_CHECKING:
     from primer.int.document_content import DocumentContentStore
     from primer.int.event_store import EventStore
+    from primer.storage.sealing import KeyState, Sealer
 
 
 ModelT = TypeVar("ModelT", bound=Identifiable)
@@ -26,6 +27,56 @@ class StorageProvider(ABC):
     """Backend-agnostic factory for :class:`Storage` handles; ``initialize`` opens the pool and migrates, ``aclose``
     tears it down.
     """
+
+    _sealer: Sealer | None = None
+
+    @property
+    def sealer(self) -> Sealer:
+        """What seals and opens stored secrets; without a key until the start sets one."""
+        if self._sealer is None:
+            # Imported here: primer.storage imports this module while it loads.
+            from primer.storage.sealing import Sealer
+
+            self._sealer = Sealer()
+        return self._sealer
+
+    @sealer.setter
+    def sealer(self, value: Sealer) -> None:
+        self._sealer = value
+
+    # Encryption at rest. The defaults are those of a provider that stores nothing sealed (a test double).
+
+    async def get_key_state(self) -> KeyState | None:
+        """The recorded encryption state, or ``None``. Its own read: it must work when no secret can be opened."""
+        return None
+
+    async def set_key_state(self, state: KeyState | None) -> None:
+        """Record the encryption state on the singleton row."""
+        return None
+
+    async def raw_rows(
+        self, model_cls: type[Identifiable], *, after: str = "", limit: int = 200,
+    ) -> list[tuple[str, dict]]:
+        """``(id, document as stored)`` for the rows with ``id > after`` in id order: nothing is opened."""
+        return []
+
+    async def write_raw(self, model_cls: type[Identifiable], row_id: str, old: dict, new: dict | None) -> bool:
+        """Store ``new`` as it is (``None`` deletes) if the row still holds ``old``; ``False`` otherwise. No change
+        event, and ``updated_at`` stays.
+        """
+        return False
+
+    async def drop_old_copies(self) -> None:
+        """Remove from disk what rewritten rows held before, where the backend can."""
+        return None
+
+    async def raw_session_secret(self) -> str | None:
+        """The session secret as stored."""
+        return None
+
+    async def write_raw_session_secret(self, old: str | None, new: str | None) -> bool:
+        """Store ``new`` as it is if the stored session secret is still ``old``; ``False`` otherwise."""
+        return False
 
     def locking_transaction(self, *, models: tuple[type[Identifiable], ...]):
         """An opt-in atomic model transaction yielding a ``conn`` token; declare every touched model and pass the token

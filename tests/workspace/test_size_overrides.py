@@ -394,13 +394,15 @@ def test_both_storage_backends_decode_a_row_as_a_stored_row():
     from types import SimpleNamespace
 
     from primer.storage.postgres import PostgresStorage
+    from primer.storage.sealing import Sealer
     from primer.storage.sqlite import SqliteStorage
 
     document = {"provider_id": "k3s", "description": "d", "backend": {"kind": "kubernetes", "image": "rt:1", "pvc_size": "lots"}}
-    pg = PostgresStorage(SimpleNamespace(schema="s"), WorkspaceTemplate)
+    pg = PostgresStorage(SimpleNamespace(schema="s", sealer=Sealer()), WorkspaceTemplate)
     assert pg._from_row({"id": "old", "data": dict(document)}).backend.pvc_size == "lots"   # noqa: SLF001
     lite = SqliteStorage.__new__(SqliteStorage)
     lite._model = WorkspaceTemplate                                                           # noqa: SLF001
+    lite._provider, lite._table = SimpleNamespace(sealer=Sealer()), "workspacetemplate"      # noqa: SLF001
     assert lite._from_row("old", json.dumps(document)).backend.pvc_size == "lots"            # noqa: SLF001
 
 

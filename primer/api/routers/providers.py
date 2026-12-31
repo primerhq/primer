@@ -1039,7 +1039,8 @@ _PROBE_STAMP_FIELDS = frozenset({"last_probe_at", "last_probe_ok", "last_error"}
 async def _stamp_saved_probe(providers: Any, row: Any, *, at: datetime, ok: bool, error: str | None) -> None:
     """Write ONLY the probe stamp: a probe takes seconds, and a whole-row write would revert an edit saved meanwhile.
 
-    ``patch_if`` is guarded on the kind and ``url`` probed, so a changed or deleted row is not stamped.
+    A row whose ``url`` or kind changed, or that was deleted, is not stamped. The url may hold a password and is stored
+    sealed, so it is compared here on a fresh read and ``patch_if`` guards the kind.
     """
     from primer.model.except_ import NotFoundError
     from primer.storage import raw_generation
@@ -1048,11 +1049,12 @@ async def _stamp_saved_probe(providers: Any, row: Any, *, at: datetime, ok: bool
     stamp = row.model_copy(update={"last_probe_at": at, "last_probe_ok": ok, "last_error": error}).model_dump(
         mode="json", include=set(_PROBE_STAMP_FIELDS),
     )
-    where: dict[Any, list[Any]] = {"provider": [raw_generation(row, "provider")]}
-    config = raw_generation(row, "config")
-    if isinstance(config, dict) and "url" in config:
-        where[("config", "url")] = [config["url"]]
+    current = await providers.get(row.id)
+    if current is not None and raw_generation(current, "config").get("url") != raw_generation(row, "config").get("url"):
+        logger.info("LLMProvider %s changed kind or URL while it was probed; the probe is not stamped", row.id)
+        return
     try:
+        where = {"provider": [raw_generation(row, "provider")]}
         written = await patch_if_checked(providers, row.id, stamp, where=where)
     except NotFoundError:
         logger.info("LLMProvider %s was deleted while it was probed; the probe is not stamped", row.id)

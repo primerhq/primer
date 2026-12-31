@@ -332,12 +332,12 @@ async def numbers_compare_by_value_across_int_and_float(store: Store) -> None:
     assert await store.patch_if("a", {"token": "5"}, where={"ratio": [3.5]}) is None
 
 
-async def raw_generation_round_trips_for_float_enum_and_secret(store: Store) -> None:
+async def raw_generation_round_trips_for_float_and_enum_and_shows_a_secret(store: Store) -> None:
     await _mk(store, "a", ratio=2.5, phase=Phase.BETA, secret=SecretStr("hunter2"), token="t")
     row = await store.get("a")
     assert row is not None
-    where = {f: [raw_generation(row, f)] for f in ("ratio", "phase", "secret", "token")}
-    assert where["phase"] == ["beta"] and where["secret"] == ["hunter2"], "the stored form, unmasked"
+    where = {f: [raw_generation(row, f)] for f in ("ratio", "phase", "token")}
+    assert where["phase"] == ["beta"] and raw_generation(row, "secret") == "hunter2", "unmasked"
     assert await store.patch_if("a", {"count": 1}, where=where) is not None
 
 
@@ -595,7 +595,7 @@ ALL = [
     a_rejected_set_paths_write_changes_nothing,
     malformed_specs_are_rejected_with_value_error,
     numbers_compare_by_value_across_int_and_float,
-    raw_generation_round_trips_for_float_enum_and_secret,
+    raw_generation_round_trips_for_float_and_enum_and_shows_a_secret,
     a_patch_that_leaves_the_row_unreadable_is_rejected_and_rolled_back,
     a_value_the_model_coerces_to_a_non_finite_float_is_refused_and_the_row_is_unchanged,
     an_empty_or_malformed_where_is_rejected,

@@ -15,6 +15,7 @@ import pytest
 
 from primer.storage._patch import PatchSpecError
 from primer.storage.postgres import PostgresStorage
+from primer.storage.sealing import Sealer
 from tests.storage._patch_scenarios import StrictDoc
 
 
@@ -28,6 +29,7 @@ class _Row(dict):
 
 class _Provider:
     schema = "public"
+    sealer = Sealer()
 
     class pool:  # noqa: N801 - must never be reached: the caller supplies the connection
         @staticmethod

@@ -589,8 +589,8 @@ class TestTheProbeStampWritesOnlyItsOwnFields:
     @pytest.mark.parametrize("outcome", ["ok", "refused"])
     @pytest.mark.parametrize("kind", ["openchat", "ollama"])
     async def test_a_url_change_during_the_probe_is_not_stamped(self, tmp_path, monkeypatch, outcome, kind) -> None:
-        """The probe ran against the OLD url, so its outcome says nothing about the new one. The stamp is guarded
-        on the config's url as well as the kind: the edit is kept whole and the row keeps the probe state it had (none here)."""
+        """The probe ran against the OLD url, so its outcome says nothing about the new one. The stamp compares the
+        url on a fresh read: the edit is kept whole and the row keeps the probe state it had (none here)."""
         import asyncio
 
         from primer.api.routers import providers as provider_routes

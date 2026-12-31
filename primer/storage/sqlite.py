@@ -61,14 +61,16 @@ from primer.storage._locking import (
 )
 from primer.storage._patch import (
     PatchSpecError,
-    canonical_fixup,
     check_known_fields,
     compile_sqlite,
     WhereKey,
     normalise_where,
+    sealed_fixup,
     validate_patch,
     validate_where,
 )
+from primer.storage.sealing import SESSION_SECRET_PLACE, open_stored_row, open_stored_session_secret
+from primer.storage.sqlite_sealed import SqliteEventRewrite, SqliteSealedRows
 from primer.storage._cursor import (
     _decode_cursor_for,
     _encode_cursor_for,
@@ -226,7 +228,7 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-class SqliteStorageProvider(StorageProvider):
+class SqliteStorageProvider(SqliteSealedRows, StorageProvider):
     """Storage provider backed by a single embedded SQLite file."""
 
     def __init__(self, config: SqliteConfig) -> None:
@@ -521,7 +523,8 @@ class SqliteStorageProvider(StorageProvider):
                 "  sso_jit_enabled        INTEGER NOT NULL DEFAULT 0,"
                 "  sso_default_access     TEXT,"
                 "  default_agent_id       TEXT,"
-                "  default_workspace_id   TEXT"
+                "  default_workspace_id   TEXT,"
+                "  encryption             TEXT"
                 ")"
             )
             # Schema-evolution shim: for installs created before
@@ -550,6 +553,8 @@ class SqliteStorageProvider(StorageProvider):
                 await self._conn.execute(
                     "ALTER TABLE system_state ADD COLUMN default_workspace_id TEXT"
                 )
+            if "encryption" not in cols:
+                await self._conn.execute("ALTER TABLE system_state ADD COLUMN encryption TEXT")
             await self._conn.execute(
                 "INSERT INTO system_state (id) VALUES ('singleton') "
                 "ON CONFLICT DO NOTHING"
@@ -634,7 +639,7 @@ class SqliteStorageProvider(StorageProvider):
             bootstrap_completed_at=_parse_ts(bca_text),
             schema_version=schema_version,
             last_migration_at=_parse_ts(lma_text),
-            session_secret=session_secret,
+            session_secret=open_stored_session_secret(self.sealer, session_secret),
             sso_jit_enabled=bool(sso_jit_enabled),
             sso_default_access=sso_default_access,
             default_agent_id=default_agent_id,
@@ -717,6 +722,7 @@ class SqliteStorageProvider(StorageProvider):
         the ``PRIMER_AUTH__SESSION_SECRET`` / ``PRIMER_SESSION_SECRET``
         env var override is not set.
         """
+        secret = self.sealer.seal_text(*SESSION_SECRET_PLACE, value=secret)
         # Two processes booting a fresh install on one file can meet SQLITE_BUSY that busy_timeout does not
         # wait out (a lock upgrade between two deferred transactions). The write is conditional and
         # idempotent, so a short retry settles the race.
@@ -872,11 +878,13 @@ class SqliteStorage(Storage[ModelT]):
     def _to_row(self, entity: ModelT) -> tuple[str, str]:
         dumped = dump_for_storage(entity)
         entity_id = dumped.pop("id")
+        dumped = self._provider.sealer.seal_row(self._model, self._table, entity_id, dumped)
         return entity_id, json.dumps(dumped, separators=(",", ":"))
 
     def _from_row(self, id_: str, data_json: str) -> ModelT:
         data = json.loads(data_json)
         data["id"] = id_
+        data = open_stored_row(self._provider.sealer, self._model, self._table, id_, data)
         # Validated as a STORED row: a rule added after the row was written lets its stored value through (read path tolerant, write path
         # strict; STORAGE_LOAD_CONTEXT in primer.model.common), a fresh read-only one per row.
         return self._model.model_validate(data, context=stored_row_context())
@@ -1099,6 +1107,7 @@ class SqliteStorage(Storage[ModelT]):
         patch_d, paths_d, where_d = validate_patch(patch, set_paths, where)
         check_known_fields(self._model, patch_d, paths_d)
         where_d = normalise_where(self._model, where_d)
+        patch_d, paths_d = self._provider.sealer.seal_patch(self._model, self._table, id, patch_d, paths_d)
         await self._ensure_table()
         event_kind = kind_for_model(self._model)
         if event_kind is not None:
@@ -1134,7 +1143,9 @@ class SqliteStorage(Storage[ModelT]):
                         entity = self._from_row(row[0], row[1])
                         # Rewrite what the patch touched to the model's canonical dump (see the
                         # Postgres backend and primer.storage._patch): stored == canonical.
-                        fixup = canonical_fixup(entity, json.loads(row[1]), patch_d, paths_d)
+                        fixup = sealed_fixup(
+                            self._provider.sealer, self._table, id, entity, json.loads(row[1]), patch_d, paths_d,
+                        )
                         if fixup:
                             fix_expr, fix_params, _, _ = compile_sqlite(fixup, {}, {})
                             cur = await conn_.execute(
@@ -1170,7 +1181,7 @@ class SqliteStorage(Storage[ModelT]):
                     await conn_.execute("RELEASE patch_if")
                 if should_commit:
                     await conn_.commit()
-        except (PatchSpecError, ValidationError):
+        except (PatchSpecError, ValidationError, RowDecodeError):
             # A malformed spec or a leaf the model drops (PatchSpecError), or a patch that leaves the row unreadable
             # (ValidationError): the caller's mistake, reported as itself. Any OTHER ValueError (a corrupt stored
             # document, a driver quirk) is a backend failure and is wrapped below.
@@ -1890,7 +1901,7 @@ __all__ = [
 ]
 
 
-class SqliteEventStore(EventStore):
+class SqliteEventStore(SqliteEventRewrite, EventStore):
     """The platform event log on the provider's shared connection.
 
     SQLite serialises every write on it, so an append inside a caller's write guard commits with the caller's

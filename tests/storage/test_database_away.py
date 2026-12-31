@@ -14,6 +14,7 @@ from primer.model.api_token import ApiToken
 from primer.model.except_ import ConflictError, ProviderError, ServerError, StorageUnreachableError
 from primer.storage._pg_pool import BoundedPool
 from primer.storage.postgres import PostgresStorage, _wrap_content_error
+from primer.storage.sealing import Sealer
 
 AWAY = [
     asyncpg.ConnectionDoesNotExistError("connection was closed in the middle of operation"),
@@ -159,7 +160,7 @@ async def test_a_turn_that_is_over_does_not_wait_for_a_connection(in_a_turn, err
 
 
 def _storage(pool: _Pool) -> PostgresStorage:
-    provider = SimpleNamespace(schema="public", acquire_timeout=1.0, pool=BoundedPool(pool, 1.0))
+    provider = SimpleNamespace(schema="public", acquire_timeout=1.0, pool=BoundedPool(pool, 1.0), sealer=Sealer())
     return PostgresStorage(provider, ApiToken)  # type: ignore[arg-type]
 
 

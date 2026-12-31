@@ -78,14 +78,16 @@ from primer.storage._locking import (
 )
 from primer.storage._patch import (
     PatchSpecError,
-    canonical_fixup,
     check_known_fields,
     compile_postgres,
     WhereKey,
     normalise_where,
+    sealed_fixup,
     validate_patch,
     validate_where,
 )
+from primer.storage.postgres_sealed import PostgresEventRewrite, PostgresSealedRows
+from primer.storage.sealing import SESSION_SECRET_PLACE, open_stored_row, open_stored_session_secret
 from primer.storage._cursor import (
     _decode_cursor_for,
     _encode_cursor_for,
@@ -148,7 +150,7 @@ def _escape_like(value: str) -> str:
 # ===========================================================================
 
 
-class PostgresStorageProvider(StorageProvider):
+class PostgresStorageProvider(PostgresSealedRows, StorageProvider):
     """Storage provider on one Postgres database.
 
     Owns the asyncpg pool every handle of :meth:`get_storage` shares. A model's table is created on the first use of its
@@ -336,7 +338,8 @@ class PostgresStorageProvider(StorageProvider):
                 f'  sso_jit_enabled        BOOLEAN NOT NULL DEFAULT false,'
                 f'  sso_default_access     TEXT,'
                 f'  default_agent_id       TEXT,'
-                f'  default_workspace_id   TEXT'
+                f'  default_workspace_id   TEXT,'
+                f'  encryption             TEXT'
                 f')',
             )
             # Schema-evolution: add session_secret column on pre-existing
@@ -361,6 +364,10 @@ class PostgresStorageProvider(StorageProvider):
             await conn.execute(
                 f'ALTER TABLE "{self._schema}"."system_state" '
                 f'ADD COLUMN IF NOT EXISTS default_workspace_id TEXT'
+            )
+            await conn.execute(
+                f'ALTER TABLE "{self._schema}"."system_state" '
+                f'ADD COLUMN IF NOT EXISTS encryption TEXT'
             )
             await conn.execute(
                 f'INSERT INTO "{self._schema}"."system_state" (id) '
@@ -432,7 +439,7 @@ class PostgresStorageProvider(StorageProvider):
             bootstrap_completed_at=row["bootstrap_completed_at"],
             schema_version=row["schema_version"],
             last_migration_at=row["last_migration_at"],
-            session_secret=row["session_secret"],
+            session_secret=open_stored_session_secret(self.sealer, row["session_secret"]),
             sso_jit_enabled=row["sso_jit_enabled"],
             sso_default_access=row["sso_default_access"],
             default_agent_id=row["default_agent_id"],
@@ -477,6 +484,7 @@ class PostgresStorageProvider(StorageProvider):
 
     async def set_session_secret(self, secret: str) -> None:
         """Persist the cookie-signing HMAC secret on the singleton row, only when none is stored."""
+        secret = self.sealer.seal_text(*SESSION_SECRET_PLACE, value=secret)
         sql = (
             f'UPDATE {self.system_state_table} '
             f'SET session_secret = $1 WHERE id = $2 AND session_secret IS NULL'
@@ -1120,7 +1128,7 @@ class PostgresStorage(Storage[ModelT]):
         # SecretStr with ``"**********"``.
         dumped = dump_for_storage(entity)
         entity_id = dumped.pop("id")
-        return entity_id, json.dumps(dumped)
+        return entity_id, json.dumps(self._provider.sealer.seal_row(self._model, self._table, entity_id, dumped))
 
     def _from_row(self, row: asyncpg.Record) -> ModelT:
         # Reconstruct the model from id + data JSONB. asyncpg returns
@@ -1130,6 +1138,7 @@ class PostgresStorage(Storage[ModelT]):
         if isinstance(data, str):
             data = json.loads(data)
         data["id"] = row["id"]
+        data = open_stored_row(self._provider.sealer, self._model, self._table, row["id"], data)
         # Validated as a STORED row: a rule added after the row was written lets its stored value through (read path tolerant, write path
         # strict; STORAGE_LOAD_CONTEXT in primer.model.common), a fresh read-only one per row.
         return self._model.model_validate(data, context=stored_row_context())
@@ -1361,6 +1370,7 @@ class PostgresStorage(Storage[ModelT]):
         patch_d, paths_d, where_d = validate_patch(patch, set_paths, where)
         check_known_fields(self._model, patch_d, paths_d)
         where_d = normalise_where(self._model, where_d)
+        patch_d, paths_d = self._provider.sealer.seal_patch(self._model, self._table, id, patch_d, paths_d)
         await self._ensure_table()
         event_kind = kind_for_model(self._model)
         if event_kind is not None:
@@ -1391,7 +1401,7 @@ class PostgresStorage(Storage[ModelT]):
                         # a +00:00 timestamp, a validator-normalised value). Rewrite what the patch touched
                         # to the canonical dump, under the row lock this transaction already holds, so a
                         # guard built from a read (raw_generation) always matches what is stored.
-                        fixup = canonical_fixup(entity, stored, patch_d, paths_d)
+                        fixup = sealed_fixup(self._provider.sealer, self._table, id, entity, stored, patch_d, paths_d)
                         if fixup:
                             fix_expr, _, fix_params = compile_postgres(fixup, {}, {}, first_param=2)
                             row = await c.fetchrow(
@@ -1419,7 +1429,7 @@ class PostgresStorage(Storage[ModelT]):
                         exists = await c.fetchval(
                             f'SELECT 1 FROM {self._qualified} WHERE id = $1', id,
                         )
-        except (PatchSpecError, ValidationError):
+        except (PatchSpecError, ValidationError, RowDecodeError):
             # A malformed spec or a leaf the model drops (PatchSpecError), or a patch that leaves the row unreadable
             # (ValidationError): the caller's mistake, reported as itself. Any OTHER ValueError (a corrupt stored
             # document, a driver quirk) is a backend failure and is wrapped below.
@@ -2157,7 +2167,7 @@ class PostgresDocumentContentStore(DocumentContentStore):
 
 
 
-class PostgresEventStore(EventStore):
+class PostgresEventStore(PostgresEventRewrite, EventStore):
     """The platform event log: the append-only ``<schema>.events`` table and the consumers' ``<schema>.event_cursors``.
 
     ``conn`` on :meth:`append` commits the event with the write it describes.

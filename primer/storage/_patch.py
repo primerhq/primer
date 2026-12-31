@@ -11,12 +11,16 @@ import json
 import types
 import typing
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import SecretStr
 from pydantic_core import to_jsonable_python
 
 from primer.model.common import dump_for_storage
+from primer.storage.secret_fields import holds_secret
+
+if TYPE_CHECKING:
+    from primer.storage.sealing import Sealer
 
 #: Deepest path ``set_paths`` accepts. The deepest real one is
 #: ``("parked_state", "resume_event_payloads", dispatch_key)``, depth 3.
@@ -131,11 +135,17 @@ def _default_as_stored(model_cls: Any, field: str) -> Any:
 def normalise_where(model_cls: Any, where: Mapping[WhereKey, Sequence[Any]]) -> dict[WhereKey, list[Any]]:
     """``where`` with each guard that names a field's DEFAULT also matching the absent key, which is how the model reads
     a row older than the field. Paths, unknown fields, fields without a default and guards allowing ``None`` are left
-    alone.
+    alone. A guard that compares a secret is refused: the stored value is sealed and no two seals are alike.
     """
     out: dict[WhereKey, list[Any]] = {}
     for field, allowed in where.items():
         values = list(allowed)
+        path = field if isinstance(field, str) else ".".join(field)
+        if any(v is not None for v in values) and hasattr(model_cls, "model_fields") and holds_secret(model_cls, path):
+            raise PatchSpecError(
+                f"where[{field!r}] compares a secret of {model_cls.__name__}, "
+                "which is stored sealed: guard another field"
+            )
         default = _default_as_stored(model_cls, field)
         if (
             default is not _MISSING
@@ -163,7 +173,12 @@ def check_known_fields(
 
 
 def canonical_fixup(
-    entity: Any, stored: Mapping[str, Any], patch: Mapping[str, Any], set_paths: Mapping[tuple[str, ...], Any],
+    entity: Any,
+    stored: Mapping[str, Any],
+    patch: Mapping[str, Any],
+    set_paths: Mapping[tuple[str, ...], Any],
+    *,
+    canonical: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The patched top-level fields whose stored form differs from the model's canonical dump, to write back in the same
     transaction (empty when already canonical).
@@ -171,7 +186,7 @@ def canonical_fixup(
     Raises :class:`PatchSpecError`, rolling the write back, for a leaf the model does not carry or a canonical value
     strict JSON cannot hold.
     """
-    canonical = dump_for_storage(entity)
+    canonical = dump_for_storage(entity) if canonical is None else canonical
     for path in set_paths:
         # A leaf the model does not carry would be reported written and then dropped by the rewrite: refuse it.
         node: Any = canonical
@@ -191,6 +206,26 @@ def canonical_fixup(
     for key, value in fixup.items():
         check_canonical_json(type(entity).__name__, key, value)
     return fixup
+
+
+def sealed_fixup(
+    sealer: Sealer,
+    table: str,
+    row_id: str,
+    entity: Any,
+    raw: dict,
+    patch: Mapping[str, Any],
+    set_paths: Mapping[tuple[str, ...], Any],
+) -> dict[str, Any]:
+    """What ``patch_if`` writes back over ``raw``, the row its UPDATE returned: :func:`canonical_fixup` against the
+    opened document, plus every field where ``raw`` still holds a secret unsealed, all of it sealed.
+    """
+    model = type(entity)
+    canonical = dump_for_storage(entity)
+    opened = sealer.open_row(model, table, row_id, raw)
+    fixup = canonical_fixup(entity, opened, patch, set_paths, canonical=canonical)
+    fixup.update({name: canonical[name] for name in sealer.left_plain(model, canonical, raw)})
+    return sealer.seal_patch(model, table, row_id, fixup, {})[0]
 
 
 def check_canonical_json(model_name: str, key: str, value: Any) -> None:
