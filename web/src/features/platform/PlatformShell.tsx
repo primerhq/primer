@@ -22,6 +22,7 @@ import type { LucideIcon } from "lucide-react";
 import { Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { SectionSwitcher } from "@/features/shell/SectionSwitcher";
+import { StoredSecretsNotice } from "@/features/system/StoredSecretsNotice";
 
 // The Platform area: a clean 4-group, 15-item sidebar. Every surface is
 // lazy-loaded so the cold-boot entry bundle stays small; the fallback is
@@ -207,6 +208,7 @@ export function PlatformShell() {
           basePath="/platform"
         />
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
+          <StoredSecretsNotice />
           {/* As high as the window for a page whose parts scroll on their own. */}
           <div className="mx-auto flex min-h-0 w-full max-w-[1380px] flex-1 flex-col md:has-[[data-fills-page]]:h-full">
             {redirectTarget ? (
