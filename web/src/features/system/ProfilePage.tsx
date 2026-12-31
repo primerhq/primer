@@ -5,6 +5,7 @@ import { Button, FormField, Input, Skeleton } from "@/components/ui";
 import { useAuth } from "@/features/auth/useAuth";
 import { ThemeSwitcher } from "@/features/shell/ThemeSwitcher";
 import { notifyError, notifySuccess } from "@/lib/notify";
+import { AllowedPages } from "./AllowedPages";
 
 interface SsoIdentity {
   id?: string;
@@ -165,6 +166,8 @@ export function ProfilePage() {
           </ul>
         )}
       </section>
+
+      <AllowedPages />
 
       <div className="flex flex-col gap-2">
         <p className="text-[13px] font-medium text-text">Theme</p>

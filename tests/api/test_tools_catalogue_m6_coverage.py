@@ -91,8 +91,9 @@ async def test_user_keeps_picker_ids_but_gets_no_admin_operation_or_exposure(cli
     # five admin tier), 144 after the egress policy routes (both admin tier),
     # 147 after the three remote-machine admin routes (remote workspace
     # provider: all admin tier), 148 after the leftover delete, 149 after the
-    # list of object store problems.
-    assert hidden == expected_hidden and len(hidden) == 149
+    # list of object store problems, 151 after the two routes for the sites
+    # pages use.
+    assert hidden == expected_hidden and len(hidden) == 151
     admin_items = {i["id"]: i for i in admin["items"]}
     redacted = 0
     for item in regular["items"]:
@@ -115,14 +116,14 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
     manifest = json.loads(Path("scripts/data/tools_universal_m0_manifest.json").read_text())
     expected = {(r["operation_id"], r["method"], r["path"], r["skip_code"])
                 for r in manifest["rows"] if r["state"] == "skip"}
-    assert len(body["skips"]) == 36
+    assert len(body["skips"]) == 40
     assert {(r["operation_id"], r["method"], r["path"], r["skip_code"])
             for r in body["skips"]} == expected
     assert all(row["reason"] == row["skip_code"].replace("_", " ") for row in body["skips"])
     # the two self-repair console-only skips sit on admin-tier mounts, so a
     # non-admin picker never sees them (primer/api/routers/tools.py: 227),
     # and neither do the three remote-machine admin skips (remote workspace
-    # provider, and the leftover delete).
+    # provider, and the leftover delete) or the two for the sites pages use.
     user_skips = (await _catalogue(user))["skips"]
     assert {(r["method"], r["path"]) for r in user_skips} == {
         (r["method"], r["path"]) for r in body["skips"]
@@ -132,10 +133,12 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
         ("POST", "/v1/workspace_providers/{provider_id}/join_token"),
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine"),
         ("DELETE", "/v1/workspace_providers/{provider_id}/machine/leftovers/{workspace_id}"),
+        ("GET", "/v1/artifact_sites"),
+        ("PUT", "/v1/artifact_sites"),
     }
-    # 424 after the artifact routes.
-    # 424 operations: 240 generated from the OpenAPI spec, 148 curated,
-    assert body["coverage_counts"] == {"operations": 424, "generated": 240, "curated": 148, "skip": 36}
+    # 424 after the artifact routes, 428 after those for what people allowed and which sites pages use.
+    # 428 operations: 240 generated from the OpenAPI spec, 148 curated,
+    assert body["coverage_counts"] == {"operations": 428, "generated": 240, "curated": 148, "skip": 40}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"
     assert items["internal_collections__get_config"]["default_approval"] is None

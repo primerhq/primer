@@ -43,7 +43,10 @@ beforeEach(() => {
         sign_in_method: "session",
       };
     }
-    if (path.startsWith("/auth/sso/identities")) {
+    if (
+      path.startsWith("/auth/sso/identities") ||
+      path.startsWith("/artifact_permissions")
+    ) {
       return [];
     }
     return { items: [], total: 0 };
@@ -54,7 +57,7 @@ beforeEach(() => {
 let isAdminRole = true;
 
 describe("SystemShell", () => {
-  it("shows all 9 sections across 3 clusters for an admin", async () => {
+  it("shows all 10 sections across 3 clusters for an admin", async () => {
     isAdminRole = true;
     renderAt("/system/dashboard", true);
     // Wait for the admin nav to appear (auth resolves async).
@@ -64,7 +67,7 @@ describe("SystemShell", () => {
 
     const nav = screen.getByRole("navigation", { name: "System" });
     const links = within(nav).getAllByRole("link");
-    expect(links).toHaveLength(9);
+    expect(links).toHaveLength(10);
     const labels = links.map((l) => l.textContent);
     expect(labels).toContain("Dashboard");
     expect(labels).toContain("Activity");
@@ -72,6 +75,7 @@ describe("SystemShell", () => {
     expect(labels).toContain("Users");
     expect(labels).toContain("API keys");
     expect(labels).toContain("SSO");
+    expect(labels).toContain("Trusted sites");
     expect(labels).toContain("MCP server");
     expect(labels).toContain("Internal collections");
     expect(labels).toContain("Profile");

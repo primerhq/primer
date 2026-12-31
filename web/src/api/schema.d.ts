@@ -4731,6 +4731,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/artifact_permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the pages you allowed to use primer as you
+         * @description Every page a person allowed, newest first, with the name and the address only while they may open it.
+         */
+        get: operations["list_artifact_permissions_v1_artifact_permissions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/artifact_permissions/{artifact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Take back what you allowed a page
+         * @description The page may do nothing as this person any more, from its next call on. Nothing allowed is an answer too.
+         */
+        delete: operations["delete_artifact_permission_v1_artifact_permissions__artifact_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/artifact_sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the other sites pages may use */
+        get: operations["get_artifact_sites_v1_artifact_sites_get"];
+        /** Set the other sites pages may use */
+        put: operations["put_artifact_sites_v1_artifact_sites_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/log": {
         parameters: {
             query?: never;
@@ -6844,6 +6902,38 @@ export interface components {
             provider_ids: string[];
         };
         /**
+         * AllowedPage
+         * @description A page a person allowed to use primer as them.
+         */
+        AllowedPage: {
+            /**
+             * Artifact Id
+             * @description The page that may.
+             */
+            artifact_id: string;
+            /**
+             * Title
+             * @description What the page is called; empty when they cannot open it any more, or it is gone.
+             */
+            title?: string | null;
+            /**
+             * Url
+             * @description Where it opens, as a path on this server; empty as well while nothing is published.
+             */
+            url?: string | null;
+            /**
+             * Items
+             * @description What they allowed.
+             */
+            items: (components["schemas"]["NeedAgent"] | components["schemas"]["NeedGraph"] | components["schemas"]["NeedTool"] | components["schemas"]["NeedCollection"] | components["schemas"]["NeedApi"] | components["schemas"]["NeedEverything"])[];
+            /**
+             * Given At
+             * Format: date-time
+             * @description When they allowed it.
+             */
+            given_at: string;
+        };
+        /**
          * AnswerPublic
          * @description Body of ``POST /artifacts/{id}/public``.
          */
@@ -7083,6 +7173,79 @@ export interface components {
              * @description Pass it as ``cursor`` for the next page; null on the last.
              */
             next_cursor?: string | null;
+        };
+        /**
+         * ArtifactSites
+         * @description The other sites pages may use, one list per kind; one row for the whole install. Empty lists: a page reaches nothing but itself.
+         */
+        ArtifactSites: {
+            /**
+             * Id
+             * @description Identifier. Optional on create: when omitted, the server assigns ``<type-prefix>-<hex>`` (e.g. ``agent-3f9a1c8d``). Immutable after creation.
+             */
+            id?: string | null;
+            /**
+             * Scripts
+             * @description Hosts a page may load scripts from.
+             */
+            scripts?: string[];
+            /**
+             * Styles
+             * @description Hosts a page may load styles from.
+             */
+            styles?: string[];
+            /**
+             * Images
+             * @description Hosts a page may load images, audio and video from.
+             */
+            images?: string[];
+            /**
+             * Fonts
+             * @description Hosts a page may load fonts from.
+             */
+            fonts?: string[];
+            /**
+             * Data
+             * @description Sites a page may exchange data with, each as https://<host>.
+             */
+            data?: string[];
+        };
+        /**
+         * ArtifactSitesBody
+         * @description ``PUT /v1/artifact_sites``: every list. One that is left out is emptied.
+         */
+        ArtifactSitesBody: {
+            /**
+             * Id
+             * @description Ignored: there is one row.
+             * @default artifact-sites
+             */
+            id: string | null;
+            /**
+             * Scripts
+             * @description Hosts a page may load scripts from.
+             */
+            scripts?: string[];
+            /**
+             * Styles
+             * @description Hosts a page may load styles from.
+             */
+            styles?: string[];
+            /**
+             * Images
+             * @description Hosts a page may load images, audio and video from.
+             */
+            images?: string[];
+            /**
+             * Fonts
+             * @description Hosts a page may load fonts from.
+             */
+            fonts?: string[];
+            /**
+             * Data
+             * @description Sites a page may exchange data with, each as https://<host>.
+             */
+            data?: string[];
         };
         /**
          * AskUserPendingResponse
@@ -34635,6 +34798,199 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    list_artifact_permissions_v1_artifact_permissions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllowedPage"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    delete_artifact_permission_v1_artifact_permissions__artifact_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                artifact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    get_artifact_sites_v1_artifact_sites_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactSites"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Internal Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    put_artifact_sites_v1_artifact_sites_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArtifactSitesBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactSites"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Workspace Refused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Dimension Mismatch */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                    "application/json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Internal Error */

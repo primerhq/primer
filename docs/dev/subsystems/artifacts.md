@@ -49,6 +49,8 @@ flowchart LR
 | `primer/api/routers/artifacts.py`, `primer/toolset/artifacts.py` | making pages: `/v1/artifacts` and the `artifacts` toolset |
 | `primer/api/routers/artifact_pages.py`, `artifact_passes.py`, `page_calls.py`, `page_runs.py` | opening and running them |
 | `web/artifact.html`, `web/src/artifact/` | the shell |
+| `primer/api/routers/artifact_settings.py` | what a person allowed pages, and the sites an admin lets pages use |
+| `web/src/features/platform/artifacts/` | the console's page |
 | `ui/artifacts/primer.js` | the script a page loads |
 
 ## 5. Data model
@@ -80,8 +82,8 @@ of a toolset that lists over the network is not looked up.
 **Publishing** makes the next version. The slug is fixed from the first one on: people have the link.
 
 **Going public** takes a person. An owner, or an agent working for one, asks (`public_request`); nothing changes for
-visitors. The owner answers in the console, on a card in the session it was asked in. Only a browser session can answer: no API
-token, no page, no tool, and no approval policy that allows everything. What counts is the session of an owner or an admin, so
+visitors. The owner answers in the console, on a card in the session it was asked in and on the artifact's own page.
+Only a browser session can answer: no API token, no page, no tool, and no approval policy that allows everything. What counts is the session of an owner or an admin, so
 where sign-in is switched off, whatever reaches the server can answer. New versions of a public page are public at once, also those
 published by people who may change it and not share it; the card says so. Taking a page off public takes the yes back, so the next
 time asks again.
@@ -129,6 +131,13 @@ go of it in the transaction that drops the last snapshot with it. An object nobo
 | `PUT /v1/artifacts/{artifact_id}/visibility` | `public` only asks |
 | `GET`, `PUT /v1/artifacts/{artifact_id}/access` | owners and people, for owners |
 | `POST /v1/artifacts/{artifact_id}/public` | `{decision: "confirm" or "refuse"}`, an owner in the console only |
+| `GET /v1/artifact_permissions` | the pages the caller allowed, newest first; title and address only while they may open it |
+| `DELETE /v1/artifact_permissions/{artifact_id}` | takes it back from the page's next call on, keyed by the artifact; a person allows a page once |
+| `GET`, `PUT /v1/artifact_sites` | admins only, all lists at once; one left out is emptied |
+
+The console shows artifacts under Platform, Artifacts: the list by workspace, the preview, publish, go back to a version,
+take offline, delete and sharing. System, Trusted sites holds the sites. The profile page lists the pages a person allowed.
+None of these routes is open to a page.
 
 | May | Read | Change, publish, take back | Share, make public, delete |
 |-----|------|----------------------------|----------------------------|
@@ -158,6 +167,7 @@ A proxy in front of primer has to pass `/a/` on, as it does `/files/` and `/cons
   `tests/api/test_artifact_pages.py`, `test_artifact_gate.py`, `test_page_tool_calls.py` and `test_page_runs_routes.py` open and run them.
 - `web/src/artifact/*.test.ts*` covers the shell, and `tests/ui_e2e/test_artifact_*_journey.py` a real page in a browser.
 - `tests/e2e/test_artifacts_journey.py` goes from an agent's files to a page a visitor sees, on a live server.
+- `tests/api/test_artifact_settings.py` covers the settings routes, and `tests/ui_e2e/test_console_artifacts_journey.py` the console journey.
 
 ## 11. Historical decisions
 
