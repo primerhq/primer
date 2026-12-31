@@ -1,5 +1,5 @@
-"""Migrations 50, 51 and 54: the session report subscriptions go, and an unedited Primer row learns to hand off work
-as child sessions, then to work in two passes."""
+"""Migrations 50, 51, 54 and 55: the session report subscriptions go, and an unedited Primer row learns to hand off
+work as child sessions, to work in two passes, then to put cards and charts in an answer."""
 
 from __future__ import annotations
 
@@ -18,11 +18,19 @@ from primer.storage.migrations.m050_drop_session_reports import M050DropSessionR
 from primer.storage.migrations._primer_row import Agent as StoredAgent
 from primer.storage.migrations.m051_primer_child_sessions import M051PrimerChildSessions
 from primer.storage.migrations.m054_primer_two_passes import M054PrimerTwoPasses
+from primer.storage.migrations.m055_primer_rich_answers import M055PrimerRichAnswers
 from primer.storage.postgres import PostgresStorageProvider
 from primer.storage.sqlite import SqliteStorageProvider
 from tests.pg_gate import explicit_port, postgres_marks, require_postgres_url
 
 _WHAT = "the primer row migration tests"
+
+#: What migration 55 adds to the prompt it replaces, with the separator before it.
+_ADDED_55 = (
+    " The console also draws parts written in an answer: a figure on a card, a chart, a table to sort, a suggested reply "
+    "to press. Use a part where it says more than a sentence would, and plain text everywhere else. The wiki page "
+    "sessions/rich-answers shows each part with an example: read it before you write your first one."
+)
 
 #: What migration 54 adds to the prompt it replaces, each with the separator before it.
 _ADDED_54 = (
@@ -108,8 +116,12 @@ def _undo(prompt: list[str], changes: tuple[tuple[str, str], ...]) -> list[str]:
     return prompt
 
 
+def _primer_before_55() -> list[str]:
+    return _undo(list(PRIMER_PROMPT), ((_ADDED_55, ""),))
+
+
 def _primer_before_54() -> list[str]:
-    return _undo(list(PRIMER_PROMPT), tuple((added, "") for added in _ADDED_54))
+    return _undo(_primer_before_55(), tuple((added, "") for added in _ADDED_54))
 
 
 def _primer_1_0() -> list[str]:
@@ -185,3 +197,17 @@ async def test_a_1_0_row_reaches_the_new_prompt_and_ten_steps_through_51_then_54
 
     row = await agents.get("primer")
     assert (row.system_prompt, row.turn_continuation_steps) == (list(PRIMER_PROMPT), 10)
+
+
+@pytest.mark.parametrize(("edit", "moves"), [({}, True), ({"system_prompt": ["mine now"]}, False)], ids=["unedited", "edited"])
+async def test_55_moves_only_an_unedited_prompt_and_leaves_the_steps(sp, edit, moves):
+    seeded = _seed(_primer_before_55(), **{"turn_continuation_steps": 3, **edit})
+    agents = sp.get_storage(StoredAgent)
+    await agents.create(seeded)
+
+    await M055PrimerRichAnswers().apply(sp)
+    await M055PrimerRichAnswers().apply(sp)
+
+    row = await agents.get("primer")
+    assert row.system_prompt == (list(PRIMER_PROMPT) if moves else seeded.system_prompt)
+    assert (row.turn_continuation_steps, row.model) == (3, {"profile_id": "p"})

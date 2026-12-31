@@ -2,7 +2,8 @@
 
 One :class:`PageSpec` per page of the section: what a session is (the states,
 the record, where it runs), starting one, observing one, controlling one,
-messaging another session and finding sessions in any workspace. The first
+messaging another session, finding sessions in any workspace and what an
+answer can hold. The first
 page carries the drift guard for the session states; the others are the home
 pages of the session tools of the ``workspaces`` toolset.
 """
@@ -52,4 +53,10 @@ SPECS = (
                     "workspaces__read_workspace_session_messages", "workspaces__message_session", "system__cancel_wait"),
              related=("sessions/start-a-session", "sessions/messaging-other-sessions", "sessions/find-sessions", "triggers/waiting-for-events"),
              must=("payload.parent_session_id", "Subscribe first", "not-a-child")),
+    PageSpec("sessions/rich-answers", "Rich answers",
+             "Put cards, charts, tables and suggested replies in an answer: every part the console draws, with one example each.",
+             "feature", 8,
+             related=("human-in-the-loop/artifacts", "human-in-the-loop/canvas", "sessions/messaging-other-sessions"),
+             must=("<Stat", "<Chart", "<Table", "<Reply", "<Callout", "<Steps", "<Tabs", "<Progress", "<Badge", "<Columns",
+                   "<Details", "<Card", "never sends")),
 )
