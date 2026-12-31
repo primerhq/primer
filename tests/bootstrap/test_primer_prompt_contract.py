@@ -60,12 +60,14 @@ def test_character_part_comes_first() -> None:
         "plan",
         "validate",
         "keep iterating until the desired result is fully achieved",
+        "the task is done only when a second pass finds nothing missing",
     ):
         assert phrase in first, phrase
 
 
 def test_ask_only_for_decisions_that_are_theirs() -> None:
     assert "ask the person only for a decision that is truly theirs" in _primer_text()
+    assert "a question pauses your work until it is answered" in _primer_text()
 
 
 def test_validation_patterns() -> None:
@@ -121,6 +123,8 @@ def test_acting_part_rules() -> None:
         "look for an existing one",
         "recover them from the transcript",
         "brevity is for the reply",
+        "change nothing unasked",
+        "make a page (the artifacts tools)",
     ):
         assert phrase in text, phrase
 
@@ -140,6 +144,8 @@ def test_tools_part_reaches_every_tool() -> None:
         "returns at once with a wait_id",
         "workspace_ext__sleep with mode hold",
         "system__list_waits and system__cancel_wait",
+        "make reads and searches that do not depend on each other in one reply",
+        "after three failures at one step, take another route",
     ):
         assert phrase in text, phrase
 
@@ -292,6 +298,7 @@ def test_primer_treats_gates_as_person_decisions() -> None:
     text = _primer_text()
     assert "a gated call parks until a person decides it" in text
     assert "never retry a gated call" in text
+    assert "never get the same effect another way" in text
 
 
 def test_primer_never_asks_for_a_secret_value() -> None:
@@ -307,6 +314,7 @@ def test_the_session_part_delegates_to_a_child_session() -> None:
     for phrase in (
         "autonomous true: it becomes your child session",
         "it knows your session id and messages you when it needs a decision",
+        "a child does not see this conversation",
         "subscribe to your child sessions' events with system__wait_for_event",
         "the wiki page sessions/parent-and-child-sessions has the call",
         "look at them once with workspaces__list_my_sessions and child true",
@@ -421,8 +429,8 @@ async def test_a_user_may_call_get_datetime_through_call_tool(fake_storage_provi
 
 
 def test_primer_prompt_within_budget() -> None:
-    """The largest rendered branch (the admin identity in prime) is 4013 tokens
-    by the code's char-fallback estimate (the branches range 3689 to 4013); the
+    """The largest rendered branch (the admin identity in prime) is 4513 tokens
+    by the code's char-fallback estimate (the branches range 4189 to 4513); the
     budget pins it plus ten percent, rounded up to a multiple of ten.
 
     Measured with, from the repo root:
@@ -467,4 +475,4 @@ def test_primer_prompt_within_budget() -> None:
             counts.append(count_tokens_char_fallback(
                 messages=[Message(role="system", parts=[TextPart(text=rendered)])],
             ))
-    assert max(counts) <= 4420, f"the largest rendered branch grew past the budget: {counts}"
+    assert max(counts) <= 4970, f"the largest rendered branch grew past the budget: {counts}"
