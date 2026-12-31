@@ -1,0 +1,187 @@
+"""Migrations 50, 51 and 54: the session report subscriptions go, and an unedited Primer row learns to hand off work
+as child sessions, then to work in two passes."""
+
+from __future__ import annotations
+
+import uuid
+from urllib.parse import urlparse
+
+import pytest
+import pytest_asyncio
+
+from primer.bootstrap.primer_defaults import PRIMER_DESCRIPTION, PRIMER_PROMPT, PRIMER_TOOLS
+from primer.model.event import EventSubscription
+from primer.model.provider import PoolConfig, PostgresConfig, SqliteConfig
+from primer.model.storage import OffsetPage
+from primer.storage.migrations.m050_drop_session_reports import EventSubscription as StoredSubscription
+from primer.storage.migrations.m050_drop_session_reports import M050DropSessionReports
+from primer.storage.migrations._primer_row import Agent as StoredAgent
+from primer.storage.migrations.m051_primer_child_sessions import M051PrimerChildSessions
+from primer.storage.migrations.m054_primer_two_passes import M054PrimerTwoPasses
+from primer.storage.postgres import PostgresStorageProvider
+from primer.storage.sqlite import SqliteStorageProvider
+from tests.pg_gate import explicit_port, postgres_marks, require_postgres_url
+
+_WHAT = "the primer row migration tests"
+
+#: What migration 54 adds to the prompt it replaces, each with the separator before it.
+_ADDED_54 = (
+    "\n\nWork in two passes. The first pass does the whole task. The second pass looks for what is missing: read the "
+    "request again from the start, list everything it asks for, and find the proof of each item in the files, the output "
+    "or the sources. Your memory of the work is no proof, because late in a task you remember the gist and not the list. "
+    "Check the result as the person will get it: read the file back, open the page, call the endpoint. If the second "
+    "pass finds anything missing or unproved, it becomes a new first pass: do that work, then make another second pass "
+    "over the whole request. The task is done only when a second pass finds nothing missing. A quick question needs one "
+    "look back at it before you answer.",
+    " A question pauses your work until it is answered, so first do everything that does not depend on it, then ask "
+    "once, with the options and the one you recommend.",
+    " Asked why something happened or how it stands, report what you found and the change you would make, and change "
+    "nothing unasked.",
+    " Answer in text. Make a page (the artifacts tools) for a result to keep, share or scan as charts and tables, and "
+    "use the canvas when the person should click or choose; the reply still states the result.",
+    " Make reads and searches that do not depend on each other in one reply: each extra round trip costs time and "
+    "context.",
+    "\nWhen a call fails, read the error and change something before you try again. After three failures at one step, "
+    "take another route, or report it as stuck with what you tried.",
+    " A child does not see this conversation: give it the goal, what done looks like, the limits, its own files to "
+    "write, and what to report (the result, the evidence, what it did not check). Sessions in one workspace share its "
+    "files, so never overwrite or delete what another one made unless asked.",
+    " A refusal, a rejected approval or a missing permission is an answer: never get the same effect another way, such "
+    "as through a shell or a child session. Say what was refused and go on with what does not need it.",
+)
+
+#: What migration 51 changes, as (the current text, the text 1.0 seeded).
+_CHANGED = (
+    (
+        "It knows your session id and messages you when it needs a decision. ",
+        "In its brief, give it your session id and ask it to message you with workspaces__message_session when it needs a "
+        "decision or finishes a milestone. ",
+    ),
+    (
+        "wait results and child session events arrive as messages",
+        "the results of sessions and waits arrive as messages",
+    ),
+    (
+        "start the session with autonomous true: it becomes your child session. ",
+        "start the session with autonomous true and report_back true: the platform messages you when it ends, with how "
+        "it ended and its final answer. ",
+    ),
+    (
+        "Then subscribe to your child sessions' events with system__wait_for_event (the wiki page "
+        "sessions/parent-and-child-sessions has the call), look at them once with workspaces__list_my_sessions and "
+        "child true, and end your turn, telling the person what is running; you stay free to talk while the work runs. "
+        "When an event arrives, check that child's result against your plan and continue, and cancel the subscription "
+        "when none is working any more. ",
+        "Then end your turn and tell the person what is running; you stay free to talk while the work runs. When a "
+        "report arrives, check the result against your plan and continue. ",
+    ),
+)
+
+
+@pytest_asyncio.fixture(params=["sqlite", pytest.param("postgres", marks=postgres_marks(_WHAT))])
+async def sp(request, tmp_path):
+    if request.param == "sqlite":
+        provider = SqliteStorageProvider(SqliteConfig(path=tmp_path / "children.sqlite"))
+    else:
+        url = urlparse(require_postgres_url(_WHAT))
+        provider = PostgresStorageProvider(PostgresConfig(
+            hostname=url.hostname or "localhost", port=explicit_port(url),
+            username=url.username or "primer", password=url.password or "",
+            database=(url.path or "/").lstrip("/") or "postgres",
+            db_schema=f"m051{uuid.uuid4().hex[:16]}", pool=PoolConfig(min_size=1, max_size=4),
+        ))
+    await provider.initialize()
+    await provider.get_event_store().ensure_schema()
+    try:
+        yield provider
+    finally:
+        if request.param == "postgres":
+            async with provider.pool.acquire() as conn:
+                await conn.execute(f'DROP SCHEMA IF EXISTS "{provider.schema}" CASCADE')
+        await provider.aclose()
+
+
+def _undo(prompt: list[str], changes: tuple[tuple[str, str], ...]) -> list[str]:
+    for now, then in changes:
+        assert sum(now in part for part in prompt) == 1, now
+        prompt = [part.replace(now, then) for part in prompt]
+    return prompt
+
+
+def _primer_before_54() -> list[str]:
+    return _undo(list(PRIMER_PROMPT), tuple((added, "") for added in _ADDED_54))
+
+
+def _primer_1_0() -> list[str]:
+    return _undo(_primer_before_54(), _CHANGED)
+
+
+def _seed(prompt: list[str], **edit) -> StoredAgent:
+    return StoredAgent(**{
+        "id": "primer", "description": PRIMER_DESCRIPTION, "system_prompt": prompt, "tools": list(PRIMER_TOOLS),
+        "model": {"profile_id": "p"}, "turn_continuation_steps": 1, **edit,
+    })
+
+
+async def test_50_deletes_only_the_session_report_subscriptions(sp):
+    stored = sp.get_storage(StoredSubscription)
+    events = sp.get_event_store()
+    report = {"kind": "session_report", "source_session_id": "s-1", "target_session_id": "s-2"}
+    for sub_id, sink in (("report", report), ("log", {"kind": "log"})):
+        await stored.create(StoredSubscription(id=sub_id, sink=sink))
+        await events.set_cursor(sub_id, 3)
+
+    await M050DropSessionReports().apply(sp)
+    await M050DropSessionReports().apply(sp)
+
+    page = await sp.get_storage(EventSubscription).list(OffsetPage(offset=0, length=10))
+    assert [s.id for s in page.items] == ["log"]
+    assert (await events.get_cursor("report"), await events.get_cursor("log")) == (None, 3)
+
+
+@pytest.mark.parametrize(("edit", "moves"), [({}, True), ({"description": "mine now"}, False)], ids=["unedited", "edited"])
+async def test_51_moves_only_an_unedited_primer_row(sp, edit, moves):
+    seeded = _seed(_primer_1_0(), **edit)
+    agents = sp.get_storage(StoredAgent)
+    await agents.create(seeded)
+
+    await M051PrimerChildSessions().apply(sp)
+    await M051PrimerChildSessions().apply(sp)
+
+    row = await agents.get("primer")
+    assert row.system_prompt == (list(PRIMER_PROMPT) if moves else seeded.system_prompt)
+    assert (row.description, row.model) == (seeded.description, {"profile_id": "p"})
+
+
+@pytest.mark.parametrize(
+    ("edit", "moves", "steps"),
+    [
+        ({}, True, 10),
+        ({"turn_continuation_steps": 0}, True, 0),
+        ({"turn_continuation_steps": 3}, True, 3),
+        ({"system_prompt": ["mine now"]}, False, 1),
+    ],
+    ids=["unedited", "no-checks", "own-steps", "edited-prompt"],
+)
+async def test_54_moves_an_unedited_prompt_and_only_the_default_steps(sp, edit, moves, steps):
+    seeded = _seed(_primer_before_54(), **edit)
+    agents = sp.get_storage(StoredAgent)
+    await agents.create(seeded)
+
+    await M054PrimerTwoPasses().apply(sp)
+    await M054PrimerTwoPasses().apply(sp)
+
+    row = await agents.get("primer")
+    assert row.system_prompt == (list(PRIMER_PROMPT) if moves else seeded.system_prompt)
+    assert (row.turn_continuation_steps, row.model) == (steps, {"profile_id": "p"})
+
+
+async def test_a_1_0_row_reaches_the_new_prompt_and_ten_steps_through_51_then_54(sp):
+    agents = sp.get_storage(StoredAgent)
+    await agents.create(_seed(_primer_1_0()))
+
+    await M051PrimerChildSessions().apply(sp)
+    await M054PrimerTwoPasses().apply(sp)
+
+    row = await agents.get("primer")
+    assert (row.system_prompt, row.turn_continuation_steps) == (list(PRIMER_PROMPT), 10)

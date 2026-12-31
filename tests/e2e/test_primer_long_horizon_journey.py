@@ -61,7 +61,7 @@ async def _set_primer_model(client, profile_id: str) -> None:
     back = (await client.get("/v1/agents/primer")).json()
     assert back["model"] == {"profile_id": profile_id}, back
     # The long-horizon settings survive the re-point.
-    assert back["turn_continuation_steps"] == 1, back
+    assert back["turn_continuation_steps"] == 10, back
     assert back["max_tool_turns"] is None, back
 
 
@@ -103,7 +103,7 @@ async def test_primer_answers_the_completion_check_after_tool_work(
 
     # The seeded Primer carries the long-horizon settings over the live API.
     orig = (await authed_client.get("/v1/agents/primer")).json()
-    assert orig.get("turn_continuation_steps") == 1, orig
+    assert orig.get("turn_continuation_steps") == 10, orig
     assert orig.get("max_tool_turns") is None, orig
 
     try:

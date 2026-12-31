@@ -66,10 +66,10 @@ def test_the_primer_prompt_carries_the_long_horizon_character():
     assert "report the result plainly and briefly with the evidence that proves it" in rendered
 
 
-def test_primer_runs_with_one_finish_check_and_no_cap():
-    """Long-horizon spec v1.1 decisions 2 and 5: one finish check, no round cap."""
+def test_primer_runs_with_ten_finish_checks_and_no_cap():
+    """Checked again after every pass that found something, and no round cap."""
     agent = primer_agent("p")
-    assert agent.turn_continuation_steps == 1
+    assert agent.turn_continuation_steps == 10
     assert agent.max_tool_turns is None
 
 

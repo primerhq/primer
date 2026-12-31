@@ -18,7 +18,7 @@ from primer.model.workspace import WorkspaceTemplate
 
 #: sha256 of the description, the system prompt and the sorted tools of the
 #: definition the factory builds now.
-CURRENT_DIGEST = "ff06651c6706fa7fb6f829c5a1c3c2c7ddae29d0471ca3b7db8ad2f00d58d61f"
+CURRENT_DIGEST = "5ce6106f4729a41739cef43eaf44f1a7d5a24397ce877562f87f9f86d3d4a1f6"
 
 #: The retired specialist ids: a fresh install must not seed them.
 RETIRED_SPECIALISTS = ("builder", "planner", "explorer", "tool-runner")
@@ -168,7 +168,7 @@ def test_the_current_definition_is_pinned():
 
 def test_the_factory_turns_end_at_a_finish_check_with_no_round_cap():
     agent = SEEDED_AGENT_FACTORIES[RESERVED_PRIMER_AGENT]("p")
-    assert agent.turn_continuation_steps == 1
+    assert agent.turn_continuation_steps == 10
     assert agent.max_tool_turns is None
 
 
