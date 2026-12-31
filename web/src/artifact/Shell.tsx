@@ -6,14 +6,16 @@ import {
   useRef,
   useState,
 } from "react";
+import { ApprovalPopup } from "@/artifact/ApprovalPopup";
 import { Bar } from "@/artifact/Bar";
-import { type Ask, PageCalls } from "@/artifact/calls";
+import { PageCalls, type Question } from "@/artifact/calls";
 import { connectFrame } from "@/artifact/frame-port";
 import {
   PermissionPrompt,
   SignInPrompt,
   useSoon,
 } from "@/artifact/PermissionPrompt";
+import { PageRuns } from "@/artifact/runs";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -151,51 +153,119 @@ function OtherSitePrompt({
   );
 }
 
-type Question = Parameters<Ask>[0] | { kind: "other-site"; url: URL };
+const NOTES = {
+  /** In the place of a question that went away while the viewer had it before them. */
+  withdrawn: {
+    title: "You are not asked this any more",
+    description:
+      "The page took its question back, or somebody answered it elsewhere.",
+  },
+  "not-taken-back": {
+    title: "The page is stopped for now",
+    description:
+      "primer could not take back what you allow it, so it can go on when it is opened again. Take it back with the shield at the top.",
+  },
+};
+
+function Note({
+  kind,
+  onClose,
+  onStop,
+}: {
+  kind: keyof typeof NOTES;
+  onClose: () => void;
+  onStop?: () => void;
+}) {
+  return (
+    <Dialog open onOpenChange={onClose} {...NOTES[kind]}>
+      <div className="mt-4 flex justify-end gap-2">
+        {onStop ? (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              onClose();
+              onStop();
+            }}
+          >
+            Stop this page
+          </Button>
+        ) : null}
+        <Button variant="ghost" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
+type AnyQuestion =
+  Question | { kind: "other-site"; url: URL } | { kind: keyof typeof NOTES };
 
 interface Asked {
   number: number;
-  question: Question;
+  question: AnyQuestion;
   answer: (yes: boolean) => void;
 }
 
 /**
- * Everything the viewer is asked for the page, one after the other. Never two at once: a click on one could land on another that came
- * up over it.
+ * Everything the viewer is asked for the page, one after the other. Never two at once, and none in the place of one that went away by
+ * itself: a click on one could land on another.
  */
 function useQuestions() {
   const [waiting, setWaiting] = useState<Asked[]>([]);
-  const open = useRef(new Set<Asked>());
+  /** After a no, and after a call that went away or that somebody else decides: the page may go on with them. */
+  const [wayOut, setWayOut] = useState(false);
+  const open = useRef<Asked[]>([]);
   const number = useRef(0);
-  const ask = useCallback(
-    (question: Question) =>
-      new Promise<boolean>((resolve) => {
-        const asked: Asked = {
-          number: number.current++,
-          question,
-          answer: (yes) => {
-            open.current.delete(asked);
-            setWaiting([...open.current]);
-            resolve(yes);
-          },
-        };
-        open.current.add(asked);
-        setWaiting([...open.current]);
-      }),
-    [],
-  );
-  const asking = useCallback(() => open.current.size > 0, []);
-  return { ask, asking, asked: waiting[0] };
+  const ask = useCallback((question: AnyQuestion, gone?: AbortSignal) => {
+    const show = (next: Asked[]) => {
+      open.current = next;
+      setWaiting(next);
+    };
+    return new Promise<boolean>((resolve) => {
+      if (gone?.aborted) return resolve(false);
+      const mine = number.current++;
+      const leave = () =>
+        show(open.current.filter((asked) => asked.number !== mine));
+      const isCall = question.kind === "approval";
+      const answer = (yes: boolean) => {
+        leave();
+        if (isCall && !yes) setWayOut(true);
+        resolve(yes);
+      };
+      gone?.addEventListener("abort", () => {
+        const at = open.current.findIndex((asked) => asked.number === mine);
+        if (at < 0) return; // answered before
+        if (isCall) setWayOut(true);
+        if (isCall && question.approval.others === null && at === 0)
+          show([
+            { number: mine, question: { kind: "withdrawn" }, answer: leave },
+            ...open.current.slice(1),
+          ]);
+        else leave();
+        resolve(false);
+      });
+      show([...open.current, { number: mine, question, answer }]);
+    });
+  }, []);
+  const asking = useCallback(() => open.current.length > 0, []);
+  const rejectAll = useCallback(() => {
+    for (const { question, answer } of open.current)
+      if (question.kind === "approval") answer(false);
+  }, []);
+  return { ask, asking, asked: waiting[0], wayOut, rejectAll };
 }
 
 function AskedPrompt({
   asked: { question, answer },
   opened,
   path,
+  onStop,
 }: {
   asked: Asked;
   opened: OpenedArtifact;
   path: string;
+  onStop?: () => void;
 }) {
   switch (question.kind) {
     case "permission":
@@ -217,8 +287,23 @@ function AskedPrompt({
           }}
         />
       );
+    case "approval":
+      return (
+        <ApprovalPopup
+          title={opened.title}
+          approval={question.approval}
+          onAnswer={answer}
+          onStop={onStop}
+        />
+      );
     case "other-site":
       return <OtherSitePrompt url={question.url} onAnswer={answer} />;
+    case "withdrawn":
+      return (
+        <Note kind="withdrawn" onClose={() => answer(false)} onStop={onStop} />
+      );
+    case "not-taken-back":
+      return <Note kind="not-taken-back" onClose={() => answer(false)} />;
   }
 }
 
@@ -290,10 +375,12 @@ function useOutdated(path: string, version: number | null) {
 function PageFrame({
   opened,
   calls,
+  runs,
   openSite,
 }: {
   opened: OpenedArtifact;
   calls: PageCalls;
+  runs: PageRuns;
   openSite: (address: unknown) => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -313,6 +400,11 @@ function PageFrame({
         open: openSite,
         fetch: calls.fetch,
         allow: calls.allow,
+        tool: runs.tool,
+        run: runs.run,
+        "run-send": runs.send,
+        "run-answer": runs.answer,
+        "run-stop": runs.stop,
       });
     };
     window.addEventListener("message", greeted);
@@ -320,7 +412,7 @@ function PageFrame({
       window.removeEventListener("message", greeted);
       close();
     };
-  }, [viewer, openSite, calls]);
+  }, [viewer, openSite, calls, runs]);
 
   return (
     <iframe
@@ -343,22 +435,36 @@ function OpenedPage({
 }) {
   const { outdated, onLive } = useOutdated(path, opened.version);
   const questions = useQuestions();
-  const { ask, asked } = questions;
+  const { ask, asked, wayOut, rejectAll } = questions;
   const openSite = useOtherSites(questions);
   const calls = useMemo(
     () => new PageCalls(opened, ask, onLive),
     [opened, ask, onLive],
   );
+  const runs = useMemo(
+    () => new PageRuns(opened.id, calls, ask),
+    [opened.id, calls, ask],
+  );
+  const stop = () => {
+    rejectAll();
+    calls.takeBack().catch(() => ask({ kind: "not-taken-back" }));
+  };
   return (
     <div className="flex h-dvh flex-col bg-bg">
       <Bar opened={opened} calls={calls} outdated={outdated} />
-      <PageFrame opened={opened} calls={calls} openSite={openSite} />
+      <PageFrame
+        opened={opened}
+        calls={calls}
+        runs={runs}
+        openSite={openSite}
+      />
       {asked ? (
         <AskedPrompt
           key={asked.number}
           asked={asked}
           opened={opened}
           path={path}
+          onStop={wayOut ? stop : undefined}
         />
       ) : null}
     </div>

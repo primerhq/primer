@@ -922,7 +922,8 @@ def _owner_message_answers_ask_user(
     owner = person_ref(row.initiated_by)
     if owner is None:
         return False
-    return person_ref(by) == owner
+    # Of a session that a page started, the owner is its viewer: also when they write themselves, and not by the page.
+    return person_ref(by) in (owner, owner.model_copy(update={"artifact_id": None}))
 
 
 async def _answer_pending_ask_user(

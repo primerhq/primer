@@ -30,6 +30,10 @@ export function useSoon(): boolean {
   return soon;
 }
 
+/** Whether it can start something, which then has a log that others may read. */
+const runs = ({ kind }: Need) =>
+  ["agent", "graph", "tool", "everything"].includes(kind);
+
 export function PermissionPrompt({
   title,
   author,
@@ -73,6 +77,9 @@ export function PermissionPrompt({
         {everything || missing.every(onlyReads)
           ? null
           : "What it changes stays changed, also in what your agents do later. "}
+        {missing.some(runs)
+          ? "What it runs can be kept in the workspace the page belongs to, for everybody there to read. "
+          : null}
         You can take this back in the bar above the page; what it has started by
         then keeps running.
       </p>

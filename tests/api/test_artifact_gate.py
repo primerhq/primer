@@ -470,7 +470,8 @@ async def test_a_page_opens_no_websocket(app: FastAPI) -> None:
         sent.append(message)
 
     state = State()
-    state.page_pass = passes.Holder(person=ANN, user=None, page_id="page-1", items=[NeedEverything()], needs=[NeedEverything()])
+    everything = [NeedEverything()]
+    state.page_pass = passes.Holder(person=ANN, user=None, claim=passes.Pass("page-1", 1, "ann", ""), items=everything, needs=everything)
     await ArtifactGate(inner)({"type": "websocket", "path": "/v1/x", "app": app, "state": state}, receive, send)
     assert [(message["type"], message["code"]) for message in sent] == [("websocket.close", 4403)]
 

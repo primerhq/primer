@@ -42,7 +42,7 @@ class PagePass(BaseModel):
     live: int | None = Field(..., description="The version people see now. Another one than is shown: there is a newer one to load.")
 
 
-def _viewer(request: Request) -> Person:
+def viewer_of(request: Request) -> Person:
     """The person with a session at the shell: never a token, never a page, and no other site that has them signed in."""
     require_auth(request)
     if is_bearer_origin(request) or request.headers.get("sec-fetch-site", "same-origin") != "same-origin":
@@ -64,7 +64,7 @@ async def allow_page(request: Request, page_id: str, body: Allowed) -> None:
     """The viewer allows the page what they were asked. That is no longer what is missing when the draft changed or another tab took a
     permission back meanwhile: then nothing is allowed, and the shell asks again.
     """
-    viewer = _viewer(request)
+    viewer = viewer_of(request)
     page, needs = await _asked(request, viewer, page_id, body.version)
     sp = get_storage_provider(request)
     given = await permission_of(sp, page.id, viewer.user_id)
@@ -80,20 +80,20 @@ async def allow_page(request: Request, page_id: str, body: Allowed) -> None:
 async def allowed_so_far(request: Request, response: Response, page_id: str) -> list[Need]:
     """What the viewer allows the page now."""
     response.headers["Cache-Control"] = "no-store"
-    given = await permission_of(get_storage_provider(request), page_id, _viewer(request).user_id)
+    given = await permission_of(get_storage_provider(request), page_id, viewer_of(request).user_id)
     return given.items if given is not None else []
 
 
 @artifact_passes_router.delete("/a/_permission/{page_id}", status_code=204)
 async def take_permission_back(request: Request, page_id: str) -> None:
     """The viewer allows the page nothing any more, also when they cannot open it any longer."""
-    await take_back(get_storage_provider(request), page_id, _viewer(request).user_id)
+    await take_back(get_storage_provider(request), page_id, viewer_of(request).user_id)
 
 
 @artifact_passes_router.post("/a/_pass/{page_id}", response_model=PagePass)
 async def page_pass(request: Request, response: Response, page_id: str, body: ShownVersion) -> PagePass | Response:
     """A pass for the page's next calls, or what the viewer has to be asked first."""
-    viewer = _viewer(request)
+    viewer = viewer_of(request)
     page, needs = await _asked(request, viewer, page_id, body.version)
     given = await permission_of(get_storage_provider(request), page.id, viewer.user_id)
     missing = more_than(needs, given.items if given is not None else [])
@@ -114,4 +114,4 @@ async def page_pass(request: Request, response: Response, page_id: str, body: Sh
     )
 
 
-__all__ = ["artifact_passes_router"]
+__all__ = ["artifact_passes_router", "viewer_of"]

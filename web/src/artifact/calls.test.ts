@@ -99,6 +99,19 @@ describe("PageCalls", () => {
     expect(ask).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "/v1/page/tool",
+    "/v1/%70age/tool",
+    "/v1/%70age/x%ff",
+    "/a/_permission/page-1",
+  ])("does not make a call to %s for the page", async (path) => {
+    const { calls } = make();
+    await expect(run(calls, { path, method: "POST" })).rejects.toMatchObject({
+      code: "not-allowed",
+    });
+    expect(sent).toEqual([]);
+  });
+
   it("uses one pass for calls at once and for later ones", async () => {
     const { calls } = make();
     await Promise.all([run(calls), run(calls)]);
@@ -264,7 +277,7 @@ describe("PageCalls", () => {
     await expect(run(other)).rejects.toMatchObject({ code: "gone" });
   });
 
-  it("says when primer cannot be reached, and keeps the pass when taking back failed", async () => {
+  it("says when primer cannot be reached, and stops the page also when taking back failed", async () => {
     const { calls } = make();
     await run(calls);
     const fetched = vi.mocked(fetch);
@@ -274,6 +287,16 @@ describe("PageCalls", () => {
     await expect(calls.takeBack()).rejects.toThrow(
       "This could not be taken back.",
     );
+    await expect(run(calls)).rejects.toMatchObject({ code: "not-allowed" });
+
+    // What was allowed still stands at primer, so a click in the page would get it all back without a question.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 6001 });
+    clickedJustNow(true);
+    await expect(calls.allow()).rejects.toMatchObject({ code: "not-allowed" });
+    fetched.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await calls.takeBack();
+    vi.setSystemTime(Date.now() + 6001);
+    await calls.allow();
     expect((await run(calls)).head.status).toBe(200);
   });
 });

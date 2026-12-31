@@ -23,6 +23,10 @@ from primer.artifacts.never import never_route
 from primer.artifacts.passes import Holder
 
 
+#: What only a page calls. Each of these looks for the item itself, because it stands in the body.
+PAGE_CALLS = "/v1/page/"
+
+
 class _Route(NamedTuple):
     regex: re.Pattern[str]
     methods: frozenset[str]
@@ -58,6 +62,8 @@ class ArtifactGate:
 def _refusal(scope: Scope, holder: Holder | None) -> Response | None:
     method, path = scope["method"], get_route_path(scope)
     route = next((r for r in _routes(scope["app"]) if method in r.methods and r.regex.match(path)), None)
+    if route is not None and holder is not None and route.template.startswith(PAGE_CALLS):
+        return None
     if route is None or method not in route.tags or never_route(method, route.template, route.tags[method]):
         return page_refusal(scope, "not-allowed", "A page may not do this, whatever its viewer allowed.")
     if holder is None or all(

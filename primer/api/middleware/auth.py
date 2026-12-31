@@ -357,15 +357,7 @@ class AuthMiddleware:
         state.user = user
         state.principal = holder.user.username if holder.user is not None else None
         state.page_pass = holder
-        state.actor = Principal(
-            type="user" if holder.user is not None else "system",
-            id=user.id,
-            display=user.username,
-            role=holder.user.role if holder.user is not None else None,
-            source="internal",
-            user_id=holder.person.user_id,
-            artifact_id=holder.page_id,
-        )
+        state.actor = holder.principal()
         with acting_as(holder.person):
             # A pass is short-lived, but what it opened may stream for hours: that ends when the permission does.
             interval_s = float(getattr(config.auth, "revalidate_interval_s", 0) or 0)

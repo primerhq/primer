@@ -77,7 +77,10 @@ def _mount_routers(
     # Artifacts, outside /v1 as well: a public one has visitors without a session, and the frame that shows it sends no cookie.
     from primer.api.routers.artifact_pages import artifact_pages_router
     from primer.api.routers.artifact_passes import artifact_passes_router
+    from primer.api.routers.page_calls import page_approvals_router, page_calls_router
+    from primer.api.routers.page_runs import page_runs_router
     app.include_router(artifact_passes_router)
+    app.include_router(page_approvals_router)
     app.include_router(artifact_pages_router)
     # The remote machines' routes: each checks its own credential (join token, machine key or signed ticket), so no auth dependency.
     from primer.api.routers.runners import runners_router
@@ -89,6 +92,9 @@ def _mount_routers(
     # (require_* get request=None), so WS handlers enforce roles themselves.
     admin_dep = [Depends(require_admin)]
     user_dep = [Depends(require_user)]
+    # What a page does as its viewer: by pass only, and not in the API's description.
+    for _router in (page_calls_router, page_runs_router):
+        app.include_router(_router, dependencies=user_dep)
     settings_read_dep = [*user_dep, Depends(serve_global_settings)]
 
     # API token CRUD: cookie-only inside the router, so a bearer token cannot manage tokens; restricted users cannot.

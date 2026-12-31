@@ -21,7 +21,8 @@ const port = new Promise((resolve) => {
 });
 
 // What went wrong is in `code`: "not-allowed" (the viewer said no, or no page may do it), "missing-item" (not in what this page asks for;
-// `missing` says what), "signed-out", "gone" (the page was changed or taken back) or "unreachable".
+// `missing` says what), "rejected" (the viewer did not approve the call), "signed-out", "gone" (the page was changed or taken back, or what
+// it asks for is not there) or "unreachable".
 class PrimerError extends Error {
   constructor(message, code = "failed", missing = []) {
     super(message);
@@ -95,12 +96,65 @@ async function call(input, init) {
   });
 }
 
+// An agent or a graph at work, for the page that started it.
+function start(run, input, { workspace } = {}) {
+  const heard = new Map();      // what the page wants to hear of, by kind
+  let sending = Promise.resolve();
+  let rest;
+  const expect = () => {
+    rest = {};
+    rest.promise = new Promise((resolve, reject) => Object.assign(rest, { resolve, reject }));
+    rest.promise.catch(() => {});      // nobody has to ask how it ends
+  };
+  expect();
+  const handle = (id) => Object.freeze({
+    id,
+    // Hear what happens: on("text_delta", ({ delta }) => ...) is the text while it is written, on("question", ({ id, prompt }) => ...)
+    // what it asks the person, and every other kind is one of the events of a session. The first words may be missing, `done` has them all.
+    on(kind, listener) {
+      heard.set(kind, [...(heard.get(kind) ?? []), listener]);
+    },
+    // Where it comes to rest next, as { status, text, problem }: "done", "stopped" or "failed".
+    done: () => sending.then(() => rest.promise),
+    // Tell it something more; `done` is then about what comes of that.
+    send(text) {
+      const sent = ask("run-send", { id, text }).then(() => { if (rest.over) expect(); });
+      sending = sent.catch(() => {});
+      return sent;
+    },
+    // Answer a question; `question` is its id, needed when several are open.
+    answer: (value, question) => ask("run-answer", { id, value, question }),
+    stop: () => ask("run-stop", { id }),
+  });
+  return new Promise((started, failed) => {
+    send("run", { run, input, workspace }, {
+      part(event) {
+        if (!event.class) started(handle(event.id));
+        else if (event.class === "rest") {
+          rest.over = true;
+          rest.resolve(event.payload);
+        } else for (const listener of heard.get(event.class) ?? []) listener(event.payload ?? event, event);
+      },
+      reject(error) {
+        failed(error);
+        rest.reject(error);
+      },
+    });
+  });
+}
+
 window.primer = Object.freeze({
   // Who is looking, as { name }; the name is null for a visitor who is not signed in.
   viewer: () => ask("viewer"),
   fetch: call,
   // Ask the viewer again after a no, for example from a button of the page. Works on a click only.
   allow: () => ask("allow"),
+  // Call a tool by its full name, with its arguments, for { output, is_error }. What needs a yes, primer asks the viewer. `workspace` is
+  // where it works when it needs one: "mine", the viewer's own, or "artifact", the one this page was made in.
+  callTool: (tool, args = {}, { workspace } = {}) => ask("tool", { tool, arguments: args, workspace }),
+  // Start an agent with a message, or a graph with its input, as the viewer: const run = await primer.runAgent("report", "Last week").
+  runAgent: (id, message, options) => start({ kind: "agent", id }, message, options),
+  runGraph: (id, input, options) => start({ kind: "graph", id }, input, options),
   PrimerError,
 });
 

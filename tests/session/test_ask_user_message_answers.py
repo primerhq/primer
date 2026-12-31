@@ -124,6 +124,29 @@ def slot_not_appended(world) -> bool:
     return not world.registry.workspace(WSID).slot(SID).appended
 
 
+async def test_the_viewer_answers_what_the_run_of_their_page_asks():
+    """The page's id stays on the turn: what no page may do holds to its end, also after the viewer wrote themselves."""
+    of_the_page = OWNER.model_copy(update={"artifact_id": "page-1"})
+    world = make_world(with_bus=True)
+    await _seed_parked_ask_user(world, initiated_by=of_the_page)
+
+    await _wake(world, human_intent=True, by=OWNER)
+
+    row = await world.sessions.get(SID)
+    assert (row.parked_status, row.turn_person) == ("resumable", of_the_page)
+    assert not await has_queued_messages(world.sp, SID)
+
+
+async def test_a_page_does_not_answer_what_its_viewers_own_session_asks():
+    world = make_world(with_bus=True)
+    await _seed_parked_ask_user(world)
+
+    await _wake(world, human_intent=True, by=OWNER.model_copy(update={"artifact_id": "page-1"}))
+
+    assert (await world.sessions.get(SID)).parked_status == "parked"
+    assert await has_queued_messages(world.sp, SID)
+
+
 @pytest.mark.asyncio
 async def test_another_sessions_message_still_queues():
     """A message from another session still queues, even from the same owner: only the person's own message
