@@ -92,6 +92,18 @@ async def test_call_tool_refuses_its_sibling(world) -> None:
     assert provider.ran == []
 
 
+@pytest.mark.parametrize(("toolset_id", "reached"), [("artifacts", True), ("external", False)])
+async def test_a_private_row_from_before_primer_took_its_name(world, toolset_id: str, reached: bool) -> None:
+    """Nothing runs the row named like a built-in toolset, so it hides nothing. One named like a scope still runs: it stays its owner's."""
+    sp, registry, provider = world
+    await sp.get_storage(Toolset).create(Toolset(
+        id=toolset_id, provider=ToolsetProviderType.INTERNAL, access=Access(owners=["u-owner"]),
+    ))
+    _, (_, handler) = _call_tool_tool(registry)
+    result = await handler({"tool": f"{toolset_id}__t1", "arguments": {}}, ctx=_ctx(USER))
+    assert (not result.is_error, provider.ran) == (reached, ["t1"] if reached else []), result.output
+
+
 async def test_the_owner_reaches_every_tool(world) -> None:
     _, registry, provider = world
     assert not (await _call(registry, OWNER, "t2"))[0]

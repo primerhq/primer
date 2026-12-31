@@ -30,6 +30,8 @@ export type Secret = components["schemas"]["Secret"];
 export type ToolApprovalPolicy = components["schemas"]["ToolApprovalPolicy"];
 export type Channel = components["schemas"]["Channel"];
 export type Subscription = components["schemas"]["SubscriptionView"];
+export type ArtifactInfo = components["schemas"]["ArtifactInfo"];
+export type ArtifactListing = components["schemas"]["ArtifactListing"];
 
 // The offset page shape every list endpoint answers (OffsetPageResponse).
 export interface PageResp<T> {

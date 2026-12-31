@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 
 #: How many files an answer names.
 _NAMED = 20
+#: Where a walk over a disk stops, folders included: the whole disk is not read to say that it is too much.
+_MOST_ENTRIES = 5 * MAX_FILES
 
 
 async def from_stored_files(
@@ -69,7 +71,9 @@ async def from_disk(
     top = await disk.file_info(path)
     found = {PurePosixPath(path).name: path}
     if top.kind == "dir":
-        below = await disk.list_files(path, recursive=True, skip_reserved=True)
+        below = await disk.list_files(path, recursive=True, skip_reserved=True, max_entries=_MOST_ENTRIES)
+        if len(below) >= _MOST_ENTRIES:
+            raise _too_many()
         found = {str(PurePosixPath(item.path).relative_to(top.path)): item.path for item in below if item.kind == "file"}
     if len(found) > MAX_FILES:
         raise _too_many()

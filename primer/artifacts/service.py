@@ -24,7 +24,9 @@ from primer.model.page_artifact import (
     KEPT_VERSIONS,
     MAX_FILES,
     MAX_NEEDS,
+    MAX_DESCRIPTION,
     MAX_TITLE,
+    NOT_PUBLIC,
     PLAIN_TEXT,
     SLUG,
     ArtifactPermission,
@@ -32,7 +34,10 @@ from primer.model.page_artifact import (
     PageArtifact,
     PageFile,
     PageVersion,
+    PublicConfirmed,
+    PublicRequest,
     Snapshot,
+    Visibility,
     page_version_id,
 )
 from primer.model.storage import CursorPage, CursorPageResponse, OffsetPage, Op, OrderBy, Predicate
@@ -74,7 +79,7 @@ class Artifacts:
     ) -> PageArtifact:
         """A new page in ``workspace_id`` the person may use fully, with ``files`` as its first draft."""
         await require_workspace(self._sp, person, workspace_id, AccessLevel.FULL)
-        draft, title, now = _snapshot(person, files, entry, needs), _named(title), datetime.now(UTC)
+        draft, title, description, now = _snapshot(person, files, entry, needs), _named(title), _described(description), datetime.now(UTC)
         if slug is not None:
             _check_slug(slug)
         base = slug or slug_from(title)
@@ -118,12 +123,14 @@ class Artifacts:
         *,
         files: dict[str, PageFile],
         entry: str,
-        needs: Sequence[Need] = (),
+        needs: Sequence[Need] | None = None,
     ) -> PageArtifact:
-        """Replace the draft; the files only the old draft used are let go of."""
-        draft = _snapshot(person, files, entry, needs)
+        """Replace the draft; the files only the old draft used are let go of. No ``needs``: those of the old one."""
+        draft = _snapshot(person, files, entry, needs or ())
         async with self._sp.locking_transaction(models=_MODELS) as conn:
             page = await self._locked(person, page_id, AccessLevel.FULL, conn=conn)
+            if needs is None and page.draft is not None:
+                draft = draft.model_copy(update={"needs": page.draft.needs})
             published = [version.snapshot for version in await self._kept(page, conn=conn)]
             changed = await self._save(page, conn=conn, draft=draft)
             await self._hold(page.id, before=[*published, page.draft], after=[*published, draft], conn=conn)
@@ -139,7 +146,11 @@ class Artifacts:
         description: str | None = None,
     ) -> PageArtifact:
         """The address, the title and the description of a page; nothing given changes nothing."""
-        wanted = {"slug": slug, "title": None if title is None else _named(title), "description": description}
+        wanted = {
+            "slug": slug,
+            "title": None if title is None else _named(title),
+            "description": None if description is None else _described(description),
+        }
         async with self._sp.locking_transaction(models=_MODELS) as conn:
             page = await self._locked(person, page_id, AccessLevel.FULL, conn=conn)
             different = {name: value for name, value in wanted.items() if value is not None and value != getattr(page, name)}
@@ -192,6 +203,32 @@ class Artifacts:
             page = await self._locked(person, page_id, AccessLevel.FULL, conn=conn)
             return await self._save(page, conn=conn, live=None)
 
+    async def show_to(self, person: Person, page_id: str, visibility: Visibility, *, session_id: str | None = None) -> PageArtifact:
+        """Say who may open the page. ``public`` only asks for it: an owner has to say yes with :meth:`answer_public`, and until then
+        the page stays as it is.
+        """
+        async with self._sp.locking_transaction(models=_MODELS) as conn:
+            page = await self._locked(person, page_id, AccessLevel.OWNER, conn=conn)
+            if visibility == "public":
+                if page.anonymous:
+                    return page
+                asks = PublicRequest(by=person.user_id, at=datetime.now(UTC), session_id=session_id)
+                return await self._save(page, conn=conn, public_request=asks)
+            return await self._save(page, conn=conn, access=_opened(page.access, visibility == "authenticated"), **NOT_PUBLIC)
+
+    async def answer_public(self, person: Person, page_id: str, yes: bool) -> PageArtifact:
+        """An owner's answer to what :meth:`show_to` asked. The caller makes sure that it is the owner in person."""
+        async with self._sp.locking_transaction(models=_MODELS) as conn:
+            page = await self._locked(person, page_id, AccessLevel.OWNER, conn=conn)
+            if page.public_request is None:
+                raise ConflictError("Nobody is asking to make this page public any more.")
+            if not yes:
+                return await self._save(page, conn=conn, public_request=None)
+            confirmed = PublicConfirmed(by=person.user_id, at=datetime.now(UTC))
+            return await self._save(
+                page, conn=conn, access=_opened(page.access, True), anonymous=True, public_request=None, public_confirmed=confirmed,
+            )
+
     async def delete(self, person: Person, page_id: str) -> None:
         """The page and all of its versions go; every file only they used is let go of."""
         async with self._sp.locking_transaction(models=_MODELS) as conn:
@@ -224,13 +261,16 @@ class Artifacts:
         return found.items[0] if found.items else None
 
     async def list(
-        self, person: Person, *, workspace_id: str | None = None, cursor: str | None = None, limit: int = 50,
+        self, person: Person, *, workspace_id: str | None = None, asked_in: str | None = None, cursor: str | None = None, limit: int = 50,
     ) -> CursorPageResponse[PageArtifact]:
-        """The pages that are a person's, shared with them, or in a workspace they may read, newest first; with ``workspace_id`` only those made there."""
+        """The pages that are a person's, shared with them, or in a workspace they may read, newest first. With ``workspace_id`` only
+        those made there, with ``asked_in`` only those that this session asked to make public and that still wait for the answer.
+        """
         predicate = await visible_artifacts(self._sp, person)
-        if workspace_id is not None:
-            scoped = Q(PageArtifact).where("workspace_id", workspace_id).build()
-            predicate = scoped if predicate is None else Predicate(left=predicate, op=Op.AND, right=scoped)
+        for field, wanted in (("workspace_id", workspace_id), ("public_request.session_id", asked_in)):
+            if wanted is not None:
+                only = Q(PageArtifact).where(field, wanted).build()
+                predicate = only if predicate is None else Predicate(left=predicate, op=Op.AND, right=only)
         return await self._pages.find(
             predicate, CursorPage(cursor=cursor, length=limit), order_by=[OrderBy(field="created_at", direction="desc")],
         )
@@ -276,6 +316,11 @@ class Artifacts:
                 raise ConflictError("A file of the page changed meanwhile, try again.")
 
 
+def _opened(access: Access, public: bool) -> Access:
+    """The sharing with everybody signed in let in, or not. A new one, because who is in it is worked out when it is made."""
+    return Access.model_validate({**access.model_dump(), "public": public, "rev": access.rev + 1})
+
+
 def slug_from(title: str) -> str:
     """An address from a title, or ``"page"`` when nothing is left of it."""
     ascii_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii").lower()
@@ -293,6 +338,16 @@ def _named(title: str) -> str:
         raise BadRequestError("A page needs a title.")
     if len(stripped) > MAX_TITLE or not re.fullmatch(PLAIN_TEXT, stripped):
         raise BadRequestError(f"A title is one line of at most {MAX_TITLE} characters, without characters that change how others are shown.")
+    return stripped
+
+
+def _described(line: str) -> str:
+    """The short line about a page. Other people read it, in their lists and their agents' too."""
+    stripped = line.strip()
+    if stripped and (len(stripped) > MAX_DESCRIPTION or not re.fullmatch(PLAIN_TEXT, stripped)):
+        raise BadRequestError(
+            f"A description is one line of at most {MAX_DESCRIPTION} characters, without characters that change how others are shown."
+        )
     return stripped
 
 

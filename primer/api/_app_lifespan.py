@@ -44,6 +44,7 @@ from primer.api.version import APP_VERSION
 from primer.model.provider import SemanticSearchProvider
 from primer.model.scheduler import RuntimeMode, SchedulerProviderType
 from primer.secret.invalidation import registries_of
+from primer.toolset.artifacts import build_artifacts_toolset
 from primer.toolset.misc import build_misc_toolset
 from primer.toolset.stored_files import build_stored_files_toolset
 from primer.toolset.system import build_system_toolset
@@ -996,6 +997,11 @@ def _make_lifespan(config: AppConfig):
         provider_registry._stored_files_toolset_provider = build_stored_files_toolset(  # noqa: SLF001
             storage_provider=storage_provider, object_store_registry=object_store_registry, workspace_registry=workspace_registry,
             scheduler=scheduler, event_bus=event_bus,
+        )
+
+        provider_registry._artifacts_toolset_provider = build_artifacts_toolset(  # noqa: SLF001
+            storage_provider=storage_provider, object_store_registry=object_store_registry,
+            provider_registry=provider_registry, workspace_registry=workspace_registry,
         )
 
         # Every reserved provider is registered by now, so the curated-route guard can fail the boot on drift.

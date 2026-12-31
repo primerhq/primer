@@ -201,6 +201,8 @@ _CRUD_TOOLSET_ID = "crud"
 _CANVAS_TOOLSET_ID = "canvas"
 # Files kept with a workspace in the object store. Not "files": an install may have a tool server of its own by that name.
 _STORED_FILES_TOOLSET_ID = "stored_files"
+# Web pages made from files, that people open in the browser.
+_ARTIFACTS_TOOLSET_ID = "artifacts"
 # The self-repair diagnostics toolset.
 _DIAGNOSTICS_TOOLSET_ID = "diagnostics"
 
@@ -216,6 +218,7 @@ _FIXED_RESERVED_TOOLSET_IDS: frozenset[str] = frozenset({
     _CRUD_TOOLSET_ID,
     _CANVAS_TOOLSET_ID,
     _STORED_FILES_TOOLSET_ID,
+    _ARTIFACTS_TOOLSET_ID,
     _DIAGNOSTICS_TOOLSET_ID,
 })
 
@@ -424,6 +427,7 @@ class ProviderRegistry:
         crud_toolset_provider: ToolsetProvider | None = None,
         canvas_toolset_provider: ToolsetProvider | None = None,
         stored_files_toolset_provider: ToolsetProvider | None = None,
+        artifacts_toolset_provider: ToolsetProvider | None = None,
         diagnostics_toolset_provider: ToolsetProvider | None = None,
         generated_api_toolset_providers: Mapping[str, ToolsetProvider] | None = None,
         rate_limiter: RateLimiter | None = None,
@@ -461,6 +465,7 @@ class ProviderRegistry:
             _CRUD_TOOLSET_ID: crud_toolset_provider,
             _CANVAS_TOOLSET_ID: canvas_toolset_provider,
             _STORED_FILES_TOOLSET_ID: stored_files_toolset_provider,
+            _ARTIFACTS_TOOLSET_ID: artifacts_toolset_provider,
             _DIAGNOSTICS_TOOLSET_ID: diagnostics_toolset_provider,
         }
         generated_toolsets = dict(generated_api_toolset_providers or {})
@@ -621,6 +626,14 @@ class ProviderRegistry:
     @_stored_files_toolset_provider.setter
     def _stored_files_toolset_provider(self, provider: ToolsetProvider | None) -> None:
         self._set_fixed_toolset(_STORED_FILES_TOOLSET_ID, provider)
+
+    @property
+    def _artifacts_toolset_provider(self) -> ToolsetProvider | None:
+        return self._builtin_toolset_providers.get(_ARTIFACTS_TOOLSET_ID)
+
+    @_artifacts_toolset_provider.setter
+    def _artifacts_toolset_provider(self, provider: ToolsetProvider | None) -> None:
+        self._set_fixed_toolset(_ARTIFACTS_TOOLSET_ID, provider)
 
     @property
     def _diagnostics_toolset_provider(self) -> ToolsetProvider | None:

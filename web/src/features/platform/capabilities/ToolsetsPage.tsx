@@ -114,6 +114,7 @@ const CORE_TOOLSET_IDS = [
   "workspace_ext",
   "crud",
   "stored_files",
+  "artifacts",
   "canvas",
   "diagnostics",
 ];

@@ -248,6 +248,8 @@ const SAFE_URL_RE = /^(https?:|mailto:)/i;
 // A link to another document: no scheme, not a "//host" address, and no
 // spaces, so prose such as a[i](b, c) stays as written.
 const DOCUMENT_URL_RE = /^(?![a-z][a-z0-9+.-]*:|\/\/)\S+$/i;
+// An artifact or a stored file on this server.
+const OWN_PAGE_RE = /^\/(a|files)\//;
 const WORD_CHAR_RE = /[A-Za-z0-9_]/;
 
 // Opens a document by its path from the collection's root. Null where there is
@@ -401,7 +403,7 @@ export function renderInline(text: string, bareLinks = true): ReactNode[] {
         if (closeParen > closeBracket + 2) {
           const label = text.slice(i + 1, closeBracket);
           const url = text.slice(closeBracket + 2, closeParen).trim();
-          if (SAFE_URL_RE.test(url)) {
+          if (SAFE_URL_RE.test(url) || OWN_PAGE_RE.test(url)) {
             flush();
             nodes.push(
               <WebLink key={key++} url={url}>

@@ -194,6 +194,7 @@ def _all_tools() -> dict[str, tuple[Any, Any]]:
     from primer.toolset.crud import build_crud_toolset
     from primer.toolset.misc import build_misc_toolset
     from primer.toolset.stored_files import build_stored_files_toolset
+    from primer.toolset.artifacts import build_artifacts_toolset
     from primer.toolset.system import build_system_toolset
     from primer.toolset.trigger import build_trigger_toolset_provider
     from primer.toolset.workspace_ext import build_workspace_ext_toolset
@@ -211,6 +212,9 @@ def _all_tools() -> dict[str, tuple[Any, Any]]:
             "workspaces": build_workspaces_toolset(storage_provider=sp, workspace_registry=WorkspaceRegistry(sp)),
             "canvas": build_canvas_toolset(storage_provider=sp),
             "stored_files": build_stored_files_toolset(storage_provider=sp, object_store_registry=MagicMock()),
+            "artifacts": build_artifacts_toolset(
+                storage_provider=sp, object_store_registry=MagicMock(), provider_registry=MagicMock(),
+            ),
             "trigger": build_trigger_toolset_provider(storage_provider=sp),
         }
         out: dict[str, tuple[Any, Any]] = {}

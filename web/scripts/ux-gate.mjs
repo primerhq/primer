@@ -315,6 +315,7 @@ const API_ROUTES = {
   "GET /v1/sessions/sess-1/descendants": DESCENDANTS,
   "GET /v1/workspaces/ws-1/sessions/sess-1/yields/pending": SESSION_OPEN_REQUESTS,
   "GET /v1/sessions/sess-1/waits": { items: [], total: 0 },
+  "GET /v1/artifacts": { items: [], total: 0 },
   "GET /v1/sessions/sess-1/turns": TURN_SUMMARIES,
   "GET /v1/sessions/sess-1/turns/1/timeline": TIMELINE_MOCK,
   "GET /v1/yields/pending": YIELDS,

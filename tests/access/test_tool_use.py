@@ -13,6 +13,7 @@ import pytest
 from primer.access.person import Person
 from primer.access.policy import catalogue_predicate
 from primer.access.tools import toolset_use
+from primer.agent.agent_checks import _unreadable_toolset_ids
 from primer.model.access import Access
 from primer.model.provider import SqliteConfig, Toolset, ToolsetProviderType
 from primer.model.storage import OffsetPage
@@ -34,6 +35,9 @@ async def sp(tmp_path: Path) -> AsyncIterator[SqliteStorageProvider]:
         "private": Access(owners=["u-owner"], grants={"u-grantee": "read"}),
         "public-row": Access(owners=["u-owner"], public=True),
         "one-tool": Access(owners=["u-owner"], public_tools=["t1"]),
+        # Both from before primer took the name: nothing runs the first any more, the second still runs from its row.
+        "artifacts": Access(owners=["u-owner"]),
+        "workspace": Access(owners=["u-owner"]),
     }.items():
         await store.create(Toolset(id=tid, provider=ToolsetProviderType.INTERNAL, access=access))
     try:
@@ -48,18 +52,25 @@ def _fields() -> dict:
 
 _FIELDS: dict = _fields()
 
-IDS = ["private", "public-row", "one-tool", "system"]      # "system": a built-in, which has no row
+IDS = ["private", "public-row", "one-tool", "system", "artifacts", "workspace"]      # "system": a built-in, which has no row
+NONE: frozenset[str] = frozenset()
+ONE = frozenset({"t1"})
 
 
 @pytest.mark.parametrize(("who", "expected"), [
-    (OWNER, {"private": None, "public-row": None, "one-tool": None, "system": None}),
-    (GRANTEE, {"private": None, "public-row": None, "one-tool": frozenset({"t1"}), "system": None}),
-    (STRANGER, {"private": frozenset(), "public-row": None, "one-tool": frozenset({"t1"}), "system": None}),
+    (OWNER, dict.fromkeys(IDS)),
+    (GRANTEE, {"private": None, "public-row": None, "one-tool": ONE, "system": None, "artifacts": None, "workspace": NONE}),
+    (STRANGER, {"private": NONE, "public-row": None, "one-tool": ONE, "system": None, "artifacts": None, "workspace": NONE}),
     (RESTRICTED, {i: frozenset() for i in IDS}),
     (ADMIN, dict.fromkeys(IDS)),
 ], ids=["owner", "grantee", "stranger", "restricted", "admin"])
 async def test_toolset_use_matrix(sp, who, expected) -> None:
     assert await toolset_use(sp, who, IDS) == expected
+
+
+async def test_an_agent_may_name_a_built_in_tool_whatever_an_old_row_says(sp) -> None:
+    named = ["artifacts__list_artifacts", "workspace__x", "private__x", "one-tool__t1"]
+    assert await _unreadable_toolset_ids(named, storage_provider=sp, person=STRANGER) == ["workspace", "private"]
 
 
 @pytest.mark.parametrize("who", [OWNER, GRANTEE, STRANGER], ids=["owner", "grantee", "stranger"])

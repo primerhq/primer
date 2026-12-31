@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from primer.access.person import Person, person_from_request
 from primer.access.policy import catalogue_predicate, level_of, require, visible_predicate
+from primer.access.tools import is_built_in
 from primer.common.hf_hub import MAX_MODELS_PER_CHECK, check_hf_models
 from primer.llm._failure import describe_failure, scrubbed_event_text
 from primer.llm.anthropic import _discover_anthropic_models
@@ -2001,10 +2002,10 @@ async def list_toolset_tools(
     """
     from primer.model.except_ import ProviderError
 
-    # the tool list reveals the toolset's contents: read level. Reserved ids are
-    # not rows, so the gate skips them and the registry short-circuits as before.
+    # the tool list reveals the toolset's contents: read level. The gate skips
+    # built-in ids: the registry answers those without a row.
     row = await toolsets.get(toolset_id)
-    if row is not None:
+    if row is not None and not is_built_in(toolset_id):
         require(person_from_request(request), row.access, AccessLevel.READ, what=f"Toolset {toolset_id!r}")
     provider = await registry.get_toolset(toolset_id)
     tools = []
@@ -2057,6 +2058,7 @@ _BUILTIN_TOOLSETS: list[dict] = [
     {"id": "workspace_ext", "tagline": "Workspace-session waits: sleep, watch_files, invoke_graph, subscribe_to_trigger, subscribe_to_channel_event", "icon": "zap", "always_on": True},
     {"id": "crud", "tagline": "Create and update agents, graphs, triggers and Python toolsets, behind approval policies", "icon": "edit", "always_on": True},
     {"id": "stored_files", "tagline": "Keep files with a workspace, share them by link, and copy them to and from its disk", "icon": "box", "always_on": True},
+    {"id": "artifacts", "tagline": "Make web pages from files, publish them, and say who may open them", "icon": "globe", "always_on": True},
     {"id": "canvas", "tagline": "Show controls, media and HTML above the chat, and read the user's clicks", "icon": "layout", "always_on": True},
     {"id": "diagnostics", "tagline": "Self-repair: installation facts, logs, metrics, traces, verified patches, restart and the upstream actions", "icon": "wrench", "always_on": True},
 ]

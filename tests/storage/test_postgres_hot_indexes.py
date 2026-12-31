@@ -326,7 +326,9 @@ def test_session_model_maps_to_the_sessions_table():
         ("document", ["document_collection_id", "document_parent_id"]),
         ("storedfile", ["storedfile_folder"]),
         ("storedobject", ["storedobject_idle_since"]),
-        ("pageartifact", ["pageartifact_slug_uniq", "pageartifact_workspace_id", "pageartifact_access_members"]),
+        ("pageartifact", [
+            "pageartifact_slug_uniq", "pageartifact_workspace_id", "pageartifact_access_members", "pageartifact_asked_in",
+        ]),
         ("unindexed_table", []),
     ],
 )

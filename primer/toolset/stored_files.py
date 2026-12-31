@@ -31,6 +31,7 @@ from primer.model.except_ import (
     PrimerError,
     WorkspaceUnreachableError,
 )
+from primer.model.except_ import ValidationError as InvalidError
 from primer.model.stored_file import StoredFile, StoredFileInfo
 from primer.model.workspace_refusal import MachineOfflineError, WorkspaceRefusedError
 from primer.object_store.stored_files import StoredFiles
@@ -62,7 +63,8 @@ _LINE = re.compile(r"[^\n]*\n|[^\n]+")
 #: What the model is told in the error's own words. The last is a container or a machine refusing, such as a link that leads out.
 _ERROR_TYPES = (
     (NotFoundError, "not-found"), (AccessDeniedError, "forbidden"), (MachineOfflineError, "unavailable"), (ConflictError, "conflict"),
-    (BadRequestError, "bad-request"), (WorkspaceUnreachableError, "unavailable"), (RuntimeOpError, "bad-request"),
+    (BadRequestError, "bad-request"), (InvalidError, "validation-error"), (WorkspaceUnreachableError, "unavailable"),
+    (RuntimeOpError, "bad-request"),
 )
 
 #: A stored path that may be a folder, where a slash at the end changes nothing.
@@ -124,14 +126,14 @@ def _shown(row: StoredFile) -> dict[str, Any]:
     return StoredFileInfo.of(row).model_dump(mode="json", include=_SHOWN)
 
 
-def _told(exc: Exception) -> tuple[str, str]:
+def told(exc: Exception) -> tuple[str, str]:
     """The error type and the words for the model. A failure of the store or the database can name the server's own paths, so its words
     go to the log only.
     """
     for kind, name in _ERROR_TYPES:
         if isinstance(exc, kind):
             return name, getattr(exc, "message", None) or str(exc)
-    logger.error("a stored files tool failed", exc_info=exc)
+    logger.error("a tool of the object store failed", exc_info=exc)
     return "storage-error", "the store of this primer failed; its log says why"
 
 
@@ -184,7 +186,7 @@ async def _each(copies: AsyncIterator[tuple[str, Awaitable[Any]]]) -> dict[str, 
         except Exception as exc:  # noqa: BLE001 - whatever it is, the answer must say which files are there and which are not
             failed += 1
             if failed <= MAX_FAILED:
-                named.append({"path": path, "reason": _told(exc)[1]})
+                named.append({"path": path, "reason": told(exc)[1]})
     return {"copied": copied, "failed": named, **({"failed_total": failed} if failed > MAX_FAILED else {})}
 
 
@@ -212,7 +214,7 @@ class _Tools:
             try:
                 answer = await act(args, person_for_tool(ctx), workspace_id)
             except (PrimerError, RuntimeOpError) as exc:
-                error_type, message = _told(exc)
+                error_type, message = told(exc)
                 return _err(message, error_type=error_type)
             return ToolCallResult(output=json.dumps(answer, ensure_ascii=False), is_error=False)
 
@@ -354,4 +356,4 @@ def build_stored_files_toolset(
     return InternalToolsetProvider(STORED_FILES_TOOLSET_ID, registry)
 
 
-__all__ = ["MAX_FAILED", "MAX_TEXT", "STORED_FILES_TOOLSET_ID", "build_stored_files_toolset"]
+__all__ = ["MAX_FAILED", "MAX_TEXT", "STORED_FILES_TOOLSET_ID", "build_stored_files_toolset", "told"]

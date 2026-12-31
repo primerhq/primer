@@ -188,7 +188,10 @@ export class PageCalls {
   async allowed(): Promise<Need[]> {
     const response = await send(`/a/_permission/${this.page.id}`, {});
     if (!response.ok) throw new Error("This could not be read.");
-    return response.json();
+    const items: Need[] = await response.json();
+    // Taken back after all, by an answer that got lost or in another tab.
+    if (items.length === 0) this.standing = false;
+    return items;
   }
 
   /** The viewer takes back what they allowed. */

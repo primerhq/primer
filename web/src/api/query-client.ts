@@ -46,6 +46,8 @@ export const queryKeys = {
   sessionGates: (wid: string, sid: string) =>
     ["workspaces", wid, "sessions", sid, "gates"] as const,
   sessionWaits: (sid: string) => ["session", sid, "waits"] as const,
+  artifactsAsking: (sid: string) =>
+    ["session", sid, "artifacts-asking"] as const,
   pendingYields: ["pending-yields"] as const,
   filesTree: (wid: string, path: string) => ["files", wid, path] as const,
   todos: (wid: string, sid: string) => ["todos", wid, sid] as const,
