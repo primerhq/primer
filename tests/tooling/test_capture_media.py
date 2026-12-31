@@ -30,7 +30,7 @@ def _row(**over) -> dict:
 
 
 class Element:
-    """What a FakePage finds by role or test id; page.behind says how many "Load more" presses hide a name."""
+    """What a FakePage finds by role or test id; page.behind says how many scrolls to the end hide a name."""
 
     def __init__(self, page, name: str):
         self.page, self.name, self.first = page, name, self
@@ -48,8 +48,11 @@ class Element:
         return int(self.page.loads >= self.page.behind.get(self.name, 0))
 
     async def click(self, **kwargs):
-        self.page.loads += self.name == "Load more"
         self.page.done.append(f"click {self.name}")
+
+    async def scroll_into_view_if_needed(self):
+        self.page.loads += 1
+        self.page.done.append(f"show {self.name}")
 
     async def fill(self, text):
         self.page.done.append(f"fill {self.name} after {sum(self.page.reads.values())} reads")
@@ -90,8 +93,8 @@ class FakePage:
     def get_by_test_id(self, test_id):
         return Element(self, test_id)
 
-    def get_by_role(self, role, name, exact=False):
-        return Element(self, name)
+    def get_by_role(self, role, name="", exact=False, selected=None):
+        return Element(self, name or f"open {role}")
 
     def expect_response(self, predicate, timeout=None):
         """Around a click that the console answers: the fire's answer names the run it started."""
@@ -189,7 +192,7 @@ def test_every_console_name_is_still_in_the_console():
 
 
 def test_a_shot_is_dark_and_taken_after_its_clicks_and_wait(tmp_path, monkeypatch):
-    # The wiki page is two "Load more" presses down the tree.
+    # The wiki page is two scrolls to the end down the tree.
     page = FakePage(_SIGNED_IN, behind={"the-core-kit": 2})
     options = _fake_playwright(monkeypatch, page)
     shot = next(s for s in SHOTS if s.name == "pillar-knowledge")
@@ -197,7 +200,7 @@ def test_a_shot_is_dark_and_taken_after_its_clicks_and_wait(tmp_path, monkeypatc
     assert written == [tmp_path / "pillar-knowledge.webp"]
     assert (options["color_scheme"], options["timezone_id"]) == ("dark", "UTC")
     assert page.done == ["goto http://x/console", f"goto http://x/console{shot.path}",
-                         "click Load more", "click Load more", "click the-core-kit", "click Documents",
+                         "show Show more", "show Show more", "click the-core-kit", "click Documents",
                          f"wait {shot.wait_for}", "shot pillar-knowledge.webp"]
 
 
@@ -281,6 +284,26 @@ def test_an_ask_reads_the_turn_before_it_sends_and_waits_for_the_setup():
     assert page.reads == {"/v1/sessions/s1": 5, "/v1/triggers": 3, "/v1/sessions?limit=200": 3}
 
 
+def test_a_team_is_read_from_its_first_session_until_nobody_works():
+    # An earlier take left two; the first new one makes three. One rests, works again, then all rest.
+    counts = [(2, 0), (2, 0), (3, 1), (5, 0), (5, 1), (5, 0)]
+    below = [{"total": total, "running": running, "needs_person": 0} for total, running in counts]
+    # The main one takes a turn of its own after three quiet looks.
+    main = [_row()] * 5 + [_row(turn_no=2)]
+    page = FakePage({"/v1/sessions/s1": main, "/v1/sessions/s1/descendants": below})
+    for step in (Step(kind="ask_team", text="x"), Step(kind="read_team"), Step(kind="wait_team")):
+        asyncio.run(_run_step(page, step, {"main": "s1"}, "http://x"))
+    assert page.done == [f"fill {CONSOLE['composer']} after 1 reads", "press Enter", "click open treeitem",
+                         "click Multiplexed Chat"]
+    # Two looks until the last one works, three quiet, the main one's turn, ten quiet.
+    assert page.reads["/v1/sessions/s1"] == 16
+    # Three more, for the first session.
+    assert page.reads["/v1/sessions/s1/descendants"] == 19
+    page = FakePage({"/v1/sessions/s1": [_row()], "/v1/sessions/s1/descendants": [{**below[-1], "needs_person": 1}]})
+    with pytest.raises(RuntimeError, match="waits for a person"):
+        asyncio.run(_run_step(page, Step(kind="wait_team"), {"main": "s1"}, "http://x"))
+
+
 def test_fire_and_expand_click_their_own_button_among_same_names():
     # An earlier take left a trigger and a workspace of the same names: the wanted ones are second in their lists.
     triggers = [{"id": "tr-old", "slug": "digest-1", "name": "Digest", "created_at": "2026-12-05T00:00:00Z"},
@@ -341,6 +364,9 @@ def test_a_failed_step_still_saves_the_take(tmp_path, monkeypatch):
 
     _fake_playwright(monkeypatch, NoComposer(_SIGNED_IN))
     story = Story(name="story-x", steps=[Step(kind="ask_primer", text="x")])
+    # A run that was killed left its video; it sorts before this one's.
+    (tmp_path / ".story-x-video").mkdir()
+    (tmp_path / ".story-x-video" / "a.webm").write_bytes(b"old")
     with pytest.raises(RuntimeError, match="step 1"):
         asyncio.run(capture_media.record(story, "http://x", tmp_path))
     assert (tmp_path / "story-x.webm").read_bytes() == b"video"

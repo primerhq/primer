@@ -1,8 +1,9 @@
-"""The two homepage story recordings, driven through the console.
+"""The homepage's story recordings, driven through the console.
 
 Story A sets up a daily GitHub digest and story B a nightly researcher and critic graph, both by asking the primer
-agent; each then fires its scheduled trigger and ends on that run's answer. Each ask states the time zone and the
-delivery, so a run does not stop on a question from the agent.
+agent; each then fires its scheduled trigger and ends on that run's answer. Story C has the agent start three sessions
+at once and reads them all in one Multiplexed Chat. Each ask says all the agent needs, so a run does not stop on a
+question from it.
 """
 from __future__ import annotations
 
@@ -43,6 +44,17 @@ ASK_B = (
     "the approved report."
 )
 
+ASK_C = (
+    "Help me choose a framework for a small web API: FastAPI, Django or "
+    "Flask. Start three child sessions at the same time, one for each, "
+    "and name them FastAPI, Django and Flask. Each one reads the stars "
+    "from the GitHub API and the latest release from PyPI, and makes the "
+    "case for its framework in at most 40 words. When all three are done, "
+    "answer me with only this: a bar chart of the stars, your pick in at "
+    "most 15 words and two suggested replies of at most four words each. "
+    "Install and build nothing."
+)
+
 
 def _story_steps(ask: str) -> list[Step]:
     """Ask and wait for the setup turn, fire the named trigger, then wait out the run it started.
@@ -64,14 +76,20 @@ STORY_A: Story = Story(name="story-a", steps=_story_steps(ASK_A),
                        trigger_match="digest")
 STORY_B: Story = Story(name="story-b", steps=_story_steps(ASK_B),
                        trigger_match="nightly")
+STORY_C: Story = Story(name="story-c", steps=[
+    Step(kind="ask_team", text=ASK_C, timeout_s=300),
+    Step(kind="expand", selector="{wid}"),
+    Step(kind="read_team"),
+    Step(kind="wait_team", timeout_s=900),
+])
 
-app = typer.Typer(add_completion=False, help="Record the two homepage story recordings.")
+app = typer.Typer(add_completion=False, help="Record the homepage's story recordings.")
 
 
 @app.callback()
 def _main() -> None:
     # The callback keeps this a group even though it holds one command,
-    # so the CLI stays `stories record {a|b}` (the plan's interface).
+    # so the CLI stays `stories record {a|b|c}` (the plan's interface).
     pass
 
 
@@ -85,10 +103,10 @@ def record_cmd(which: str = typer.Argument(...),
                scheme: Literal["dark", "light"] = typer.Option(
                    "dark", "--scheme",
                    help="the console color scheme of the take (the site is dark)")) -> None:
-    """Drive one story (a or b) in a recording browser and save its WebM."""
-    story = {"a": STORY_A, "b": STORY_B}.get(which)
+    """Drive one story (a, b or c) in a recording browser and save its WebM."""
+    story = {"a": STORY_A, "b": STORY_B, "c": STORY_C}.get(which)
     if story is None:
-        raise typer.BadParameter("which story: a or b")
+        raise typer.BadParameter("which story: a, b or c")
     asyncio.run(record(story, server, out, state, scheme))
 
 
