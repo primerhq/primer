@@ -563,7 +563,6 @@
     "tests/auth/test_oidc_malformed_urls.py": {"seconds": 0.167, "tests": 15},
     "tests/auth/test_passwords.py": {"seconds": 1.213, "tests": 5},
     "tests/auth/test_register_race.py": {"seconds": 10.522, "tests": 6},
-    "tests/auth/test_resolve_secret_box.py": {"seconds": 0.216, "tests": 13},
     "tests/auth/test_router.py": {"seconds": 25.647, "tests": 21},
     "tests/auth/test_secret.py": {"seconds": 0.064, "tests": 7},
     "tests/auth/test_session_revocation.py": {"seconds": 41.313, "tests": 27},

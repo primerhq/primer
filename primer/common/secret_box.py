@@ -1,6 +1,7 @@
-"""Sealing stored secrets (MCP OAuth tokens and client secrets): Fernet with an HKDF-SHA256 key.
+"""Sealing values primer stores sealed itself (MCP OAuth tokens, client secrets, stored named secrets): Fernet with
+an HKDF-SHA256 key.
 
-The key material is ``PRIMER_ENCRYPTION_KEY``, else the session secret; changing it makes sealed values unreadable.
+The key material is the encryption key, else the session secret; a box built with both opens either.
 The derivation (salt, info, ``v1.`` framing) is part of the stored format: change it only under a new prefix.
 """
 
@@ -9,7 +10,7 @@ from __future__ import annotations
 import base64
 import re
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
@@ -32,18 +33,19 @@ class SecretBoxError(Exception):
 
 
 class SecretBox:
-    """Seals and opens strings with one derived key. Build it with :meth:`from_key_material`; it holds no state besides the key and is safe to share."""
+    """Seals with one derived key and opens with it or an earlier one. Build it with :meth:`from_key_material`; it holds
+    no state besides the keys and is safe to share.
+    """
 
-    def __init__(self, fernet: Fernet) -> None:
+    def __init__(self, fernet: MultiFernet) -> None:
         self._fernet = fernet
 
     @classmethod
-    def from_key_material(cls, material: str) -> SecretBox:
-        """The box for ``material``. Two boxes built from the same text open each other's values. ``ValueError`` for empty material."""
-        if not material:
-            raise ValueError("key material must not be empty")
-        derived = HKDF(algorithm=hashes.SHA256(), length=32, salt=_SALT, info=_INFO).derive(material.encode("utf-8"))
-        return cls(Fernet(base64.urlsafe_b64encode(derived)))
+    def from_key_material(cls, material: str, *older: str) -> SecretBox:
+        """The box that seals with ``material`` and opens with it or any of ``older``. Two boxes built from the same
+        text open each other's values. ``ValueError`` for empty material.
+        """
+        return cls(MultiFernet([_fernet(text) for text in (material, *older)]))
 
     def encrypt(self, plaintext: str) -> str:
         """``plaintext`` sealed: ``"v1."`` and a Fernet token. Different every time it is called."""
@@ -57,3 +59,19 @@ class SecretBox:
             return self._fernet.decrypt(token[len(_PREFIX):].encode("ascii")).decode("utf-8")
         except (InvalidToken, ValueError, TypeError):
             raise SecretBoxError("the sealed value cannot be opened with the current encryption key, or it is damaged") from None
+
+    def rotate(self, text: str) -> str:
+        """``text`` sealed again with the first key; any other text, a value no key opens too, comes back as it is."""
+        if not text.startswith(_PREFIX):
+            return text
+        try:
+            return _PREFIX + self._fernet.rotate(text[len(_PREFIX):].encode("ascii")).decode("ascii")
+        except (InvalidToken, ValueError, TypeError):
+            return text
+
+
+def _fernet(material: str) -> Fernet:
+    if not material:
+        raise ValueError("key material must not be empty")
+    derived = HKDF(algorithm=hashes.SHA256(), length=32, salt=_SALT, info=_INFO).derive(material.encode("utf-8"))
+    return Fernet(base64.urlsafe_b64encode(derived))

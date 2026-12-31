@@ -118,3 +118,21 @@ def test_plaintext_and_junk_do_not_have_the_sealed_shape(not_sealed):
     """The shape check is a tripwire for plaintext in a column that wants ciphertext; it must not wave through the things a token looks like."""
     assert not is_sealed(not_sealed)
 
+
+
+def test_a_box_with_older_keys_opens_their_values_and_seals_with_its_own():
+    old = SecretBox.from_key_material("j" * 32).encrypt("tok")
+    box = SecretBox.from_key_material(KEY, "j" * 32)
+
+    assert box.decrypt(old) == "tok"
+    assert SecretBox.from_key_material(KEY).decrypt(box.encrypt("tok")) == "tok"
+    assert SecretBox.from_key_material(KEY).decrypt(box.rotate(old)) == "tok"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["sk-plain", "v1.0-not-a-token", "", SecretBox.from_key_material("z" * 32).encrypt("tok")],
+    ids=["plain", "like a token", "empty", "another key's"],
+)
+def test_rotate_leaves_every_other_text_as_it_is(text):
+    assert SecretBox.from_key_material(KEY).rotate(text) == text

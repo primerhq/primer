@@ -131,11 +131,11 @@ def _make_lifespan(config: AppConfig):
         from primer.api import app as _app_facade
         storage_provider = _app_facade._build_storage_provider(config)
         await storage_provider.initialize()
-        # Schemas, then data migrations, BEFORE auto-bootstrap: a migration only ever transforms rows that already
-        # exist.
-        from primer.storage.migrations import prepare_storage
+        # The keys, then schemas and data migrations, BEFORE auto-bootstrap: nothing reads or writes a row before the
+        # sealer is set, and a migration only ever transforms rows that already exist.
+        from primer.secret.at_rest import open_storage
 
-        await prepare_storage(storage_provider)
+        stored = await open_storage(config, storage_provider)
 
         # A patch an earlier version applied reads stale under this one, so a later repair never reapplies it.
         mark_self_repair_patches_stale(config)
@@ -169,13 +169,9 @@ def _make_lifespan(config: AppConfig):
         from primer.model.provider import SecretProviderConfig
         from primer.secret.factory import SecretProviderFactory
 
-        # The secret box resolves before the provider builds: the store secret backend opens sealed values with it.
-        from primer.auth.secret import resolve_secret_box, resolve_session_secret
-
         # Resolved once (env var > db > generated and stored) and shared by the cookie signer, token box and secret box
         # so they never disagree. Resolved with login off too: machine-link tickets are signed with it.
-        session_secret = await resolve_session_secret(storage=storage_provider, auth_config=config.auth)
-        secret_box = await resolve_secret_box(config, storage_provider, session_secret=session_secret)
+        session_secret, secret_box = stored.session_secret, stored.box
 
         secret_provider = SecretProviderFactory.create(
             config.secrets or SecretProviderConfig(),
@@ -481,6 +477,8 @@ def _make_lifespan(config: AppConfig):
         # The secrets write surfaces (the /v1/secrets pre-write hooks) seal with
         # this box, the same one the store backend and the MCP OAuth store use.
         app.state.secret_box = secret_box
+        # What admins are told about the encryption of stored secrets (no key in it).
+        app.state.stored_secrets = stored.status
         app.state.provider_registry = provider_registry
         app.state.mcp_oauth = mcp_oauth
         app.state.workspace_registry = workspace_registry

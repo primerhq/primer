@@ -190,24 +190,23 @@ tool in their pre-update hooks. Headers and the transport are outside the rule.
 ## 7. Persistence
 
 Tokens, pending PKCE verifiers, and dynamically registered client secrets are
-encrypted before storage. Set `PRIMER_ENCRYPTION_KEY` to the same random value on
-every API and worker process. Generate suitable material with
-`secrets.token_urlsafe(48)`; the HKDF step derives a key but does not stretch a weak
-password.
+sealed with the app's `SecretBox` before storage. Its key is the one stored
+secrets are encrypted with ([secrets](secrets.md#the-key)). Give every API and
+worker process the same one, for example from `secrets.token_urlsafe(48)`; the
+HKDF step derives a key but does not stretch a weak password. Without a key the
+box is built on the stored session secret.
 
-When `PRIMER_ENCRYPTION_KEY` is unset, Primer logs a warning and derives the key
-from the persisted session secret. Changing the active key makes existing rows
-unreadable, so every connected toolset must reconnect. Setting
-`PRIMER_ENCRYPTION_KEY` after connecting under the fallback is also a key change.
+The first start with a key, and a key change with `PRIMER_ENCRYPTION_KEY_OLD`,
+seal these values again with the new key, so sign-ins stay connected.
 
-A process whose key differs from the one that sealed a toolset's rows (a worker
-started without the key or with another one, a rolling deploy that introduces it)
-fails only its own calls: they answer `needs_sign_in` with the `KEY_CHANGED`
-reason, and the process logs an ERROR that names the toolset and says the
-encryption key differs. It never clears the shared tokens, so the processes that
-can open them keep using them; only a Disconnect or Reconnect of that sign-in replaces the
-row. The status a process serves is its own view, so
-a misconfigured process reports `needs_sign_in` while the others report
+A process whose key differs from the one that sealed a toolset's rows (one still
+running while the key is changed, for one: a start with a key the database does
+not name is refused) fails only its own calls: they answer `needs_sign_in` with
+the `KEY_CHANGED` reason, and the process logs an ERROR that names the toolset
+and says the encryption key differs. It never clears the shared tokens, so the
+processes that can open them keep using them; only a Disconnect or Reconnect of
+that sign-in replaces the row. The status a process serves is its own view, so a
+misconfigured process reports `needs_sign_in` while the others report
 `connected`.
 The token, client, pending-sign-in, and lease rows use the same storage provider as
 the rest of the deployment, so API and worker pods observe one shared state.

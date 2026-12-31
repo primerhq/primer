@@ -106,8 +106,13 @@ scrubbed before it is reported.
   `registries_of` reads from `app.state`),
   `__init__.py` (exports).
 - `primer/common/secret_box.py` - `SecretBox`: the Fernet box the app owns
-  (`SecretBox.from_key_material`), `encrypt`, and `is_sealed`, the marker
-  that a value is already ciphertext.
+  (`SecretBox.from_key_material`, which also takes earlier keys to open
+  with), `encrypt`, `rotate`, and `is_sealed`, the marker that a value is
+  already ciphertext.
+- `primer/secret/encryption_key.py` - where the key comes from, and the key
+  file primer makes (see 7).
+- `primer/secret/at_rest.py` - `open_storage`, what a start does about stored
+  secrets (see 7).
 - `primer/api/routers/secrets.py` - `make_secret_router` (the six CRUD
   routes with the pre-write hooks, the post-write invalidation hooks
   (spec 5.7: the pre hooks capture the name(s), the post hooks drop the
@@ -120,8 +125,8 @@ scrubbed before it is reported.
   `primer/api/_app_routes.py` with both sub-resource routers before the
   CRUD router.
 - `primer/api/_app_lifespan.py` and `primer/api/app.py` - the app's
-  `state.secret_box`, built from the configured key material at startup and
-  passed to the system toolset and the store provider.
+  `state.secret_box`, built by `open_storage` at startup and passed to the
+  system toolset and the store provider.
 - `primer/toolset/system.py` - the four curated secret tools (see 8), with
   their pre-checks wired through `pre_checks_by_label["secret"]` and the
   secret row in `crud_specs` (appended last so the `get`/`find` generated
@@ -247,11 +252,68 @@ trigger) has nothing to drop.
 
 ## 7. Persistence
 
-The row's `value` column holds only ciphertext (the `SecretBox` output); no
-plaintext touches the database. The fingerprint is a non-secret digest and
-is stored in clear. The box key material is configuration of the
-deployment (`SecretBox.from_key_material` at app startup); the module has no
-key of its own.
+The row's `value` column holds only ciphertext: the `SecretBox` output,
+sealed again like every secret field of every row (see
+[storage](../architecture/storage.md#secrets-in-a-row)). The fingerprint is a
+non-secret digest and is stored as it is. The module has no key of its own:
+the key, and the `SecretBox` built on it, come from the start below.
+
+### The key
+
+`find_key` (`primer/secret/encryption_key.py`) takes the first of
+`PRIMER_ENCRYPTION_KEY`, the file `PRIMER_ENCRYPTION_KEY_FILE` names (missing,
+unreadable or empty is a `ConfigError`), and primer's own key file:
+`encryption.key` beside the SQLite database, or `<home_dir>/keys/encryption.key`
+with Postgres. With none of them, a SQLite install makes its own key file at
+the start (64 random hex characters, mode 0600, never overwritten, the path said
+in the log) and any other install runs without encryption and says how to turn
+it on. An in-memory database gets no file. The key file is closed to workspace
+commands like the database.
+
+A key has at least 16 characters. A new install also refuses a key or a session
+secret set by hand that is shorter than 32; an install that already runs warns.
+
+### The recorded state
+
+`system_state.encryption` holds a `KeyState`: the id of the key the rows are
+sealed with (16 hex characters derived from it, never the key) and `pending`,
+what is not rewritten yet: `plain` for rows written without a key, else the id
+of an earlier key.
+
+### The start
+
+`open_storage` (`primer/secret/at_rest.py`) is the start of `primer api`,
+`worker` and `init`:
+
+1. Under `migration_lock`: find the key, set the provider's `sealer`, record the
+   state. A database that names a key the start does not have is a
+   `ConfigError` naming the key id and the places looked at, and nothing is
+   written.
+2. `prepare_storage`, then the session secret, then the box.
+3. Under `migration_lock`: seal every secret still plain, the session secret
+   included. While something is pending, seal the sealed ones again with the key
+   in use, rewrite the stored change events of the models that hold a secret,
+   remove replaced values from disk (`drop_old_copies`) and clear `pending`.
+
+The state is recorded before any row is written, so a start killed anywhere is
+finished by the next one. A row that does not read is logged by model and id and
+left.
+
+### Changing the key
+
+Start with the new key, and the old one in `PRIMER_ENCRYPTION_KEY_OLD`; the log
+says when the old one can go. When the new key comes from a variable or a named
+file and primer's own key file still holds a key the database needs, that file
+is the old key by itself (`PRIMER_ENCRYPTION_KEY_OLD` wins when set). The log
+then says the file is not needed any more; primer never deletes it. A second
+change is refused until the first has finished.
+
+### The box and the status
+
+`app.state.secret_box` seals with the key and also opens what the old key or the
+session secret sealed; without a key it is built on the session secret.
+`app.state.stored_secrets` (`EncryptionStatus`: `encrypted`, `source`, `path`,
+`old_key_can_go`) is what an admin is told, and never holds the key.
 
 ## 8. Public surfaces
 

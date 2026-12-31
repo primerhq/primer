@@ -5,6 +5,7 @@ stored. Nothing here seals or opens, and no write here appends an event or moves
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -64,11 +65,14 @@ class SqliteSealedRows:
 
     async def drop_old_copies(self) -> None:
         """Rewrite the file and empty the write-ahead log, so a value that was replaced is gone from disk."""
-        async with self._write_lock:
-            async with self.connection.execute("VACUUM"):
-                pass
-            async with self.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)") as cur:
-                busy = (await cur.fetchone())[0]
+        try:
+            async with self._write_lock:
+                async with self.connection.execute("VACUUM"):
+                    pass
+                async with self.connection.execute("PRAGMA wal_checkpoint(TRUNCATE)") as cur:
+                    busy = (await cur.fetchone())[0]
+        except sqlite3.OperationalError as exc:  # another process holds the database
+            raise ProviderError(f"the database file could not be rewritten: {exc}") from exc
         if busy:
             raise ProviderError("the database is in use by another process: its write-ahead log still holds old copies")
 
