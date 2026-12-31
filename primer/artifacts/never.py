@@ -36,6 +36,7 @@ NEVER_TAGS = frozenset({
     "admin", "admin-users", "auth", "oidc-providers", "sso", "sso-settings", "tokens", "users",    # who gets in
     "tool_approval_policies",       # what has to be asked, and the answers
     "egress", "mcp", "object-store-providers", "setup",     # settings of the whole install
+    "artifact-settings",    # what people allowed pages, and which other sites a page may use
     "remote-machines", "toolset OAuth", "webhooks",     # each hands out, or is opened by, a credential
     "self-repair",      # changes primer's own code
 })

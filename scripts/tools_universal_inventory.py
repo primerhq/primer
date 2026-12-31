@@ -24,13 +24,13 @@ from typing import Any
 
 
 HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "put"})
-EXPECTED_OPERATION_COUNT = 424
-EXPECTED_PATH_COUNT = 290
+EXPECTED_OPERATION_COUNT = 428
+EXPECTED_PATH_COUNT = 293
 EXPECTED_TOOL_COUNT = 496
 #: The reviewed state split of the operations, and the curated operations whose two tools are aggregated under one
 #: review (the "pairs" of the curated annotation). Pinned here, the single place the tests read them from;
 #: validate_manifest checks the manifest against them.
-EXPECTED_STATE_COUNTS = {"generated": 240, "curated": 148, "skip": 36}
+EXPECTED_STATE_COUNTS = {"generated": 240, "curated": 148, "skip": 40}
 EXPECTED_CURATION_PAIR_COUNT = 9
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
@@ -88,6 +88,11 @@ CONSOLE_ONLY_PATHS = frozenset(
         ("GET", "/v1/artifacts/{artifact_id}/versions"),
         ("GET", "/v1/artifacts/{artifact_id}/access"),
         ("PUT", "/v1/artifacts/{artifact_id}/access"),
+        # What a person allowed pages, and the sites pages may use: a tool would open the frame from inside a run.
+        ("GET", "/v1/artifact_permissions"),
+        ("DELETE", "/v1/artifact_permissions/{artifact_id}"),
+        ("GET", "/v1/artifact_sites"),
+        ("PUT", "/v1/artifact_sites"),
     }
 )
 

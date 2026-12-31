@@ -1,5 +1,6 @@
 // The owner's yes or no to a page that asks to open without a sign-in, shown
-// in the session it was asked in, also after that has ended.
+// in the session it was asked in, also after that has ended, and on the
+// artifact's own page.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSoon } from "@/artifact/PermissionPrompt";

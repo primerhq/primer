@@ -141,7 +141,8 @@ no way to `/v1`. The bar around it (`web/src/artifact/`) makes the calls the pag
 
 - **What a page may do** is what it asked for (`needs`: agents, graphs, tools, collections, single routes, or
   everything) and the viewer allowed. The answer is one row per page and viewer (`ArtifactPermission`), written and
-  removed at `/a/_permission/<id>` and only from a browser session, never with a token or a pass. The shell posts back
+  removed at `/a/_permission/<id>` and only from a browser session, never with a token or a pass; the console lists and
+  removes them at `/v1/artifact_permissions` under the same rule. The shell posts back
   exactly what stood in the question; when something else is missing by then, 409 and it asks again.
 - **The pass** (`POST /a/_pass/<id>`, bearer `primer_pass_...`, ten minutes) names the page, the viewer, their session
   epoch and the moment they said yes. It is read before the cookie. One that is too old, or whose permission, page or

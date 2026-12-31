@@ -10,6 +10,7 @@ import {
   Activity,
   Boxes,
   Gauge,
+  Globe,
   HeartPulse,
   KeyRound,
   Plug,
@@ -46,6 +47,9 @@ const SsoPage = lazy(() =>
 const McpPage = lazy(() =>
   import("./McpPage").then((m) => ({ default: m.McpPage })),
 );
+const TrustedSitesPage = lazy(() =>
+  import("./TrustedSitesPage").then((m) => ({ default: m.TrustedSitesPage })),
+);
 const InternalCollectionsPage = lazy(() =>
   import("./InternalCollectionsPage").then((m) => ({
     default: m.InternalCollectionsPage,
@@ -75,6 +79,7 @@ const CLUSTERS: Array<{
       { slug: "users", label: "Users", icon: Users },
       { slug: "api-keys", label: "API keys", icon: KeyRound },
       { slug: "sso", label: "SSO", icon: ShieldCheck },
+      { slug: "trusted-sites", label: "Trusted sites", icon: Globe },
     ],
   },
   {
@@ -201,6 +206,10 @@ export function SystemShell() {
                     <Route path="users" element={<UsersPage />} />
                     <Route path="api-keys" element={<ApiKeysPage />} />
                     <Route path="sso" element={<SsoPage />} />
+                    <Route
+                      path="trusted-sites"
+                      element={<TrustedSitesPage />}
+                    />
                     <Route path="mcp" element={<McpPage />} />
                     <Route
                       path="internal-collections"

@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { NavLink } from "react-router-dom";
 import {
+  AppWindow,
   BookOpen,
   Bot,
   Boxes,
@@ -22,7 +23,7 @@ import { Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { SectionSwitcher } from "@/features/shell/SectionSwitcher";
 
-// The Platform area: a clean 4-group, 14-item sidebar. Every surface is
+// The Platform area: a clean 4-group, 15-item sidebar. Every surface is
 // lazy-loaded so the cold-boot entry bundle stays small; the fallback is
 // a skeleton, never a bare "Loading..." string.
 const GROUPS: Array<{
@@ -46,6 +47,7 @@ const GROUPS: Array<{
       { slug: "collections", label: "Collections", icon: Boxes },
       { slug: "templates", label: "Workspace Templates", icon: BookOpen },
       { slug: "files", label: "Stored Files", icon: FolderOpen },
+      { slug: "artifacts", label: "Artifacts", icon: AppWindow },
     ],
   },
   {
@@ -108,6 +110,11 @@ const TemplatesPage = lazy(() =>
 );
 const FilesPage = lazy(() =>
   import("./files/FilesPage").then((m) => ({ default: m.FilesPage })),
+);
+const ArtifactsPage = lazy(() =>
+  import("./artifacts/ArtifactsPage").then((m) => ({
+    default: m.ArtifactsPage,
+  })),
 );
 const ChannelsPage = lazy(() =>
   import("./connections/ChannelsPage").then((m) => ({
@@ -223,6 +230,7 @@ export function PlatformShell() {
                   <Route path="collections/*" element={<CollectionsPage />} />
                   <Route path="templates/*" element={<TemplatesPage />} />
                   <Route path="files/*" element={<FilesPage />} />
+                  <Route path="artifacts/*" element={<ArtifactsPage />} />
                   <Route path="channels/*" element={<ChannelsPage />} />
                   <Route path="triggers/*" element={<TriggersPage />} />
                   <Route path="web" element={<WebSettingsPage />} />

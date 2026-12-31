@@ -1,9 +1,9 @@
 {
   "base_commit": "fb18c24b92bec57131bc5e49959344a4d7d97960",
-  "expected_operation_count": 424,
-  "expected_path_count": 290,
+  "expected_operation_count": 428,
+  "expected_path_count": 293,
   "reviewed_gap_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
-  "reviewed_skip_sha256": "68ddf19f642e0dd2f60cef45b3a8f7582904e0669cdf4b736c2cfd69fc93f533",
+  "reviewed_skip_sha256": "8c34cc4f7b7109a0c7f12f8027b0707a67c930cfd0ffca3712811477b21974fd",
   "reviewed_surface_revision": "agent-memory-removed-v1",
   "rows": [
     {
@@ -4236,6 +4236,25 @@
       "declared_generated_tool_id": null,
       "method": "DELETE",
       "mount_auth": "user",
+      "operation_id": "delete_artifact_permission_v1_artifact_permissions__artifact_id__delete",
+      "path": "/v1/artifact_permissions/{artifact_id}",
+      "rbac_class": "user",
+      "reason": "console-only workspace operation (browser file panel, history, or presence heartbeat)",
+      "resource": "artifact-settings",
+      "route_source": "primer.api.routers.artifact_settings:delete_artifact_permission",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
+      "tags": [
+        "artifact-settings"
+      ],
+      "tool_ids": []
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "DELETE",
+      "mount_auth": "user",
       "operation_id": "delete_artifact_v1_artifacts__artifact_id__delete",
       "path": "/v1/artifacts/{artifact_id}",
       "rbac_class": "user",
@@ -5012,6 +5031,25 @@
       "state": "skip",
       "tags": [
         "artifacts"
+      ],
+      "tool_ids": []
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "GET",
+      "mount_auth": "admin",
+      "operation_id": "get_artifact_sites_v1_artifact_sites_get",
+      "path": "/v1/artifact_sites",
+      "rbac_class": "administrator",
+      "reason": "console-only workspace operation (browser file panel, history, or presence heartbeat)",
+      "resource": "artifact-settings",
+      "route_source": "primer.api.routers.artifact_settings:get_artifact_sites",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
+      "tags": [
+        "artifact-settings"
       ],
       "tool_ids": []
     },
@@ -6082,6 +6120,25 @@
       "tool_ids": [
         "auth__list_api_tokens"
       ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "GET",
+      "mount_auth": "user",
+      "operation_id": "list_artifact_permissions_v1_artifact_permissions_get",
+      "path": "/v1/artifact_permissions",
+      "rbac_class": "user",
+      "reason": "console-only workspace operation (browser file panel, history, or presence heartbeat)",
+      "resource": "artifact-settings",
+      "route_source": "primer.api.routers.artifact_settings:list_artifact_permissions",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
+      "tags": [
+        "artifact-settings"
+      ],
+      "tool_ids": []
     },
     {
       "aggregation_id": null,
@@ -7343,6 +7400,25 @@
       "tool_ids": [
         "speech__put_active_speech_config"
       ]
+    },
+    {
+      "aggregation_id": null,
+      "declared_generated_tool_id": null,
+      "method": "PUT",
+      "mount_auth": "admin",
+      "operation_id": "put_artifact_sites_v1_artifact_sites_put",
+      "path": "/v1/artifact_sites",
+      "rbac_class": "administrator",
+      "reason": "console-only workspace operation (browser file panel, history, or presence heartbeat)",
+      "resource": "artifact-settings",
+      "route_source": "primer.api.routers.artifact_settings:put_artifact_sites",
+      "skip_code": "console_only",
+      "source": "DESIGN.md#approved-decisions-2",
+      "state": "skip",
+      "tags": [
+        "artifact-settings"
+      ],
+      "tool_ids": []
     },
     {
       "aggregation_id": null,

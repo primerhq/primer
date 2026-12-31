@@ -8,6 +8,7 @@ admin added.
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -17,6 +18,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 
 from primer.canvas.frame import HOST_RE
 from primer.canvas.html_check import SCRIPT_HOSTS
+from primer.model.except_ import ConflictError
 from primer.model.page_artifact import ARTIFACT_SITES_ID, ArtifactSites
 
 if TYPE_CHECKING:
@@ -152,6 +154,14 @@ async def read_artifact_sites(sp: StorageProvider) -> ArtifactSites:
     return row if row is not None else ArtifactSites(id=ARTIFACT_SITES_ID)
 
 
+async def write_artifact_sites(sp: StorageProvider, sites: ArtifactSites) -> ArtifactSites:
+    """Store ``sites`` in place of what is there. Two first ones at once both end in a stored row."""
+    rows = sp.get_storage(ArtifactSites)
+    with contextlib.suppress(ConflictError):
+        return await rows.create(sites)
+    return await rows.update(sites)
+
+
 __all__ = [
     "CLIENT_PATH",
     "CONTENT_PATH",
@@ -167,4 +177,5 @@ __all__ = [
     "own_hosts",
     "read_artifact_sites",
     "read_content_token",
+    "write_artifact_sites",
 ]

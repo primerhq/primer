@@ -15,8 +15,13 @@ import { cn } from "@/lib/cn";
 import { useDialogStore, usePaletteStore } from "@/lib/ui-stores";
 import { usePreferences } from "@/stores/preferences";
 import { useAuth } from "@/features/auth/useAuth";
+import {
+  artifactHref,
+  artifactsKey,
+} from "@/features/platform/artifacts/use-artifacts";
 import { showSubscriptions } from "@/features/studio/subscriptions";
 import type {
+  ArtifactListing,
   CatalogRow,
   PageResp,
   WorkspaceSession,
@@ -148,6 +153,15 @@ export function CommandPalette() {
     })),
   });
 
+  // --- Artifacts: the newest ones, client-filtered. ---
+  const artifacts = useQuery({
+    queryKey: [...artifactsKey, "palette"],
+    queryFn: ({ signal }) =>
+      apiGet<ArtifactListing>("/artifacts?limit=25", { signal }),
+    staleTime: 60_000,
+    enabled: open,
+  });
+
   // --- Wiki: the paths of its pages, only while a query is typed. ---
   const wiki = useQuery({
     queryKey: [...queryKeys.collections, "system-docs", "palette"],
@@ -216,6 +230,12 @@ export function CommandPalette() {
         label: "Show stored files",
         run: () => navigate("/platform/files"),
       },
+      {
+        key: "action-artifacts",
+        group: "Actions",
+        label: "Open artifacts",
+        run: () => navigate("/platform/artifacts"),
+      },
     ];
     if (isAdmin) {
       actions.push({
@@ -266,6 +286,17 @@ export function CommandPalette() {
       });
     }
 
+    for (const page of artifacts.data?.items ?? []) {
+      if (!matches(page.title) && !matches(page.slug)) continue;
+      out.push({
+        key: `artifact-${page.id}`,
+        group: "Artifacts",
+        label: page.title,
+        hint: `/a/${page.slug}`,
+        run: () => navigate(artifactHref(page.id)),
+      });
+    }
+
     // Platform catalog.
     catalogTypes.forEach((type, i) => {
       for (const row of catalogQueries[i]?.data?.items ?? []) {
@@ -307,6 +338,7 @@ export function CommandPalette() {
     matches,
     sessions.data,
     files.data,
+    artifacts.data,
     activeWorkspaceId,
     isAdmin,
     navigate,
