@@ -10,6 +10,7 @@ from dataclasses import asdict
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
 from primer.auth.tokens import sign_session
 from primer.canvas.files import FILE_TOKEN_SALT, mint_file_url
@@ -18,6 +19,7 @@ from primer.workspace.remote.proof import (
     InternalTicket,
     InternalTickets,
     StreamTicket,
+    is_post_quantum,
     join_token_hash,
     join_token_matches,
     mint_internal_ticket,
@@ -27,7 +29,9 @@ from primer.workspace.remote.proof import (
     read_public_key,
     read_stream_ticket,
     sign_challenge,
+    sign_new_key,
     verify_challenge,
+    verify_new_key,
 )
 
 SECRET = "the-session-secret"
@@ -45,29 +49,52 @@ def wall(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return now
 
 
-def test_the_machine_signs_the_text_of_the_spec() -> None:
-    key = Ed25519PrivateKey.generate()
+_both_kinds = pytest.mark.parametrize("kind", [Ed25519PrivateKey, MLDSA65PrivateKey])
+
+
+@_both_kinds
+def test_the_machine_signs_the_text_of_the_spec(kind: type) -> None:
+    key = kind.generate()
     signature = sign_challenge(key, "prov-1", "nonce-1")
 
     key.public_key().verify(base64.b64decode(signature), b"primer-runner-v1\nprov-1\nnonce-1")
     assert verify_challenge(public_key_text(key), "prov-1", "nonce-1", signature) is True
 
 
+def test_a_key_says_which_kind_it_is() -> None:
+    old, new = public_key_text(Ed25519PrivateKey.generate()), public_key_text(MLDSA65PrivateKey.generate())
+    assert (is_post_quantum(old), is_post_quantum(new)) == (False, True)
+    assert read_public_key(f"ml-dsa-65:{old}") is None
+    assert read_public_key(new.removeprefix("ml-dsa-65:")) is None
+
+
+@pytest.mark.parametrize("wrong", [None, "old key", "machine", "new key", "a challenge"])
+def test_the_old_key_signs_one_new_key_for_one_machine(wrong: str | None) -> None:
+    old, new = Ed25519PrivateKey.generate(), public_key_text(MLDSA65PrivateKey.generate())
+    signature = (sign_challenge if wrong == "a challenge" else sign_new_key)(old, "prov-1", new)
+    known = public_key_text(Ed25519PrivateKey.generate() if wrong == "old key" else old)
+    asked = public_key_text(MLDSA65PrivateKey.generate()) if wrong == "new key" else new
+    machine = "prov-2" if wrong == "machine" else "prov-1"
+    assert verify_new_key(known, machine, asked, signature) is (wrong is None)
+
+
+@_both_kinds
 @pytest.mark.parametrize("wrong", ["key", "provider_id", "nonce"])
-def test_a_signature_is_good_for_one_key_machine_and_challenge(wrong: str) -> None:
-    key = Ed25519PrivateKey.generate()
+def test_a_signature_is_good_for_one_key_machine_and_challenge(wrong: str, kind: type) -> None:
+    key = kind.generate()
     signature = sign_challenge(key, "prov-1", "nonce-1")
     checked = {
-        "public_key": public_key_text(Ed25519PrivateKey.generate() if wrong == "key" else key),
+        "public_key": public_key_text(kind.generate() if wrong == "key" else key),
         "provider_id": "prov-2" if wrong == "provider_id" else "prov-1",
         "nonce": "nonce-2" if wrong == "nonce" else "nonce-1",
     }
     assert verify_challenge(signature=signature, **checked) is False
 
 
-@pytest.mark.parametrize("bad", [*_NOT_A_VALUE, base64.b64encode(b"short").decode()])
-def test_a_key_or_signature_of_the_wrong_shape_is_refused(bad: object) -> None:
-    key = Ed25519PrivateKey.generate()
+@_both_kinds
+@pytest.mark.parametrize("bad", [*_NOT_A_VALUE, base64.b64encode(b"short").decode(), "ml-dsa-65:", "ml-dsa-65:c2hvcnQ="])
+def test_a_key_or_signature_of_the_wrong_shape_is_refused(bad: object, kind: type) -> None:
+    key = kind.generate()
     signature = sign_challenge(key, "prov-1", "nonce-1")
 
     assert read_public_key(bad) is None

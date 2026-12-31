@@ -23,7 +23,7 @@ from primer.model.runner import CLOSE_KEY_REMOVED, MachineStatus, RunnerMachine,
 from primer.model.storage import CursorPage, OrderBy
 from primer.model.workspace import Workspace as WorkspaceRow, WorkspaceProvider, WorkspaceProviderType
 from primer.model.workspace_refusal import MachineOfflineError
-from primer.workspace.remote.proof import new_join_token
+from primer.workspace.remote.proof import is_post_quantum, new_join_token
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +50,11 @@ class MachineResponse(BaseModel):
     machine_name: str = Field(..., description="What a person calls this machine.")
     last_seen_at: datetime | None = Field(default=None)
     report: RunnerReport | None = Field(default=None, description="The runner's latest self-report, as sent.")
+    post_quantum_key: bool | None = Field(
+        default=None,
+        description="Whether the machine proves itself with a key that a quantum computer cannot forge; null without a "
+        "key. A machine with an older key gets a new one by itself once its primer-runner is updated and started again.",
+    )
     leftovers: list[str] = Field(
         default_factory=list,
         description="Ids the report carries without a workspace row on this provider and that the machine's own "
@@ -183,6 +188,7 @@ async def get_machine(request: Request, provider_id: str) -> MachineResponse:
         machine_name=provider.config.machine_name,
         last_seen_at=machine.last_seen_at,
         report=machine.report,
+        post_quantum_key=None if machine.public_key is None else is_post_quantum(machine.public_key),
         leftovers=leftovers,
     )
 

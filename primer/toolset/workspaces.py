@@ -1499,6 +1499,7 @@ def build_workspaces_toolset(
         try:
             from primer.model.runner import RunnerMachine
             from primer.model.workspace import WorkspaceProvider, WorkspaceProviderType
+            from primer.workspace.remote.proof import is_post_quantum
 
             provider_storage = storage_provider.get_storage(WorkspaceProvider)
             provider = await provider_storage.get(args.id)
@@ -1517,6 +1518,7 @@ def build_workspaces_toolset(
                     "machine_name": provider.config.machine_name,
                     "last_seen_at": machine.last_seen_at.isoformat() if machine.last_seen_at else None,
                     "report": report.model_dump(mode="json") if report is not None else None,
+                    "post_quantum_key": None if machine.public_key is None else is_post_quantum(machine.public_key),
                 }
             )
         except PrimerError as exc:

@@ -43,6 +43,9 @@ _MAX_REPORT_STRING = 200
 _MAX_WORKSPACE_IDS = 10_000
 _MAX_CALL_ID = 64
 
+#: Room for a machine's key or signature as base64 text: an ML-DSA-65 signature is 4412 characters.
+MAX_KEY_CHARS = 4500
+
 MachineStatus = Literal["never_joined", "online", "offline"]
 
 
@@ -85,7 +88,10 @@ class RunnerMachine(Identifiable):
         default=None, description="SHA-256 hex of the one-time join token; None once a key has joined.",
     )
     join_token_expires_at: datetime | None = Field(default=None)
-    public_key: str | None = Field(default=None, description="The runner's Ed25519 public key, once joined.")
+    public_key: str | None = Field(
+        default=None,
+        description="The runner's public key, once joined: ML-DSA-65, or Ed25519 when it joined before that.",
+    )
     connection_id: str | None = Field(
         default=None, description="Set while a control connection is live; cleared on a clean close.",
     )
@@ -168,8 +174,8 @@ class HelloMessage(BaseModel):
     provider_id: str = Field(..., min_length=1, max_length=200)
     protocol: int = Field(..., ge=0, le=1000)
     signature: str = Field(
-        ..., min_length=1, max_length=512,
-        description="Ed25519 signature over 'primer-runner-v1', the provider id and the challenge nonce.",
+        ..., min_length=1, max_length=MAX_KEY_CHARS,
+        description="The machine key's signature over 'primer-runner-v1', the provider id and the challenge nonce.",
     )
     report: RunnerReport
 

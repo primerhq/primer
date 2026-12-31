@@ -282,7 +282,7 @@ async def test_a_machine_that_never_joined_is_never_joined(app, admin) -> None: 
     await _seed(app, _remote("remote-1"))
     r = await admin.get("/v1/workspace_providers/remote-1/machine")
     assert r.status_code == 200, r.text
-    assert r.json() == {"status": "never_joined", "machine_name": "office-pc", "last_seen_at": None, "report": None, "leftovers": []}
+    assert r.json() == {"status": "never_joined", "machine_name": "office-pc", "last_seen_at": None, "report": None, "post_quantum_key": None, "leftovers": []}
 
 
 async def test_a_machine_with_a_token_but_no_key_is_never_joined(app, admin) -> None:  # noqa: F811
@@ -322,6 +322,15 @@ async def test_an_online_machine_shows_its_report(app, admin) -> None:  # noqa: 
     assert body["leftovers"] == []
 
 
+@pytest.mark.parametrize(("public_key", "answer"), [(None, None), ("an older key", False), ("ml-dsa-65:k", True)])
+async def test_the_kind_of_the_key_is_told_and_never_the_key(app, admin, public_key, answer) -> None:  # noqa: F811
+    await _seed(app, _remote("remote-1"))
+    await app.state.storage_provider.get_storage(RunnerMachine).create(_machine("remote-1", public_key=public_key))
+    r = await admin.get("/v1/workspace_providers/remote-1/machine")
+    assert r.json()["post_quantum_key"] is answer
+    assert public_key is None or public_key not in r.text
+
+
 async def test_an_offline_machine_is_offline(app, admin) -> None:  # noqa: F811
     await _seed(app, _remote("remote-1"))
     await app.state.storage_provider.get_storage(RunnerMachine).create(
@@ -334,12 +343,14 @@ async def test_an_offline_machine_is_offline(app, admin) -> None:  # noqa: F811
 async def test_the_machine_body_never_carries_a_secret(app, admin) -> None:  # noqa: F811
     await _seed(app, _remote("remote-1"))
     await app.state.storage_provider.get_storage(RunnerMachine).create(
-        _machine("remote-1", join_token_hash="hash", public_key="key", owner_url="http://owner", connection_id="c")
+        _machine(
+            "remote-1", join_token_hash="stored-hash", public_key="stored-key", owner_url="http://owner", connection_id="c"
+        )
     )
     r = await admin.get("/v1/workspace_providers/remote-1/machine")
     assert r.status_code == 200, r.text
-    text = r.text
-    assert "hash" not in text and "key" not in text and "http://owner" not in text and "connection_id" not in text
+    assert not [value for value in ("stored-hash", "stored-key", "http://owner") if value in r.text]
+    assert not {"join_token_hash", "public_key", "owner_url", "connection_id"} & r.json().keys()
 
 
 async def test_leftovers_are_report_ids_without_a_workspace_row_on_this_provider(app, admin) -> None:  # noqa: F811

@@ -428,6 +428,23 @@ describe("the machine page", () => {
     expect(within(page).queryByText(/sandbox/i)).toBeNull();
   });
 
+  it.each([
+    { post_quantum_key: false, lines: 1 },
+    { post_quantum_key: true, lines: 0 },
+  ])(
+    "asks for an update only for an older key: $post_quantum_key",
+    async ({ post_quantum_key, lines }) => {
+      machine = () => ({ ...ONLINE, post_quantum_key });
+      renderPage("/platform/providers/machines/wp-1");
+      const page = await screen.findByRole("dialog", { name: "office-pc" });
+
+      await within(page).findByText("1.2.3");
+      expect(within(page).queryAllByText(/^An older kind\./)).toHaveLength(
+        lines,
+      );
+    },
+  );
+
   it("says what an available kind is limited to", async () => {
     machine = () => ({
       ...ONLINE,
