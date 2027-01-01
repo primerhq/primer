@@ -2,8 +2,10 @@ version = 1
 revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
-    "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version >= '3.15' and sys_platform != 'win32'",
+    "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'win32'",
+    "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'win32'",
+    "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'win32'",
+    "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform != 'win32'",
     "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version == '3.14.*' and sys_platform != 'win32'",
     "python_full_version == '3.13.*'",
@@ -1061,16 +1063,16 @@ wheels = [
 
 [[package]]
 name = "ddgs"
-version = "9.16.1"
+version = "9.16.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "lxml" },
     { name = "primp" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ec/c4/165b9b1581813063847349421c014a8ccc346222a58b3233ba168bf257c1/ddgs-9.16.1.tar.gz", hash = "sha256:0cde5682e5801b838915bcb1d12ade8f2e1ec11763b88d0035a1faa0662b517a", size = 38033, upload-time = "2026-10-23T21:16:42.709Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c3/73/6d0875b45a65a55ce276bbd31e8a4a23e4165fa1f9934f1e95030b7a6ff4/ddgs-9.16.3.tar.gz", hash = "sha256:45d4c8704c6e9f138de359243f22845fb1c146c5a23f6e5701e3a9fd98457c1e", size = 38533, upload-time = "2026-12-29T02:32:24.109Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/60/5f/9388344fe821102459a73d2d49ab5e6769b3bab3f17ecf79fb1f736cf1d6/ddgs-9.16.1-py3-none-any.whl", hash = "sha256:9ac0b3c19d865a9bfbf7bc7cc8090bd43d1e7adfb083a017bbece360a22e21b6", size = 47695, upload-time = "2026-10-23T21:16:41.413Z" },
+    { url = "https://files.pythonhosted.org/packages/c1/49/6b1d098bee73a3489deb4dfff4dee8dacd38b0c887679d0825b8fe434230/ddgs-9.16.3-py3-none-any.whl", hash = "sha256:b3dba38c508da982f90e2a071a7bac3287e5fd703e70a5c87a45d6081b3e5912", size = 47942, upload-time = "2026-12-29T02:32:23.106Z" },
 ]
 
 [[package]]
@@ -1215,15 +1217,15 @@ wheels = [
 
 [[package]]
 name = "flask-cors"
-version = "6.0.5"
+version = "6.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "flask" },
     { name = "werkzeug" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/47/03/4e464a50860f9adf08b5c1d3479cb8ea1f12af2aa69535c7042c6e628135/flask_cors-6.0.5.tar.gz", hash = "sha256:30c5031552cd59f620ac0c8211dac45b345d3b2df310e7721879e4f46ef9c601", size = 101386, upload-time = "2026-06-08T20:20:17.765Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/86/9c/1dc3b4b6735788f5b43c968f9238c8c6808e8068a6c2e3a4f86befe8708f/flask_cors-6.1.0.tar.gz", hash = "sha256:ee82b4c1578274ab82f63c26dbf0235165514128f8a61bd4da79ecf79c618e06", size = 108986, upload-time = "2026-12-29T08:29:54.441Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/49/55/5bb1a2d918e9f02f131e47a59032bae70e48050e986e941511fd737a935c/flask_cors-6.0.5-py3-none-any.whl", hash = "sha256:68fcf75693e961f3af26683b23c4b9a8fb6b64de17d20d0c37b95e8de7ab2ed8", size = 16692, upload-time = "2026-06-08T20:20:16.247Z" },
+    { url = "https://files.pythonhosted.org/packages/89/1d/1154e52d8d05312fa1a5519f4d2926f718524cbf6b158649f29861e5a0aa/flask_cors-6.1.0-py3-none-any.whl", hash = "sha256:0967ba9c89df15b8788867f94440a0b21638e3b032fa53514e6639c8a5b2d04f", size = 18230, upload-time = "2026-12-29T08:29:53.043Z" },
 ]
 
 [[package]]
