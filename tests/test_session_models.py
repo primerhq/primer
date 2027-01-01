@@ -380,9 +380,8 @@ class TestSessionMessageKind:
             # human message, or held while an automated one was queued or
             # dropped.
             "pause_superseded",
-            # The agent canvas: an applied batch and a
-            # user interaction are appended to the session record log. Display
-            # only, never history. The pin follows the design, which adds two.
+            # Written by older releases: kept so that an old transcript
+            # still opens.
             "canvas_op",
             "canvas_event",
             "yielded",

@@ -395,8 +395,8 @@ async def _logged(world: World, event_type: str, **envelope: Any) -> Any:
 
 @pytest.mark.asyncio
 async def test_a_repeating_wait_takes_each_event_once_until_it_is_cancelled(world: World) -> None:
-    """Three events, one of them replayed: three messages. Its own session's events are passed over, canvas.event is not;
-    after a cancel nothing arrives and the subscription is collected."""
+    """Three events, one of them replayed: three messages. Its own session's events are passed over; after a cancel
+    nothing arrives and the subscription is collected."""
     sid, wait, sub = await _repeating_wait(world)
     d = EventDispatcher(storage_provider=world.sp, wait_deps=_deps(world))
     made = await _logged(world, "wait.changed", session_id=f"ses-else-{uuid4().hex[:6]}")
@@ -416,12 +416,10 @@ async def test_a_repeating_wait_takes_each_event_once_until_it_is_cancelled(worl
 
     await deliver(await _logged(world, "session.replied", session_id=sid))
     assert len(await _arrived(world, sid)) == 3, "its own session's event is passed over"
-    await deliver(await _logged(world, "canvas.event", session_id=sid))
-    assert len(await _arrived(world, sid)) == 4
 
     await cancel_wait(world.sp, session_id=sid, wait_id=wait.id)
     await deliver(await _logged(world, "thing.happened"), COLLECTED)
-    assert len(await _arrived(world, sid)) == 4
+    assert len(await _arrived(world, sid)) == 3
     assert await world.sp.get_storage(EventSubscription).get(sub.id) is None
 
 

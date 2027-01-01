@@ -52,7 +52,6 @@ from primer.toolset.stored_files import build_stored_files_toolset
 from primer.toolset.system import build_system_toolset
 from primer.toolset.trigger import build_trigger_toolset_provider
 from primer.toolset.web import build_web_toolset
-from primer.toolset.canvas import build_canvas_toolset
 from primer.toolset.crud import build_crud_toolset
 from primer.toolset.workspace_ext import build_workspace_ext_toolset
 from primer.toolset.workspaces import build_workspaces_toolset
@@ -988,15 +987,6 @@ def _make_lifespan(config: AppConfig):
         )
         provider_registry._crud_toolset_provider = crud_toolset  # noqa: SLF001
         app.state.crud_toolset = crud_toolset
-
-        # The ``canvas`` toolset, the agent's door to the session canvas; the bus and workspace registry may be absent.
-        canvas_toolset = build_canvas_toolset(
-            storage_provider=storage_provider,
-            event_bus=event_bus,
-            workspace_registry=workspace_registry,
-        )
-        provider_registry._canvas_toolset_provider = canvas_toolset  # noqa: SLF001
-        app.state.canvas_toolset = canvas_toolset
 
         provider_registry._stored_files_toolset_provider = build_stored_files_toolset(  # noqa: SLF001
             storage_provider=storage_provider, object_store_registry=object_store_registry, workspace_registry=workspace_registry,

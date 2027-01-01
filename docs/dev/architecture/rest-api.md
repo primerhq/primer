@@ -94,7 +94,6 @@ chunked body is counted and cut off. `extensions` carries `code=payload_too_larg
 | Any route | 32 MiB | `MAX_BODY_BYTES` |
 | Anonymous caller (applied on top of the route's cap) | 1 MiB | `ANONYMOUS_MAX_BODY_BYTES` |
 | `PUT /v1/workspaces/{id}/files` | 128 MiB | `WORKSPACE_FILE_MAX_BODY_BYTES` |
-| Canvas events and ops | 64 KiB and 8 MiB, never above the first row | none |
 | `PUT /v1/workspaces/{id}/stored_files/content`, which passes the body on as it arrives | no cap | none |
 
 A route may apply a tighter cap of its own (the webhook receiver 1 MB, the collection zip import 32 MiB plus entry and
@@ -416,10 +415,10 @@ and by the tools:
   when metrics are on and needs an admin unless `observability.metrics_public`.
 
 **Role tiers.** Feature routers take `require_user` and configuration routers `require_admin`, so a `restricted` user
-reaches no entity route. The global settings (web search and fetch, speech, object store, canvas, MCP exposure)
+reaches no entity route. The global settings (web search and fetch, speech, object store, MCP exposure)
 are split by verb with `read_write_routers`: reads at the user tier with secrets masked (for a non-admin without the
 last characters or URL userinfo), writes, `find` and tests for admins. Public: health, worker reads, auth, SSO, the
-MCP OAuth callback, webhooks, the canvas frame routes (a signed URL is their credential, [canvas](../subsystems/canvas.md)),
+MCP OAuth callback, webhooks, the frame of a live answer block (`GET /live-answer/frame`),
 links to stored files (the route sends a visitor without a session to sign in, [stored-files](../subsystems/stored-files.md))
 and the remote machine routes (their own credentials). In `RuntimeMode.WORKER` only health, workers, auth, SSO and the
 OAuth callback mount.

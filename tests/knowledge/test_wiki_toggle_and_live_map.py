@@ -1,4 +1,4 @@
-"""A config toggle within one build rewrites the wiki again; the provider and profile kinds converge the live map; a public workspace
+"""When the stamp lets a build write the wiki; the provider and profile kinds converge the live map; a public workspace
 never names a private template or provider; and the one wiki source ships in the wheel."""
 
 from __future__ import annotations
@@ -48,46 +48,6 @@ def test_the_rolling_deploy_rules_still_refuse():
     assert decide(_stamp(source=None), app_version="1.0.0", content_hash="H1", source_hash="S") == "superseded"   # a stamp from before the field
     assert decide(_stamp(), app_version="1.0.0", content_hash="H2", source_hash="S") == "same"
     assert decide(_stamp(), app_version="1.0.0", content_hash="H3", source_hash="S") == "write"
-
-
-async def test_canvas_tools_off_then_on_again_brings_the_canvas_pages_back(sp) -> None:  # noqa: F811
-    from tests._support.app import create_test_app
-    from primer.api.registries import ProviderRegistry
-    from primer.bootstrap.seed import builtin_toolset_providers
-    from primer.canvas.settings import write_canvas_settings
-    from primer.model.canvas import CANVAS_SETTINGS_ID, CanvasSettings
-    from tests.docs._live_toolsets import built_in_providers
-
-    fixed = built_in_providers()
-    reg = ProviderRegistry(
-        sp, llm_factory=lambda p: object(), embedder_factory=lambda p: object(), cross_encoder_factory=lambda p: object(),
-        toolset_factory=lambda t: object(), **{f"{tid}_toolset_provider": p for tid, p in fixed.items()},
-    )
-    create_test_app(
-        storage_provider=sp,
-        provider_registry=reg,
-        system_toolset=fixed["system"],
-        workspaces_toolset=fixed["workspaces"],
-        misc_toolset=fixed["misc"],
-        web_toolset=fixed["web"],
-    )
-
-    async def canvas_pages() -> list[str]:
-        nodes = await DocumentTreeService(sp).tree(collection_id=SYSTEM_COLLECTION_ID, parent="", depth=10)
-        root = "reference/tools/canvas"
-        return sorted(n.path for n in nodes if n.path == root or n.path.startswith(f"{root}/"))
-
-    async def build() -> None:
-        await regenerate_system_collection(sp, toolset_providers=await builtin_toolset_providers(reg), app_version="9.0.0")
-
-    await build()
-    assert await canvas_pages()
-    await write_canvas_settings(sp, CanvasSettings(id=CANVAS_SETTINGS_ID, agent_tools_enabled=False))
-    await build()
-    assert not await canvas_pages()
-    await write_canvas_settings(sp, CanvasSettings(id=CANVAS_SETTINGS_ID, agent_tools_enabled=True))
-    await build()
-    assert await canvas_pages()
 
 
 # --- The live map -----------------------------------------------------------------------------------------------------------------------

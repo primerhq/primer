@@ -76,10 +76,10 @@ def test_the_script_side_classification_fields_are_pinned(manifest) -> None:
     assert (parked["method"], parked["path"]) == ("PUT", "/v1/workspaces/{workspace_id}/sessions/{session_id}/priority")
     assert (parked["mount_auth"], parked["rbac_class"]) == ("user", "user")
     assert Counter(row["mount_auth"] for row in rows) == Counter(
-        {"admin": 152, "user": 241, "settings-read": 21, "public": 14, "authenticated": 2}
+        {"admin": 151, "user": 237, "settings-read": 20, "public": 14, "authenticated": 2}
     )
     assert Counter(row["rbac_class"] for row in rows) == Counter(
-        {"administrator": 152, "user": 232, "global-settings-read": 21, "human-auth": 7, "authenticated-account": 11, "public": 7}
+        {"administrator": 151, "user": 228, "global-settings-read": 20, "human-auth": 7, "authenticated-account": 11, "public": 7}
     )
     generated = [row for row in rows if row["state"] == "generated"]
     assert all(row["declared_generated_tool_id"] for row in generated)

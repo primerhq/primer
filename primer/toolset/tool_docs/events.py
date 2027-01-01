@@ -29,8 +29,7 @@ DOCS: dict[str, ToolDoc] = {
             "``event_type`` glob ('agent.*'), entity_kind / entity_id, "
             "workspace_id and a ``since`` time. A non-admin must name a "
             "``workspace_id`` they may read and sees only that workspace's "
-            "operational lifecycle events; a canvas event's user input is "
-            "stripped for non-admins."
+            "operational lifecycle events."
         ),
         returns=(
             "{items, max_id, next_before_id}: the event envelopes (redacted; "

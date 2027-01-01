@@ -14,10 +14,7 @@ from primer.bootstrap.seed import builtin_toolset_providers
 from primer.model.except_ import NotFoundError
 
 
-async def test_seed_regenerates_with_every_builtin_toolset(client, fake_storage_provider, monkeypatch):
-    from primer.model.canvas import CANVAS_SETTINGS_ID, CanvasSettings
-
-    await fake_storage_provider.get_storage(CanvasSettings).create(CanvasSettings(id=CANVAS_SETTINGS_ID, agent_tools_enabled=True))
+async def test_seed_regenerates_with_every_builtin_toolset(client, monkeypatch):
     seen = {}
 
     async def spy(storage_provider, *, toolset_providers, **kwargs):
@@ -32,9 +29,6 @@ async def test_seed_regenerates_with_every_builtin_toolset(client, fake_storage_
 
 async def test_a_toolset_the_registry_cannot_build_is_skipped(caplog):
     class _Reg:
-        async def toolsets_off_by_design(self):
-            return frozenset()               # nothing switched off on purpose: every reserved id is asked for
-
         async def get_toolset(self, tid):
             if tid == "web":
                 raise NotFoundError("no web")

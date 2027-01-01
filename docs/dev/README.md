@@ -41,7 +41,7 @@ flowchart TD
     wfetch[web_fetch]
     wsearch[web_search]
 
-    runtime["runtime component - 21 subpackages, one strongly connected<br/>import cycle: access, agent, artifact, bootstrap, bus, canvas,<br/>channel, claim, coordinator, diagnostics, events, graph,<br/>knowledge, model_profile, session, storage, tap, toolset,<br/>trigger, worker, workspace"]
+    runtime["runtime component - 20 subpackages, one strongly connected<br/>import cycle: access, agent, artifact, bootstrap, bus,<br/>channel, claim, coordinator, diagnostics, events, graph,<br/>knowledge, model_profile, session, storage, tap, toolset,<br/>trigger, worker, workspace"]
 
     sched[scheduler]
     vec[vector]
@@ -92,7 +92,7 @@ Three components, plus leaves:
   `scheduler`, `vector`, `secret`, `coordinator`, `embedder`, `cross_encoder`
   and `graph` - the dotted arrows - so a config change only touches them at
   startup, not at import.
-- **Runtime component: 21 subpackages in one strongly connected import
+- **Runtime component: 20 subpackages in one strongly connected import
   cycle** (the self-repair build added `diagnostics`, which joins the cycle
   through the self-repair router's module-scope imports and
   `diagnostics/installation`'s module-scope import of `primer.api.config`),
@@ -179,9 +179,6 @@ refactor plan - breaking the cycle is real work and is not recorded here):
 - [graphs](subsystems/graphs.md) - the Pregel-style executor for declarative directed
   graphs of agent nodes, with templated inputs, conditional routing, map-reduce
   fan-out/fan-in, and a tool-approval checkpoint protocol.
-- [canvas](subsystems/canvas.md) - the panel above the session the agent draws on: Canvas Lang,
-  the element table, the atomic batch, the user's clicks delivered by the session's state,
-  and the sandboxed frame that renders it.
 - [bootstrap-primer](subsystems/bootstrap-primer.md) - first-run setup and the
   marker-independent ensure pass that seeds the default workspace, the primer
   agent, and the system collection at every startup.

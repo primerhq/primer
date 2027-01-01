@@ -2061,7 +2061,6 @@ _BUILTIN_TOOLSETS: list[dict] = [
     {"id": "crud", "tagline": "Create and update agents, graphs, triggers and Python toolsets, behind approval policies", "icon": "edit", "always_on": True},
     {"id": "stored_files", "tagline": "Keep files with a workspace, share them by link, and copy them to and from its disk", "icon": "box", "always_on": True},
     {"id": "artifacts", "tagline": "Make web pages from files, publish them, and say who may open them", "icon": "globe", "always_on": True},
-    {"id": "canvas", "tagline": "Show controls, media and HTML above the chat, and read the user's clicks", "icon": "layout", "always_on": True},
     {"id": "diagnostics", "tagline": "Self-repair: installation facts, logs, metrics, traces, verified patches, restart and the upstream actions", "icon": "wrench", "always_on": True},
 ]
 
@@ -2099,16 +2098,6 @@ async def _internal_search_on(storage_provider) -> bool | None:
         return None
 
 
-async def _canvas_tools_on(storage_provider) -> bool:
-    """Whether ``CanvasSettings.agent_tools_enabled`` exposes the built-in ``canvas`` toolset."""
-    from primer.canvas.settings import read_canvas_settings
-
-    try:
-        return (await read_canvas_settings(storage_provider)).agent_tools_enabled
-    except Exception:
-        return False
-
-
 # Mounted before ``toolset_router``, or ``/toolsets/builtin`` reads as a toolset id.
 builtin_toolsets_router = APIRouter()
 
@@ -2126,11 +2115,8 @@ async def list_builtin_toolsets(
     item also carries ``internal_search`` (tri-state, see
     :func:`_internal_search_on`)."""
     ic = await _internal_search_on(storage_provider)
-    canvas_on = await _canvas_tools_on(storage_provider)
     items = []
     for spec in _all_builtin_toolsets():
-        if spec["id"] == "canvas" and not canvas_on:
-            continue
         entry = {**spec, "available": True}
         if spec["id"] == "collections":
             entry["internal_search"] = ic
@@ -2166,12 +2152,6 @@ async def get_toolset_with_builtin_shim(
     """
     from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS
     from primer.model.provider import Toolset
-
-    if toolset_id == "canvas" and not await _canvas_tools_on(storage_provider):
-        from primer.model.except_ import NotFoundError
-        raise NotFoundError(
-            f"Toolset {toolset_id!r} does not exist"
-        )
 
     if toolset_id in RESERVED_TOOLSET_IDS:
         spec = next(
@@ -2236,7 +2216,6 @@ async def list_all_tools(
 
     # 1. Built-in toolsets; probes overlap under the bound, output keeps list order.
     ic = await _internal_search_on(storage_provider)
-    canvas_on = await _canvas_tools_on(storage_provider)
     sem = asyncio.Semaphore(_CATALOGUE_CONCURRENCY)
 
     async def _builtin_entry(spec: dict) -> dict:
@@ -2260,11 +2239,7 @@ async def list_all_tools(
             entry["unavailable_reason"] = reason
         return entry
 
-    specs = [
-        spec for spec in _all_builtin_toolsets()
-        if not (spec["id"] == "canvas" and not canvas_on)
-    ]
-    out.extend(await asyncio.gather(*(_builtin_entry(spec) for spec in specs)))
+    out.extend(await asyncio.gather(*(_builtin_entry(spec) for spec in _all_builtin_toolsets())))
 
     # 2. User-defined rows, paged past the 200 cap and filtered in storage, not in Python; admins get no predicate.
     person = person_from_request(request)

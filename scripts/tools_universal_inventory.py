@@ -24,13 +24,13 @@ from typing import Any
 
 
 HTTP_METHODS = frozenset({"delete", "get", "head", "options", "patch", "post", "put"})
-EXPECTED_OPERATION_COUNT = 430
-EXPECTED_PATH_COUNT = 295
-EXPECTED_TOOL_COUNT = 496
+EXPECTED_OPERATION_COUNT = 424
+EXPECTED_PATH_COUNT = 291
+EXPECTED_TOOL_COUNT = 488
 #: The reviewed state split of the operations, and the curated operations whose two tools are aggregated under one
 #: review (the "pairs" of the curated annotation). Pinned here, the single place the tests read them from;
 #: validate_manifest checks the manifest against them.
-EXPECTED_STATE_COUNTS = {"generated": 240, "curated": 148, "skip": 42}
+EXPECTED_STATE_COUNTS = {"generated": 237, "curated": 145, "skip": 42}
 EXPECTED_CURATION_PAIR_COUNT = 9
 REVIEWED_SURFACE_REVISION = "agent-memory-removed-v1"
 MANIFEST_SCHEMA_VERSION = 1
@@ -282,8 +282,6 @@ async def _enumerate_builtin_catalogue(storage: Any) -> list[ToolRecord]:
     from primer.api.route_tools import generated_route_toolset_providers
     from primer.diagnostics.patches import PatchStore
     from primer.mcp.safety import is_exposable, tool_scoped_id
-    from primer.model.canvas import CANVAS_SETTINGS_ID, CanvasSettings
-    from primer.toolset.canvas import build_canvas_toolset
     from primer.toolset.collections import build_collections_toolset
     from primer.toolset.crud import build_crud_toolset
     from primer.toolset.diagnostics import build_diagnostics_toolset
@@ -331,7 +329,6 @@ async def _enumerate_builtin_catalogue(storage: Any) -> list[ToolRecord]:
         storage_provider=storage,
     )
     registry._crud_toolset_provider = build_crud_toolset(storage_provider=storage)  # noqa: SLF001
-    registry._canvas_toolset_provider = build_canvas_toolset(storage_provider=storage)  # noqa: SLF001
     registry._stored_files_toolset_provider = build_stored_files_toolset(  # noqa: SLF001
         storage_provider=storage, object_store_registry=object(), workspace_registry=workspace_registry,
     )
@@ -345,9 +342,6 @@ async def _enumerate_builtin_catalogue(storage: Any) -> list[ToolRecord]:
         # The enumeration lists descriptors only; no handler runs, so the
         # throwaway patch store never touches the installed package.
         patch_store=PatchStore(Path(primer.__file__).parent, Path(tempfile.gettempdir()) / "patches"),
-    )
-    await storage.get_storage(CanvasSettings).create(
-        CanvasSettings(id=CANVAS_SETTINGS_ID, agent_tools_enabled=True),
     )
 
     tools: list[ToolRecord] = []

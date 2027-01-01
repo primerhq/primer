@@ -343,7 +343,7 @@ function WorkspaceSessions({
   const { pathname } = useLocation();
   const query = useSessionTree(wsId);
   const [deleting, setDeleting] = useState<SessionTreeRow | null>(null);
-  const open = /\/(?:s|m|canvas|graph|audit)\/([^/]+)$/.exec(pathname)?.[1];
+  const open = /\/(?:s|m|graph|audit)\/([^/]+)$/.exec(pathname)?.[1];
 
   const openSession = (row: SessionTreeRow) =>
     navigate(

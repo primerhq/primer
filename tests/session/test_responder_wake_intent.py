@@ -371,6 +371,7 @@ async def test_sweeper_recovers_exact_log_before_claiming(monkeypatch, domain) -
 
 
 async def test_sweeper_recovers_canvas_event_intent_with_generated_digest_metadata(monkeypatch) -> None:
+    """A click an older release took right before it was killed: no session may stay stuck on it."""
     original = _row()
     provider, sessions = await _storage(original)
     canvas_payload = {
@@ -420,7 +421,7 @@ async def test_sweeper_recovers_canvas_event_intent_with_generated_digest_metada
     ],
     ids=["binding", "lifecycle"],
 )
-@pytest.mark.parametrize("domain", ["canvas_event", "mcp_steer"])
+@pytest.mark.parametrize("domain", ["user_input", "mcp_steer"])
 async def test_stale_prepared_authority_refuses_moved_session(move, domain) -> None:
     original = _row()
     _provider, sessions = await _storage(original)
@@ -428,14 +429,7 @@ async def test_stale_prepared_authority_refuses_moved_session(move, domain) -> N
         original,
         starter=PERSON,
         domain=domain,
-        user_input_payload=(
-            {
-                "text": '<canvas_event id="e1">click</canvas_event>',
-                "canvas_event": {"id": "e1", "seq": 1},
-            }
-            if domain == "canvas_event"
-            else PAYLOAD
-        ),
+        user_input_payload=PAYLOAD,
         accepted_at=NOW,
         occurrence_id="1" * 32,
         target_epoch="b" * 32,

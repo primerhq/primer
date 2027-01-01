@@ -563,7 +563,7 @@ async def test_prune_live_does_not_keep_stale_slug_matching_hashed_entity_id(sp,
 
 # ---- the generated providers feed the wiki ----------------------------------------------------------
 #
-# The nine curated toolsets below are only the floor: the real boot wires the whole reserved
+# The curated toolsets below are only the floor: the real boot wires the whole reserved
 # union (curated + every generated REST-backed provider) onto the registry, and the wiki's
 # reference pages are generated from that live catalogue. These tests prove the generated
 # half of the union feeds the durable wiki, and that the generated pages are found by the
@@ -572,7 +572,7 @@ async def test_prune_live_does_not_keep_stale_slug_matching_hashed_entity_id(sp,
 
 CURATED_TOOLSET_IDS = frozenset({
     "system", "crud", "collections", "trigger", "workspaces",
-    "workspace_ext", "web", "misc", "canvas",
+    "workspace_ext", "web", "misc",
 })
 
 

@@ -214,9 +214,6 @@ export function invalidateQueriesForEvent(
     qc.invalidateQueries({ queryKey: ["platform", "/triggers"] });
     return;
   }
-  if (t.startsWith("canvas.")) {
-    if (sid) qc.invalidateQueries({ queryKey: ["canvas", sid] });
-  }
 }
 
 const BACKOFF_MIN_MS = 1000;

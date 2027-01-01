@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 #: Tags whose routes a page may use, with the item for them.
 OPEN_TAGS = frozenset({
-    "agents", "audio", "canvas", "capabilities", "collections", "documents", "external-tools", "graphs", "health", "sessions",
+    "agents", "audio", "capabilities", "collections", "documents", "external-tools", "graphs", "health", "sessions",
     "stored files", "tools", "waits", "workspace-access", "workspace-events", "workspace-files", "workspace-log",
     "workspace-sessions", "workspace-tap", "workspace-yields", "workspaces", "yields",
 })
@@ -43,7 +43,6 @@ NEVER_TAGS = frozenset({
 
 #: Single routes that are never a page's, below a tag that is open.
 NEVER_ROUTES = frozenset({
-    ("PUT", "/v1/canvas_settings"),     # which sites a canvas trusts
     # What others start again later, as themselves and without the page's limits. A new one is started by nobody yet.
     ("DELETE", "/v1/agents/{entity_id}"),
     ("DELETE", "/v1/graphs/{entity_id}"),
@@ -64,7 +63,6 @@ NEVER_ROUTES = frozenset({
     ("DELETE", "/v1/workspaces/{workspace_id}/reply_binding"),
     # What a person answers or presses, in a session that may be their own.
     ("POST", "/v1/sessions/{session_id}/ask_user/respond"),
-    ("POST", "/v1/workspaces/{workspace_id}/sessions/{session_id}/canvas/events"),
     # Ends what waits, a question to an approver too.
     ("POST", "/v1/sessions/{session_id}/waits/{wait_id}/cancel"),
     ("POST", "/v1/sessions/{session_id}/yields/{tool_call_id}/cancel"),
@@ -88,7 +86,7 @@ NEVER_TOOLS = frozenset({
     "system__set_active_object_store", "system__test_object_store_provider", "system__update_object_store_provider",
     "system__create_tool_approval_policy", "system__delete_tool_approval_policy", "system__find_tool_approval_policies",
     "system__get_tool_approval_policy", "system__list_tool_approval_policies", "system__update_tool_approval_policy",
-    "system__get_egress_policy", "system__set_egress_policy", "system__update_canvas_settings",
+    "system__get_egress_policy", "system__set_egress_policy",
     "system__get_toolset_auth_status", "system__lookup_users", "system__reset_prime_instructions",
     "workspaces__get_remote_machine",
     # Other pages.

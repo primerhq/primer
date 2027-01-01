@@ -11,8 +11,8 @@ from httpx import ASGITransport, AsyncClient
 
 from primer.api import _app_middleware
 from primer.api._app_middleware import _mount_console
-from primer.canvas import live_answer
-from primer.canvas.live_answer import build_live_shell
+from primer.api.routers import live_answer
+from primer.api.routers.live_answer import build_live_shell
 
 DESIGN = (
     "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; "

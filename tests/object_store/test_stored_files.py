@@ -181,7 +181,7 @@ async def test_a_stranger_is_told_the_workspace_does_not_exist(files: StoredFile
     assert str(hidden.value) == str(missing.value).replace("ws-gone", "ws-1")
 
 
-@pytest.mark.parametrize("path", ["/x", "../x", "a//b", "a\0b", "a\\b", "\ud800", "", pytest.param("x" * 1025, id="too long"), pytest.param("\u754c" * 342, id="too long in bytes")])
+@pytest.mark.parametrize("path", ["/x", "../x", "a/../../x", "./x", "a//b", "a\0b", "a\\b", "\ud800", "", pytest.param("x" * 1025, id="too long"), pytest.param("\u754c" * 342, id="too long in bytes")])
 async def test_a_path_that_is_not_a_plain_relative_path_is_refused(files: StoredFiles, path: str) -> None:
     with pytest.raises(BadRequestError):
         await _write(files, path)

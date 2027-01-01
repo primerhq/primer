@@ -105,19 +105,15 @@ async def test_user_reads_are_scoped_and_allowlisted(client, app) -> None:
         entity_id="s-red", workspace_id="ws-red",
         payload={"session_id": "s-red"},
     )
-    # The canvas is part of every user's chat in the shared install: its events are read like the session's.
-    await store.append(
-        event_type="canvas.updated", entity_kind="session", entity_id="s-red", workspace_id="ws-red", session_id="s-red",
-        payload={"rev": 2, "source": "agent", "by": "agent", "changed": {"added": ["t"], "updated": ["root"], "removed": []}, "element_count": 1},
-    )
+    # Rows an older release wrote can hold what a person typed: a non-admin never reads them.
     await store.append(
         event_type="canvas.event", entity_kind="session", entity_id="s-red", workspace_id="ws-red", session_id="s-red",
-        payload={"id": "e1", "seq": 1, "rev": 2, "element": "go", "type": "Button", "kind": "click", "by": "alice", "wake": True},
+        payload={"element": "go", "kind": "submit", "value": "typed by a person", "by": "alice"},
     )
-    # ... but only in the workspace the canvas belongs to.
+    # ... and another workspace's rows are not in this one's feed.
     await store.append(
-        event_type="canvas.event", entity_kind="session", entity_id="s-other", workspace_id="ws-other", session_id="s-other",
-        payload={"id": "e1", "seq": 1, "rev": 1, "element": "go", "type": "Button", "kind": "click", "by": "bob", "wake": True},
+        event_type="session.started", entity_kind="session", entity_id="s-other", workspace_id="ws-other", session_id="s-other",
+        payload={"session_id": "s-other"},
     )
 
     await _login_as_user(client, app)
@@ -138,10 +134,9 @@ async def test_user_reads_are_scoped_and_allowlisted(client, app) -> None:
         f"/v1/events?after_id={base}&workspace_id=ws-red"
     )
     assert scoped.status_code == 200, scoped.text
-    types = [e["event_type"] for e in scoped.json()["items"]]
     # Entity CRUD (whose payloads mirror stored rows) never reaches a
-    # non-admin; the session lifecycle and the session canvas do.
-    assert types == ["session.started", "canvas.updated", "canvas.event"]
+    # non-admin, and neither does an old ``canvas.event``; the session lifecycle does.
+    assert [(e["event_type"], e["entity_id"]) for e in scoped.json()["items"]] == [("session.started", "s-red")]
 
 
 @pytest.mark.asyncio

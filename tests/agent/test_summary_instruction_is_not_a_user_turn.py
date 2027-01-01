@@ -28,7 +28,7 @@ from tests.agent.test_summariser_overflow_recovery import (
 )
 
 # The user's concrete request the head ends with: the turn's real job.
-MARKER_REQUEST = "Redraw the canvas and then reply with the revision number"
+MARKER_REQUEST = "Redraw the chart and then reply with the revision number"
 
 # The instruction's wording: what must not stand in the stored summary as a goal or constraint.
 OLD_INSTRUCTION = "Now produce the summary as instructed. One dense paragraph; no headers, no lists."
@@ -40,7 +40,7 @@ BOUNDARY_PHRASES = ("has ended", "the runtime's request, not the user's", "never
 
 def _head() -> list[Message]:
     return [
-        Message(role="user", parts=[TextPart(text="Draw something on the canvas")]),
+        Message(role="user", parts=[TextPart(text="Draw something on the chart")]),
         Message(role="assistant", parts=[TextPart(text="I drew a circle.")]),
         Message(role="user", parts=[TextPart(text=MARKER_REQUEST)]),
     ]
@@ -94,7 +94,7 @@ def _echo_window() -> _Window:
 # What the echo carries behind the marker: the summary the summariser really wrote of the
 # head. The scrub keeps exactly this.
 REAL_TEXT = (
-    "The user asked to draw on the canvas and then to redraw it, "
+    "The user asked to draw on the chart and then to redraw it, "
     "replying with the revision number."
 )
 

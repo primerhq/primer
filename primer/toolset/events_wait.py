@@ -21,15 +21,7 @@ from primer.common.user_regex import UserRegexError
 from primer.events.filters import check_field_regex, validate_filter_expr
 from primer.events.redaction import redact_payload
 from primer.events.stable_head import stable_head
-from primer.events.visibility import (
-    SCOPE_PATHS,
-    input_glob,
-    needs_scope,
-    payload_without_input,
-    reads_input,
-    user_safe_glob,
-    user_safe_kinds,
-)
+from primer.events.visibility import user_safe_glob, user_safe_kinds
 from primer.model.access import AccessLevel
 from primer.model.event import (
     EventFilter,
@@ -96,7 +88,7 @@ class _WaitForEventArgs(BaseModel):
         description=(
             "Stay after an event and send one message for every match, until "
             "cancel_wait ends it or the timeout runs out. The session's own "
-            "events never wake it, except canvas.event. Not inside a graph node."
+            "events never wake it. Not inside a graph node."
         ),
     )
     description: str | None = Field(
@@ -115,9 +107,7 @@ def _non_admin_refusal(ctx: ToolContext, args: _WaitForEventArgs) -> str | None:
 
     A non-admin (``run_principal`` under the role floor: no initiator is not an admin, the system principal is) may
     wait only on kinds ``GET /v1/events`` shows it, and may pass no ``expr`` and no ``regex`` matcher (they run in the
-    shared dispatcher loop, where one bad pattern stalls every subscription). A wait that can match ``canvas.*`` must
-    name the run's OWN workspace or session with ``eq``, and may not match on what a user entered (``reads_input``):
-    whether it wakes would reveal it.
+    shared dispatcher loop, where one bad pattern stalls every subscription).
     """
     if _role_allows(run_principal(ctx), "admin"):
         return None
@@ -135,24 +125,6 @@ def _non_admin_refusal(ctx: ToolContext, args: _WaitForEventArgs) -> str | None:
             _NOT_ADMIN + "its fields matchers may use only the eq and prefix ops; refused regex on: "
             + ", ".join(repr(path) for path in regex)
         )
-    unscoped = [glob for glob in args.event_types if needs_scope(glob)]
-    own = {"workspace_id": ctx.workspace_id, "session_id": ctx.session_id}
-    scoped = any(
-        matcher.op == "eq" and matcher.path in SCOPE_PATHS and matcher.value and matcher.value == own[matcher.path]
-        for matcher in args.fields or []
-    )
-    if unscoped and not scoped:
-        return (
-            _NOT_ADMIN + "a wait on canvas events must name this run's own workspace or session: add a fields matcher "
-            "{path: workspace_id or session_id, op: eq, value: this run's own id}; refused: " + ", ".join(repr(glob) for glob in unscoped)
-        )
-    if any(input_glob(glob) for glob in args.event_types):
-        reading = [matcher.path for matcher in args.fields or [] if reads_input(matcher.path)]
-        if reading:
-            return (
-                _NOT_ADMIN + "a wait on canvas.event may not match on what a user entered (the payload's value or data, or the whole "
-                "payload): the event reaches this run without them; refused: " + ", ".join(repr(path) for path in reading)
-            )
     return None
 
 
@@ -333,9 +305,8 @@ def wait_for_event_resume(
 ) -> ToolCallResult:
     """Format the woken park's result.
 
-    The payload is the event envelope, already masked and without a canvas event's input, or a synthetic YieldTimeout /
-    YieldCancelled (``timed_out`` / ``cancelled``), or ``{gone, session_id}`` for a deleted session. No storage here:
-    the hook is module-level.
+    The payload is the event envelope, already masked, or a synthetic YieldTimeout / YieldCancelled (``timed_out`` /
+    ``cancelled``), or ``{gone, session_id}`` for a deleted session. No storage here: the hook is module-level.
     """
     from primer.model.yield_ import YieldCancelled, YieldTimeout
 
@@ -352,15 +323,9 @@ def wait_for_event_resume(
         })
     if isinstance(event_payload, dict) and event_payload.get("gone"):
         return _ok({"gone": True, "session_id": event_payload.get("session_id")})
-    # Masked and stripped again, so the transcript never holds a stored secret or another session's input, even
-    # from a wake by another path.
+    # Masked again, so the transcript never holds a stored secret, even from a wake by another path.
     if isinstance(event_payload, dict) and "payload" in event_payload:
-        event_payload = {
-            **event_payload,
-            "payload": redact_payload(payload_without_input(
-                event_payload.get("event_type"), event_payload["payload"],
-            )),
-        }
+        event_payload = {**event_payload, "payload": redact_payload(event_payload["payload"])}
     return _ok({"event": event_payload})
 
 

@@ -56,7 +56,7 @@ SPECS = (
     PageSpec("sessions/rich-answers", "Rich answers",
              "Put cards, charts, tables and suggested replies in an answer: every part the console draws, with one example each.",
              "feature", 8,
-             related=("human-in-the-loop/artifacts", "human-in-the-loop/canvas", "sessions/messaging-other-sessions"),
+             related=("human-in-the-loop/artifacts", "sessions/messaging-other-sessions"),
              must=("<Stat", "<Chart", "<Table", "<Reply", "<Callout", "<Steps", "<Tabs", "<Progress", "<Badge", "<Columns",
                    "<Details", "<Card", "never sends", "jsx live")),
 )

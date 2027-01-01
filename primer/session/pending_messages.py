@@ -31,7 +31,6 @@ from primer.model.responder_source import (
 from primer.model.storage import CursorPage, FieldRef, OffsetPage, Op, OrderBy, Predicate, Value
 from primer.model.workspace_session import (
     BY_ATTRIBUTION_KEY,
-    CANVAS_EVENT_PAYLOAD_KEY,
     MACHINE_ATTRIBUTION_KEY,
     MAY_ANSWER_ASK_USER_KEY,
     PEER_PAYLOAD_KEY,
@@ -42,7 +41,7 @@ from primer.model.workspace_session import (
     SessionMessageRecord,
     WorkspaceSession,
 )
-from primer.session.enqueue import CanvasClickDoesNotReopen, OnlyAPersonReopens, SessionWakeReceipt, wake_session
+from primer.session.enqueue import OnlyAPersonReopens, SessionWakeReceipt, wake_session
 from primer.session.persistence import WorkspaceMessageWriter
 from primer.session.responder_attribution import ReservationFences
 from primer.session.responder_wake_intent import (
@@ -59,7 +58,6 @@ logger = logging.getLogger(__name__)
 # Why a message was dropped, as the PAUSE_SUPERSEDED record says it (the console shows "queued message dropped
 # (<reason>): <text>").
 _REASON_CANCELLED = "the session was cancelled, and a message no person wrote does not reopen it"
-_REASON_CANVAS_ENDED = "the session has ended, and a canvas click does not reopen it"
 
 _OLDEST_FIRST = [
     OrderBy(field="enqueued_at", direction="asc"),
@@ -86,29 +84,6 @@ def _may_answer_ask_user(attribution: dict | None) -> bool:
     existed, and read as True there: the forward-compatible default.
     """
     return not (isinstance(attribution, dict) and attribution.get(MAY_ANSWER_ASK_USER_KEY) is False)
-
-
-def _canvas_payload(attribution: dict | None) -> dict | None:
-    """``{"canvas_event": ...}`` for a queued canvas click, to go back into the wake that realizes it, else ``None``.
-
-    The event is the one the delivery queued (``primer.canvas.delivery.event_attribution``, without what the user
-    entered): the USER_INPUT record names it, the wake leaves it out of the digest and marks it read once its block is
-    written. Anything else under the key is ignored, and the message is realized as a plain one.
-    """
-    found = attribution.get(CANVAS_EVENT_PAYLOAD_KEY) if isinstance(attribution, dict) else None
-    return {CANVAS_EVENT_PAYLOAD_KEY: found} if isinstance(found, dict) else None
-
-
-def _dropped_text(row: PendingSessionMessage) -> str:
-    """What the record of a dropped queued message says it was: its text, or, for a queued canvas click, a summary of
-    the event (``canvas event e1 (emit on viz)``), never its ``<canvas_event>`` block, whose text holds what the user
-    entered (the record is a structured copy).
-    """
-    canvas = _canvas_payload(row.attribution)
-    if canvas is None:
-        return _text_of(row)
-    event = canvas[CANVAS_EVENT_PAYLOAD_KEY]
-    return f"canvas event {event.get('id')} ({event.get('kind')} on {event.get('element')})"
 
 
 def _queued_for(session_id: str) -> Predicate:
@@ -196,11 +171,6 @@ async def store_pending_steer(
             )
         if session.responder_epoch is not None:
             proof_payload = {"text": text}
-            if trusted_responder_input.domain == "canvas_event":
-                canvas_event = (attribution or {}).get(CANVAS_EVENT_PAYLOAD_KEY)
-                if not isinstance(canvas_event, dict):
-                    raise ValueError("canvas responder proof requires stored canvas event attribution")
-                proof_payload[CANVAS_EVENT_PAYLOAD_KEY] = canvas_event
             proof = PendingResponderProof(
                 starter=authenticated_person,
                 domain=trusted_responder_input.domain,
@@ -294,7 +264,7 @@ async def realize_next_pending(
     written).
 
     The row is deleted only AFTER its wake landed: a crash between delivers it twice rather than losing it.
-    ``attribution`` (sender, canvas click, person) goes back into the wake, or the turn would lose who sent it. A
+    ``attribution`` (sender, person) goes back into the wake, or the turn would lose who sent it. A
     message the session refuses (only a person reopens a cancelled one) is dropped on the record and the next row is
     realized now, as no later checkpoint comes for an ended session.
     """
@@ -399,8 +369,6 @@ async def _realize_oldest(
             by_a_person=_written_by_a_person(row.attribution),
             peer=peer,
             by=by,
-            # A queued canvas click names its event on the record, and is marked read by this wake.
-            extra_payload=_canvas_payload(row.attribution),
             deps=wake_deps,
             queued_message_id=row.id,
             receipt=receipt,
@@ -409,7 +377,7 @@ async def _realize_oldest(
             # park resolve with this row just because the row's own owner-shaped attribution otherwise matches.
             may_answer_ask_user=_may_answer_ask_user(row.attribution),
         )
-    except (OnlyAPersonReopens, CanvasClickDoesNotReopen) as refusal:
+    except OnlyAPersonReopens as refusal:
         logger.info("realize: dropped a queued message on %s (%s)", session_id, type(refusal).__name__)
         await _delete_queued(storage, row.id)
         await _record_dropped_pending(
@@ -418,9 +386,9 @@ async def _realize_oldest(
             storage_provider=storage_provider,
             workspace_id=workspace_id,
             session_id=session_id,
-            dropped_text=_dropped_text(row),
+            dropped_text=_text_of(row),
             enqueued_at=row.enqueued_at,
-            reason=_REASON_CANVAS_ENDED if isinstance(refusal, CanvasClickDoesNotReopen) else _REASON_CANCELLED,
+            reason=_REASON_CANCELLED,
         )
         return None
     if receipt.outcome != "woken":
@@ -476,12 +444,7 @@ def _prepared_intent_for_pending(
     if proof is None:
         raise ValueError("pending row has no responder proof")
     proof_payload = {"text": text}
-    if proof.domain == "canvas_event":
-        canvas_event = (row.attribution or {}).get(CANVAS_EVENT_PAYLOAD_KEY)
-        if not isinstance(canvas_event, dict):
-            raise ValueError("pending canvas responder proof has no canvas event attribution")
-        proof_payload[CANVAS_EVENT_PAYLOAD_KEY] = canvas_event
-    elif proof.domain not in ("user_input", "mcp_steer"):
+    if proof.domain not in ("user_input", "mcp_steer"):
         raise ValueError("pending responder proof has an unsupported domain")
     digest = sha256(canonical_responder_payload(proof_payload)).hexdigest()
     if (

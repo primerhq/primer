@@ -6,13 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  Activity,
-  MoreHorizontal,
-  Palette,
-  Pencil,
-  Workflow,
-} from "lucide-react";
+import { Activity, MoreHorizontal, Pencil, Workflow } from "lucide-react";
 import {
   Button,
   DropdownMenu,
@@ -160,27 +154,6 @@ export function SessionHeader({
       <span className="flex-1" />
 
       {/* 2. Controls */}
-      <Button
-        variant={
-          location.pathname.includes(`/canvas/${encodeURIComponent(sid)}`)
-            ? "primary"
-            : "ghost"
-        }
-        size="icon"
-        aria-label="Open canvas"
-        aria-pressed={location.pathname.includes(
-          `/canvas/${encodeURIComponent(sid)}`,
-        )}
-        className="max-sm:hidden"
-        onClick={() =>
-          navigate(
-            `/studio/w/${encodeURIComponent(wid)}/canvas/${encodeURIComponent(sid)}`,
-          )
-        }
-        data-testid="canvas-toggle"
-      >
-        <Palette aria-hidden="true" size={16} />
-      </Button>
       {isGraph ? (
         <Button
           variant={
@@ -227,15 +200,6 @@ export function SessionHeader({
           </button>
         }
       >
-        <DropdownMenuItem
-          onSelect={() =>
-            navigate(
-              `/studio/w/${encodeURIComponent(wid)}/canvas/${encodeURIComponent(sid)}`,
-            )
-          }
-        >
-          Open canvas
-        </DropdownMenuItem>
         {isGraph ? (
           <DropdownMenuItem
             onSelect={() =>

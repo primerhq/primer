@@ -115,7 +115,6 @@ const CORE_TOOLSET_IDS = [
   "crud",
   "stored_files",
   "artifacts",
-  "canvas",
   "diagnostics",
 ];
 

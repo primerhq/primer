@@ -21,7 +21,7 @@ async def test_list_tools_returns_flat_list(client) -> None:
     assert "items" in body
     assert isinstance(body["items"], list)
     # The fake test app wires the always-on built-in toolsets, so the
-    # catalogue should NOT be empty (system/workspaces/misc/web/canvas
+    # catalogue should NOT be empty (system/workspaces/misc/web
     # each expose at least one tool).
     assert len(body["items"]) > 0
     for item in body["items"]:
@@ -90,17 +90,10 @@ async def test_the_flat_catalogue_lists_every_tool_the_grouped_catalogue_lists(c
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("canvas_on", [True, False], ids=["canvas tools on (default)", "canvas tools off"])
-async def test_the_flat_catalogue_asks_the_registry_for_every_built_in_toolset(client, monkeypatch, fake_storage_provider, canvas_on) -> None:
+async def test_the_flat_catalogue_asks_the_registry_for_every_built_in_toolset(client, monkeypatch) -> None:
     """The fake test app's registry has no ``trigger`` / ``collections`` provider, so the route cannot be seen listing
-    their tools there. A spy registry answers every toolset with one tool and records what was asked.
-
-    ``canvas`` is enumerated while ``canvas.agent_tools_enabled`` is on - its default now that the canvas panel ships;
-    switched off explicitly, it is never enumerated."""
+    their tools there. A spy registry answers every toolset with one tool and records what was asked."""
     from primer.model.chat import Tool
-
-    from primer.canvas.settings import write_canvas_settings
-    from primer.model.canvas import CANVAS_SETTINGS_ID, CanvasSettings
 
     from primer.api.registries.provider_registry import ProviderRegistry
     from primer.api.routers import providers
@@ -122,19 +115,12 @@ async def test_the_flat_catalogue_asks_the_registry_for_every_built_in_toolset(c
         return _OneTool(toolset_id)
 
     monkeypatch.setattr(ProviderRegistry, "get_toolset", _spy)
-    if not canvas_on:
-        # The default is on; switch it off explicitly to exercise the off path.
-        await write_canvas_settings(fake_storage_provider, CanvasSettings(id=CANVAS_SETTINGS_ID, agent_tools_enabled=False))
 
     resp = await client.get("/v1/tools/catalogue")
 
     assert resp.status_code == 200, resp.text
     ids = {item["id"] for item in resp.json()["items"]}
     for spec in providers._BUILTIN_TOOLSETS:
-        if spec["id"] == "canvas" and not canvas_on:
-            assert "canvas" not in asked, "the canvas toolset was enumerated while its tools are off"
-            assert not any(i.startswith("canvas__") for i in ids), "a canvas tool reached the catalogue while its tools are off"
-            continue
         assert spec["id"] in asked, f"the built-in toolset {spec['id']!r} was never enumerated"
         assert f"{spec['id']}__probe" in ids, f"the built-in toolset {spec['id']!r} contributed nothing to the catalogue"
 

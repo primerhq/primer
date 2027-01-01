@@ -7,7 +7,7 @@ Access control decides which user may read, change, share or delete an entity. E
 The levels are `read`, `full` and `owner`. Public means `read` for every full user. Admins (and the system principal when auth is off) hold `owner` on everything; a `restricted` account holds nothing. An agent or graph never brings access of its own: the person behind the run decides.
 
 - **Owned:** agents, graphs, toolsets, workspace templates, channels, workspaces, collections, triggers, artifacts (`PageArtifact`; whoever may use the workspace one was made in may use it as well, at most at `full`).
-- **Inherited:** everything inside a workspace (sessions and transcripts, files, state log, tap, events, canvas, yields, approvals, external tool calls, terminal, graph-run logs) takes the workspace's access; a document takes its collection's and a subscription its trigger's, checked on every door.
+- **Inherited:** everything inside a workspace (sessions and transcripts, files, state log, tap, events, yields, approvals, external tool calls, terminal, graph-run logs) takes the workspace's access; a document takes its collection's and a subscription its trigger's, checked on every door.
 - **Grantable:** model profiles and the providers a user's entity references carry an admin-set **use** grant.
 
 A **Person** is a user id plus a role, derived per request from the cookie user, the bearer token's owner or the system principal. The **actor** is the innermost entity acting (the session's agent, a graph node's agent, a sub-agent, or the user over MCP); it never adds access.
@@ -25,7 +25,7 @@ flowchart LR
     row[(row access block)] --> pol
     pol -->|one row| verdict[allow, 404 or 403]
     pol -->|lists| store[(filtered storage query)]
-    ws[(workspace access)] --> inherited[sessions, files, canvas, approvals, events, tap, terminal]
+    ws[(workspace access)] --> inherited[sessions, files, approvals, events, tap, terminal]
     person --> ws
 ```
 
@@ -70,7 +70,7 @@ Routes: `make_crud_router(..., owned=True)` (or `row_guard` and `list_filter` fo
 | Workspace template | `workspaces.py` | Creating from it needs read; a save refuses a `document` file source in a collection the saver cannot read |
 | Channel | `channels.py` | |
 | Workspace | `workspaces.py`, `tap.py`, `terminal.py` | No `public_tools` |
-| Inside a workspace | sessions, canvas, yields, approvals, external tools, events, graph-run logs, `workspaces` toolset, trigger targets (`primer/trigger/reach.py`) | Table below |
+| Inside a workspace | sessions, yields, approvals, external tools, events, graph-run logs, `workspaces` toolset, trigger targets (`primer/trigger/reach.py`) | Table below |
 | Collection, document | `knowledge.py`, `collections` toolset, wiki tools | Below |
 | Trigger, subscription | `triggers.py`, `trigger` toolset, channel-binding tools | Below |
 | Model profile, providers (LLM, embedding, cross-encoder, vector store, workspace, channel) | their routers | Use grant |
@@ -92,7 +92,6 @@ A stranger gets the missing-row answer (a session route in the session's words),
 | Workspace | get, list, state log, tap, events | rename, events toggle, reply binding, diagnostic exec, attach, main session | delete, sharing, `terminal_user_access` |
 | Files | tree, list, read, download | write, mkdir, move, delete | |
 | Sessions | get, list, turn log, messages, timeline | create, steer, restart, resume, pause, cancel, interrupt, delete, rename, compact, rewind, binding switch, response format, dismiss queued message | |
-| Canvas | get | operator ops, clear, clicks | |
 | `ask_user`, yields, approvals, external calls | pending | respond, cancel (the approver spec still applies; approval policies stay admin) | |
 | Terminal | | connect, plus `terminal_user_access` for a non-admin | |
 
@@ -104,7 +103,7 @@ Identity is per turn. `WorkspaceSession.turn_person` is written by the wake that
 
 | Input | The turn runs as |
 |---|---|
-| REST steer, restart, canvas click | that caller |
+| REST steer, restart | that caller |
 | Resume | the caller only if the session never ran a turn; otherwise the parked person |
 | A queued message | its sender (`attribution["by"]`) |
 | `message_session`, steer and restart tools | the sending run's person |
@@ -117,7 +116,7 @@ An approval lends nothing: it permits one call, not the admin's role or private 
 
 ### Events and waits
 
-A non-admin's `GET /v1/events` must name a readable `workspace_id` and sees only user-safe kinds, with canvas input removed (`primer/events/visibility.py`). A non-admin `wait_for_event` is pinned to a workspace the person can read (else the run's own), unless an `eq` matcher names the run's own children or a session the person can read: those may live in any workspace. At delivery the dispatcher checks the waiting run's person on the event's workspace: a revoked grant consumes the event without waking it, and a storage error holds the cursor.
+A non-admin's `GET /v1/events` must name a readable `workspace_id` and sees only user-safe kinds (`primer/events/visibility.py`). A non-admin `wait_for_event` is pinned to a workspace the person can read (else the run's own), unless an `eq` matcher names the run's own children or a session the person can read: those may live in any workspace. At delivery the dispatcher checks the waiting run's person on the event's workspace: a revoked grant consumes the event without waking it, and a storage error holds the cursor.
 
 ### The per-user default workspace
 
@@ -175,7 +174,7 @@ A `Grantable` row has no owners; a `read` grant means *use*, and `public` opens 
 
 ### Global settings
 
-Web search and fetch, speech, object store, canvas and MCP exposure settings are readable by full users and writable by admins only (probes too). A non-admin read masks keys completely and drops URL userinfo (`serve_global_settings`). The MCP catalogue of exposable tools stays admin.
+Web search and fetch, speech, object store and MCP exposure settings are readable by full users and writable by admins only (probes too). A non-admin read masks keys completely and drops URL userinfo (`serve_global_settings`). The MCP catalogue of exposable tools stays admin.
 
 ### The acting person
 

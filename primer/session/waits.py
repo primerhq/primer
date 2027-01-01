@@ -88,9 +88,6 @@ def _wait_on_description(tool_name: str, resume_metadata: dict) -> str:
         return str(meta.get("trigger_name") or meta.get("trigger_id") or tool_name)
     if tool_name == "sleep":
         return "a timer"
-    if tool_name == "canvas_wait":
-        ids = ", ".join(meta.get("ids") or [])
-        return "input on the canvas" + (f" from {ids}" if ids else "")
     if tool_name == "__mcp_task__":
         return f"a task of {meta.get('tool_name') or 'an MCP tool'}"
     return tool_name

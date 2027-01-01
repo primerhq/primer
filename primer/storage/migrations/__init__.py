@@ -23,6 +23,7 @@ from primer.storage.migrations.m053_object_store_rename import M053ObjectStoreRe
 from primer.storage.migrations.m054_primer_two_passes import M054PrimerTwoPasses
 from primer.storage.migrations.m055_primer_rich_answers import M055PrimerRichAnswers
 from primer.storage.migrations.m056_primer_live_blocks import M056PrimerLiveBlocks
+from primer.storage.migrations.m057_remove_canvas import M057RemoveCanvas
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,7 @@ class Migration(Protocol):
 MIGRATIONS: tuple[Migration, ...] = (
     M050DropSessionReports(), M051PrimerChildSessions(), M052RetryDelay(), M053ObjectStoreRename(),
     M054PrimerTwoPasses(), M055PrimerRichAnswers(), M056PrimerLiveBlocks(),
+    M057RemoveCanvas(),
 )
 
 #: Highest version this build knows how to apply: the last migration's, or the baseline when there is none (never ``len``).

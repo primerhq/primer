@@ -62,8 +62,8 @@ async def test_admin_fields_match_projection_and_all_nine_curated_pairs(client, 
     # routes (two generated waits route tools; non-blocking waits),
     # 239 after PATCH /v1/workspaces/{workspace_id} became curated onto
     # workspaces__update_workspace (workspaces-as-pets design), 240 after the
-    # list of object store problems.
-    assert len(generated) == 240
+    # list of object store problems, 237 after the canvas removal.
+    assert len(generated) == 237
     for row in generated:
         assert items[row.tool_ids[0]]["operation"] == {
             "operation_id": row.operation_id, "method": row.method, "path": row.path,
@@ -92,8 +92,8 @@ async def test_user_keeps_picker_ids_but_gets_no_admin_operation_or_exposure(cli
     # 147 after the three remote-machine admin routes (remote workspace
     # provider: all admin tier), 148 after the leftover delete, 149 after the
     # list of object store problems, 151 after the two routes for the sites
-    # pages use, 152 after the protection status.
-    assert hidden == expected_hidden and len(hidden) == 152
+    # pages use, 152 after the protection status, 151 after the canvas removal.
+    assert hidden == expected_hidden and len(hidden) == 151
     admin_items = {i["id"]: i for i in admin["items"]}
     redacted = 0
     for item in regular["items"]:
@@ -108,7 +108,7 @@ async def test_user_keeps_picker_ids_but_gets_no_admin_operation_or_exposure(cli
         assert item["default_approval"] == source["default_approval"]
     assert redacted > 100
     # These reads have stricter curated tool roles but user-visible REST mounts.
-    assert next(i for i in regular["items"] if i["id"] == "system__get_canvas_settings")["operation"] is not None
+    assert next(i for i in regular["items"] if i["id"] == "system__get_active_object_store")["operation"] is not None
 
 
 async def test_reviewed_skips_counts_and_shipped_approval(client, user):
@@ -138,9 +138,8 @@ async def test_reviewed_skips_counts_and_shipped_approval(client, user):
         ("GET", "/v1/setup/protection"),
     }
     # 424 after the artifact routes, 428 after those for what people allowed and which sites pages use, 429 after
-    # the session tree's live stream, 430 after the protection status.
-    # 430 operations: 240 generated from the OpenAPI spec, 148 curated,
-    assert body["coverage_counts"] == {"operations": 430, "generated": 240, "curated": 148, "skip": 42}
+    # the session tree's live stream, 430 after the protection status, 424 after the canvas removal.
+    assert body["coverage_counts"] == {"operations": 424, "generated": 237, "curated": 145, "skip": 42}
     items = {i["id"]: i for i in body["items"]}
     assert items["internal_collections__put_config"]["default_approval"] == "required"
     assert items["internal_collections__get_config"]["default_approval"] is None
@@ -248,8 +247,8 @@ async def test_full_lifespan_catalogue_covers_the_reviewed_tool_inventory(tmp_pa
     # curated system tools; non-blocking waits), 478 after the
     # remote-machine status tool (remote workspace provider), 479 after the
     # list of object store problems, 487 after the stored files tools,
-    # 496 after the artifacts tools.
-    assert len(reviewed) == 496
+    # 496 after the artifacts tools, 488 after the canvas removal.
+    assert len(reviewed) == 488
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
             body = await _catalogue(client)

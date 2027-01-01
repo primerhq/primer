@@ -32,7 +32,7 @@ _OPEN_ALL_THE_SAME = {
 }
 #: Tools that no route stands for and that a page's run may use. A new one belongs here or in NEVER_TOOLS.
 _OPEN_WITHOUT_A_ROUTE = {
-    "canvas__canvas_wait", "collections__collections_list", "crud__list_python_tools", "misc__calculate", "misc__get_datetime",
+    "collections__collections_list", "crud__list_python_tools", "misc__calculate", "misc__get_datetime",
     "misc__hash", "misc__inform_user", "misc__uuid_v4", "stored_files__copy_from_workspace", "stored_files__copy_to_workspace",
     "stored_files__delete_file", "stored_files__get_file_link", "stored_files__list_files", "stored_files__move_file",
     "stored_files__read_file", "stored_files__write_file", "system__ask_user", "system__call_tool",

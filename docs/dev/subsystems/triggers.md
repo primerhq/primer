@@ -359,21 +359,16 @@ The token is the webhook's only credential, and a POST body becomes the first me
 `primer/events/visibility.py` is the one rule for what a non-admin sees of the event log, for `GET /v1/events` and
 `system__wait_for_event`.
 
-- Visible kinds are the `session.`, `workspace.` and `canvas.` prefixes plus `tool.called`, `turn.started`,
+- Visible kinds are the `session.` and `workspace.` prefixes plus `tool.called`, `turn.started`,
   `trigger.fired`, `llm.called` and `wait.changed`. `session.wake` is never visible.
 - A non-admin wait is refused (`type=forbidden`, nothing stored) if it names another kind, passes an `expr` or a
-  `regex` matcher (both run inside the shared dispatcher), or can match `canvas.*` without an `eq` matcher on its own
-  workspace or session.
+  `regex` matcher (both run inside the shared dispatcher).
 - A non-admin wait is pinned to one workspace the person can read, unless an `eq` matcher names the run's own children
   or a session the person can read. Every delivery checks the person on the event's workspace.
 - An admin `expr` may not use the `opa` package or template strings, has 0.5 s on its own thread and counts as no match
   past it. A field regex has at most 1000 characters and 10 ms per search.
 - A woken wait gets a redacted envelope, since it becomes the agent's transcript.
 
-**Canvas input never leaves its session through the event log.** A canvas event's `value` and `data` (what a user
-entered) are removed from every wake and from every non-admin's feed, and a non-admin may not match on them. Only an
-admin's `GET /v1/events` serves them. The session's own reads (its transcript, its canvas, `canvas_get`, `canvas_wait`)
-do include them, for readers of its workspace.
 
 ## 10. Testing patterns
 

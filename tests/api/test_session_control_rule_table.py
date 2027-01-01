@@ -31,7 +31,6 @@ from primer.mcp.server import current_actor
 from primer.model.access import Access
 from primer.model.agent import Agent, AgentModel
 from primer.model.api_token import ApiToken
-from primer.model.canvas import SessionCanvas
 from primer.model.channel import Channel, ChannelProviderType, TelegramChannelConfig
 from primer.model.chat import ToolCallPart
 from primer.model.except_ import NotFoundError
@@ -118,11 +117,6 @@ TABLE: dict[str, tuple[SessionStatus, dict[str, str]]] = {
     # creator's automation like a steer: the REST steer's rank rule. The URL's workspace is the scope this route reads in (a person's door,
     # like the REST steer): a session in another workspace, and one that is not there at all, both answer as an unknown id.
     "REST binding switch":              (SessionStatus.WAITING, {"outranked": N, "same rank": D, "out of reach": F, P: D}),
-    # The session canvas: a click drives the session like a steer, and an operator's batch or clear puts
-    # input its agent reads into it, so all three follow the REST steer's rank rule; people keep their reach over every workspace.
-    "REST canvas click":                (SessionStatus.WAITING, {"outranked": N, "same rank": D, "out of reach": F, P: D}),
-    "REST canvas draw":                 (SessionStatus.WAITING, {"outranked": N, "same rank": D, "out of reach": F, P: D}),
-    "REST canvas clear":                (SessionStatus.WAITING, {"outranked": N, "same rank": D, "out of reach": F, P: D}),
     # a DELETE ends a waiting session on the spot, and with ``?force=true`` flags a RUNNING one cancelled and publishes the cancel, before the row
     # goes: the cancel's rule; a delivered delete is seen as the row gone, a refused one as the row untouched
     "REST delete":                      (SessionStatus.WAITING, {"outranked": N, "same rank": D, "out of reach": F, P: D}),
@@ -214,20 +208,7 @@ async def _seed(world: World, path: str, scenario: str) -> str:
         await world.sp.get_storage(Agent).create(Agent(access=Access(public=True), 
             id="operator2", description="x", model=AgentModel(profile_id="p--m"), tools=[], system_prompt=[],
         ))
-    if path.startswith("REST canvas"):
-        await world.sp.get_storage(SessionCanvas).create(SessionCanvas(
-            id="ses-t", workspace_id=workspace, rev=1,
-            elements={"root": {"type": "Column", "props": {}, "children": ["go"]}, "go": {"type": "Button", "props": {"label": "Go"}}},
-        ))
     return workspace
-
-
-#: The REST canvas rows: (method, the path under the session, the body).
-CANVAS_REST = {
-    "REST canvas click": ("post", "/canvas/events", {"element": "go", "kind": "click"}),
-    "REST canvas draw": ("post", "/canvas/ops", {"source": 'note = Text("hello")\nroot += [note]'}),
-    "REST canvas clear": ("delete", "/canvas", None),
-}
 
 
 def _world(sp=None) -> World:
@@ -261,12 +242,6 @@ async def _tool(env: Env, path: str, *, workspace: str, session: str, in_session
 
 
 async def _drive(env: Env, path: str) -> tuple[str, dict]:
-    if path in CANVAS_REST:
-        method, tail, body = CANVAS_REST[path]
-        r = await getattr(env.rest, method)(
-            f"/v1/workspaces/{env.target_workspace}/sessions/ses-t{tail}", **({"json": body} if body is not None else {}),
-        )
-        return {200: D, 202: D, 403: F, 404: N}[r.status_code], r.json()
     if path.startswith("REST delete"):
         query = {"force": "true"} if path.endswith("forced") else None
         r = await env.rest.delete(f"/v1/workspaces/{env.target_workspace}/sessions/ses-t", params=query)
@@ -287,12 +262,6 @@ async def _drive(env: Env, path: str) -> tuple[str, dict]:
 async def _delivered(env: Env, path: str) -> bool:
     """Read off the session ROW, where every one of these paths writes (the pause and resume tools too)."""
     row = await env.world.sessions.get("ses-t")
-    if path in CANVAS_REST:
-        canvas = await env.world.sp.get_storage(SessionCanvas).get("ses-t")
-        if path == "REST canvas click":
-            slot = env.world.registry.workspace(env.target_workspace).slot("ses-t")
-            return canvas.event_seq == 1 and len(slot.appended) == 1 and slot.appended[0].startswith("<canvas_event")
-        return canvas.rev == 2
     if path.startswith("REST delete"):
         return row is None
     if path.startswith(("cancel", "REST cancel")):
@@ -312,14 +281,8 @@ async def _delivered(env: Env, path: str) -> bool:
     return True  # get, read: the answer is the delivery
 
 
-async def _canvas_of(env: Env) -> dict | None:
-    canvas = await env.world.sp.get_storage(SessionCanvas).get("ses-t")
-    return canvas.model_dump(mode="json") if canvas is not None else None
-
-
 async def _check(env: Env, path: str, scenario: str) -> None:
     before = (await env.world.sessions.get("ses-t")).model_dump(mode="json")
-    canvas_before = await _canvas_of(env)
 
     outcome, body = await _drive(env, path)
 
@@ -329,7 +292,6 @@ async def _check(env: Env, path: str, scenario: str) -> None:
         return
     assert (await env.world.sessions.get("ses-t")).model_dump(mode="json") == before, f"{path} wrote to the target it refused ({scenario})"
     assert env.world.scheduler.enqueued == [], f"{path} armed the target it refused ({scenario})"
-    assert await _canvas_of(env) == canvas_before, f"{path} wrote the canvas it refused ({scenario})"
     if outcome == N:
         if path.startswith("REST"):
             # The access gate answers the session's missing-row text: an out-of-access target is indistinguishable from a missing id.
@@ -354,7 +316,7 @@ async def test_every_tool_that_acts_on_a_session_obeys_the_rule_table(path, scen
     await _check(env, path, scenario)
 
 
-@pytest.mark.parametrize(("path", "scenario"), [(path, scenario) for path in TABLE if path.startswith("REST") for scenario in SCENARIOS if not (scenario == "from prime" and (path == "REST canvas click" or path == "REST interrupt"))])
+@pytest.mark.parametrize(("path", "scenario"), [(path, scenario) for path in TABLE if path.startswith("REST") for scenario in SCENARIOS if not (scenario == "from prime" and path == "REST interrupt")])
 async def test_the_rest_routes_obey_the_rule_table(app, client, fake_storage_provider, path, scenario):
     world = _world(fake_storage_provider)
     app.state.workspace_registry.get_workspace = world.registry.get_workspace  # type: ignore[method-assign]

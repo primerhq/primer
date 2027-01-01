@@ -22,7 +22,6 @@ from primer.model.except_ import NotFoundError
 from primer.model.principal import PrincipalRef
 from primer.model.workspace_session import (
     BY_ATTRIBUTION_KEY,
-    CANVAS_EVENT_PAYLOAD_KEY,
     PendingSessionMessage,
     SessionMessageKind,
     SessionMessageRecord,
@@ -47,21 +46,18 @@ def row_qualifies(
     """Whether a queued row may be delivered into the turn running now.
 
     False when the session is paused (a pause holds delivery, as it holds a wake), when the row has a responder proof
-    outside the steer domains (an answer or canvas click keeps its own path) or a canvas event (the canvas wait tool
-    consumes those), or when its identity differs from the running turn's. The identity is the attribution ``by`` when
-    it is a well-formed :class:`PrincipalRef`, else the session's ``turn_person`` (``wake_session`` writes it only when
-    ``by`` is set), so a legacy row with no ``by``, or a malformed one, always passes.
+    outside the steer domains (an answer keeps its own path), or when its identity differs from the running turn's. The
+    identity is the attribution ``by`` when it is a well-formed :class:`PrincipalRef`, else the session's ``turn_person``
+    (``wake_session`` writes it only when ``by`` is set), so a legacy row with no ``by``, or a malformed one, passes.
     """
     if paused:
         return False
-    # A responder proof outside the steer domains marks a row that keeps its own path (an answer, a canvas click). The
-    # two steer domains ARE what this source delivers: the REST steer route and the MCP steer tool stamp every plain
-    # instruction with one, and the identity rule below is what keeps another person's row out.
+    # A responder proof outside the steer domains marks a row that keeps its own path (an answer). The two steer domains
+    # ARE what this source delivers: the REST steer route and the MCP steer tool stamp every plain instruction with one,
+    # and the identity rule below is what keeps another person's row out.
     if row.responder_proof is not None and row.responder_proof.domain not in _STEER_PROOF_DOMAINS:
         return False
     attribution = row.attribution
-    if isinstance(attribution, dict) and CANVAS_EVENT_PAYLOAD_KEY in attribution:
-        return False
     by = attribution.get(BY_ATTRIBUTION_KEY) if isinstance(attribution, dict) else None
     if by is None:
         return True

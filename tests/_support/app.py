@@ -21,7 +21,6 @@ from primer.api.registries.provider_registry import register_generated_api_tools
 from primer.api.route_tools import build_generated_route_toolsets
 from primer.api.version import APP_VERSION
 from primer.secret.invalidation import registries_of
-from primer.toolset.canvas import build_canvas_toolset
 from primer.toolset.stored_files import build_stored_files_toolset
 from primer.toolset.artifacts import build_artifacts_toolset
 from primer.toolset.collections import build_collections_toolset
@@ -224,12 +223,6 @@ def create_test_app(
         event_bus=None,
         provider_registry=provider_registry,
     )
-    # Canvas toolset: with no event bus the frame and record ticks are skipped, everything else works.
-    canvas_toolset = build_canvas_toolset(
-        storage_provider=storage_provider,
-        event_bus=None,
-        workspace_registry=workspace_registry,
-    )
     # Diagnostics toolset, wired as in the lifespan over the default config; tests may swap
     # app.state.self_repair_patch_store.
     from primer.api.config import AppConfig as _DiagAppConfig
@@ -289,7 +282,6 @@ def create_test_app(
         workspace_ext_toolset
     )
     provider_registry._crud_toolset_provider = crud_toolset  # noqa: SLF001
-    provider_registry._canvas_toolset_provider = canvas_toolset  # noqa: SLF001
     provider_registry._stored_files_toolset_provider = build_stored_files_toolset(  # noqa: SLF001
         storage_provider=storage_provider, object_store_registry=_test_artifact_registry, workspace_registry=workspace_registry,
     )
@@ -308,7 +300,6 @@ def create_test_app(
     app.state.web_toolset = web_toolset
     app.state.workspace_ext_toolset = workspace_ext_toolset
     app.state.crud_toolset = crud_toolset
-    app.state.canvas_toolset = canvas_toolset
     app.state.semantic_search_registry = _test_ssp_registry
     # Parity with the lifespan; the enable routes and the system toolset share this registry.
     app.state.indexing_jobs = _test_indexing_jobs

@@ -19,7 +19,6 @@ from pydantic import BaseModel, Field
 from primer.access.person import Person
 from primer.access.policy import require
 from primer.access.workspaces import require_workspace
-from primer.canvas.files import safe_relative_path
 from primer.int.object_store import ObjectStore, StoredBytes
 from primer.model.access import AccessLevel
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError, ServerError
@@ -70,6 +69,15 @@ class StoredFilesUsage(BaseModel):
 
     files: int = Field(..., description="Number of stored files.")
     bytes: int = Field(..., description="Their size together, in bytes.")
+
+
+def safe_relative_path(path: str) -> bool:
+    """Whether ``path`` is a plain relative path: no leading ``/``, no backslash, no control character, and no empty,
+    ``.`` or ``..`` segment.
+    """
+    if not path or "\\" in path or any(ord(c) < 0x20 or ord(c) == 0x7F for c in path):
+        return False
+    return all(segment not in ("", ".", "..") for segment in path.split("/"))
 
 
 def _checked(path: str) -> str:

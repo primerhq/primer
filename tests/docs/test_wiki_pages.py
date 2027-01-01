@@ -106,8 +106,8 @@ def test_planned_paths_are_slugs_and_cover_every_spec():
     # 117: 114 on main after the two start-here pages landed with the rename,
     # 115 after the git-backed collections page, 116 after the secrets page,
     # 117 after the working-principles page, 118 after the parent and child sessions page, 119 after the stored files page,
-    # 121 after the two artifacts pages, 122 after the rich answers page.
-    assert set(all_specs()) <= PLANNED_PATHS and len(PLANNED_PATHS) == 122
+    # 121 after the two artifacts pages, 122 after the rich answers page, 121 after the canvas removal.
+    assert set(all_specs()) <= PLANNED_PATHS and len(PLANNED_PATHS) == 121
 
 
 # ---- every page against its spec ----------------------------------------------------------------------------------
@@ -211,7 +211,7 @@ def test_admin_tools_are_labelled(path):
 # The retired notation and names (the plan's lists): the "<toolset>::<tool>" spelling for the toolsets that use the
 # scoped id today, and the retired underscore collection ids and search tool names.
 _RETIRED_TOOLSETS = ("system", "workspaces", "workspace_ext", "workspace", "trigger", "harness", "crud",
-                     "web", "misc", "collections", "client", "canvas", "search")
+                     "web", "misc", "collections", "client", "search")
 _RETIRED_TOOL_RE = re.compile(r"\b(" + "|".join(_RETIRED_TOOLSETS) + r")::([a-z][a-z0-9_]*)")
 _RETIRED_NAMES = ("_internal_ai_docs", "_internal_agents", "_internal_graphs", "_internal_tools",
                   "_internal_collections", "search_ai_docs", "search_tools", "search_agents",

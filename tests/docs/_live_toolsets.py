@@ -22,10 +22,9 @@ from primer.model.chat import Tool
 
 @lru_cache(maxsize=1)
 def built_in_providers() -> dict[str, ToolsetProvider]:
-    """The twelve curated toolsets' providers, keyed by toolset id. Shared and cached: read them, do not change them."""
+    """The eleven curated toolsets' providers, keyed by toolset id. Shared and cached: read them, do not change them."""
     from primer.api.config import AppConfig
     from primer.api.registries import ProviderRegistry
-    from primer.toolset.canvas import build_canvas_toolset
     from primer.toolset.collections import build_collections_toolset
     from primer.toolset.crud import build_crud_toolset
     from primer.toolset.diagnostics import build_diagnostics_toolset
@@ -65,7 +64,6 @@ def built_in_providers() -> dict[str, ToolsetProvider]:
             web_search_service=MagicMock(), web_fetch_service=MagicMock(), workspace_registry=MagicMock(),
         ),
         "misc": build_misc_toolset(),
-        "canvas": build_canvas_toolset(storage_provider=sp),
         "stored_files": build_stored_files_toolset(storage_provider=sp, object_store_registry=MagicMock()),
         "artifacts": build_artifacts_toolset(
             storage_provider=sp, object_store_registry=MagicMock(), provider_registry=MagicMock(),
@@ -127,9 +125,9 @@ def live_providers() -> dict[str, ToolsetProvider]:
 @lru_cache(maxsize=1)
 def reserved_tools() -> dict[str, dict[str, Tool]]:
     """``toolset id -> {spelling -> Tool}`` for the whole live tool catalogue the docs may cite:
-    the nine curated toolsets, every generated REST-backed provider, and the session and client scopes.
+    the curated toolsets, every generated REST-backed provider, and the session and client scopes.
 
-    The curated nine and the generated providers both come from :func:`live_providers` (M4: the boot-shaped
+    The curated and the generated providers both come from :func:`live_providers` (M4: the boot-shaped
     registry build, not the fixture fakes), so a doc that cites a curated tool, a generated tool
     (``agents__get_access``) or a scope tool (``workspace__read``) is checked the way the boot's own wiki
     build would check it. A stale citation is a red suite, not a runbook typo. Cached like

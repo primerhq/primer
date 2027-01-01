@@ -18,7 +18,6 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from primer.api.config import RequestLimitsConfig
 from primer.api.errors import payload_too_large_response
 from primer.api.version import API_VERSION
-from primer.model.canvas import MAX_EVENT_BODY_BYTES, MAX_OPS_BODY_BYTES
 
 
 class _BodyTooLarge(HTTPException):
@@ -40,13 +39,6 @@ _OVERRIDES: tuple[tuple[str, str, str], ...] = (
 )
 
 
-# (method, path pattern, cap) for routes small by contract; never above ``max_body_bytes``.
-_FIXED_CAPS: tuple[tuple[str, str, int], ...] = (
-    ("POST", rf"^/{API_VERSION}/workspaces/[^/]+/sessions/[^/]+/canvas/events/?$", MAX_EVENT_BODY_BYTES),
-    ("POST", rf"^/{API_VERSION}/workspaces/[^/]+/sessions/[^/]+/canvas/ops/?$", MAX_OPS_BODY_BYTES),
-)
-
-
 # (method, path pattern) for routes that pass the body on as it arrives: no cap here for a signed-in caller.
 _STREAMED: tuple[tuple[str, str], ...] = (
     ("PUT", rf"^/{API_VERSION}/workspaces/[^/]+/stored_files/content/?$"),
@@ -64,8 +56,6 @@ def body_limit_options(limits: RequestLimitsConfig) -> dict[str, object]:
         "anonymous_max_body_bytes": limits.anonymous_max_body_bytes,
         "overrides": tuple(
             (method, pattern, getattr(limits, field)) for method, pattern, field in _OVERRIDES
-        ) + tuple(
-            (method, pattern, min(cap, limits.max_body_bytes)) for method, pattern, cap in _FIXED_CAPS
         ) + tuple((method, pattern, sys.maxsize) for method, pattern in _STREAMED),
     }
 

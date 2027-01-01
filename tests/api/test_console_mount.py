@@ -26,15 +26,11 @@ WEB_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
 
 @pytest.fixture
 def spa_dir(tmp_path):
-    """A minimal Vite-style build output: an index.html, one hashed asset,
-    one root static file, and a canvas/ subtree (the console build never
-    carries one; the 404 guard must refuse it even if it exists)."""
+    """A minimal Vite-style build output: an index.html, one hashed asset and one root static file."""
     (tmp_path / "index.html").write_text("<!doctype html><title>console</title>")
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "app-1234.js").write_text("console.log('app')")
     (tmp_path / "theme-init.js").write_text("// theme")
-    (tmp_path / "canvas").mkdir()
-    (tmp_path / "canvas" / "renderer.js").write_text("// renderer")
     return tmp_path
 
 

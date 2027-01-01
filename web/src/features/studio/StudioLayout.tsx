@@ -30,7 +30,7 @@ const StudioRightPanel = lazy(() =>
   })),
 );
 // The tab host (and every viewer behind it: CodeMirror, xterm, Mermaid,
-// canvas, graph) loads on demand: the first paint carries the shell only.
+// graph) loads on demand: the first paint carries the shell only.
 const TabGroupsHost = lazy(() =>
   import("./tabs/TabGroupsHost").then((m) => ({ default: m.TabGroupsHost })),
 );
@@ -114,9 +114,9 @@ export function StudioLayout() {
         <Routes>
           <Route index element={<StudioWelcome />} />
           <Route path="w/:wid" element={<StudioWorkspaceHome />} />
-          {/* Every document route (session, files, wiki, audit, diff, canvas,
-              graph) renders inside the tab host, which syncs the URL with
-              the tabs store. */}
+          {/* Every document route (session, files, wiki, audit, diff, graph)
+              renders inside the tab host, which syncs the URL with the tabs
+              store. */}
           <Route
             path="w/:wid/*"
             element={

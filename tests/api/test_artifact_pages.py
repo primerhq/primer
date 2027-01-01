@@ -21,7 +21,7 @@ from primer.artifacts.access import MISSING
 from primer.artifacts.content import mint_content_token
 from primer.artifacts.service import Artifacts
 from primer.artifacts.source import from_stored_files
-from primer.canvas.files import canvas_file_secret
+from primer.common.signing import install_secret
 from primer.model.access import Access
 from primer.model.page_artifact import ARTIFACT_SITES_ID, ArtifactSites, PageArtifact
 from primer.model.provider import SqliteConfig
@@ -268,7 +268,7 @@ async def test_a_draft_is_for_people_who_may_change_the_page(app: FastAPI, peopl
     assert {(one.status_code, one.json()["detail"]) for one in same} == {(404, MISSING)}
 
     for name in ("bob", "eve"):
-        token = mint_content_token(canvas_file_secret(app.state), page_id=page.id, version=None, viewer=name)
+        token = mint_content_token(install_secret(app.state), page_id=page.id, version=None, viewer=name)
         assert (await people.nobody.get(f"/a/_content/{token}/index.html")).status_code == 404
 
     unpublished = await people.bob.get("/a/_open/sales")

@@ -12,8 +12,6 @@ from primer.api.app import create_app
 from primer.api.config import AppConfig
 from primer.api.route_tools import coverage_projection, validate_curated_route_declarations
 from primer.knowledge.wiki.reference import reference_pages, reference_path
-from primer.model.canvas import CANVAS_SETTINGS_ID, CanvasSettings
-from primer.model.except_ import NotFoundError
 from primer.model.scheduler import RuntimeMode
 from primer.toolset.tool_catalog import collect_tool_entries
 
@@ -42,7 +40,7 @@ async def test_full_lifespan_validates_fixed_tools_and_builds_their_reference_pa
         assert len(checked_providers) == 1
         assert {
             "system", "crud", "collections", "workspaces", "trigger",
-            "canvas", "misc", "web", "workspace_ext", "diagnostics", "stored_files", "artifacts",
+            "misc", "web", "workspace_ext", "diagnostics", "stored_files", "artifacts",
         } <= checked_providers[0]
         entries = await collect_tool_entries(app.state.provider_registry.builtin_toolset_providers())
         live_ids = {entry.scoped_id for entry in entries}
@@ -59,18 +57,5 @@ async def test_full_lifespan_validates_fixed_tools_and_builds_their_reference_pa
             page = pages[reference_path(entry.toolset_id, entry.tool.id)]
             assert page.meta["toolset"] == entry.toolset_id
             assert page.meta["tool"] == entry.tool.id
-        assert sum(entry.tool.operation is not None for entry in entries) == 240
-        assert sum(row.state == "curated" for row in coverage_projection(app)) == 148
-
-        # Disabling an optional toolset is an exposure decision, not a missing
-        # implementation. The canonical providers must still validate it.
-        store = app.state.storage_provider.get_storage(CanvasSettings)
-        settings = await store.get(CANVAS_SETTINGS_ID)
-        disabled = CanvasSettings(id=CANVAS_SETTINGS_ID, agent_tools_enabled=False)
-        if settings is None:
-            await store.create(disabled)
-        else:
-            await store.update(settings.model_copy(update={"agent_tools_enabled": False}))
-        with pytest.raises(NotFoundError):
-            await app.state.provider_registry.get_toolset("canvas")
-        await validate_curated_route_declarations(app)
+        assert sum(entry.tool.operation is not None for entry in entries) == 237
+        assert sum(row.state == "curated" for row in coverage_projection(app)) == 145

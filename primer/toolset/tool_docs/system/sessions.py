@@ -74,19 +74,17 @@ DOCS: dict[str, ToolDoc] = {
             "once and the event arrives later as a message."
         ),
         when=(
-            "Use when you would otherwise poll; not for a pause (sleep), a human "
-            "answer (ask_user) or a canvas click (canvas_wait). For child sessions, "
+            "Use when you would otherwise poll; not for a pause (sleep) or a human "
+            "answer (ask_user). For child sessions, "
             "see wiki page sessions/parent-and-child-sessions. event_types takes "
             "type globs; fields takes {path, op: eq|prefix|regex, value}; expr "
             "(admins only) is a rego match rule in package primer.event_filter. A "
-            "non-admin run may wait only on session.*, workspace.*, canvas.*, "
+            "non-admin run may wait only on session.*, workspace.*, "
             "llm.called, tool.called, trigger.fired, turn.started and wait.changed, "
-            "with eq and prefix matchers; canvas.* also needs an eq on its own "
-            "workspace_id or session_id and no match on a canvas value, data or "
-            "whole payload. No time limit unless you set timeout_seconds; "
+            "with eq and prefix matchers. No time limit unless you set timeout_seconds; "
             "system__cancel_wait ends it. repeat: true sends a message for every "
             "match: name narrow events, as each starts a turn. Your session's "
-            "events never wake it (canvas.event does), but file, command and record "
+            "events never wake it, but file, command and record "
             "events name no session, so your own writes wake it: match a path or "
             "workspace you do not write to. Graph nodes cannot repeat."
         ),
@@ -129,7 +127,7 @@ DOCS: dict[str, ToolDoc] = {
             "Use when you want to know what a session still listens for, or before "
             "cancelling one with cancel_wait. Default: this session; session_id "
             "names another, which needs read on it. It holds waits on events, files, "
-            "timers, canvas input and MCP tasks, and the triggers that feed the "
+            "timers and MCP tasks, and the triggers that feed the "
             "session. Not for parks (ask_user and approval gates pause the turn and "
             "have their own pending surface). Workspace sessions only."
         ),

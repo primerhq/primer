@@ -41,8 +41,6 @@ def reserved_provider_registry(fake_storage_provider) -> ProviderRegistry:
     )
     # With a workspace registry, as the lifespan builds it: the tools that exist only then (reset_prime_instructions)
     # are real tools and must be classified too.
-    # The test app wires the canvas toolset with the settings row absent,
-    # which defaults ``agent_tools_enabled`` on (canvas is on by default).
     create_test_app(
         storage_provider=fake_storage_provider,  # type: ignore[arg-type]
         provider_registry=registry,

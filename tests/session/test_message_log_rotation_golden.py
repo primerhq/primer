@@ -144,7 +144,7 @@ async def test_event_rows_after_a_rotation_land_in_the_active_segment_and_closed
         closed: dict[str, bytes] = {}
         for i in range(1, 25):
             await env.ex._persist_turn(tool_turn(i))
-            row = record(i, SessionMessageKind.CANVAS_EVENT, {"event": "click", "i": i})
+            row = record(i, SessionMessageKind.PAUSE_SUPERSEDED, {"action": "queued", "i": i})
             await env.event_line(row)
             parts = segment_paths(slot)
             assert parts[-1].read_bytes().endswith((row.model_dump_json() + "\n").encode()), f"row {i} is not at the end of the active segment"

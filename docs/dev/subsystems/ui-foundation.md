@@ -21,9 +21,8 @@ chrome, the studio, the platform pages, the system views) is
 
 The legacy foundation this replaced (the `window.primerApi` global namespace
 under `ui/foundation/`, polled reads, the startup JSX bundler) was retired
-at the 6B cutover; what survives of the legacy tree is `ui/canvas/`
-(see [canvas](canvas.md)). `ui/artifacts/primer.js`, the script that artifact
-pages load, lives beside it.
+at the 6B cutover. `ui/` now holds only `ui/artifacts/primer.js`, the script
+that artifact pages load.
 
 ## 2. Conceptual model
 
@@ -49,7 +48,7 @@ comes from the platform primitives rather than hand-rolled listeners.
 
 - **Typed client with the ProblemDetails contract.** `apiFetch`
   (`web/src/api/client.ts`) resolves bare or `/v1`-prefixed paths to `/v1/*`
-  (console and canvas paths pass through unchanged), sends
+  (console paths pass through unchanged), sends
   `credentials: "same-origin"`, and parses every error response as an RFC 7807
   envelope into a typed `ApiError` (`type`, `status`, `title`, `detail`,
   `requestId`, `fieldErrors`). This is the consumer side of the contract
@@ -207,6 +206,3 @@ document; nothing server-side is cached to disk.
 - The theme bootstrap stayed external (`theme-init.js`) rather than an
   inline script because the strict CSP forbids inline scripts; the legacy
   console needed `unsafe-inline` for exactly this bootstrap.
-- `py-mini-racer` survives only for the canvas frame source (`ui/canvas/`,
-  checked by `primer/canvas/html_check.py`); the console itself no longer
-  transpiles anything at startup.

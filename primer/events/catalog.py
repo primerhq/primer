@@ -31,8 +31,6 @@ ACTION_EVENT_TYPES: frozenset[str] = frozenset({
     "workspace.file_changed",
     "workspace.exec_started",
     "workspace.exec_exited",
-    "canvas.updated",
-    "canvas.event",
     "wait.changed",
 })
 

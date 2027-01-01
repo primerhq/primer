@@ -14,7 +14,6 @@ from primer.api.registries import ProviderRegistry
 from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS
 from primer.api.route_tools import generated_route_toolset_providers
 from primer.toolset._system_common import SYSTEM_TOOLSET_ID
-from primer.toolset.canvas import CANVAS_TOOLSET_ID
 from primer.toolset.collections import COLLECTIONS_TOOLSET_ID
 from primer.toolset.crud import CRUD_TOOLSET_ID
 from primer.toolset.stored_files import STORED_FILES_TOOLSET_ID
@@ -74,9 +73,6 @@ CONFIRMED_NOT_INTERRUPTIBLE = {
     },
     # the toolset row, then the registry's cached adapter evicted
     (CRUD_TOOLSET_ID, "update_python_toolset_source"),
-    # The canvas snapshot row, then the canvas_op record and canvas.updated on other stores; a cancel between
-    # leaves a canvas the transcript and the event feed do not show
-    (CANVAS_TOOLSET_ID, "canvas_apply"),
     # revamp 09 (Tasks 4-7, active object store): the probe writes, then deletes, a temporary object on the provider's
     # store, with no transaction, so a cancel inside the put can leave a stray object; set_active runs that probe and then
     # writes the setting row
@@ -110,12 +106,6 @@ EXAMINED_AND_INTERRUPTIBLE = {
     (CRUD_TOOLSET_ID, "create_python_toolset"),
     (WORKSPACES_TOOLSET_ID, "create_workspace_template"),
     (WORKSPACES_TOOLSET_ID, "delete_workspace_provider"),
-    # A read, and a mark of the events it showed as seen (one fenced patch of one field); a cancel loses at worst the
-    # mark, and the events are shown again
-    (CANVAS_TOOLSET_ID, "canvas_get"),
-    # A one-shot subscription and its pinned cursor (the shape of wait_for_event), then the park; a cancel leaves an
-    # orphan subscription the dispatcher collects
-    (CANVAS_TOOLSET_ID, "canvas_wait"),
     # One read of the caller's workspace, nothing written
     (WORKSPACES_TOOLSET_ID, "list_my_sessions"),
     # revamp 09 (Tasks 4-7): one read of the setting row

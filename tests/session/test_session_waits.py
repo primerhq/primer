@@ -415,7 +415,6 @@ async def test_an_event_for_a_deleted_session_is_harmless(world: World) -> None:
         ("subscribe_to_trigger", {"trigger_id": "tr-1", "trigger_name": "Nightly report"}, "Nightly report"),
         ("subscribe_to_channel_event", {"trigger_id": "tr-1"}, "tr-1"),
         ("sleep", {"requested_seconds": 30}, "a timer"),
-        ("canvas_wait", {"ids": ["submit_btn"]}, "input on the canvas from submit_btn"),
         ("__mcp_task__", {"tool_name": "build_index"}, "a task of build_index"),
         ("toolbox__hold", {"subscription_id": "evsub-1"}, "toolbox__hold"),
     ],

@@ -7,10 +7,8 @@ import pytest
 from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS
 from primer.api.routers import providers
 
-# The built-in toolsets an agent can bind by default, in catalogue order. The canvas toolset is on by default now that
-# the canvas panel ships, and the diagnostics toolset (self-repair) joins it; an operator can switch off the canvas
-# tools via CanvasSettings.agent_tools_enabled.
-BUILTIN_IDS = ["system", "workspaces", "collections", "misc", "web", "trigger", "workspace_ext", "crud", "stored_files", "artifacts", "canvas", "diagnostics"]
+# The built-in toolsets an agent can bind, in catalogue order.
+BUILTIN_IDS = ["system", "workspaces", "collections", "misc", "web", "trigger", "workspace_ext", "crud", "stored_files", "artifacts", "diagnostics"]
 
 
 @pytest.mark.asyncio
@@ -124,7 +122,7 @@ async def test_builtin_toolsets_lists_every_toolset_an_agent_can_bind(client):
 
 def test_the_catalogue_is_exactly_the_reserved_toolset_ids():
     ids = [spec["id"] for spec in providers._BUILTIN_TOOLSETS]
-    assert len(ids) == len(set(ids)) == 12
+    assert len(ids) == len(set(ids)) == 11
     assert set(ids) < set(RESERVED_TOOLSET_IDS)
     assert {spec["id"] for spec in providers._all_builtin_toolsets()} == set(RESERVED_TOOLSET_IDS)
 
@@ -141,9 +139,6 @@ async def test_every_catalogue_id_resolves_through_get_toolset_without_storage(f
         cross_encoder_factory=lambda p: object(), toolset_factory=lambda t: object(),
         **{f"{tid}_toolset_provider": provider for tid, provider in built_in.items()},
     )
-    # canvas is ON by default now that the canvas panel ships, so every catalogue id
-    # - including canvas - resolves without any settings row (an operator can still
-    # switch the canvas tools off via CanvasSettings.agent_tools_enabled).
     for tid, provider in built_in.items():
         assert await registry.get_toolset(tid) is provider, tid
     with pytest.raises(NotFoundError):

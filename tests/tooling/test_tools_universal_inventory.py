@@ -33,12 +33,12 @@ def test_baseline_pins_the_complete_reviewed_operation_universe(
     # 385/260/454: the running count of (tools / operations / paths) after each change. The count moves with every route
     # added, removed or made console-only. Each line below records one such change.
     # 424 after the artifact routes, 428 after those for what people allowed and which sites pages use, 429 after the
-    # session tree's live stream, 430 after the protection status.
-    assert path_count == inventory.EXPECTED_PATH_COUNT == 295
-    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 430
-    assert len({row["operation_id"] for row in rows}) == 430
-    assert len({inventory._identity(row) for row in rows}) == 430
-    assert len(tools) == len({tool.scoped_id for tool in tools}) == 496
+    # session tree's live stream, 430 after the protection status, 424 after the canvas removal.
+    assert path_count == inventory.EXPECTED_PATH_COUNT == 291
+    assert len(operations) == len(rows) == inventory.EXPECTED_OPERATION_COUNT == 424
+    assert len({row["operation_id"] for row in rows}) == 424
+    assert len({inventory._identity(row) for row in rows}) == 424
+    assert len(tools) == len({tool.scoped_id for tool in tools}) == 488
     assert {row["state"] for row in rows} == {"curated", "generated", "skip"}
     assert manifest["base_commit"] == inventory.BASE_COMMIT
 
@@ -51,7 +51,7 @@ def test_generated_and_skip_sets_are_exactly_reviewed(current_inventory) -> None
 
     assert gaps == []
     # A new generated route tool moves this count; a curated system tool or a console-only route does not.
-    assert len(generated) == 240
+    assert len(generated) == 237
     assert len(skips) == 42
     assert inventory._digest_identities(gaps) == manifest["reviewed_gap_sha256"]
     assert inventory._digest_identities(skips) == manifest["reviewed_skip_sha256"]
@@ -75,7 +75,6 @@ def test_generated_and_skip_sets_are_exactly_reviewed(current_inventory) -> None
         "workspace_ext",
         "collections",
         "crud",
-        "canvas",
         "stored_files",
         "artifacts",
         "diagnostics",
@@ -135,7 +134,7 @@ def test_full_app_generated_build_is_stable_across_runtime_modes(current_invento
     api_app = create_app(AppConfig(runtime_mode=RuntimeMode.API))
     second_ids = set(api_app.state.generated_route_toolsets.providers)
     assert first_ids == second_ids
-    assert len(api_app.state.generated_route_toolsets.operations) == 240
+    assert len(api_app.state.generated_route_toolsets.operations) == 237
     assert all(
         operation.metadata.scoped_id is not None
         or (

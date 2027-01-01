@@ -52,7 +52,7 @@ _KINDS: dict[str, tuple[type, str, bool]] = {
     "channel": (Channel, "Channel", False),
     "collection": (Collection, "Collection", False),
     "trigger": (Trigger, "Trigger", False),
-    # Sharing a workspace shares everything in it (sessions, files, canvas, events); no per-tool flags, as on the REST route.
+    # Sharing a workspace shares everything in it (sessions, files, events); no per-tool flags, as on the REST route.
     "workspace": (Workspace, "Workspace", False),
     "model_profile": (ModelProfile, "ModelProfile", False),
     "llm_provider": (LLMProvider, "LLMProvider", False),

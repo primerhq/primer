@@ -212,10 +212,9 @@ them on the extra being present, and leave the fallback tests ungated.
 - **Core dependency audit (2026-08-09).** A core install measures 345M of
   site-packages. The rest of the heavy
   core dependencies were examined and kept, each because it serves an
-  always-on path: `mini-racer` transpiles the console JSX bundle at
-  startup, `grpcio` backs the OTLP gRPC span exporter, `trafilatura`
-  performs extraction for the core web-fetch toolset, and `tiktoken` counts
-  tokens for the OpenAI family.
+  always-on path: `grpcio` backs the OTLP gRPC span exporter,
+  `trafilatura` performs extraction for the core web-fetch toolset, and
+  `tiktoken` counts tokens for the OpenAI family.
 - **`regex` is a direct core dependency (2026-10-20).** Channel-event
   matching is an always-on core path and needs an engine-enforced search
   timeout so an expensive user pattern cannot stall the shared inbound

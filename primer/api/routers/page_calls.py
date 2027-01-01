@@ -21,7 +21,7 @@ from primer.api.routers.page_runs import Where, calling_page, missing_item, star
 from primer.artifacts.challenge import Challenge, digest, mint_challenge, read_challenge
 from primer.artifacts.passes import holder_of
 from primer.artifacts.tool_calls import CALL_TOOL, call, call_approved, runs_alone
-from primer.canvas.files import canvas_file_secret
+from primer.common.signing import install_secret
 from primer.model.chat import ToolCallResult
 from primer.model.except_ import ConflictError
 from primer.model.page_artifact import NeedTool, ToolId
@@ -95,7 +95,7 @@ async def call_tool(request: Request, body: ToolCall) -> ToolAnswer | Response:
         gate={key: value for key, value in result.items() if key not in ("original_call", "preview", "via_call_tool")},
     )
     return JSONResponse(status_code=202, content=ApprovalAsked(
-        challenge=mint_challenge(canvas_file_secret(request.app.state), asked),
+        challenge=mint_challenge(install_secret(request.app.state), asked),
         tool=body.tool, arguments=body.arguments, reason=result["gate_reason"],
     ).model_dump(mode="json"))
 
@@ -105,7 +105,7 @@ async def answer_approval(request: Request, page_id: str, body: ApprovalAnswer) 
     """The viewer's yes or no. A yes runs the call; the first answer counts. A no counts also once they took back what the page may do."""
     viewer = viewer_of(request)
     sp = get_storage_provider(request)
-    asked = read_challenge(canvas_file_secret(request.app.state), body.challenge)
+    asked = read_challenge(install_secret(request.app.state), body.challenge)
     if (
         asked is None or (asked.asked.page_id, asked.asked.viewer) != (page_id, viewer.user_id) or asked.arguments != digest(body.arguments)
         or (holder := await holder_of(sp, asked.asked, auth_enabled=request.app.state.config.auth.enabled)) is None and body.approved

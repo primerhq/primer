@@ -111,7 +111,6 @@ describe("invalidateQueriesForEvent", () => {
         ["platform", "/triggers", "channel"],
       ],
     ],
-    ["canvas.event", ids, [["canvas", "s1"]]],
   ])("%s refreshes its keys", (eventType, extra, keys) => {
     vi.useFakeTimers();
     const qc = freshClient();

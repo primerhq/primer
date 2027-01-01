@@ -17,7 +17,6 @@ from primer.access.person import Person
 from primer.access.policy import require
 from primer.access.workspaces import require_workspace
 from primer.artifacts.access import require_page, visible_artifacts
-from primer.canvas.files import safe_relative_path
 from primer.model.access import Access, AccessLevel
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError
 from primer.model.page_artifact import (
@@ -44,6 +43,7 @@ from primer.model.storage import CursorPage, CursorPageResponse, OffsetPage, Op,
 from primer.model.stored_file import StoredObject
 from primer.model.workspace import Workspace
 from primer.object_store.holds import hold, release
+from primer.object_store.stored_files import safe_relative_path
 from primer.storage.q import Q
 
 if TYPE_CHECKING:

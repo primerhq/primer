@@ -17,9 +17,9 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import Response
 
 from primer.api.config import AppConfig
+from primer.api.routers.live_answer import live_frame_url
 from primer.api.version import APP_VERSION
 from primer.artifacts.content import CONTENT_PATH
-from primer.canvas.live_answer import live_frame_url
 
 
 logger = logging.getLogger(__name__)
@@ -151,9 +151,9 @@ def _install_console_csp(app: FastAPI) -> None:
         return response
 
 
-# The canvas frame source (ui/canvas/) and the script pages load (ui/artifacts/); the router checks .is_dir(), so a deployment without it still boots.
+# The script that artifact pages load (ui/artifacts/).
 def _resolve_ui_dir() -> Path:
-    """The tree that carries ``canvas/``: the packaged ``primer/_ui`` copy first, then the repo's ``ui/``.
+    """The tree that carries ``artifacts/``: the packaged ``primer/_ui`` copy first, then the repo's ``ui/``.
 
     The base path comes from ``primer.api.app.__file__`` when loaded, because the resolution tests monkeypatch it there.
     """
@@ -219,17 +219,12 @@ def _console_looks_like_asset(path: str) -> bool:
 
 
 class _ConsoleStaticFiles(StaticFiles):
-    """The console SPA: immutable ``assets/*``, ``no-cache`` index.html, history fallback, and 404 on ``canvas/``.
+    """The console SPA: immutable ``assets/*``, ``no-cache`` index.html, and history fallback.
 
-    The canvas source is served only by ``GET /canvas/frame``, which sets the frame's CSP (its only script control).
     ``StaticFiles`` RAISES 404 for a miss, so the SPA fallback hangs off the exception.
     """
 
     async def get_response(self, path: str, scope):  # type: ignore[override]
-        # The canvas 404 guard runs BEFORE any lookup: even a canvas file
-        # that exists on disk must not be reachable under /console/canvas.
-        if path == "canvas" or path.startswith("canvas/") or path.startswith("canvas" + os.sep):
-            return Response(status_code=404)
         try:
             response = await super().get_response(path, scope)
         except HTTPException as exc:

@@ -66,7 +66,6 @@ function waitParkOf(session: SessionRow): WaitPark | null {
 }
 
 function waitLabel(park: WaitPark): string {
-  if (park.tool === "canvas_wait") return "Waiting for a canvas interaction";
   if (park.tool === "sleep") return "Sleeping";
   if (park.tool === "watch_files") return "Watching files";
   if (park.tool === "wait_for_event") {

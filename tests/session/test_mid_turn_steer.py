@@ -38,7 +38,6 @@ from primer.model.storage import OffsetPage
 from primer.model.workspace_session import (
     AgentSessionBinding,
     BY_ATTRIBUTION_KEY,
-    CANVAS_EVENT_PAYLOAD_KEY,
     GraphSessionBinding,
     PendingResponderProof,
     PendingSessionMessage,
@@ -155,9 +154,6 @@ async def test_row_qualifies_rules() -> None:
         _pending(proof=steer_proof, attribution={BY_ATTRIBUTION_KEY: BOB.model_dump(mode="json")}),
         turn_person=ALICE, paused=False,
     ) is False
-    # A canvas click belongs to the canvas wait tool.
-    assert row_qualifies(_pending(attribution={CANVAS_EVENT_PAYLOAD_KEY: {"id": "e1"}}),
-                         turn_person=ALICE, paused=False) is False
 
 
 # 2. Delivery order and the foreign row

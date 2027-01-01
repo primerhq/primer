@@ -43,8 +43,8 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     # waits post_cancel_wait mutator), 110 after PATCH
     # /v1/workspaces/{workspace_id} became curated onto
     # workspaces__update_workspace (the generated rename_workspace mutator
-    # left the generated set).
-    assert len(generated_mutators - {parked_priority}) == 110
+    # left the generated set), 107 after the canvas removal.
+    assert len(generated_mutators - {parked_priority}) == 107
     assert {("auth", "acknowledge_welcome"), ("auth", "reopen_welcome")} <= generated_mutators
     # 32: 29 after the console-only skips, 28 after the services removal (the
     # workspace-service admin gate went with the feature), 25 after the
@@ -82,8 +82,8 @@ async def test_seeds_one_policy_per_default_gated_tool(fake_storage_provider):
     # 141 after the waits routes (the generated waits post_cancel_wait
     # mutator), 140 after PATCH /v1/workspaces/{workspace_id} became curated
     # onto workspaces__update_workspace (the generated rename_workspace
-    # mutator left the generated set).
-    assert len(DEFAULT_GATED_TOOLS) == len(set(created)) == 140
+    # mutator left the generated set), 137 after the canvas removal.
+    assert len(DEFAULT_GATED_TOOLS) == len(set(created)) == 137
     for (toolset_id, tool_name), shipped in ADMIN_GATES.items():
         row = await store.get(default_policy_id(toolset_id, tool_name))
         assert (row.toolset_id, row.tool_name, row.enabled, row.approval) == (toolset_id, tool_name, False, shipped)
