@@ -19,6 +19,7 @@ from primer.model.workspace import (
 
 if TYPE_CHECKING:
     # Imported only for typing, so this module stays importable on its own.
+    from primer.workspace.browser_link import BrowserLink
     from primer.workspace.session import AgentSession
     from primer.model.workspace import CommitInfo
     from primer.workspace.tool import WorkspaceTool
@@ -69,6 +70,31 @@ class Workspace(ABC):
         return it.
         """
         return False
+
+    @property
+    def connected(self) -> bool:
+        """Whether its runtime can be asked now; a workspace without one always can."""
+        return True
+
+    # ---------- A session's browser: none unless a backend shows one ------
+
+    async def browser_answers(self, session_id: str) -> bool:
+        """Whether the session's browser serves a live view; starts nothing."""
+        return False
+
+    async def open_browser(self, session_id: str) -> "BrowserLink | None":
+        """A live link to the session's browser, ``None`` where none is open."""
+        return None
+
+    def sign_in_path(self) -> str:
+        """The file of the browser's sign-ins, as a command in the workspace names it; empty where there is none."""
+        return ""
+
+    async def clear_sign_ins(self) -> None:  # noqa: B027 - a workspace with no browser has none to forget
+        """Forget every saved sign-in."""
+
+    async def protect_sign_ins(self) -> None:  # noqa: B027 - and none to keep to its owner
+        """Keep the saved file to its owner, after a save."""
 
     # ---------- Tool surface ----------------------------------------------
 
@@ -293,6 +319,10 @@ class WorkspaceBackend(ABC):
         """The workspace or ``None``; ``template`` lets a backend re-attach after a restart (the local backend ignores
         it).
         """
+
+    def held(self, workspace_id: str) -> Workspace | None:
+        """The handle this process already holds, without attaching or starting anything."""
+        return None
 
     @abstractmethod
     async def list(self) -> list[str]:

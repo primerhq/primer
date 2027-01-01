@@ -133,6 +133,9 @@ class BaseWorkspaceBackend(WorkspaceBackend):
         )
         return None
 
+    def held(self, workspace_id: str) -> Workspace | None:
+        return self._workspaces.get(workspace_id)
+
     # ---- get (template method) ------------------------------------------
 
     async def get(

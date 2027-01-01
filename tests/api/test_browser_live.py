@@ -1,4 +1,5 @@
-"""The browser routes and the live view, against a stand-in for the browser.
+"""The browser routes and the live view, against a stand-in for the browser, reached both ways: on this machine, and
+through the runtime of a container (served in this process, on the host's own files).
 
 ``ada`` is an admin, ``bob`` holds full on the workspace, ``carol`` reads it, ``dave`` holds nothing on it.
 """
@@ -7,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import time
 from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
@@ -16,6 +18,7 @@ from typing import Any
 
 import anyio
 import pytest
+from aiohttp.test_utils import TestServer
 from fastapi import FastAPI
 from pydantic import SecretStr
 from starlette.testclient import TestClient
@@ -23,14 +26,31 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from primer.api.config import AppConfig
 from primer.api.errors import register_error_handlers
+from primer.api.registries.workspace_registry import WorkspaceRegistry
 from primer.api.routers import browser as browser_module
 from primer.api.routers.terminal import terminal_router
 from primer.bus.in_memory import InMemoryEventBus
 from primer.model.access import Access
-from primer.model.workspace import Workspace, WorkspaceRuntimeMeta
+from primer.model.workspace import (
+    ContainerConnectionSocket,
+    ContainerReachabilityHostPort,
+    ContainerWorkspaceConfig,
+    LocalTemplateConfig,
+    LocalWorkspaceConfig,
+    Workspace,
+    WorkspaceProvider,
+    WorkspaceProviderType,
+    WorkspaceRuntimeMeta,
+    WorkspaceTemplate,
+)
 from primer.model.workspace_session import AgentSessionBinding, SessionStatus, WorkspaceSession
 from primer.workspace.browser import EMPTY_STATE
-from primer.workspace.browser_link import BrowserLink
+from primer.workspace.browser_link import LocalBrowserLink
+from primer.workspace.local.workspace import LocalWorkspace
+from primer.workspace.runtime.runtime_client import RuntimeBrowserLink, RuntimeClient
+from primer.workspace.runtime.ws_sandbox import WSSandbox
+from primer.workspace.sandbox.tools import SandboxExec
+from primer.workspace.sandbox.workspace import SandboxWorkspace
 from tests._support.agent_browser import FakeBrowser
 from tests._support.api_users import as_user
 from tests.api.test_workspace_access_routes import _ActorMiddleware
@@ -40,22 +60,46 @@ SID = "s1"
 LIVE = f"/v1/sessions/{SID}/browser/live"
 ADA, BOB = as_user("ada", "admin"), as_user("bob")
 ACCESS = Access(owners=["ada"], grants={"bob": "full", "carol": "read"})
+ON_THIS_MACHINE, IN_A_CONTAINER = "this machine", "a container"
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the browser is POSIX only")
 
 
 class _Registry:
-    def __init__(self, workspace: Any) -> None:
-        self.workspace = workspace
+    def __init__(self) -> None:
+        self.workspace: Any = None
         self.terminal_open = True
-        self.privileged = True
-        self.asked_live = 0      # asking for the live workspace starts a stopped container
 
-    async def get_workspace(self, workspace_id: str) -> Any:
-        self.asked_live += 1
+    async def attached(self, workspace_id: str) -> Any:
         return self.workspace
 
     async def get_workspace_row(self, workspace_id: str) -> Any:
-        snapshot = SimpleNamespace(backend=SimpleNamespace(privileged=self.privileged))
-        return SimpleNamespace(terminal_user_access=self.terminal_open, template_snapshot=snapshot)
+        return SimpleNamespace(terminal_user_access=self.terminal_open)
+
+
+class _Local(LocalWorkspace):
+    """A local workspace with only what its browser methods read."""
+
+    def __init__(self, root: Path, sockets: Path) -> None:
+        self._real_root = root
+        self._env = {"AGENT_BROWSER_SOCKET_DIR": str(sockets)}
+        self._template = SimpleNamespace(tmp_path=".tmp", backend=SimpleNamespace(privileged=True))
+
+
+async def _in_a_container(root: Path) -> tuple[SandboxWorkspace, RuntimeClient, TestServer]:
+    from primer_runtime.server import build_app
+
+    server = TestServer(build_app(token="made-up", workspace_root=str(root)))
+    await server.start_server()
+    client = RuntimeClient(url=str(server.make_url("/")).replace("http://", "ws://"), token="made-up")
+    await client.connect()
+    workspace = SandboxWorkspace(
+        workspace_id="ws-1", template=SimpleNamespace(tmp_path=".tmp"),
+        sandbox=WSSandbox(runtime_client=client, container_id="ws-1", workspace_root=str(root)),
+        state_repo=None, truncation_store=None, tools=[], backend_kind="container", runtime_meta=None,
+        workspace_root=str(root),
+    )
+    return workspace, client, server
 
 
 class _World:
@@ -66,6 +110,9 @@ class _World:
         self.browser = FakeBrowser()
         self.sign_ins = root / ".tmp" / "browser" / "sign-ins.json"
         self._frames = 0
+        self.workspace: Any = None
+        self.runtime: RuntimeClient | None = None
+        self.link_class: type = LocalBrowserLink
 
     def call(self, func: Callable[..., Any], *args: Any) -> Any:
         return self.client.portal.call(func, *args)
@@ -134,19 +181,12 @@ def _eventually(check: Callable[[], Any], *, seconds: float = 5) -> None:
         time.sleep(0.02)
 
 
-def _port_of(workspace: Any, session_id: str) -> int | None:
-    try:
-        return int((workspace.sockets / f"{session_id}.stream").read_text())
-    except (OSError, ValueError):
-        return None
-
-
-@pytest.fixture
-def world(fake_storage_provider, tmp_path, monkeypatch) -> Iterator[_World]:
+@pytest.fixture(params=[ON_THIS_MACHINE, IN_A_CONTAINER])
+def world(request, fake_storage_provider, tmp_path, monkeypatch) -> Iterator[_World]:
     for interval in ("_LOOK_S", "_RECONNECT_S", "_TABS_S"):
         monkeypatch.setattr(browser_module, interval, 0.05)
-    monkeypatch.setattr(browser_module, "port_of", _port_of)
-    workspace = SimpleNamespace(real_root=tmp_path, template=SimpleNamespace(tmp_path=".tmp"), sockets=tmp_path / "sockets")
+    sockets = tmp_path / "sockets"
+    monkeypatch.setenv("AGENT_BROWSER_SOCKET_DIR", str(sockets))      # the runtime reads its own environment
     (tmp_path / ".tmp" / "browser").mkdir(parents=True)
 
     app = FastAPI()
@@ -156,13 +196,20 @@ def world(fake_storage_provider, tmp_path, monkeypatch) -> Iterator[_World]:
     app.state.config = AppConfig()
     app.state.event_bus = InMemoryEventBus()
     app.state.claim_engine = None
-    app.state.workspace_registry = _Registry(workspace)
+    app.state.workspace_registry = _Registry()
     app.add_middleware(_ActorMiddleware)
     app.include_router(browser_module.browser_router, prefix="/v1")
     app.include_router(terminal_router, prefix="/v1")
 
     with TestClient(app) as client:
         made = _World(app, client, tmp_path)
+        server = None
+        if request.param == IN_A_CONTAINER:
+            made.workspace, made.runtime, server = made.call(_in_a_container, tmp_path)
+            made.link_class = RuntimeBrowserLink
+        else:
+            made.workspace = _Local(tmp_path, sockets)
+        app.state.workspace_registry.workspace = made.workspace
         made.call(made.rows(Workspace).create, Workspace(
             id="ws-1", template_id="t", provider_id="p", created_at=NOW, access=ACCESS,
             runtime_meta=WorkspaceRuntimeMeta(url="ws://ws-1", token=SecretStr("x")),
@@ -172,8 +219,11 @@ def world(fake_storage_provider, tmp_path, monkeypatch) -> Iterator[_World]:
             created_at=NOW,
         ))
         made.call(made.browser.start)
-        made.browser.write_port_file(workspace.sockets, SID)
+        made.browser.write_port_file(sockets, SID)
         yield made
+        if server is not None:
+            made.call(made.runtime.aclose)
+            made.call(server.close)
         made.call(made.browser.stop)
 
 
@@ -261,6 +311,22 @@ def test_what_the_person_does_reaches_the_browser(world):
         assert (key["eventType"], key["text"], key["windowsVirtualKeyCode"]) == ("keyDown", "b", 66)
         assert (all_down["commands"], all_up["eventType"]) == (["selectAll"], "keyUp")
         assert copy == {"type": "input_read_clipboard"}
+
+
+def test_the_clipboard_is_passed_on_once_for_each_copy_asked_for(world):
+    def unasked(ws):
+        world.call(world.browser.push, {"type": "clipboard", "text": "nobody asked"})
+        world.call(world.browser.frame, 1000)      # sent after it: whatever was passed on arrives before this
+        told: list[str] = []
+        _until(ws, lambda m: told.append(m["type"]) or m["type"] == "frame")
+        assert "copied" not in told
+
+    with world.watch() as ws:
+        world.open_input(ws)
+        unasked(ws)
+        ws.send_json({"type": "copy"})
+        assert _until(ws, lambda m: m["type"] == "copied")["text"] == "the selected words"
+        unasked(ws)
 
 
 @pytest.mark.parametrize(
@@ -355,14 +421,14 @@ def test_nothing_is_asked_of_a_browser_that_is_not_there(world):
 
 def test_who_has_the_browser_is_read_after_the_connection_is_made(world, monkeypatch):
     opening, opened = asyncio.Event(), asyncio.Event()
-    real = BrowserLink.open
+    real = world.workspace.open_browser
 
-    async def slow(port: int) -> BrowserLink | None:
+    async def slow(session_id: str) -> Any:
         opening.set()
         await opened.wait()
-        return await real(port)
+        return await real(session_id)
 
-    monkeypatch.setattr(BrowserLink, "open", slow)
+    monkeypatch.setattr(world.workspace, "open_browser", slow)
     with world.watch() as ws:
         _eventually(opening.is_set)
         world.session(status=SessionStatus.RUNNING)      # the agent goes on while the connection is being made
@@ -541,16 +607,16 @@ def test_input_stops_before_a_close_that_waits(world, monkeypatch, lost, code):
 
 def test_the_browser_can_end_between_two_keys(world, monkeypatch):
     """Select all is two messages."""
-    real, ended = BrowserLink.send, []
+    real, ended = world.link_class.send, []
 
-    async def send(link: BrowserLink, message: dict[str, Any]) -> None:
+    async def send(link: Any, message: dict[str, Any]) -> None:
         await real(link, message)
         if message["type"] == "input_keyboard" and not ended:
             ended.append(True)
             await world.browser.stop()
             await asyncio.sleep(0.2)      # the view hears the end before the second message
 
-    monkeypatch.setattr(BrowserLink, "send", send)
+    monkeypatch.setattr(world.link_class, "send", send)
     with world.watch() as ws:
         world.open_input(ws)
         ws.send_json({"type": "select_all"})
@@ -570,9 +636,34 @@ def test_the_tabs_are_told_again_after_the_browser_was_gone(world):
         assert _until(ws, lambda m: m["type"] == "tabs") == first
 
 
-def test_a_workspace_that_can_have_no_browser_is_not_started(world):
-    registry = world.app.state.workspace_registry
-    registry.privileged = False
+@pytest.mark.parametrize("world", [IN_A_CONTAINER], indirect=True)
+def test_a_watch_outlasts_a_lost_connection_to_the_runtime(world):
+    with world.watch() as ws:
+        _state(ws, running=True)
+        world.call(world.runtime._ws.close)
+        _state(ws, running=False)
+
+        _state(ws, running=True)      # a new link, once the connection is back
+
+
+def _sandbox_the_commands(world: _World) -> None:
+    world.workspace.template.backend.privileged = False
+
+
+def _speak_1_8(world: _World) -> None:
+    world.runtime._negotiated_version = "1.8"
+
+
+@pytest.mark.parametrize(
+    ("world", "change"),
+    [
+        pytest.param(ON_THIS_MACHINE, _sandbox_the_commands, id="sandboxed commands"),
+        pytest.param(IN_A_CONTAINER, _speak_1_8, id="a runtime before 1.9"),
+    ],
+    indirect=["world"],
+)
+def test_a_workspace_that_can_show_no_browser(world, change):
+    change(world)
 
     answered = world.client.get(f"/v1/sessions/{SID}/browser", headers=ADA)
     with world.watch() as ws:
@@ -580,7 +671,73 @@ def test_a_workspace_that_can_have_no_browser_is_not_started(world):
         time.sleep(0.2)      # a few looks for a browser
 
     assert answered.json() == {"running": False, "may_control": True}
-    assert registry.asked_live == 0
+    assert world.browser.commands == [] and world.browser.received == []
+
+
+@pytest.mark.parametrize(("protocol", "told"), [("1.9", True), ("1.8", False)])
+@pytest.mark.parametrize("world", [IN_A_CONTAINER], indirect=True)
+def test_a_command_in_a_container_gets_its_sessions_browser(world, protocol, told):
+    world.runtime._negotiated_version = protocol
+    tool = SandboxExec(world.workspace.sandbox, workspace_root=str(world.root), browser_state=str(world.sign_ins))
+    args = tool.parameters()(command='echo "$AGENT_BROWSER_SESSION $AGENT_BROWSER_STATE"', description="d")
+
+    done = world.call(tool.execute, args, SimpleNamespace(session_id=SID, abort=None))
+
+    assert (f"{SID} {world.sign_ins}" in done.output) is told
+
+
+class _Backend:
+    def __init__(self, handle: Any) -> None:
+        self.handle, self.attaches = handle, 0
+
+    async def initialize(self) -> None:
+        pass
+
+    def held(self, workspace_id: str) -> Any:
+        return self.handle
+
+    async def get(self, workspace_id: str, *, template: Any = None) -> Any:
+        self.attaches += 1
+        return self.handle
+
+
+_CONTAINER = (WorkspaceProviderType.CONTAINER, ContainerWorkspaceConfig(
+    runtime="docker", connection=ContainerConnectionSocket(socket_path="/nowhere.sock"),
+    reachability=ContainerReachabilityHostPort(),
+))
+_LOCAL = (WorkspaceProviderType.LOCAL, LocalWorkspaceConfig(root_path="/nowhere"))
+_STOPPED, _RUNNING = SimpleNamespace(connected=False), SimpleNamespace(connected=True)
+
+
+@pytest.mark.parametrize(
+    ("kind", "privileged", "built", "handle", "given", "attaches"),
+    [
+        pytest.param(_CONTAINER, None, False, _RUNNING, False, 0, id="no backend yet"),
+        pytest.param(_CONTAINER, None, True, None, False, 0, id="not held"),
+        pytest.param(_CONTAINER, None, True, _STOPPED, False, 0, id="its container is stopped"),
+        pytest.param(_CONTAINER, None, True, _RUNNING, True, 0, id="held and connected"),
+        pytest.param(_LOCAL, True, False, _RUNNING, True, 1, id="a local one is attached"),
+        pytest.param(_LOCAL, False, False, _RUNNING, False, 0, id="a sandboxed local one is never asked for"),
+    ],
+)
+async def test_a_look_starts_nothing(fake_storage_provider, kind, privileged, built, handle, given, attaches):
+    backend = _Backend(handle)
+    await fake_storage_provider.get_storage(WorkspaceProvider).create(
+        WorkspaceProvider(id="p", provider=kind[0], config=kind[1]),
+    )
+    snapshot = None if privileged is None else WorkspaceTemplate(
+        description="t", provider_id="p", backend=LocalTemplateConfig(privileged=privileged),
+    )
+    await fake_storage_provider.get_storage(Workspace).create(Workspace(
+        id="ws-1", template_id="t", provider_id="p", created_at=NOW, access=ACCESS, template_snapshot=snapshot,
+        runtime_meta=WorkspaceRuntimeMeta(url="ws://ws-1", token=SecretStr("x")),
+    ))
+    registry = WorkspaceRegistry(fake_storage_provider, factory=lambda _row: backend)
+    if built:
+        await registry.get_backend("p")
+
+    assert await registry.attached("ws-1") is (handle if given else None)
+    assert backend.attaches == attaches
 
 
 @pytest.mark.parametrize(

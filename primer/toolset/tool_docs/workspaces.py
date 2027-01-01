@@ -10,6 +10,7 @@ from __future__ import annotations
 from primer.model.chat import ToolExample
 from primer.model.workspace import (
     DEFAULT_GPU_RESOURCE_NAME,
+    BROWSER_RUNTIME_IMAGE,
     DOCKER_RUNTIME_IMAGE,
     MAX_GPU_COUNT,
     MAX_WORKSPACE_CPU_CORES,
@@ -194,11 +195,12 @@ DOCS: dict[str, ToolDoc] = {
             "Takes no arguments."
         ),
         returns=(
-            "``items`` of ``{id, kind, label, default_image}``, sorted by id. ``kind`` "
+            "``items`` of ``{id, kind, label, default_image, browser_image}``, sorted by id. ``kind`` "
             "is ``local``, ``container``, ``kubernetes`` or ``remote``; ``label`` is Local, Docker, "
             "Podman, containerd, Kubernetes or Remote machine; ``default_image`` is the image a "
             "container provider runs when a template names none, null for the other "
-            "kinds. A ``remote`` choice also carries ``online`` and ``machine_kinds`` "
+            "kinds; ``browser_image`` is the image to name in a template whose agents open web "
+            "pages, null for ``local``. A ``remote`` choice also carries ``online`` and ``machine_kinds`` "
             "(its runner's report: which kinds the machine offers right now, and why it "
             "would not offer one that is off); a machine that never joined reads "
             "``machine_kinds=null, online=false``. Never returns a provider's configuration."
@@ -206,7 +208,7 @@ DOCS: dict[str, ToolDoc] = {
         examples=(
             ToolExample(
                 args={},
-                returns=f'{{"items": [{{"id": "docker-1", "kind": "container", "label": "Docker", "default_image": "{DOCKER_RUNTIME_IMAGE}"}}]}}',
+                returns=f'{{"items": [{{"id": "docker-1", "kind": "container", "label": "Docker", "default_image": "{DOCKER_RUNTIME_IMAGE}", "browser_image": "{BROWSER_RUNTIME_IMAGE}"}}]}}',
             ),
         ),
     ),

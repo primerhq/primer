@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from primer.model.workspace import DOCKER_RUNTIME_IMAGE
+from primer.model.workspace import BROWSER_RUNTIME_IMAGE, DOCKER_RUNTIME_IMAGE
 
 ROOT = Path(__file__).resolve().parents[2]
 PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())
@@ -24,6 +24,7 @@ REPOSITORY = "ghcr.io/primerhq/primer-runtime"
 # What each entry rewrites, as the line reads with the version this tree has.
 EXPECTED = {
     f"primer/model/workspace.py:{REPOSITORY}": [f'DOCKER_RUNTIME_IMAGE = "{REPOSITORY}:{VERSION}"'],
+    f"primer/model/workspace.py:{REPOSITORY}-browser": [f'BROWSER_RUNTIME_IMAGE = "{REPOSITORY}-browser:{VERSION}"'],
     f"web/src/api/schema.d.ts:{REPOSITORY}": [f"* @default {REPOSITORY}:{VERSION}"],
 }
 
@@ -52,6 +53,7 @@ def _stamp(match: re.Match[str], version: str) -> str:
 
 def test_the_default_image_is_the_runtime_image_of_this_version() -> None:
     assert DOCKER_RUNTIME_IMAGE == f"{REPOSITORY}:{VERSION}"
+    assert BROWSER_RUNTIME_IMAGE == f"{REPOSITORY}-browser:{VERSION}"
 
 
 def test_the_release_workflow_runs_the_version_the_pattern_was_read_from() -> None:

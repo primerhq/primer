@@ -1,4 +1,8 @@
-"""Where a session's browser is: the variables that tie ``agent-browser`` to a session, and the files it uses."""
+"""Where a session's browser is: the variables that tie ``agent-browser`` to a session, and the files it uses.
+
+The runtime holds the same functions word for word (``primer_runtime/browser_files.py``). They are for POSIX only,
+which the callers check: Windows has no ``getuid``, and ``kill`` with signal 0 sends Ctrl+C there.
+"""
 
 from __future__ import annotations
 
@@ -26,9 +30,9 @@ def may_have_a_browser(template: Any) -> bool:
     return os.name == "posix" and bool(getattr(getattr(template, "backend", None), "privileged", False))
 
 
-def _socket_folder(env: Mapping[str, str] | None) -> tuple[Path, bool]:
-    """The folder, and whether the template named it itself."""
-    own = (env or {}).get("AGENT_BROWSER_SOCKET_DIR")
+def socket_folder(env: Mapping[str, str]) -> tuple[Path, bool]:
+    """The folder of the browser's sockets, and whether ``env`` named it."""
+    own = env.get("AGENT_BROWSER_SOCKET_DIR")
     return (Path(own), True) if own else (SOCKET_ROOT / f"primer-browser-{os.getuid()}", False)
 
 
@@ -48,25 +52,22 @@ def sign_in_file(root: Path, template: Any) -> Path:
     return root / (getattr(template, "tmp_path", None) or ".tmp") / SIGN_INS
 
 
-def clear_sign_ins(root: Path, template: Any) -> None:
+def clear_sign_ins(state: Path) -> None:
     """Forget every sign-in. The file itself stays: the tool does not start a browser when it is missing."""
-    target = sign_in_file(root, template)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    handle, fresh = tempfile.mkstemp(dir=target.parent)   # mode 0600
+    state.parent.mkdir(parents=True, exist_ok=True)
+    handle, fresh = tempfile.mkstemp(dir=state.parent)   # mode 0600
     with os.fdopen(handle, "w") as out:
         out.write(EMPTY_STATE)
-    os.replace(fresh, target)
+    os.replace(fresh, state)
 
 
-def command_env(template: Any, env: Mapping[str, str] | None, root: Path, session_id: str) -> dict[str, str]:
-    """The variables that tie a command's browser to its session, and the files they name; none where no browser starts.
+def command_env(env: Mapping[str, str], state: Path, session_id: str) -> dict[str, str]:
+    """The variables that tie a command's browser to its session, and the files they name.
 
     A file that cannot be made costs the live view, never the command.
     """
-    if not may_have_a_browser(template):
-        return {}
-    folder, named = _socket_folder(env)
-    state = sign_in_file(root, template).absolute()
+    folder, named = socket_folder(env)
+    state = state.absolute()
     try:
         if not named and not _make_private(folder):
             logger.warning("%s is not a folder of this user; an agent's browser cannot be shown", folder)
@@ -76,7 +77,7 @@ def command_env(template: Any, env: Mapping[str, str] | None, root: Path, sessio
             state.parent.mkdir(parents=True, exist_ok=True)
             ignore.write_text("*\n")
         if not state.exists():
-            clear_sign_ins(root, template)
+            clear_sign_ins(state)
     except OSError as exc:
         logger.warning("the files of the agent's browser could not be made (%s); it cannot be shown", exc)
         return {}
@@ -87,16 +88,13 @@ def command_env(template: Any, env: Mapping[str, str] | None, root: Path, sessio
     }
 
 
-def port_of(workspace: Any, session_id: str) -> int | None:
+def port_of(folder: Path, session_id: str) -> int | None:
     """The port of the session's live connection, as the tool wrote it, while the process that wrote it lives.
 
     A killed tool leaves the file, and its port can be another session's browser later.
     """
-    from primer.workspace.local.workspace import LocalWorkspace
-
-    if not isinstance(workspace, LocalWorkspace) or not may_have_a_browser(workspace.template) or "/" in session_id:
+    if "/" in session_id:
         return None
-    folder = _socket_folder(workspace._env)[0]
     try:
         port = int((folder / f"{session_id}.stream").read_text())
         pid = int((folder / f"{session_id}.pid").read_text())
@@ -108,4 +106,7 @@ def port_of(workspace: Any, session_id: str) -> int | None:
     return port if 1 <= port <= 65535 else None
 
 
-__all__ = ["EMPTY_STATE", "SIGN_INS", "clear_sign_ins", "command_env", "may_have_a_browser", "port_of", "sign_in_file"]
+__all__ = [
+    "EMPTY_STATE", "SIGN_INS", "clear_sign_ins", "command_env", "may_have_a_browser", "port_of", "sign_in_file",
+    "socket_folder",
+]

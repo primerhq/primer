@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-PROTOCOL_VERSION: str = "1.8"
+PROTOCOL_VERSION: str = "1.9"
 
 
 class OpName(StrEnum):
@@ -46,6 +46,14 @@ class OpName(StrEnum):
     # Compare-and-swap write (1.8): {path, expected_sha256, content_b64, mode} -> {applied}, under the Tier-A lock of
     # write_file; a mismatch is applied=false, not an error.
     WRITE_FILE_CAS = "write_file_cas"
+    # A session's browser (1.9): OPEN streams it (browser_open / message / closed) and answers ENOENT where none is;
+    # SEND, COMMAND and CLOSE name that stream in target_req_id; ANSWERS {session} -> {running}. EXEC takes
+    # browser_session and browser_state. An older runtime answers the five EUNSUPPORTED.
+    BROWSER_ANSWERS = "browser_answers"
+    BROWSER_OPEN = "browser_open"
+    BROWSER_SEND = "browser_send"
+    BROWSER_COMMAND = "browser_command"
+    BROWSER_CLOSE = "browser_close"
 
 
 class ErrorCode(StrEnum):

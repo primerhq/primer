@@ -320,6 +320,7 @@ function TemplateForm({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const privilegedHelpId = useId();
+  const imagesId = useId();
   // An edit is filled from the row as stored now, not as it was listed.
   const existing = useEditRow<WorkspaceTemplate>(
     "/workspace_templates",
@@ -455,8 +456,24 @@ function TemplateForm({
             </p>
           </div>
         ) : (
-          <FormField label="Image" required>
-            <Input value={image} onChange={(e) => setImage(e.target.value)} />
+          <FormField
+            label="Image"
+            required
+            help="The list offers the images published with this version. Agents that open web pages need the one with a browser."
+          >
+            <Input
+              value={image}
+              onChange={(e) => setImage(e.target.value)}
+              list={imagesId}
+            />
+            <datalist id={imagesId}>
+              {provider?.default_image ? (
+                <option value={provider.default_image}>Standard</option>
+              ) : null}
+              {provider?.browser_image ? (
+                <option value={provider.browser_image}>With a browser</option>
+              ) : null}
+            </datalist>
           </FormField>
         )}
         <FormField label="Environment">

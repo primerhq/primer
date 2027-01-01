@@ -2,7 +2,7 @@
 
 The full provider list is admin-only because every row carries its connection (a kubeconfig path, a service-account token, a remote runtime's
 TLS key). A non-admin still has to name a provider in a template, so the choices route answers the least that needs: ``id``, ``kind``, ``label``
-and ``default_image`` of every provider, sorted by id, and nothing else. It is user tier, and the literal path has to win over ``/{id}``.
+``default_image`` and ``browser_image`` of every provider, sorted by id, and nothing else. It is user tier, and the literal path has to win over ``/{id}``.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from httpx import ASGITransport
 
 from primer.auth.passwords import hash_password
 from primer.model.user import User
-from primer.model.workspace import DOCKER_RUNTIME_IMAGE, WorkspaceProvider
+from primer.model.workspace import BROWSER_RUNTIME_IMAGE, DOCKER_RUNTIME_IMAGE, WorkspaceProvider
 from primer.workspace import provider_choices
 from tests.api.conftest import app, fake_provider_registry  # noqa: F401
 from tests._support.api_rows import public as _pub
@@ -113,11 +113,11 @@ async def test_a_user_lists_provider_choices(app, user) -> None:  # noqa: F811
     items = r.json()["items"]
     assert {
         "id": "dock", "kind": "container", "label": "Docker", "default_image": DOCKER_RUNTIME_IMAGE,
-        "machine_kinds": None, "online": None,
+        "browser_image": BROWSER_RUNTIME_IMAGE, "machine_kinds": None, "online": None,
     } in items
     assert {
         "id": "k3s", "kind": "kubernetes", "label": "Kubernetes", "default_image": None,
-        "machine_kinds": None, "online": None,
+        "browser_image": BROWSER_RUNTIME_IMAGE, "machine_kinds": None, "online": None,
     } in items
     assert all("config" not in item for item in items), items
     ids = [item["id"] for item in items]
@@ -125,11 +125,10 @@ async def test_a_user_lists_provider_choices(app, user) -> None:  # noqa: F811
 
 
 @pytest.mark.asyncio
-async def test_a_choice_is_six_fields_and_serves_nothing_of_the_connection(app, user) -> None:  # noqa: F811
+async def test_a_choice_is_seven_fields_and_serves_nothing_of_the_connection(app, user) -> None:  # noqa: F811
     """The row of a Kubernetes provider holds a bearer token and a cluster address; none of it, and no other field of the row, is served.
 
-    Six fields, not four: a remote provider's machine_kinds/online (
-    5.12) are null for every other kind, same as default_image already is for Local and Kubernetes.
+    A remote provider's machine_kinds and online are null for every other kind, as default_image is for Local and Kubernetes.
     """
     await _seed(app, _kubernetes("k3s-token", {
         "kind": "service_account_token", "apiserver_url": "https://10.9.9.9:6443", "ca_data": "PEM-DATA", "token": _TOKEN,
@@ -141,7 +140,7 @@ async def test_a_choice_is_six_fields_and_serves_nothing_of_the_connection(app, 
     for secret in (_TOKEN, "10.9.9.9", "PEM-DATA", "primer-private-namespace", "/srv/private-root", "apiserver"):
         assert secret not in r.text, secret
     assert all(
-        set(item) == {"id", "kind", "label", "default_image", "machine_kinds", "online"} for item in r.json()["items"]
+        set(item) == {"id", "kind", "label", "default_image", "browser_image", "machine_kinds", "online"} for item in r.json()["items"]
     ), r.json()
 
 
@@ -159,6 +158,7 @@ async def test_the_label_names_the_container_runtime_and_the_default_image_is_th
     # Any container provider runs the runtime image unless a template names another; Local and Kubernetes have nothing to pre-fill.
     assert [by_id[i]["default_image"] for i in ("dock", "pod", "ctd")] == [DOCKER_RUNTIME_IMAGE] * 3
     assert by_id["k3s"]["default_image"] is None
+    assert [by_id[i]["browser_image"] for i in ("loc", "dock", "k3s")] == [None, BROWSER_RUNTIME_IMAGE, BROWSER_RUNTIME_IMAGE]
 
 
 @pytest.mark.asyncio

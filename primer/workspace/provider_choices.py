@@ -14,6 +14,7 @@ from primer.access.policy import visible_predicate
 from primer.model.runner import RunnerMachine
 from primer.model.storage import CursorPage, OrderBy
 from primer.model.workspace import (
+    BROWSER_RUNTIME_IMAGE,
     DOCKER_RUNTIME_IMAGE,
     WorkspaceProvider,
     WorkspaceProviderChoice,
@@ -36,14 +37,18 @@ def provider_choice(
         runtime = row.config.runtime
         return WorkspaceProviderChoice(
             id=row.id, kind="container", label=_CONTAINER_LABELS.get(runtime, runtime), default_image=DOCKER_RUNTIME_IMAGE,
+            browser_image=BROWSER_RUNTIME_IMAGE,
         )
     if kind == "kubernetes":
-        return WorkspaceProviderChoice(id=row.id, kind="kubernetes", label="Kubernetes")
+        return WorkspaceProviderChoice(
+            id=row.id, kind="kubernetes", label="Kubernetes", browser_image=BROWSER_RUNTIME_IMAGE,
+        )
     if kind == "remote":
         machine_kinds = list(machine.report.kinds) if machine is not None and machine.report is not None else None
         online = machine.online(now or datetime.now(timezone.utc)) if machine is not None else False
         return WorkspaceProviderChoice(
-            id=row.id, kind="remote", label="Remote machine", machine_kinds=machine_kinds, online=online,
+            id=row.id, kind="remote", label="Remote machine", browser_image=BROWSER_RUNTIME_IMAGE,
+            machine_kinds=machine_kinds, online=online,
         )
     return WorkspaceProviderChoice(id=row.id, kind="local", label="Local")
 

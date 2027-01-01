@@ -191,6 +191,8 @@ jobs:
       - uses: docker/setup-buildx-action@v4
       - name: Build the runtime image for both platforms (no push)
         run: docker buildx build --platform linux/amd64,linux/arm64 runtime/
+      - name: Build the runtime image with a browser for both platforms (no push)
+        run: docker buildx build --platform linux/amd64,linux/arm64 --target browser runtime/
 
   # Every image publish-images pushes is built before the tag exists. This one is large, so it has a runner of its own.
   full-image:
@@ -402,6 +404,17 @@ jobs:
           tags: |
             ghcr.io/primerhq/primer-runtime:${{ needs.release.outputs.version }}
             ghcr.io/primerhq/primer-runtime:latest
+      - name: Build + push primer-runtime-browser
+        uses: docker/build-push-action@v7
+        with:
+          context: ./runtime
+          file: ./runtime/Dockerfile
+          target: browser
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/primerhq/primer-runtime-browser:${{ needs.release.outputs.version }}
+            ghcr.io/primerhq/primer-runtime-browser:latest
 
   publish-release:
     needs: [release, publish-pypi, publish-images]

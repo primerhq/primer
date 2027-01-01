@@ -1,5 +1,6 @@
-"""The live browser with a real ``agent-browser``: the agent asks for a sign-in, the person does it in the pop-up and
-hands back, the next session of the workspace is signed in, and Take control pauses a running turn."""
+"""The live browser with a real ``agent-browser``, on the server's machine and in a Docker workspace: the agent asks for
+a sign-in, the person does it in the pop-up and hands back, the next session of the workspace is signed in, and Take
+control pauses a running turn."""
 
 from __future__ import annotations
 
@@ -11,12 +12,13 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
 from playwright.sync_api import Locator, Page, Playwright, expect
 
+from primer.model.workspace import BROWSER_RUNTIME_IMAGE
 from tests._support.mock_llm import AfterTool, Rule
 from tests._support.model_profiles import profile_id_for
 from tests.ui_e2e._scripted_session import seed_scripted_agent, start_session
@@ -48,8 +50,8 @@ _WELCOME_PAGE = f"""<!doctype html><title>Welcome</title><body style="margin:0">
 
 
 @contextmanager
-def _site() -> Iterator[tuple[str, list[str]]]:
-    """A site with a sign-in on this machine, and what its visitors did."""
+def _site(host: str) -> Iterator[tuple[str, list[str]]]:
+    """A site with a sign-in on this machine, reached at ``host`` from a container too, and what its visitors did."""
     said: list[str] = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -81,10 +83,10 @@ def _site() -> Iterator[tuple[str, list[str]]]:
         def log_message(self, *args: object) -> None:
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = ThreadingHTTPServer(("0.0.0.0", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        yield f"http://127.0.0.1:{server.server_port}/", said
+        yield f"http://{host}:{server.server_port}/", said
     finally:
         server.shutdown()
         server.server_close()
@@ -133,7 +135,43 @@ def _press_until(page: Page, picture: Locator, down: float, happened: Callable[[
         page.wait_for_timeout(1_000)
 
 
+def _workspace(c: httpx.Client, where: str, ids: dict, suffix: str, chromium: str, created: list[str]) -> str:
+    """A workspace whose agents can start a browser: a privileged local one, or a container of the image that has one."""
+    provider = ids["wp"]
+    template = {"id": f"lb-browser-{suffix}", "description": "live browser journey"}
+    if where == "docker":
+        provider = f"lb-docker-{suffix}"
+        made = c.post("/v1/workspace_providers", json={
+            "id": provider, "provider": "container",
+            "config": {
+                "kind": "container", "runtime": "docker",
+                "connection": {"kind": "socket", "socket_path": "/var/run/docker.sock"},
+                "reachability": {"kind": "host_port", "bind_host": "127.0.0.1"},
+            },
+        })
+        assert made.status_code == 201, made.text
+        created.append(f"/v1/workspace_providers/{provider}")
+        template["backend"] = {"kind": "container", "image": BROWSER_RUNTIME_IMAGE}
+    else:
+        template["backend"] = {"kind": "local", "privileged": True}
+        template["env"] = {
+            "AGENT_BROWSER_EXECUTABLE_PATH": chromium,
+            # The runner forbids the user namespaces Chromium's own sandbox needs.
+            "AGENT_BROWSER_ARGS": "--no-sandbox",
+            "AGENT_BROWSER_IDLE_TIMEOUT_MS": "300000",
+        }
+    made = c.post("/v1/workspace_templates", json={**template, "provider_id": provider})
+    assert made.status_code == 201, made.text
+    created.append(f"/v1/workspace_templates/{template['id']}")
+    made = c.post("/v1/workspaces", json={"template_id": template["id"]}, timeout=180.0)
+    assert made.status_code == 201, made.text
+    created.append(f"/v1/workspaces/{made.json()['id']}")
+    return made.json()["id"]
+
+
+@pytest.mark.parametrize("where", ["local", "docker"])
 def test_a_person_signs_in_for_the_agent_and_takes_control(
+    where: str,
     page: Page,
     playwright: Playwright,
     base_url: str,
@@ -145,8 +183,11 @@ def test_a_person_signs_in_for_the_agent_and_takes_control(
     assert_no_console_errors_fn,
 ) -> None:
     # CI installs it, so there a missing tool is a failure.
-    if shutil.which("agent-browser") is None and not os.environ.get("CI"):
-        pytest.skip("npm install -g agent-browser@0.45.1")
+    if not os.environ.get("CI"):
+        if where == "docker":
+            pytest.skip("needs the browser image of this checkout, which the CI job builds")
+        if shutil.which("agent-browser") is None:
+            pytest.skip("npm install -g agent-browser@0.45.1")
     console_messages.clear()
     page.set_viewport_size({"width": 1366, "height": 1200})
     registry, mock_url = mock_llm_lan
@@ -161,24 +202,9 @@ def test_a_person_signs_in_for_the_agent_and_takes_control(
             f"/v1/agents/{ids['agent']}",
             f"/v1/workspaces/{ids['workspace']}",
         ]
-        with _site() as (url, said), httpx.Client(base_url=base_url, timeout=60.0) as c:
-            template = f"lb-browser-{unique_suffix}"
-            made = c.post("/v1/workspace_templates", json={
-                "id": template, "description": "live browser journey", "provider_id": ids["wp"],
-                "backend": {"kind": "local", "privileged": True},
-                "env": {
-                    "AGENT_BROWSER_EXECUTABLE_PATH": playwright.chromium.executable_path,
-                    # The runner forbids the user namespaces Chromium's own sandbox needs.
-                    "AGENT_BROWSER_ARGS": "--no-sandbox",
-                    "AGENT_BROWSER_IDLE_TIMEOUT_MS": "300000",
-                },
-            })
-            assert made.status_code == 201, made.text
-            created.append(f"/v1/workspace_templates/{template}")
-            made = c.post("/v1/workspaces", json={"template_id": template})
-            assert made.status_code == 201, made.text
-            wid = made.json()["id"]
-            created.append(f"/v1/workspaces/{wid}")
+        host = urlsplit(mock_url).hostname or "127.0.0.1"
+        with _site(host) as (url, said), httpx.Client(base_url=base_url, timeout=60.0) as c:
+            wid = _workspace(c, where, ids, unique_suffix, playwright.chromium.executable_path, created)
             registry.register(ids["model_name"], _rules(url))
 
             def start(task: str) -> str:
@@ -204,9 +230,9 @@ def test_a_person_signs_in_for_the_agent_and_takes_control(
             expect(page.get_by_text(f"I read it, the word is {_SECRET}.")).to_be_visible(timeout=_TIMEOUT_MS)
 
             # A second session of the workspace starts signed in.
+            saved = {"path": ".tmp/browser/sign-ins.json"}
             _wait_for(
-                lambda: any(_COOKIE in saved.read_text() for saved in tmp_path.rglob("browser/sign-ins.json")),
-                "the sign-in was never saved",
+                lambda: _COOKIE in c.get(f"/v1/workspaces/{wid}/files/read", params=saved).text, "the sign-in was never saved",
             )
             start(_AGAIN_TASK)
             expect(page.get_by_text(f"Already signed in, the word is {_SECRET}.")).to_be_visible(timeout=_TIMEOUT_MS)

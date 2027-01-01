@@ -39,7 +39,9 @@ from primer.model.workspace import (
 )
 from primer.session.write_clock import locked_for_write
 from primer.storage._locking import drain_cleanup
+from primer.workspace import browser
 from primer.workspace._locks import WorkspaceLockTable
+from primer.workspace.browser_link import BrowserLink, LocalBrowserLink
 from primer.workspace.local import rooted
 from primer.workspace.local.cache import LocalTruncationStore
 from primer.workspace.local.confine import (
@@ -230,6 +232,31 @@ class LocalWorkspace(Workspace):
     def state_repo(self) -> LocalStateRepo:
         """The git-backed state repo, shared by graph state and agent session messages (the ABC default is ``None``)."""
         return self._state
+
+    # ---- The session's browser ------------------------------------------
+
+    async def _browser_port(self, session_id: str) -> int | None:
+        if not browser.may_have_a_browser(self._template):
+            return None
+        folder, _ = browser.socket_folder(self._env or {})
+        return await asyncio.to_thread(browser.port_of, folder, session_id)
+
+    async def browser_answers(self, session_id: str) -> bool:
+        port = await self._browser_port(session_id)
+        return port is not None and await LocalBrowserLink.answers(port)
+
+    async def open_browser(self, session_id: str) -> BrowserLink | None:
+        port = await self._browser_port(session_id)
+        return None if port is None else await LocalBrowserLink.open(port)
+
+    def sign_in_path(self) -> str:
+        return str(browser.sign_in_file(self._real_root, self._template).absolute())
+
+    async def clear_sign_ins(self) -> None:
+        await asyncio.to_thread(browser.clear_sign_ins, Path(self.sign_in_path()))
+
+    async def protect_sign_ins(self) -> None:
+        await asyncio.to_thread(os.chmod, self.sign_in_path(), 0o600)
 
     def get_tools(self) -> list[WorkspaceTool]:
         return list(self._tools)
