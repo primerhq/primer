@@ -45,7 +45,8 @@ RUN python3 /bake/bake_tokenizers.py \
 # dependency install stays cached until web/pnpm-lock.yaml changes.
 FROM node:26-slim AS web-builder
 WORKDIR /web
-RUN corepack enable
+# Node has not shipped corepack since version 25.
+RUN npm install --global corepack@latest && corepack enable
 COPY web/package.json web/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web/ ./

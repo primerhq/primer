@@ -149,6 +149,9 @@ jobs:
         run: pnpm test
       - name: Build
         run: pnpm build
+      # The image itself is built only by a release, which is too late to learn that this stage is broken.
+      - name: Build the image's console stage
+        run: docker build --target web-builder ..
       - name: Install Chromium for the UX gate
         # --with-deps needs the runner's passwordless sudo; playwright-core
         # drives the install (the package ships the CLI without browsers).
