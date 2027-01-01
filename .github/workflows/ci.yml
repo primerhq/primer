@@ -350,6 +350,57 @@ jobs:
           -o addopts= -n 0 -p no:cacheprovider -m postgres -v -rs
           --timeout=120 --timeout-method=thread
 
+  upgrade:
+    # A database written by the published 1.0.4 must start on this checkout and keep its data: seeded over REST, then
+    # upgraded, checked, restarted and encrypted (scripts/upgrade/run.sh).
+    name: upgrade from 1.0.4 (${{ matrix.database }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgres]
+    services:
+      postgres:
+        image: mirror.gcr.io/pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: primer
+          POSTGRES_PASSWORD: primer
+          POSTGRES_DB: primer_upgrade
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U primer -d primer_upgrade"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch the platform wiki
+        run: bash scripts/fetch_wiki.sh
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+      - name: Sync
+        run: uv sync --all-extras --dev
+      - name: Install 1.0.4 from PyPI
+        run: |
+          uv venv /tmp/primer-1.0.4
+          uv pip install --python /tmp/primer-1.0.4/bin/python "primer-ai==1.0.4"
+      - name: Wait for Postgres (a real query, not just pg_isready)
+        run: >-
+          timeout 60 bash -c 'until PGPASSWORD=primer psql -h 127.0.0.1 -U primer -d primer_upgrade -c "select 1";
+          do sleep 1; done'
+      - name: Upgrade a 1.0.4 database
+        env:
+          UPGRADE_DIR: ${{ runner.temp }}/upgrade
+          UPGRADE_PG_PORT: "5432"
+        run: scripts/upgrade/run.sh ${{ matrix.database }} /tmp/primer-1.0.4/bin
+      - name: Keep the databases and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: upgrade-${{ matrix.database }}
+          path: ${{ runner.temp }}/upgrade
+          include-hidden-files: true
+
   core-install:
     # Boundary rule 1 enforcement (modular-monolith): a core-only install
     # (no extras) must import the app, boot, and pass the guard suite.
