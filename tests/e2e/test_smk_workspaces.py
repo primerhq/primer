@@ -9,14 +9,13 @@ import subprocess
 
 import pytest
 
-from primer.model.workspace import DOCKER_RUNTIME_IMAGE
 from tests._support.mock_llm import Rule
 from tests._support.runs import (
+    make_container_workspace,
     make_graph,
     make_local_workspace,
     make_scripted_agent,
     start_agent_session,
-    start_graph_session,
     wait_completed,
     wait_terminal,
 )
@@ -227,56 +226,8 @@ async def test_container_backend(authed_client, unique_suffix):
     """A Docker workspace: files and exec work inside the container and teardown leaks nothing. The server picks the id
     and names the container after it, so none is sent.
     """
-    wp = f"wpc-{unique_suffix}"
-    tpl = f"tplc-{unique_suffix}"
-    wid: str | None = None
-
-    rp = await authed_client.post(
-        "/v1/workspace_providers",
-        json={
-            "id": wp,
-            "provider": "container",
-            "config": {
-                "kind": "container",
-                "runtime": "docker",
-                "connection": {"kind": "socket", "socket_path": "/var/run/docker.sock"},
-                "reachability": {"kind": "host_port", "bind_host": "127.0.0.1"},
-            },
-        },
-    )
-    assert rp.status_code in (200, 201), rp.text
-
-    rt = await authed_client.post(
-        "/v1/workspace_templates",
-        json={
-            "id": tpl,
-            "description": "smk container backend",
-            "provider_id": wp,
-            "backend": {"kind": "container", "image": DOCKER_RUNTIME_IMAGE},
-        },
-    )
-    assert rt.status_code in (200, 201), rt.text
-
+    wp, tpl, wid = await make_container_workspace(authed_client, suffix=unique_suffix)
     try:
-        # No explicit id: the server generates ws-<hex> and names the
-        # container/volume after it.
-        rw = await authed_client.post("/v1/workspaces", json={"template_id": tpl})
-        assert rw.status_code in (200, 201), rw.text
-        wid = rw.json()["id"]
-        assert wid and wid.startswith("ws-"), wid
-
-        # Poll until the container is running (real backend pull/boot timing).
-        phase = None
-        for _ in range(90):
-            got = await authed_client.get(f"/v1/workspaces/{wid}")
-            assert got.status_code == 200, got.text
-            phase = got.json().get("phase")
-            if phase == "running":
-                break
-            assert phase not in ("failed", "error"), got.text
-            await asyncio.sleep(1.0)
-        assert phase == "running", f"workspace never reached running: phase={phase!r}"
-
         # 1) File write+read round-trip, proving the file surface targets the
         #    container's /workspace volume.
         marker = f"CONTAINER-MARKER-{unique_suffix}"
@@ -342,56 +293,6 @@ async def test_container_backend(authed_client, unique_suffix):
         await authed_client.delete(f"/v1/workspace_providers/{wp}")
 
 
-async def _make_container_workspace(authed_client, unique_suffix):
-    """Create a container provider, template and workspace and wait up to 90 s for ``running``; returns (wp, tpl, wid).
-    """
-    wp = f"wpc-gs-{unique_suffix}"
-    tpl = f"tplc-gs-{unique_suffix}"
-
-    rp = await authed_client.post(
-        "/v1/workspace_providers",
-        json={
-            "id": wp,
-            "provider": "container",
-            "config": {
-                "kind": "container",
-                "runtime": "docker",
-                "connection": {"kind": "socket", "socket_path": "/var/run/docker.sock"},
-                "reachability": {"kind": "host_port", "bind_host": "127.0.0.1"},
-            },
-        },
-    )
-    assert rp.status_code in (200, 201), rp.text
-
-    rt = await authed_client.post(
-        "/v1/workspace_templates",
-        json={
-            "id": tpl,
-            "description": "smk container graph/agent session",
-            "provider_id": wp,
-            "backend": {"kind": "container", "image": DOCKER_RUNTIME_IMAGE},
-        },
-    )
-    assert rt.status_code in (200, 201), rt.text
-
-    rw = await authed_client.post("/v1/workspaces", json={"template_id": tpl})
-    assert rw.status_code in (200, 201), rw.text
-    wid = rw.json()["id"]
-    assert wid and wid.startswith("ws-"), wid
-
-    phase = None
-    for _ in range(90):
-        got = await authed_client.get(f"/v1/workspaces/{wid}")
-        assert got.status_code == 200, got.text
-        phase = got.json().get("phase")
-        if phase == "running":
-            break
-        assert phase not in ("failed", "error"), got.text
-        await asyncio.sleep(1.0)
-    assert phase == "running", f"container workspace never reached running: phase={phase!r}"
-    return wp, tpl, wid
-
-
 @smk("SMK-WSP-12")
 @requires("workspace:container")
 async def test_container_backend_graph_session(authed_client, mock_llm, unique_suffix):
@@ -407,7 +308,7 @@ async def test_container_backend_graph_session(authed_client, mock_llm, unique_s
         rules=[Rule(emit_text="done")],
     )
 
-    wp, tpl, wid = await _make_container_workspace(authed_client, unique_suffix)
+    wp, tpl, wid = await make_container_workspace(authed_client, suffix=unique_suffix)
     gid = await make_graph(
         authed_client,
         suffix=f"cgs-{unique_suffix}",
@@ -494,7 +395,7 @@ async def test_container_backend_agent_session(authed_client, mock_llm, unique_s
         rules=[Rule(emit_text="done")],
     )
 
-    wp, tpl, wid = await _make_container_workspace(authed_client, unique_suffix)
+    wp, tpl, wid = await make_container_workspace(authed_client, suffix=unique_suffix)
 
     try:
         sid = await start_agent_session(authed_client, workspace_id=wid, agent_id=agent["agent_id"])

@@ -153,8 +153,11 @@ not be able to look like a tool that succeeded. One line may hold `STDOUT_CAP_BY
 reaches the code as the error `too-large`.
 
 `no_calls` is a sentence. When it is set, every call raises `PrimerError` of type `not-available` with that sentence and
-primer is not asked. It is set for the second function of a tool that waits, and for a call that runs in the sandbox of
-a workspace.
+primer is not asked. It is set for the second function of a tool that waits, and in a workspace whose runtime is older
+than protocol 1.10.
+
+In the sandbox of a workspace the lines travel through `Sandbox.converse`: the runtime keeps the input of the command
+open (`stdin_open`), and primer sends each answer with `exec_stdin`. `python3` is looked up on the sandbox's own `PATH`.
 
 ### Calls to primer
 

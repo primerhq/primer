@@ -10,7 +10,10 @@ import httpx
 import pytest
 
 from tests._support.mock_llm import AfterTool, Rule
-from tests._support.runs import make_local_workspace, make_scripted_agent, start_agent_session, wait_completed
+from tests._support.runs import (
+    make_container_workspace, make_local_workspace, make_scripted_agent, start_agent_session, wait_completed,
+)
+from tests._support.testconfig import requires
 from tests._support.tool_records import tool_result
 
 GREET = (
@@ -167,13 +170,17 @@ async def test_env_secrets_never_come_back_on_read(
         await _cleanup(client, tid)
 
 
+@pytest.mark.parametrize("where", ["local", pytest.param("container", marks=requires("workspace:container"))])
 @pytest.mark.asyncio
 async def test_the_code_of_a_tool_uses_primer(
-    client: httpx.AsyncClient, mock_llm, unique_suffix: str, tmp_path: Path,
+    client: httpx.AsyncClient, mock_llm, unique_suffix: str, tmp_path: Path, where: str,
 ) -> None:
     registry, base_url = mock_llm
     tid, cid = f"toolset-sdk-{unique_suffix}", f"col-sdk-{unique_suffix}"
-    wid = await make_local_workspace(client, suffix=f"sdk-{unique_suffix}", root=tmp_path)
+    if where == "local":
+        wid = await make_local_workspace(client, suffix=f"sdk-{unique_suffix}", root=tmp_path)
+    else:
+        _, _, wid = await make_container_workspace(client, suffix=f"sdk-{unique_suffix}")
     writer = await make_scripted_agent(
         client, registry, base_url, suffix=f"writer-{unique_suffix}", scenario=f"writer:{unique_suffix}",
         rules=[Rule(when_last_user_contains="from: zebras run", emit_text="The zebras ran.")],
@@ -203,5 +210,6 @@ async def test_the_code_of_a_tool_uses_primer(
         r = await client.get(f"/v1/collections/{cid}/docs", params={"path": "report"})
         assert r.status_code == 200 and "The zebras ran." in r.text, r.text
     finally:
+        await client.delete(f"/v1/workspaces/{wid}")
         await _cleanup(client, tid)
         await client.delete(f"/v1/collections/{cid}")

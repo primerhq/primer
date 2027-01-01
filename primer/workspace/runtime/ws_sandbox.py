@@ -7,7 +7,7 @@ given, else raise ``NotImplementedError``.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from primer.int.sandbox import ExecResult, FileStat, Sandbox, SandboxInspectInfo
@@ -97,6 +97,19 @@ class WSSandbox(Sandbox):
             writes=writes,
             browser_session=browser_session,
             browser_state=browser_state,
+        )
+
+    async def converse(
+        self,
+        command: list[str],
+        *,
+        first: bytes,
+        answer: Callable[[bytes], Awaitable[bytes]],
+        timeout_seconds: float,
+        env: dict[str, str] | None = None,
+    ) -> ExecResult | None:
+        return await self._client.converse(
+            command, first=first, answer=answer, timeout_s=timeout_seconds, workdir=self._workspace_root, env=env,
         )
 
     @property

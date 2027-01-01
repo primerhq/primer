@@ -19,7 +19,8 @@ from typing import Any
 
 import aiohttp
 
-from primer.int.sandbox import ExecResult, FileStat
+from primer.common.own_time import off_the_clock
+from primer.int.sandbox import ExecResult, FileStat, OutputTooLargeError
 from primer.model.except_ import NotFoundError, WorkspaceUnreachableError
 from primer.workspace.browser_link import BrowserCommandError
 from primer.workspace.local.tools.exec_ import (
@@ -107,6 +108,9 @@ _STREAM_CLOSED = object()  # signals that the stream has ended normally
 
 # Large file reads arrive as one message (aiohttp's 4 MiB default would drop the socket); keep a bound, never unlimited.
 _MAX_WS_MSG_SIZE = 256 * 1024 * 1024  # 256 MiB
+
+#: The longest line :meth:`RuntimeClient.converse` holds.
+MAX_LINE_BYTES = 16 * 1024 * 1024
 
 _BROWSER_S = 5.0    # a look at the browser must not hang on a runtime that says nothing
 
@@ -542,6 +546,61 @@ class RuntimeClient:
         finally:
             self._streams.pop(req_id, None)
 
+    async def _exec_events(
+        self, req_id: int, args: dict[str, Any], abort: asyncio.Event | None = None,
+    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        """Run an EXEC and yield each ``(event, payload)`` up to ``exit``; an ``abort`` ends them early. Use it under
+        ``aclosing``.
+
+        Leaving before the runtime has had its say (cancel, abort, close) leaves the command running and holding the write
+        lock, so it is told to stop on the connection it went out on.
+        """
+        q: asyncio.Queue[Any] = asyncio.Queue()
+        self._streams[req_id] = q
+        sent_on: aiohttp.ClientWebSocketResponse | None = None
+        finished = False
+
+        def record_the_connection(ws: aiohttp.ClientWebSocketResponse) -> None:
+            """Called with the socket in the same synchronous segment as the write, before the send is awaited: a cancel
+            during the send must still know the command may be running.
+            """
+            nonlocal sent_on
+            # A disconnect while waiting for the connection closed this stream too: sent now, the command would run
+            # unheard.
+            if self._streams.get(req_id) is not q:
+                raise ConnectionLost("Connection lost before the command was sent; it did not run")
+            sent_on = ws
+
+        try:
+            await self._send_raw(Request(req_id=req_id, op=OpName.EXEC, args=args), before_send=record_the_connection)
+            async for item in self._iter_stream(req_id, q, abort=abort):
+                if not isinstance(item, dict):
+                    continue
+                # An {"ok": false} frame (request rejected) must surface, not wait for an exit event.
+                if "ok" in item and not item["ok"]:
+                    finished = True
+                    err = item.get("error") or {}
+                    raise RuntimeError(
+                        err.get("code", ErrorCode.EPROTOCOL),
+                        err.get("message", "exec failed"),
+                    )
+                event = item.get("event")
+                finished = event == "exit"
+                # Event envelope: the payload is under the nested "data" key (top level as a fallback).
+                yield event, item.get("data") if isinstance(item.get("data"), dict) else item
+                if finished:
+                    return
+        finally:
+            self._streams.pop(req_id, None)
+            if sent_on is not None and not finished:
+                self._cancel_exec_in_background(req_id, sent_on)
+
+        if not (abort is not None and abort.is_set()):
+            raise ConnectionLost(
+                "Connection lost: the connection to the workspace dropped before the command finished;"
+                " it may have run, or may still be running"
+            )
+
     async def exec(  # noqa: A003
         self,
         cmd: str | list[str],
@@ -583,56 +642,20 @@ class RuntimeClient:
             args["browser_session"] = browser_session
             args["browser_state"] = browser_state
 
-        req_id = self._alloc_req_id()
-        q: asyncio.Queue[Any] = asyncio.Queue()
-        self._streams[req_id] = q
-
         stdout_cap = _CappedStream()
         stderr_cap = _CappedStream()
         exit_code = -1
         t_start = time.monotonic()
-        # Leaving the wait before the runtime has had its say (cancel, abort, close) leaves the command running and
-        # holding the write lock, so it is told to stop on the connection it went out on.
-        sent_on: aiohttp.ClientWebSocketResponse | None = None
-        finished = False
-
-        def record_the_connection(ws: aiohttp.ClientWebSocketResponse) -> None:
-            """Called with the socket in the same synchronous segment as the write, before the send is awaited: a cancel
-            during the send must still know the command may be running.
-            """
-            nonlocal sent_on
-            # A disconnect while waiting for the connection closed this stream too: sent now, the command would run
-            # unheard.
-            if self._streams.get(req_id) is not q:
-                raise ConnectionLost("Connection lost before the command was sent; it did not run")
-            sent_on = ws
-
-        try:
-            await self._send_raw(Request(req_id=req_id, op=OpName.EXEC, args=args), before_send=record_the_connection)
-            async for item in self._iter_stream(req_id, q, abort=abort):
-                if not isinstance(item, dict):
-                    continue
-                # An {"ok": false} frame (request rejected) must surface, not wait for an exit event.
-                if "ok" in item and not item["ok"]:
-                    finished = True
-                    err = item.get("error") or {}
-                    raise RuntimeError(
-                        err.get("code", ErrorCode.EPROTOCOL),
-                        err.get("message", "exec failed"),
-                    )
-                event = item.get("event")
-                # Event envelope: the payload is under the nested "data" key (top level as a fallback).
-                payload = item.get("data") if isinstance(item.get("data"), dict) else item
+        async with contextlib.aclosing(self._exec_events(self._alloc_req_id(), args, abort)) as events:
+            async for event, payload in events:
                 if event == "stdout":
                     stdout_cap.add(base64.b64decode(payload.get("data_b64", "")))
                 elif event == "stderr":
                     stderr_cap.add(base64.b64decode(payload.get("data_b64", "")))
                 elif event == "exit":
-                    finished = True
                     exit_code = int(payload.get("code", -1))
                     if payload.get("timed_out"):
-                        # The runtime already killed the group: raise TimeoutError as the contract promises (no
-                        # exec_cancel is sent).
+                        # The runtime already killed the group: raise TimeoutError as the contract promises.
                         raise TimeoutError(
                             "exec timed out"
                             + (
@@ -641,17 +664,6 @@ class RuntimeClient:
                                 else " at the runtime's default timeout"
                             )
                         )
-                    break
-        finally:
-            self._streams.pop(req_id, None)
-            if sent_on is not None and not finished:
-                self._cancel_exec_in_background(req_id, sent_on)
-
-        if not finished and not (abort is not None and abort.is_set()):
-            raise ConnectionLost(
-                "Connection lost: the connection to the workspace dropped before the command finished;"
-                " it may have run, or may still be running"
-            )
         duration = time.monotonic() - t_start
         return ExecResult(
             exit_code=exit_code,
@@ -659,6 +671,65 @@ class RuntimeClient:
             stderr=stderr_cap.data().decode(errors="replace"),
             duration_seconds=duration,
         )
+
+    async def converse(
+        self,
+        cmd: list[str],
+        *,
+        first: bytes,
+        answer: Callable[[bytes], Awaitable[bytes]],
+        timeout_s: float,
+        workdir: str | None = None,
+        env: dict[str, str] | None = None,
+    ) -> ExecResult | None:
+        """See :meth:`Sandbox.converse`; ``None`` from a runtime below protocol 1.10."""
+        await self._wait_until_connected()
+        if not self._runtime_has((1, 10)):
+            return None
+        args: dict[str, Any] = {
+            "cmd": cmd, "access": "read", "stdin_open": True, "stdin_b64": base64.b64encode(first).decode(),
+        }
+        if workdir is not None:
+            args["workdir"] = workdir
+        if env is not None:
+            args["env"] = env
+        req_id = self._alloc_req_id()
+        stdout = bytearray()
+        stderr_cap = _CappedStream()
+        exit_code = -1
+        t_start = time.monotonic()
+        async with asyncio.timeout(timeout_s) as clock, contextlib.aclosing(self._exec_events(req_id, args)) as events:
+            async for event, payload in events:
+                data = base64.b64decode(payload.get("data_b64", ""))
+                if event == "stderr":
+                    stderr_cap.add(data)
+                elif event == "exit":
+                    exit_code = int(payload.get("code", -1))
+                elif event == "stdout":
+                    stdout += data
+                    if len(stdout) > MAX_LINE_BYTES:
+                        raise OutputTooLargeError(f"the command wrote more than {MAX_LINE_BYTES} bytes without a new line")
+                    if b"\n" in data:       # one line at a time: nothing follows it before its answer
+                        line, _, stdout = stdout.partition(b"\n")
+                        await self._send_input(req_id, await off_the_clock(clock, answer(bytes(line))))
+        return ExecResult(
+            exit_code=exit_code,
+            stdout=stdout.decode(errors="replace"),
+            stderr=stderr_cap.data().decode(errors="replace"),
+            duration_seconds=time.monotonic() - t_start,
+        )
+
+    async def _send_input(self, req_id: int, data: bytes) -> None:
+        """More input for the command requested under *req_id*. Where it has ended or the connection is lost, its events say
+        so.
+        """
+        try:
+            await self._send_request(
+                OpName.EXEC_STDIN, {"target_req_id": req_id, "data_b64": base64.b64encode(data).decode()},
+            )
+        except RuntimeError as exc:
+            if exc.code != ErrorCode.ENOENT and not isinstance(exc, ConnectionLost):
+                raise
 
     async def watch(
         self,

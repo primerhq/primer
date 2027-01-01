@@ -6,11 +6,15 @@ from __future__ import annotations
 
 import asyncio
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+
+class OutputTooLargeError(Exception):
+    """A command was stopped because it wrote more than its reader holds."""
 
 
 class ExecResult(BaseModel):
@@ -73,6 +77,23 @@ class Sandbox(ABC):
         ``access="write"`` (default) serialises against other writers of ``workdir`` (or only ``writes``); ``"read"``
         stays parallel.
         """
+
+    async def converse(
+        self,
+        command: list[str],
+        *,
+        first: bytes,
+        answer: Callable[[bytes], Awaitable[bytes]],
+        timeout_seconds: float,
+        env: dict[str, str] | None = None,
+    ) -> ExecResult | None:
+        """Run a command that talks: ``first`` is its first input, and what ``answer`` makes of each line it writes is the
+        next. ``stdout`` is what it wrote after the last line. ``None``, and nothing ran, where this is not possible.
+
+        ``timeout_seconds`` does not count the time in ``answer``; past it the command is killed (``TimeoutError``). A
+        line without an end raises ``OutputTooLargeError``. It takes no write lock.
+        """
+        return None
 
     @abstractmethod
     async def read_file(self, path: str) -> bytes: ...

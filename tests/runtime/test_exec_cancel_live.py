@@ -16,9 +16,9 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
-from aiohttp.test_utils import TestServer
 
 from primer.workspace.runtime.runtime_client import RuntimeClient
+from tests._support.live_runtime import live_runtime
 from tests._support.process_probes import (
     kill_if_running as _kill,
     read_pid as _pid,
@@ -42,27 +42,16 @@ async def _gone(pid: int, within: float = 10.0) -> bool:
 
 @pytest_asyncio.fixture
 async def live(tmp_path: Path) -> AsyncIterator[tuple[RuntimeClient, Path]]:
-    from primer_runtime.server import build_app
-
-    token = "exec-cancel-live-token"
     root = tmp_path / "workspace"
     root.mkdir()
-    test_server = TestServer(build_app(token=token, workspace_root=str(root)))
-    await test_server.start_server()
-    url = str(test_server.make_url("/")).replace("http://", "ws://")
-    client = RuntimeClient(url=url, token=token)
-    await client.connect()
-    try:
+    async with live_runtime(root) as client:
         yield client, root
-    finally:
-        await client.aclose()
-        await test_server.close()
 
 
 async def test_the_client_reports_a_runtime_that_has_exec_cancel(live) -> None:
     client, _ = live
 
-    assert client.negotiated_version == "1.9"
+    assert client.negotiated_version == "1.10"
 
 
 async def test_cancelling_the_clients_exec_stops_the_command_in_the_runtime_and_frees_the_write_lock(live) -> None:

@@ -26,6 +26,7 @@ import os
 import pathlib
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import nullcontext
+from functools import partial
 from typing import Any
 
 from primer_runtime.browser_files import command_env
@@ -45,6 +46,8 @@ log = logging.getLogger(__name__)
 _CHUNK_SIZE: int = 4096
 # Most output events one exec holds while its client is slow (the PTY path caps the same queue at 256).
 _QUEUE_MAX: int = 256
+# Most input a command with an open input leaves unread.
+_STDIN_PENDING_MAX: int = 32 * 1024 * 1024
 
 
 async def _browser_env(args: dict[str, Any], workspace_root: str) -> dict[str, str]:
@@ -64,11 +67,35 @@ async def _browser_env(args: dict[str, Any], workspace_root: str) -> dict[str, s
 # ---------------------------------------------------------------------------
 
 
+async def _feed_stdin(
+    stdin: asyncio.StreamWriter, first: bytes, keep_open: Callable[[asyncio.StreamWriter], None] | None,
+) -> None:
+    """Write *first*, then close the pipe, or hand it to *keep_open*.
+
+    It runs beside the readers and under the timeout of the exec: a command that reads little, or that writes a lot
+    before it reads, would block a writer that had to finish first.
+    """
+    try:
+        stdin.write(first)
+        if keep_open is not None:
+            keep_open(stdin)        # only now: later input must not come before the first bytes
+        await stdin.drain()
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+    finally:
+        if keep_open is None:
+            try:
+                stdin.close()
+            except Exception:  # noqa: BLE001 - the transport may already be closed by the stop
+                pass
+
+
 async def run_exec(
     req_id: int,
     args: dict[str, Any],
     workspace_root: str,
     locks: WorkspaceLockTable,
+    on_stdin: Callable[[asyncio.StreamWriter], None] | None = None,
 ) -> AsyncIterator[Event]:
     """Async generator that runs a subprocess and yields streaming events.
 
@@ -79,6 +106,9 @@ async def run_exec(
     the workdir SCOPE lock (the workspace root when strict-write-locking is on,
     else the resolved workdir), so concurrent writers to the same directory
     serialize while reads never wait.
+
+    With ``stdin_open`` the input stays open after ``stdin_b64``: *on_stdin* gets the pipe, and only a ``timeout_s`` the
+    request names limits the command, because a conversation may last longer than the default.
 
     Yields
     ------
@@ -99,8 +129,11 @@ async def run_exec(
     # default 120 s) instead of a hard 60 s: init commands and every other
     # default-timeout exec get the same bound the local backend uses for its
     # subprocesses (review 2026-11-23, 5.5). An explicit timeout_s still wins.
-    timeout_s: float = float(args.get("timeout_s") or _subprocess_timeout())
+    timeout_s: float | None = float(args.get("timeout_s") or _subprocess_timeout())
     stdin_b64: str = args.get("stdin_b64") or ""
+    stdin_open: bool = args.get("stdin_open") is True
+    if stdin_open and not args.get("timeout_s"):
+        timeout_s = None
     workdir_raw: str | None = args.get("workdir")
     env_extra: dict[str, str] | None = args.get("env")
 
@@ -135,7 +168,7 @@ async def run_exec(
 
     async with lock_ctx:
         # Decode optional stdin
-        stdin_bytes: bytes | None = None
+        stdin_bytes: bytes | None = b"" if stdin_open else None
         if stdin_b64:
             try:
                 stdin_bytes = base64.b64decode(stdin_b64)
@@ -185,26 +218,10 @@ async def run_exec(
         stdout_task = asyncio.create_task(_reader(proc.stdout, "stdout"))
         stderr_task = asyncio.create_task(_reader(proc.stderr, "stderr"))
 
-        async def _feed_stdin() -> None:
-            """Write the stdin and close the pipe, ALONGSIDE the readers and under the same timeout and ``finally`` as
-            the rest of the exec. It used to be written (and drained) before either started: a command that does not
-            read a large stdin blocked ``drain()`` for as long as it lived, with no timeout and nothing to stop it on a
-            cancel, and a command that writes a lot before it reads deadlocked against a writer waiting on it."""
-            assert proc.stdin is not None and stdin_bytes is not None
-            try:
-                proc.stdin.write(stdin_bytes)
-                await proc.stdin.drain()
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-            finally:
-                try:
-                    proc.stdin.close()
-                except Exception:  # noqa: BLE001 - the transport may already be closed by the stop
-                    pass
-
         helper_tasks = [stdout_task, stderr_task]
         if stdin_bytes is not None and proc.stdin is not None:
-            helper_tasks.append(asyncio.create_task(_feed_stdin()))
+            keep_open = on_stdin if stdin_open else None
+            helper_tasks.append(asyncio.create_task(_feed_stdin(proc.stdin, stdin_bytes, keep_open)))
 
         # We expect exactly two sentinels (one per reader)
         sentinels_remaining = 2
@@ -221,6 +238,8 @@ async def run_exec(
                         yield item
 
                 # Wait for process to exit (readers already drained)
+                if stdin_open:
+                    proc.stdin.close()      # or wait() waits for a program left running that holds the other end
                 await proc.wait()
             finished = True
 
@@ -279,6 +298,8 @@ class ExecRegistry:
 
     def __init__(self) -> None:
         self._tasks: dict[int, asyncio.Task[None]] = {}
+        # The inputs of the commands started with ``stdin_open``.
+        self._inputs: dict[int, asyncio.StreamWriter] = {}
 
     def add(self, req_id: int, task: asyncio.Task[None]) -> None:
         self._tasks[req_id] = task
@@ -287,6 +308,25 @@ class ExecRegistry:
         """Forget *task*; a no-op if *req_id* now belongs to another task (a client that reuses a req_id)."""
         if self._tasks.get(req_id) is task:
             del self._tasks[req_id]
+            self._inputs.pop(req_id, None)
+
+    def keep_input(self, req_id: int, writer: asyncio.StreamWriter) -> None:
+        self._inputs[req_id] = writer
+
+    def write_stdin(self, req_id: int, data: bytes) -> bool:
+        """Queue more input for the command requested under *req_id*; ``False`` if none with an open input is running.
+
+        It never waits for a slow command: past ``_STDIN_PENDING_MAX`` unread bytes it raises ``BufferError`` and writes
+        nothing.
+        """
+        writer = self._inputs.get(req_id)
+        if writer is None or writer.is_closing():
+            return False
+        waiting = writer.transport.get_write_buffer_size()
+        if waiting + len(data) > _STDIN_PENDING_MAX:
+            raise BufferError(f"input refused: {waiting} bytes are waiting to be read, at most {_STDIN_PENDING_MAX} may")
+        writer.write(data)
+        return True
 
     def in_flight(self, req_id: int) -> bool:
         """Whether an exec requested under *req_id* is registered and not done (one that is being stopped still is).
@@ -316,6 +356,7 @@ class ExecRegistry:
         for task in list(self._tasks.values()):
             task.cancel()
         self._tasks.clear()
+        self._inputs.clear()
 
 
 # Strong references to the lifecycle broadcasts in flight (see ``_announce``): the loop keeps only weak ones to its tasks.
@@ -349,6 +390,7 @@ async def _run_exec_stream(
     locks: WorkspaceLockTable,
     send: Callable[[str], Coroutine[Any, Any, None]],
     broadcaster=None,
+    on_stdin: Callable[[asyncio.StreamWriter], None] | None = None,
 ) -> None:
     """Task body: drive :func:`run_exec` and forward its frames via *send*.
 
@@ -359,7 +401,7 @@ async def _run_exec_stream(
     as its own task.  Per-req_id output ordering is unchanged (a single task
     awaits each ``send`` in turn).
     """
-    agen = run_exec(req_id, args, workspace_root, locks)
+    agen = run_exec(req_id, args, workspace_root, locks, on_stdin)
     # Lifecycle broadcast (EVENTS_SUBSCRIBE subscribers): started before
     # the stream, exited with the exit event's code. Never raises.
     import time as _time
@@ -428,6 +470,7 @@ def start_exec(
         _run_exec_stream(
             req_id, args, workspace_root, locks, send,
             broadcaster=broadcaster,
+            on_stdin=partial(registry.keep_input, req_id),
         ),
         name=f"exec:{req_id}",
     )

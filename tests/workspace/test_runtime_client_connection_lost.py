@@ -44,7 +44,7 @@ class _Runtime:
             frame = json.loads(message.data)
             req_id = frame["req_id"]
             if frame["op"] == OpName.HELLO:
-                await ws.send_json({"req_id": req_id, "ok": True, "result": {"protocol": "1.4"}})
+                await ws.send_json({"req_id": req_id, "ok": True, "result": {"protocol": "1.10"}})
                 continue
             if frame["op"] == OpName.EXEC:
                 await ws.send_json({"req_id": req_id, "event": "stdout", "data": {"data_b64": _CHUNK}})

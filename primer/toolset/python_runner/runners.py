@@ -27,14 +27,20 @@ from typing import Any
 from primer.common import hardening
 from primer.common.own_time import off_the_clock
 from primer.common.process_group import command_session, kill_process_group, start_to_the_end
+from primer.int.sandbox import OutputTooLargeError
 from primer.toolset.python_runner._shim import SHIM_SOURCE
 from primer.toolset.python_runner.protocol import ShimResponse, parse_response
 
 logger = logging.getLogger(__name__)
 
-# A tool gets a minimal PATH and nothing else. Notably no PYTHONPATH: see the
+# A tool on the host gets a minimal PATH and nothing else. Notably no PYTHONPATH: see the
 # module docstring.
 _BASE_ENV = {"PATH": "/usr/bin:/bin"}
+
+_TOO_OLD = (
+    "the program in this workspace is too old for calls to primer: give the workspace a current image, or update the "
+    "program on its machine"
+)
 
 # What the host holds of a tool's output: one line of it, and the end of stderr for a crash report.
 STDOUT_CAP_BYTES = 16 * 1024 * 1024
@@ -199,6 +205,20 @@ def _output_too_large_error() -> ShimResponse:
     )
 
 
+def _response(exit_code: int, stdout: str, stderr: str) -> ShimResponse:
+    """What a tool's process that has ended said, or that it died without a word."""
+    if exit_code != 0 and not stdout:
+        return ShimResponse(
+            ok=False,
+            error={
+                "type": "RunnerError",
+                "message": f"the runner exited with code {exit_code}",
+                "traceback": stderr[-2000:],
+            },
+        )
+    return parse_response(stdout)
+
+
 def refusal(kind: str, message: str) -> dict[str, Any]:
     """What the code gets as a ``PrimerError`` of type ``kind``."""
     return {"ok": False, "error": {"type": kind, "message": message}}
@@ -346,20 +366,11 @@ class LocalHardenedRunner(Runner):
             if not finished:
                 await kill_process_group(proc)
 
-        if proc.returncode != 0 and not stdout:
-            return ShimResponse(
-                ok=False,
-                error={
-                    "type": "RunnerError",
-                    "message": f"the runner exited with code {proc.returncode}",
-                    "traceback": stderr.decode("utf-8", "replace")[-2000:],
-                },
-            )
-        return parse_response(stdout.decode("utf-8", "replace"))
+        return _response(proc.returncode, stdout.decode("utf-8", "replace"), stderr.decode("utf-8", "replace"))
 
 
 class SandboxRunner(Runner):
-    """Runs the shim in a container or k8s Sandbox, whose ``exec`` kills on timeout (``TimeoutError``).
+    """Runs the shim in a container, a pod or on a remote machine, through the workspace's sandbox.
 
     ``level`` names what a sandbox that is not a container enforces (a remote machine's reported confinement, or
     ``unavailable``). The label must never claim more than is true: an unknown level reads ``unavailable``, and no level
@@ -401,21 +412,23 @@ class SandboxRunner(Runner):
     async def run(
         self, request: dict[str, Any], *, timeout_seconds: float, answer: Answer | None = None,
     ) -> ShimResponse:
-        request = {**request, "no_calls": "a tool cannot call primer from this kind of workspace yet"}
+        # Found on the sandbox's own PATH: an image may have it anywhere.
+        command = ["python3", "-I", "-S", "-c", SHIM_SOURCE]
         try:
-            result = await self._sandbox.exec(
-                ["python3", "-I", "-S", "-c", SHIM_SOURCE],
-                env={**_BASE_ENV, **self._env},
-                timeout_seconds=timeout_seconds,
-                stdin=json.dumps(request).encode(),
-                # A tool call does not write the workspace tree, so it must not
-                # serialise against writers.
-                access="read",
+            result = await self._sandbox.converse(
+                command, first=json.dumps(request).encode() + b"\n", answer=lambda line: reply_to(line, answer),
+                timeout_seconds=timeout_seconds, env=self._env,
             )
+            if result is None:
+                result = await self._sandbox.exec(
+                    command, env=self._env, timeout_seconds=timeout_seconds,
+                    stdin=json.dumps({**request, "no_calls": _TOO_OLD}).encode(),
+                    # A tool call does not write the workspace tree, so it must not
+                    # serialise against writers.
+                    access="read",
+                )
         except TimeoutError:
             return _timeout_error()
-
-        stdout = getattr(result, "stdout", b"")
-        if isinstance(stdout, bytes):
-            stdout = stdout.decode("utf-8", "replace")
-        return parse_response(str(stdout))
+        except OutputTooLargeError:
+            return _output_too_large_error()
+        return _response(result.exit_code, result.stdout, result.stderr)

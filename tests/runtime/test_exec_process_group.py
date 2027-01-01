@@ -548,6 +548,21 @@ async def test_a_command_that_writes_a_lot_before_it_reads_stdin_does_not_deadlo
     assert len(out) == 3_000_000 + len(b"done\n") and out.endswith(b"done\n")
 
 
+async def test_a_process_left_running_that_holds_an_open_input_does_not_hold_the_command_open(tmp_path: Path) -> None:
+    args = {
+        "cmd": ["/bin/sh", "-c", f"exec 3<&0; sleep 60 > /dev/null 2>&1 & echo $! > {tmp_path}/job"],
+        "workdir": str(tmp_path), "stdin_open": True,
+    }
+    job = None
+    try:
+        command = asyncio.create_task(_drain(run_exec(1, args, str(tmp_path), WorkspaceLockTable(), lambda _: None)))
+        job = await _pid(tmp_path / "job")
+        events = await asyncio.wait_for(command, timeout=10.0)
+        assert events[-1].data == {"code": 0} and _running(job)
+    finally:
+        _kill(job)
+
+
 async def test_a_command_that_finishes_leaves_a_backgrounded_process_alone(tmp_path: Path) -> None:
     job = None
     try:

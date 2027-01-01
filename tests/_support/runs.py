@@ -11,6 +11,7 @@ from pathlib import Path
 
 import httpx
 
+from primer.model.workspace import DOCKER_RUNTIME_IMAGE
 from tests._support.mock_llm import Rule, ScriptRegistry
 from tests._support.model_profiles import agent_model, seed_llm_provider
 
@@ -86,6 +87,46 @@ async def make_local_workspace(
     rw = await client.post("/v1/workspaces", json={"template_id": tpl})
     assert rw.status_code in (200, 201), rw.text
     return rw.json()["id"]
+
+
+async def make_container_workspace(client: httpx.AsyncClient, *, suffix: str) -> tuple[str, str, str]:
+    """A running workspace in a container of the host's Docker; returns (provider, template, workspace)."""
+    wp, tpl = f"wpc-{suffix}", f"tplc-{suffix}"
+    rp = await client.post(
+        "/v1/workspace_providers",
+        json={
+            "id": wp,
+            "provider": "container",
+            "config": {
+                "kind": "container",
+                "runtime": "docker",
+                "connection": {"kind": "socket", "socket_path": "/var/run/docker.sock"},
+                "reachability": {"kind": "host_port", "bind_host": "127.0.0.1"},
+            },
+        },
+    )
+    assert rp.status_code in (200, 201), rp.text
+    rt = await client.post(
+        "/v1/workspace_templates",
+        json={
+            "id": tpl, "description": "smk container", "provider_id": wp,
+            "backend": {"kind": "container", "image": DOCKER_RUNTIME_IMAGE},
+        },
+    )
+    assert rt.status_code in (200, 201), rt.text
+    rw = await client.post("/v1/workspaces", json={"template_id": tpl})
+    assert rw.status_code in (200, 201), rw.text
+    wid = rw.json()["id"]
+    phase = None
+    for _ in range(120):
+        got = await client.get(f"/v1/workspaces/{wid}")
+        assert got.status_code == 200, got.text
+        phase = got.json().get("phase")
+        if phase == "running":
+            return wp, tpl, wid
+        assert phase not in ("failed", "error"), got.text
+        await asyncio.sleep(1.0)
+    raise AssertionError(f"the container workspace never reached running: {phase!r}")
 
 
 async def make_graph(

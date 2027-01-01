@@ -346,7 +346,7 @@ async def _response_for(ws: aiohttp.ClientWebSocketResponse, req_id: int, within
     raise AssertionError(f"no response for req_id {req_id}")
 
 
-async def test_the_server_reports_protocol_1_4_in_its_hello(server) -> None:
+async def test_the_server_reports_its_protocol_in_its_hello(server) -> None:
     test_server, _ = server
     async with aiohttp.ClientSession() as session:
         url = str(test_server.make_url("/")).replace("http://", "ws://")
@@ -355,7 +355,7 @@ async def test_the_server_reports_protocol_1_4_in_its_hello(server) -> None:
         hello = json.loads((await asyncio.wait_for(ws.receive(), timeout=5.0)).data)
         await ws.close()
 
-    assert hello["result"]["protocol"] == "1.9"
+    assert hello["result"]["protocol"] == "1.10"
 
 
 async def test_exec_cancel_over_the_wire_stops_the_command_and_answers_ok(server) -> None:

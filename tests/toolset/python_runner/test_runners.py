@@ -6,6 +6,7 @@ import asyncio
 
 import pytest
 
+from primer.int.sandbox import ExecResult
 from primer.toolset.python_runner import runners
 from primer.toolset.python_runner.protocol import build_request
 from primer.toolset.python_runner.runners import (
@@ -157,42 +158,18 @@ def test_a_sandbox_runner_with_an_unknown_machine_level_never_claims_container()
     assert SandboxRunner(sandbox=object(), level="firejail").isolation_level is IsolationLevel.UNAVAILABLE
 
 
-@pytest.mark.asyncio
-async def test_the_sandbox_runner_maps_a_timeout_to_an_error_result() -> None:
-    class _TimingOutSandbox:
-        async def exec(self, *a, **k):
-            raise TimeoutError("killed")
-
-    out = await SandboxRunner(sandbox=_TimingOutSandbox()).run(
-        _req("ok"), timeout_seconds=1.0
-    )
-    assert out.ok is False
-    assert out.error["type"] == "TimeoutError"
-
-
-@pytest.mark.asyncio
-async def test_the_sandbox_runner_reads_stdout_from_the_exec_result() -> None:
-    class _Result:
-        stdout = b'{"ok": true, "value": "from sandbox"}'
-
+@pytest.mark.parametrize(("end", "error"), [
+    ('{"ok": true, "value": 1}', None),
+    ("segmentation fault", "ProtocolError"),
+    ("", "RunnerError"),
+    (TimeoutError(), "TimeoutError"),
+], ids=["an answer", "garbage", "nothing", "too late"])
+async def test_what_the_sandbox_runner_makes_of_a_commands_end(end, error) -> None:
     class _Sandbox:
-        async def exec(self, *a, **k):
-            return _Result()
+        async def converse(self, *args, **kwargs):
+            if isinstance(end, Exception):
+                raise end
+            return ExecResult(exit_code=0 if end else 127, stdout=end)
 
     out = await SandboxRunner(sandbox=_Sandbox()).run(_req("ok"), timeout_seconds=5.0)
-    assert out.ok is True
-    assert out.value == "from sandbox"
-
-
-@pytest.mark.asyncio
-async def test_garbage_on_stdout_is_an_error_not_a_value() -> None:
-    class _Result:
-        stdout = b"segmentation fault"
-
-    class _Sandbox:
-        async def exec(self, *a, **k):
-            return _Result()
-
-    out = await SandboxRunner(sandbox=_Sandbox()).run(_req("ok"), timeout_seconds=5.0)
-    assert out.ok is False
-    assert out.error["type"] == "ProtocolError"
+    assert (out.ok, (out.error or {}).get("type")) == (error is None, error)

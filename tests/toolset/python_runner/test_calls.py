@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import signal
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import pytest_asyncio
 
 from primer.toolset.collections import build_collections_toolset
 from primer.toolset.python_runner import runners
@@ -15,6 +18,19 @@ from primer.toolset.python_runner.protocol import ShimResponse, build_request
 from primer.toolset.python_runner.runners import LocalHardenedRunner, SandboxRunner, refusal
 from primer.toolset.system import build_system_toolset
 from primer.toolset.workspaces import build_workspaces_toolset
+from primer.workspace.runtime.ws_sandbox import WSSandbox
+from tests._support.fake_sandbox import FakeSandbox
+from tests._support.live_runtime import live_runtime
+from tests._support.process_probes import gone
+
+
+@pytest_asyncio.fixture(params=["host", "workspace"])
+async def runner(request, tmp_path):
+    if request.param == "host":
+        yield LocalHardenedRunner()
+        return
+    async with live_runtime(tmp_path) as client:
+        yield SandboxRunner(WSSandbox(runtime_client=client, container_id="c1", workspace_root=str(tmp_path)))
 
 
 class _Primer:
@@ -45,7 +61,7 @@ def _value(response: ShimResponse) -> Any:
     return response.value
 
 
-async def test_calls_in_a_loop_are_answered_one_by_one_whatever_is_printed():
+async def test_calls_in_a_loop_are_answered_one_by_one_whatever_is_printed(runner):
     primer = _Primer()
     out = await _run(
         'found = []\n'
@@ -54,13 +70,13 @@ async def test_calls_in_a_loop_are_answered_one_by_one_whatever_is_printed():
         '    os.write(1, b"{}\\n")\n'      # what a started program would print
         '    found.append(ctx.tools.call("misc__echo", n=n)["n"])\n'
         'return [found, sys.stdin.read(), ctx["tool_call_id"], ctx.get("nothing")]',
-        primer,
+        primer, runner=runner,
     )
     assert _value(out) == [[0, 1, 2], "", "call-1", None]
     assert primer.calls == [("misc__echo", {"n": n}) for n in range(3)]
 
 
-async def test_threads_take_turns():
+async def test_threads_take_turns(runner):
     out = await _run(
         'from threading import Thread\n'
         'found = {}\n'
@@ -70,7 +86,7 @@ async def test_threads_take_turns():
         '[t.start() for t in threads]\n'
         '[t.join() for t in threads]\n'
         'return sorted(found.items())',
-        _Primer(),
+        _Primer(), runner=runner,
     )
     assert _value(out) == [[n, n] for n in range(5)]
 
@@ -97,21 +113,43 @@ async def test_an_error_the_code_does_not_catch_is_the_tools_error():
     assert not out.ok and (out.error["type"], out.error["message"]) == ("PrimerError", "no such thing")
 
 
-async def test_an_answer_over_the_limit_is_an_error_and_the_line_goes_on(monkeypatch):
+async def test_an_answer_over_the_limit_is_an_error_and_the_line_goes_on(runner, monkeypatch):
     monkeypatch.setattr(runners, "STDOUT_CAP_BYTES", 2000)
     out = await _run(
         'try:\n    ctx.tools.call("a__b")\nexcept PrimerError as error:\n    return [error.type, ctx.tools.call("c__d", n=1)]',
-        _Primer(a__b={"ok": True, "text": "x" * 3000}),
+        _Primer(a__b={"ok": True, "text": "x" * 3000}), runner=runner,
     )
     assert _value(out) == ["too-large", {"n": 1}]
 
 
-async def test_a_process_that_dies_after_a_call_is_an_error():
-    out = await _run('ctx.tools.call("a__b")\nos._exit(3)', _Primer())
+async def test_long_lines_arrive_whole(runner):
+    out = await _run('return ctx.tools.call("a__b", text="x" * (3 << 20))["text"].count("x")', _Primer(), runner=runner)
+    assert _value(out) == 3 << 20
+
+
+async def test_a_result_past_the_limit_kills_the_tool(runner):
+    out = await _run("return 'x' * (40 << 20)", runner=runner)
+    assert not out.ok and out.error == {
+        "type": "OutputTooLargeError", "message": "the tool wrote more than 16 MiB of output and was killed", "traceback": "",
+    }
+
+
+async def test_a_process_that_dies_after_a_call_is_an_error(runner):
+    out = await _run('ctx.tools.call("a__b")\nos._exit(3)', _Primer(), runner=runner)
     assert not out.ok and out.error["type"] == "RunnerError" and "code 3" in out.error["message"]
 
 
-async def test_a_stop_ends_the_call_that_runs():
+async def test_a_process_that_dies_while_primer_answers_is_an_error(runner):
+    async def primer(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        os.kill(arguments["pid"], signal.SIGKILL)
+        assert await gone(arguments["pid"])
+        return {"ok": True, "text": "late"}
+
+    out = await _run('return ctx.tools.call("a__b", pid=os.getpid())', primer, runner=runner)
+    assert not out.ok and out.error["type"] == "RunnerError", out
+
+
+async def test_a_stop_ends_the_call_that_runs_and_the_tool(runner):
     begun, ended = asyncio.Event(), []
 
     async def primer(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -119,43 +157,37 @@ async def test_a_stop_ends_the_call_that_runs():
         try:
             await asyncio.sleep(60)
         except asyncio.CancelledError:
-            ended.append(tool)
+            ended.append(arguments["pid"])
             raise
         return {"ok": True, "text": "late"}
 
-    run = asyncio.ensure_future(_run('return ctx.tools.call("a__b")', primer))
+    run = asyncio.ensure_future(_run('return ctx.tools.call("a__b", pid=os.getpid())', primer, runner=runner))
     await asyncio.wait_for(begun.wait(), 30)
     run.cancel()
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(run, 30)
-    assert ended == ["a__b"]
+    pid, = ended
+    assert await gone(pid, within=10)
 
 
-async def test_the_time_primer_needs_does_not_count():
+async def test_the_time_primer_needs_does_not_count(runner):
     async def primer(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
         await asyncio.sleep(5.5)
         return {"ok": True, "text": '"at last"'}
 
-    assert _value(await _run('return ctx.tools.call("a__b")', primer, seconds=5.0)) == "at last"
+    assert _value(await _run('return ctx.tools.call("a__b")', primer, seconds=5.0, runner=runner)) == "at last"
 
 
-async def test_own_work_after_a_call_still_counts():
-    out = await _run('ctx.tools.call("a__b")\nimport time\ntime.sleep(60)', _Primer(), seconds=3.0)
+async def test_own_work_after_a_call_still_counts(runner):
+    out = await _run('ctx.tools.call("a__b")\nimport time\ntime.sleep(60)', _Primer(), seconds=3.0, runner=runner)
     assert not out.ok and out.error["type"] == "TimeoutError"
 
 
-class _Sandbox:
-    """Keeps the request a sandbox would get."""
-
-    async def exec(self, argv, *, stdin: bytes, **rest):
-        self.request = json.loads(stdin)
-        return type("Result", (), {"stdout": b'{"ok": true, "value": 1}'})()
-
-
-async def test_a_sandbox_is_told_that_it_cannot_call():
-    sandbox = _Sandbox()
-    assert _value(await _run("return 1", _Primer(), runner=SandboxRunner(sandbox))) == 1
-    assert "cannot call primer" in sandbox.request["no_calls"]
+async def test_a_workspace_that_cannot_talk_runs_the_tool_and_refuses_its_calls(tmp_path):
+    primer = _Primer()
+    out = await _run(_CATCH.format(call='ctx.tools.call("a__b")'), primer, runner=SandboxRunner(FakeSandbox(tmp_path)))
+    kind, message = _value(out)
+    assert kind == "not-available" and "too old" in message and primer.calls == []
 
 
 async def test_a_call_that_is_ruled_out_is_never_asked():

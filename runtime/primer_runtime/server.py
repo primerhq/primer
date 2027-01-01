@@ -382,6 +382,19 @@ async def _ws_handler(request: web.Request) -> web.WebSocketResponse:
                         )))
                     continue
 
+                # exec_stdin (protocol 1.10): more input for a command started with stdin_open. Guarded like the above.
+                if op_name == OpName.EXEC_STDIN:
+                    error = None
+                    try:
+                        if not exec_registry.write_stdin(args["target_req_id"], base64.b64decode(args["data_b64"])):
+                            error = {"code": ErrorCode.ENOENT, "message": "no running command with an open input"}
+                    except Exception as exc:  # noqa: BLE001 - protocol boundary
+                        error = {"code": ErrorCode.EPROTOCOL, "message": f"exec_stdin: {exc!r}"}
+                    await ws.send_str(serialize(Response(
+                        req_id=frame_req_id, ok=error is None, result=None if error else {"ok": True}, error=error,
+                    )))
+                    continue
+
                 # --- Single-shot ops ------------------------------------------
                 handler = HANDLERS.get(op_name)
                 if handler is None:

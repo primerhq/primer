@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-PROTOCOL_VERSION: str = "1.9"
+PROTOCOL_VERSION: str = "1.10"
 
 
 class OpName(StrEnum):
@@ -24,6 +24,8 @@ class OpName(StrEnum):
     EXEC = "exec"
     # Cancels the EXEC with ``target_req_id`` (protocol 1.4, sent only to a runtime that reported it).
     EXEC_CANCEL = "exec_cancel"
+    # More input for the EXEC with ``target_req_id``, started with ``stdin_open`` (protocol 1.10).
+    EXEC_STDIN = "exec_stdin"
     WATCH_START = "watch_start"
     WATCH_CANCEL = "watch_cancel"
     EVENTS_SUBSCRIBE = "events_subscribe"

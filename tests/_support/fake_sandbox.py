@@ -145,7 +145,7 @@ class FakeSandbox(Sandbox):
             return await self._exec_unlocked(
                 command,
                 cwd=cwd,
-                env=env,
+                env=None if env is None else {**os.environ, **env},     # laid over, as the runtime does
                 timeout_seconds=timeout_seconds,
                 stdin=stdin,
                 abort=abort,

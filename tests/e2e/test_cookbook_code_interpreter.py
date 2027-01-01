@@ -6,16 +6,15 @@ capability.
 """
 from __future__ import annotations
 
-import asyncio
 import shutil
 import socket
 import subprocess
 
 import pytest
 
-from primer.model.workspace import DOCKER_RUNTIME_IMAGE
 from tests._support.mock_llm import Rule
 from tests._support.runs import (
+    make_container_workspace,
     make_scripted_agent,
     start_agent_session,
     wait_completed,
@@ -53,55 +52,6 @@ def _docker_names(kind: str, name: str) -> list[str]:
     except (OSError, subprocess.SubprocessError):
         return []
     return [ln for ln in out.stdout.splitlines() if ln.strip()]
-
-
-async def _make_container_workspace(client, suffix: str) -> tuple[str, str, str]:
-    """Create a container provider, template and workspace and wait for running; the server picks the id."""
-    wp = f"ci-wp-{suffix}"
-    tpl = f"ci-tpl-{suffix}"
-
-    rp = await client.post(
-        "/v1/workspace_providers",
-        json={
-            "id": wp,
-            "provider": "container",
-            "config": {
-                "kind": "container",
-                "runtime": "docker",
-                "connection": {"kind": "socket", "socket_path": "/var/run/docker.sock"},
-                "reachability": {"kind": "host_port", "bind_host": "127.0.0.1"},
-            },
-        },
-    )
-    assert rp.status_code in (200, 201), rp.text
-
-    rt = await client.post(
-        "/v1/workspace_templates",
-        json={
-            "id": tpl,
-            "description": "cookbook code interpreter sandbox",
-            "provider_id": wp,
-            "backend": {"kind": "container", "image": DOCKER_RUNTIME_IMAGE},
-        },
-    )
-    assert rt.status_code in (200, 201), rt.text
-
-    rw = await client.post("/v1/workspaces", json={"template_id": tpl})
-    assert rw.status_code in (200, 201), rw.text
-    wid = rw.json()["id"]
-    assert wid and wid.startswith("ws-"), wid
-
-    phase = None
-    for _ in range(120):
-        got = await client.get(f"/v1/workspaces/{wid}")
-        assert got.status_code == 200, got.text
-        phase = got.json().get("phase")
-        if phase == "running":
-            break
-        assert phase not in ("failed", "error"), got.text
-        await asyncio.sleep(1.0)
-    assert phase == "running", f"container workspace never reached running: phase={phase!r}"
-    return wp, tpl, wid
 
 
 @smk("SMK-COOKBOOK-15")
@@ -146,7 +96,7 @@ async def test_code_interpreter_runs_untrusted_code_in_sandbox(
         ],
     )
 
-    wp, tpl, wid = await _make_container_workspace(authed_client, unique_suffix)
+    wp, tpl, wid = await make_container_workspace(authed_client, suffix=unique_suffix)
 
     try:
         sid = await start_agent_session(

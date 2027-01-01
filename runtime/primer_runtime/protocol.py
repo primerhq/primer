@@ -17,7 +17,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-PROTOCOL_VERSION: str = "1.9"
+PROTOCOL_VERSION: str = "1.10"
 
 
 class OpName(StrEnum):
@@ -35,6 +35,9 @@ class OpName(StrEnum):
     # in-flight EXEC with that req_id (an exec still queued on the workspace write lock never starts). A client sends it
     # only to a runtime whose hello reported protocol >= 1.4; an older runtime answers it EUNSUPPORTED.
     EXEC_CANCEL = "exec_cancel"
+    # More input (``data_b64``) for the EXEC with ``target_req_id``, started with ``stdin_open`` (protocol 1.10). ENOENT when
+    # that command has ended.
+    EXEC_STDIN = "exec_stdin"
     WATCH_START = "watch_start"
     WATCH_CANCEL = "watch_cancel"
     EVENTS_SUBSCRIBE = "events_subscribe"

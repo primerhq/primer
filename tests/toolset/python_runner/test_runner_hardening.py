@@ -14,7 +14,6 @@ import time
 
 import pytest
 
-from primer.toolset.python_runner import runners as runners_mod
 from primer.toolset.python_runner._shim import SHIM_SOURCE
 from primer.toolset.python_runner.protocol import build_request
 from primer.toolset.python_runner.registration import RegistrationError, register_module
@@ -88,21 +87,7 @@ def test_a_tool_cannot_leave_its_process_group(call: str) -> None:
     assert _shim(module) == {"ok": True, "value": "refused"}
 
 
-# --------------------------------------------------------------------------- Output cap
-
-
-async def test_an_answer_past_the_cap_kills_the_tool_and_is_never_buffered_whole(monkeypatch) -> None:
-    seen: list[int] = []
-    real = runners_mod.parse_response
-    monkeypatch.setattr(runners_mod, "parse_response", lambda raw: seen.append(len(raw)) or real(raw))
-    resp = await LocalHardenedRunner().run(_req("def run():\n    return 'x' * (40 << 20)\n"), timeout_seconds=30)
-    assert seen == []
-    assert resp.ok is False
-    assert resp.error == {
-        "type": "OutputTooLargeError",
-        "message": "the tool wrote more than 16 MiB of output and was killed",
-        "traceback": "",
-    }
+# --------------------------------------------------------------------------- Output
 
 
 async def test_a_large_stderr_is_drained_not_fatal() -> None:
