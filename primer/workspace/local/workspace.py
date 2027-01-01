@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO, TypeVar
 
-from primer.common.process_group import kill_process_group, start_to_the_end
+from primer.common.process_group import command_session, kill_process_group, start_to_the_end
 from primer.int.workspace import STREAM_CHUNK, Workspace
 from primer.model.except_ import BadRequestError, ConflictError, NotFoundError, ProviderError
 from primer.model.workspace_session import (
@@ -612,11 +612,6 @@ class LocalWorkspace(Workspace):
         argv = parse_diagnostic_command(command)
         program = argv[0]
         start = time.perf_counter()
-        # Place the process and its descendants in a new process group so we
-        # can kill the whole tree on timeout.
-        kwargs: dict = {}
-        if os.name == "posix":
-            kwargs["start_new_session"] = True
         # PATH plus the workspace's env (already secret-resolved): never the server's environment, which holds its
         # secrets.
         proc_env = {"PATH": os.environ.get("PATH") or os.defpath, **self._env}
@@ -643,7 +638,7 @@ class LocalWorkspace(Workspace):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=proc_env,
-                **kwargs,
+                **command_session(),
             ))
         except (FileNotFoundError, PermissionError, NotADirectoryError) as exc:
             # What a shell reports for a program it cannot run (127: not found, 126: not executable).

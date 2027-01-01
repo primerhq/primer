@@ -13,7 +13,7 @@ import shutil
 import uuid
 from pathlib import Path
 
-from primer.common.process_group import kill_process_group, start_to_the_end
+from primer.common.process_group import command_session, kill_process_group, start_to_the_end
 from primer.int.workspace import Workspace
 from primer.model.except_ import (
     BadRequestError,
@@ -357,7 +357,7 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
                 env=proc_env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                start_new_session=True,
+                **command_session(),
             ))
         else:
             proc = await start_to_the_end(asyncio.create_subprocess_shell(
@@ -366,7 +366,7 @@ class LocalWorkspaceBackend(BaseWorkspaceBackend):
                 env=proc_env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                start_new_session=True,
+                **command_session(),
             ))
         finished = False
         try:

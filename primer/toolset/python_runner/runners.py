@@ -24,7 +24,7 @@ from enum import Enum
 from typing import Any
 
 from primer.common import hardening
-from primer.common.process_group import NEW_SESSION, kill_process_group
+from primer.common.process_group import command_session, kill_process_group, start_to_the_end
 from primer.toolset.python_runner._shim import SHIM_SOURCE
 from primer.toolset.python_runner.protocol import ShimResponse, parse_response
 
@@ -282,15 +282,15 @@ class LocalHardenedRunner(Runner):
             }}
         # Its own session, so a timeout or cancel kills the shim's whole process group; a process the tool
         # detached (setsid) survives.
-        proc = await asyncio.create_subprocess_exec(
+        proc = await start_to_the_end(asyncio.create_subprocess_exec(
             *self._argv(scratch),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env={**_BASE_ENV, "TMPDIR": scratch, **self._env},
             cwd=scratch,
-            **NEW_SESSION,
-        )
+            **command_session(),
+        ))
         finished = False
         try:
             stdout, stderr = await asyncio.wait_for(

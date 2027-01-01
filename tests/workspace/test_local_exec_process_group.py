@@ -305,6 +305,19 @@ async def test_a_command_that_finishes_leaves_a_backgrounded_process_alone(tmp_p
         _kill(job)
 
 
+def test_a_program_left_running_does_not_hold_the_command_on_the_servers_event_loop(tmp_path: Path) -> None:
+    """The server runs on uvloop, which starts processes its own way."""
+    uvloop = pytest.importorskip("uvloop")
+    tool, _ = _tool(tmp_path)
+
+    with asyncio.Runner(loop_factory=uvloop.new_event_loop) as runner:
+        command = _args("sleep 60 > /dev/null 2>&1 & echo $! > job.pid", timeout_ms=10_000)
+        result = runner.run(tool.execute(command, None))
+
+    _kill(int((tmp_path / "job.pid").read_text()))
+    assert result.metadata["exit_code"] == 0
+
+
 async def test_a_command_that_finishes_is_unchanged(tmp_path: Path) -> None:
     tool, _ = _tool(tmp_path)
 

@@ -9,7 +9,7 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, Field
 
-from primer.common.process_group import NEW_SESSION, kill_process_group, start_to_the_end
+from primer.common.process_group import command_session, kill_process_group, start_to_the_end
 from primer.model.except_ import BadRequestError, NotFoundError
 from primer.model.workspace import WorkspaceTemplate
 from primer.workspace._locks import WorkspaceLockTable
@@ -193,7 +193,7 @@ class Exec(WorkspaceTool):
                     env=proc_env,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
-                    **NEW_SESSION,
+                    **command_session(),
                 ))
             else:
                 proc = await start_to_the_end(asyncio.create_subprocess_shell(
@@ -202,7 +202,7 @@ class Exec(WorkspaceTool):
                     env=proc_env,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
-                    **NEW_SESSION,
+                    **command_session(),
                 ))
             finished = False
             try:

@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from primer.common.process_group import _group_has_a_live_member
+from primer.toolset.python_runner.runners import LocalHardenedRunner
 from primer.workspace._locks import WorkspaceLockTable
 from primer.workspace.local import backend as backend_module
 from primer.workspace.local import pty_host
@@ -92,6 +93,12 @@ def _terminal(root: Path, locks: WorkspaceLockTable):
     return pty_host.LocalPtySession(root=root, cmd=ARGV).start()
 
 
+def _python_tool(root: Path, locks: WorkspaceLockTable):
+    runner = LocalHardenedRunner()
+    runner._argv = lambda scratch: ["/bin/sh", "-c", f"cd '{root}'; {COMMAND}"]
+    return runner.run({}, timeout_seconds=60)
+
+
 SITES: dict[str, tuple[Callable, object]] = {
     "exec": (_exec, None),
     "exec-confined": (_exec, exec_),
@@ -99,6 +106,7 @@ SITES: dict[str, tuple[Callable, object]] = {
     "init-command": (_init_command, None),
     "init-command-confined": (_init_command, backend_module),
     "terminal": (_terminal, None),
+    "python-tool": (_python_tool, None),
 }
 
 

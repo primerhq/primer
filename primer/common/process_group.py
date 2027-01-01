@@ -12,13 +12,33 @@ import contextlib
 import logging
 import os
 import signal
+import sys
 from collections.abc import Coroutine
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
+
+def _inherit_only_stdio() -> None:
+    """Runs in the child, before its pipes become 0, 1 and 2. On Linux uvloop passes every inheritable descriptor on, the
+    originals of those pipes among them: a program the command leaves running would keep its output open for ever."""
+    for name in os.listdir("/proc/self/fd"):
+        if int(name) > 2:
+            with contextlib.suppress(OSError):      # the listing's own, closed by now
+                os.set_inheritable(int(name), False)
+
+
 #: ``create_subprocess_*`` keyword that puts the child in its own session and process group (POSIX; ignored elsewhere).
 NEW_SESSION: dict[str, bool] = {"start_new_session": True} if os.name == "posix" else {}
+
+
+def command_session() -> dict[str, Any]:
+    """:data:`NEW_SESSION` for a command that may leave a program running. Only on uvloop, which runs Python after each
+    fork anyway: asyncio closes the descriptors itself, and would start every command more slowly."""
+    if sys.platform == "linux" and type(asyncio.get_running_loop()).__module__ == "uvloop":
+        return {**NEW_SESSION, "preexec_fn": _inherit_only_stdio}
+    return {**NEW_SESSION}
+
 
 #: Bounds the wait for the SIGKILLed group: only an uninterruptible member can outlast it (a zombie counts as dead).
 REAP_TIMEOUT_S = 2.0
