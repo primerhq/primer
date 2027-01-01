@@ -22,17 +22,10 @@ def fake_provider_registry(fake_storage_provider):
             from primer.toolset.python_runner.provider import PythonToolsetProvider
             from primer.toolset.python_runner.runners import LocalHardenedRunner
 
-            async def _no_sandbox(workspace_id: str) -> None:
-                # Test workspaces are local: no sandbox, so the provider
-                # uses its local runner. The resolver IS wired, like the
-                # production lifespan wires the workspace registry.
-                return None
-
             return PythonToolsetProvider(
                 toolset_id=toolset.id,
                 config=toolset.config,
                 runner=LocalHardenedRunner(),
-                sandbox_runner_for=_no_sandbox,
             )
         return object()
 
@@ -147,44 +140,10 @@ async def test_the_runtime_route_reports_isolation_and_tools(client) -> None:
     r = await client.get("/v1/toolsets/toolset-rt/runtime")
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["isolation_level"] in {
-        "container", "landlock", "seccomp", "sandbox-exec", "rlimit-only",
-    }
+    assert set(body) == {"toolset_id", "isolation_level", "tools", "registration_error"}
+    assert body["isolation_level"] in {"landlock", "seccomp", "sandbox-exec", "rlimit-only"}
     assert [t["id"] for t in body["tools"]] == ["greet"]
     assert body["registration_error"] is None
-    assert body["image"] is None
-
-
-@pytest.mark.asyncio
-async def test_the_runtime_route_reports_what_the_call_gets(client) -> None:
-    """The per-call sandbox resolver is wired (as the production lifespan
-    wires it) and the named runner image is reported."""
-    await _create(client, "toolset-rt3", image="python:3.12-slim")
-    r = await client.get("/v1/toolsets/toolset-rt3/runtime")
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["container_isolation"] is True
-    assert body["image"] == "python:3.12-slim"
-    assert body["isolation_level"] in {
-        "container", "landlock", "seccomp", "sandbox-exec", "rlimit-only",
-    }
-
-
-def test_the_default_factory_wires_the_sandbox_runner_only_with_a_registry() -> None:
-    from primer.api.registries.provider_registry import _build_default_toolset_factory
-    from primer.model.providers.toolset import Toolset
-
-    row = Toolset.model_validate({
-        "id": "ts-f",
-        "provider": "python",
-        "config": {"source": GOOD, "source_version": 1},
-    })
-    assert _build_default_toolset_factory()(row).container_isolation is False
-    assert (
-        _build_default_toolset_factory(workspace_registry=object())(row)
-        .container_isolation
-        is True
-    )
 
 
 @pytest.mark.asyncio

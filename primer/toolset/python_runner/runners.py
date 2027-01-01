@@ -1,8 +1,8 @@
-"""Where a python tool runs: in the workspace's sandbox, or in a hardened local subprocess.
+"""Where a python tool runs: in a hardened subprocess next to the worker (or the API), never in a workspace.
 
-The local one runs under ``-I -S`` with no PYTHONPATH, never primer's site-packages: a tool that can ``import
-primer.storage`` has primer's database credentials. The isolation level achieved is reported, never assumed
-(``rlimit-only`` stops neither file reads nor egress).
+It runs under ``-I -S`` with no PYTHONPATH, never primer's site-packages: a tool that can ``import primer.storage`` has
+primer's database credentials. The isolation level achieved is reported, never assumed (``rlimit-only`` stops neither
+file reads nor egress).
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ import ssl
 import sys
 import sysconfig
 import tempfile
-from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
 from enum import Enum
 from typing import Any
@@ -75,22 +74,12 @@ def _macos_sandbox_profile(scratch: str) -> str:
 
 
 class IsolationLevel(str, Enum):
-    """What the runner can actually enforce, not what it aspires to.
+    """What the runner can actually enforce, not what it aspires to."""
 
-    ``container`` names a sandbox that is the boundary (a container or pod).
-    ``bwrap`` and ``unavailable`` are the levels a machine's own runner reports
-    for its host confinement (the ``ExecIsolation`` words): a workspace on a
-    remote machine runs its tools in the machine's own confinement, so a
-    sandbox carrying the machine's reported level is labelled with it.
-    """
-
-    CONTAINER = "container"
     LANDLOCK = "landlock"
     SECCOMP = "seccomp"
     SANDBOX_EXEC = "sandbox-exec"
     RLIMIT_ONLY = "rlimit-only"
-    BWRAP = "bwrap"
-    UNAVAILABLE = "unavailable"
 
 
 def detect_landlock_abi() -> int:
@@ -146,12 +135,12 @@ def detect_local_isolation() -> IsolationLevel:
 
 
 def warn_if_unconfined(level: IsolationLevel) -> None:
-    """Warn at startup when nothing confines a tool's file reads (no Landlock, no container); tools still run."""
-    if level in (IsolationLevel.LANDLOCK, IsolationLevel.CONTAINER):
+    """Warn at startup when nothing confines a tool's file reads (no Landlock); tools still run."""
+    if level is IsolationLevel.LANDLOCK:
         return
     logger.warning(
         "python tools run without Landlock file confinement (isolation level %r): a tool can read any file this "
-        "process's user can. Use a Linux kernel with Landlock (5.13+) or a container runner.", level.value,
+        "process's user can. Use a Linux kernel with Landlock (5.13+).", level.value,
     )
 
 
@@ -269,25 +258,8 @@ async def _converse(
         draining.cancel()
 
 
-class Runner(ABC):
-    """Executes one shim request and returns its response."""
-
-    @property
-    @abstractmethod
-    def isolation_level(self) -> IsolationLevel: ...
-
-    @abstractmethod
-    async def run(
-        self, request: dict[str, Any], *, timeout_seconds: float, answer: Answer | None = None,
-    ) -> ShimResponse:
-        """``answer`` is asked for each call the code makes to primer. ``timeout_seconds`` does not count that time."""
-
-    async def aclose(self) -> None:  # noqa: B027 - an optional hook: the default runner holds nothing to release
-        """Release the resources the runner holds (the provider's per-workspace cache calls it when it evicts a runner). The default holds none."""
-
-
-class LocalHardenedRunner(Runner):
-    """Subprocess on the host, hardened as far as the platform allows."""
+class LocalHardenedRunner:
+    """Runs one shim request in a subprocess on this host, hardened as far as the platform allows."""
 
     def __init__(self, env: dict[str, str] | None = None) -> None:
         self._env = dict(env or {})
@@ -307,6 +279,7 @@ class LocalHardenedRunner(Runner):
     async def run(
         self, request: dict[str, Any], *, timeout_seconds: float, answer: Answer | None = None,
     ) -> ShimResponse:
+        """``answer`` is asked for each call the code makes to primer. ``timeout_seconds`` does not count that time."""
         # One scratch dir per call: the tool's cwd, TMPDIR and only writable place. Resolved once here, so these and the
         # sandbox profile name one path even where the temp dir is a symlink (macOS /var).
         with tempfile.TemporaryDirectory(prefix="primer-tool-") as scratch:
@@ -356,66 +329,3 @@ class LocalHardenedRunner(Runner):
                 },
             )
         return parse_response(stdout.decode("utf-8", "replace"))
-
-
-class SandboxRunner(Runner):
-    """Runs the shim in a container or k8s Sandbox, whose ``exec`` kills on timeout (``TimeoutError``).
-
-    ``level`` names what a sandbox that is not a container enforces (a remote machine's reported confinement, or
-    ``unavailable``). The label must never claim more than is true: an unknown level reads ``unavailable``, and no level
-    at all reads ``container``.
-    """
-
-    def __init__(
-        self, sandbox: Any, env: dict[str, str] | None = None, *, level: str | None = None,
-    ) -> None:
-        self._sandbox = sandbox
-        self._env = dict(env or {})
-        self._level = level if level is not None else getattr(sandbox, "machine_isolation_level", None)
-
-    @property
-    def isolation_level(self) -> IsolationLevel:
-        """What the sandbox enforces: the level it carries, ``unavailable`` for one primer does not know, ``container``
-        when it carries none.
-        """
-        if self._level is not None:
-            try:
-                return IsolationLevel(self._level)
-            except ValueError:
-                return IsolationLevel.UNAVAILABLE
-        return IsolationLevel.CONTAINER
-
-    @property
-    def gone(self) -> bool:
-        """The sandbox's ``gone`` flag: once set the handle is dead and the provider re-resolves the runner."""
-        return bool(getattr(self._sandbox, "gone", False))
-
-    async def aclose(self) -> None:
-        """Close the sandbox handle; evicting a GONE runner calls this, or its aiohttp session lives
-        as long as the process.
-        """
-        close = getattr(self._sandbox, "aclose", None)
-        if close is not None:
-            await close()
-
-    async def run(
-        self, request: dict[str, Any], *, timeout_seconds: float, answer: Answer | None = None,
-    ) -> ShimResponse:
-        request = {**request, "no_calls": "a tool cannot call primer from this kind of workspace yet"}
-        try:
-            result = await self._sandbox.exec(
-                ["python3", "-I", "-S", "-c", SHIM_SOURCE],
-                env={**_BASE_ENV, **self._env},
-                timeout_seconds=timeout_seconds,
-                stdin=json.dumps(request).encode(),
-                # A tool call does not write the workspace tree, so it must not
-                # serialise against writers.
-                access="read",
-            )
-        except TimeoutError:
-            return _timeout_error()
-
-        stdout = getattr(result, "stdout", b"")
-        if isinstance(stdout, bytes):
-            stdout = stdout.decode("utf-8", "replace")
-        return parse_response(str(stdout))

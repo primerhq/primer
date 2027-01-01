@@ -307,9 +307,6 @@ def _make_lifespan(config: AppConfig):
                 allowed_stdio_commands=allowlist,
                 oauth=mcp_oauth,
                 storage_provider=storage_provider,
-                # Python toolsets run in the CALLING workspace's sandbox when it has one, else on the local hardened
-                # runner.
-                workspace_registry=workspace_registry,
                 registry=lambda: provider_registry,
             ),
             trace_llm_io=config.observability.trace_llm_io,

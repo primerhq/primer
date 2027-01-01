@@ -306,14 +306,13 @@ def _build_default_toolset_factory(
     allowed_stdio_commands: frozenset[str] | None = None,
     oauth: "ToolsetOAuthService | None" = None,
     storage_provider: Any = None,
-    workspace_registry: Any = None,
     registry: "Callable[[], ProviderRegistry] | None" = None,
 ) -> Callable[[Toolset], ToolsetProvider]:
     """The default ``toolset_factory``.
 
-    ``allowed_stdio_commands`` restricts MCP stdio launches (None: no check). ``workspace_registry`` gives python
-    toolsets a per-call sandbox runner, ``registry`` (asked for late) what their code calls primer through. With a ``storage_provider``, http/sse MCP providers connect through the egress
-    guard unless an admin authored the toolset; without one nothing is guarded.
+    ``allowed_stdio_commands`` restricts MCP stdio launches (None: no check). ``registry`` (asked for late) is what the
+    code of a python toolset calls primer through. With a ``storage_provider``, http/sse MCP providers connect through
+    the egress guard unless an admin authored the toolset; without one nothing is guarded.
     """
     def _factory(toolset: Toolset) -> ToolsetProvider:  # pragma: no cover
         from primer.model.provider import ToolsetProviderType
@@ -346,11 +345,6 @@ def _build_default_toolset_factory(
                 toolset_id=toolset.id,
                 config=toolset.config,
                 runner=LocalHardenedRunner(env=env),
-                sandbox_runner_for=(
-                    _sandbox_runner_for(workspace_registry, env)
-                    if workspace_registry is not None
-                    else None
-                ),
                 registry=registry,
             )
         if toolset.provider == ToolsetProviderType.INTERNAL:
@@ -365,24 +359,6 @@ def _build_default_toolset_factory(
         )
 
     return _factory
-
-
-def _sandbox_runner_for(workspace_registry: Any, env: dict[str, str]):
-    """The CALLING workspace's sandbox runner for a python toolset; None for a local workspace.
-
-    A sandbox that cannot be resolved RAISES, so the call fails rather than downgrading to the host.
-    """
-
-    from primer.toolset.python_runner.runners import SandboxRunner
-
-    async def resolve(workspace_id: str) -> Any:
-        workspace = await workspace_registry.get_workspace(workspace_id)
-        sandbox = getattr(workspace, "sandbox", None)
-        if sandbox is None:
-            return None
-        return SandboxRunner(sandbox, env=env)
-
-    return resolve
 
 
 def _default_toolset_factory(toolset: Toolset) -> ToolsetProvider:  # pragma: no cover

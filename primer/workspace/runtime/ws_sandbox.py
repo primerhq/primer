@@ -40,26 +40,15 @@ class WSSandbox(Sandbox):
         container_id: str,
         workspace_root: str = "/workspace",
         container_handle: ContainerHandle | None = None,
-        machine_isolation_level: str | None = None,
     ) -> None:
         self._client = runtime_client
         self._container_id = container_id
         self._workspace_root = workspace_root.rstrip("/") or "/"
         self._container_handle = container_handle
-        self._machine_isolation_level = machine_isolation_level
-
 
     @property
     def id(self) -> str:
         return self._container_id
-
-    @property
-    def machine_isolation_level(self) -> str | None:
-        """The confinement this sandbox enforces, as the remote backend decided: the machine's ``report.sandbox``, or
-        ``unavailable`` when primer cannot verify one (also a privileged template); ``None`` for container and k8s
-        sandboxes.
-        """
-        return self._machine_isolation_level
 
     @property
     def workspace_root(self) -> str:
