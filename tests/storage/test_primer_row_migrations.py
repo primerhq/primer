@@ -1,4 +1,4 @@
-"""Migrations 50, 51 and 54 to 57: the session report subscriptions go, then what names the canvas tools, and an unedited
+"""Migrations 50, 51 and 54 to 58: the session report subscriptions go, then the canvases and what names their tools, and an unedited
 Primer row learns to hand off work as child sessions, to work in two passes, to put cards and charts in an answer, then
 that a live block runs, and no longer hears of a canvas."""
 
@@ -24,6 +24,7 @@ from primer.storage.migrations.m056_primer_live_blocks import M056PrimerLiveBloc
 from primer.storage.migrations.m057_remove_canvas import (
     M057RemoveCanvas, McpExposure, PendingSessionMessage, ToolApprovalPolicy,
 )
+from primer.storage.migrations.m058_delete_canvases import CanvasSettings, M058DeleteCanvases, SessionCanvas
 from primer.storage.postgres import PostgresStorageProvider
 from primer.storage.sqlite import SqliteStorageProvider
 from tests.pg_gate import explicit_port, postgres_marks, require_postgres_url
@@ -267,3 +268,15 @@ async def test_57_takes_the_canvas_out_of_grants_rules_and_queued_messages(sp):
     assert (exposure.allowed_tools, exposure.model_extra["enabled"]) == (kept, True)
     assert await _ids(sp, ToolApprovalPolicy) == ["kept-rule"]
     assert await _ids(sp, PendingSessionMessage) == ["plain", "typed"]
+
+
+async def test_58_deletes_every_saved_canvas_and_the_settings(sp):
+    canvases, settings = sp.get_storage(SessionCanvas), sp.get_storage(CanvasSettings)
+    for n in range(3):
+        await canvases.create(SessionCanvas(id=f"sess-{n}", workspace_id="w1", elements={"root": {"type": "Stack"}}))
+    await settings.create(CanvasSettings(id="_canvas_settings", max_elements=50))
+
+    await M058DeleteCanvases().apply(sp)
+    await M058DeleteCanvases().apply(sp)
+
+    assert (await _ids(sp, SessionCanvas), await _ids(sp, CanvasSettings)) == ([], [])
