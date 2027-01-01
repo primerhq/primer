@@ -460,7 +460,7 @@ jobs:
       - name: Workspace sandbox tests
         shell: bash
         run: |
-          uv run pytest -o addopts= -n 0 -p no:cacheprovider -q -rs \
+          uv run pytest -o addopts= -n 0 -p no:cacheprovider -v -rs --timeout=300 --timeout-method=thread \
             tests/workspace/test_confine.py \
             tests/workspace/test_sandbox_live.py \
             tests/workspace/test_sandbox_live_real_home.py \
@@ -514,7 +514,7 @@ jobs:
       - name: Workspace and python-runner tests
         shell: bash
         run: |
-          uv run pytest -o addopts= -n 0 -p no:cacheprovider -q -rs \
+          uv run pytest -o addopts= -n 0 -p no:cacheprovider -v -rs --timeout=300 --timeout-method=thread \
             tests/workspace/test_confine.py \
             tests/workspace/test_sandbox_live.py \
             tests/workspace/test_sandbox_live_real_home.py \
@@ -560,9 +560,10 @@ jobs:
         # shell: bash so the same step works on Windows (PowerShell is the
         # default there); the command has no backslash line breaks or bash-only
         # syntax, so it also runs under PowerShell unchanged.
+        # A job stopped by its own limit leaves no log. With a limit per test and -v, the last name in the log is the one that hung.
         shell: bash
         run: >-
-          uv run pytest -o addopts= -n 0 -p no:cacheprovider -q
+          uv run pytest -o addopts= -n 0 -p no:cacheprovider -v --timeout=300 --timeout-method=thread
           tests/runner ${{ matrix.remote }}
       # What the runtime does on Windows is checked nowhere else. Only the tests
       # named in runtime/tests/conftest.py may be skipped there.
