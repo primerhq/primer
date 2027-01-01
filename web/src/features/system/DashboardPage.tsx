@@ -7,6 +7,7 @@ import { relativeTime } from "@/lib/time";
 import { notifyError, notifySuccess } from "@/lib/notify";
 import { ConfirmDialog } from "@/features/platform/shared";
 import { useAuth } from "@/features/auth/useAuth";
+import type { StoredSecrets } from "./StoredSecretsNotice";
 
 interface HealthStatus {
   status?: string;
@@ -51,6 +52,7 @@ interface LinkStatus {
 
 interface Protection {
   links: LinkStatus[];
+  stored_secrets?: StoredSecrets | null;
 }
 
 // One row of the Protection card: the badge text and tone for a link's state.
@@ -98,10 +100,9 @@ function meanDuration(rows: WorkerStatsRow[]): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms.toFixed(0)} ms`;
 }
 
-// The admin-only Protection card: one row per data link the installation
-// stores its data behind. Drawn only when the read answered with at least
-// one link; hidden while loading, on failure, for a non-admin, or when the
-// answer carries no links.
+// The admin-only Protection card: the stored secrets, then one row per data
+// link the installation stores its data behind. Hidden while loading, on
+// failure, for a non-admin, or when the answer carries neither.
 function ProtectionCard({ isAdmin }: { isAdmin: boolean }) {
   const protection = useQuery({
     queryKey: ["system", "protection"],
@@ -109,13 +110,13 @@ function ProtectionCard({ isAdmin }: { isAdmin: boolean }) {
       apiGet<Protection>("/setup/protection", { signal }),
     enabled: isAdmin,
   });
-  const links = protection.data?.links;
+  const links = protection.data?.links ?? [];
+  const secrets = protection.data?.stored_secrets;
   if (
     !isAdmin ||
     protection.isLoading ||
     protection.isError ||
-    !links ||
-    links.length === 0
+    (links.length === 0 && !secrets)
   ) {
     return null;
   }
@@ -123,6 +124,22 @@ function ProtectionCard({ isAdmin }: { isAdmin: boolean }) {
     <section className="rounded-lg border border-border-subtle bg-bg-elev p-4">
       <h2 className="text-[15px] font-semibold text-text">Protection</h2>
       <ul className="mt-3 flex flex-col gap-2">
+        {secrets ? (
+          <li className="flex items-center justify-between gap-3 text-[13px]">
+            <span className="min-w-0 text-text">
+              Stored secrets
+              {secrets.old_key_can_go ? (
+                <span className="block text-[12px] text-text-muted">
+                  The old encryption key can be removed. If a primer process
+                  still ran with it, stop that one and restart this one first.
+                </span>
+              ) : null}
+            </span>
+            <Badge tone={secrets.encrypted ? "success" : "warn"}>
+              {secrets.encrypted ? "Encrypted" : "Not encrypted"}
+            </Badge>
+          </li>
+        ) : null}
         {links.map((link) => {
           const state = linkState(link);
           return (

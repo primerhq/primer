@@ -1,4 +1,4 @@
-"""``GET /v1/setup/protection``: which connections are encrypted."""
+"""``GET /v1/setup/protection``: which connections and stored secrets are encrypted."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from primer.model.workspace import (
     WorkspaceProvider,
     WorkspaceProviderType,
 )
+from primer.secret.at_rest import EncryptionStatus
 from primer.storage.postgres import PostgresStorageProvider
 from primer.vector.pgvector import PgVectorStoreProvider
 
@@ -82,6 +83,13 @@ async def _links(client) -> dict[str, dict]:
 
 async def test_an_install_with_no_link_lists_none(client):
     assert await _links(client) == {}
+
+
+async def test_the_stored_secrets_are_told_as_the_start_found_them(client, app):
+    found = {"encrypted": True, "source": "made", "path": "/data/encryption.key", "old_key_can_go": False}
+    app.state.stored_secrets = EncryptionStatus(**found)
+
+    assert (await client.get("/v1/setup/protection")).json()["stored_secrets"] == found
 
 
 async def test_each_remote_docker_is_listed_from_its_url(client, app):

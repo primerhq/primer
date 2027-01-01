@@ -1253,9 +1253,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Which connections are encrypted
-         * @description The connections to Postgres, to a remote Docker and between primer processes, and whether each is encrypted. The
-         *     console's Protection card draws it. Admin only, like every setup route.
+         * Which connections and stored secrets are encrypted
+         * @description The connections to Postgres, to a remote Docker and between primer processes, and whether each is encrypted, and
+         *     how the stored secrets are. The console's Protection card draws it. Admin only, like every setup route.
          */
         get: operations["get_protection_v1_setup_protection_get"];
         put?: never;
@@ -8989,6 +8989,20 @@ export interface components {
          */
         EmbeddingProviderType: "huggingface" | "openai" | "gemini";
         /**
+         * EncryptionStatus
+         * @description What an admin is told about the stored secrets. ``made``: the key is in primer's own key file.
+         */
+        EncryptionStatus: {
+            /** Encrypted */
+            encrypted: boolean;
+            /** Source */
+            source: ("variable" | "file" | "made") | null;
+            /** Path */
+            path: string | null;
+            /** Old Key Can Go */
+            old_key_can_go: boolean;
+        };
+        /**
          * Event
          * @description One row of the platform event log.
          *
@@ -12331,6 +12345,8 @@ export interface components {
         ProtectionResponse: {
             /** Links */
             links: components["schemas"]["LinkStatus"][];
+            /** @description None when this process has not looked. */
+            stored_secrets: components["schemas"]["EncryptionStatus"] | null;
         };
         /**
          * PublicRequest

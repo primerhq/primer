@@ -4,7 +4,8 @@ import { apiGet } from "@/api/client";
 import { Banner, Button } from "@/components/ui";
 import { useAuth } from "@/features/auth/useAuth";
 
-interface StoredSecrets {
+// How the secrets in the database are kept, as GET /setup/protection says it.
+export interface StoredSecrets {
   encrypted: boolean;
   source: "variable" | "file" | "made" | null;
   path: string | null;
@@ -12,7 +13,7 @@ interface StoredSecrets {
 }
 
 interface Protection {
-  stored_secrets?: StoredSecrets;
+  stored_secrets?: StoredSecrets | null;
 }
 
 // As wide as the page below it.

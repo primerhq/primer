@@ -43,6 +43,7 @@ from primer.model.model_profile import ModelProfile
 from primer.model.provider import LLMProvider
 from primer.model.storage import OffsetPage
 from primer.model.workspace import ContainerConnectionRemote, ContainerWorkspaceConfig, WorkspaceProvider
+from primer.secret.at_rest import EncryptionStatus
 from primer.storage.migrations._rows import iter_rows
 from primer.storage.postgres import PostgresStorageProvider
 from primer.vector.pgvector import PgVectorStoreProvider
@@ -416,6 +417,7 @@ class LinkStatus(BaseModel):
 
 class ProtectionResponse(BaseModel):
     links: list[LinkStatus]
+    stored_secrets: EncryptionStatus | None = Field(..., description="None when this process has not looked.")
 
 
 def _uses_tls(conn: Any) -> bool | None:
@@ -477,13 +479,13 @@ def _process_links(hub: Any) -> list[LinkStatus]:
 @setup_router.get(
     "/protection",
     response_model=ProtectionResponse,
-    summary="Which connections are encrypted",
+    summary="Which connections and stored secrets are encrypted",
     responses=common_responses(500),
 )
 @route_tool(mapping_state="skip", skip_code="console_only")
 async def get_protection(request: Request) -> ProtectionResponse:
-    """The connections to Postgres, to a remote Docker and between primer processes, and whether each is encrypted. The
-    console's Protection card draws it. Admin only, like every setup route.
+    """The connections to Postgres, to a remote Docker and between primer processes, and whether each is encrypted, and
+    how the stored secrets are. The console's Protection card draws it. Admin only, like every setup route.
     """
     storage_provider = get_storage_provider(request)
     vector_stores = getattr(request.app.state, "semantic_search_registry", None)
@@ -492,7 +494,8 @@ async def get_protection(request: Request) -> ProtectionResponse:
             *await _postgres_links(storage_provider, vector_stores),
             *await _docker_links(storage_provider),
             *_process_links(getattr(request.app.state, "machine_hub", None)),
-        ]
+        ],
+        stored_secrets=getattr(request.app.state, "stored_secrets", None),
     )
 
 
