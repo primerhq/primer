@@ -1087,12 +1087,12 @@ class WorkerPool:
                             "failed; it will expire and be re-claimed",
                             lease.entity_id,
                         )
-                carried_reply = self._session_rearms_after_release.pop(
+                keeps_park = self._session_rearms_after_release.pop(
                     lease.entity_id, None,
                 )
-                if carried_reply is not None:
+                if keeps_park is not None:
                     await self._rearm_session_after_release(
-                        lease.entity_id, carried_reply=carried_reply,
+                        lease.entity_id, keeps_park=keeps_park,
                     )
             self._wake.set()
 
@@ -1443,14 +1443,13 @@ class WorkerPool:
                 # checkpoint realizes the queued head in order.
                 if outcome.drop_lease:
                     key = (ClaimKind.SESSION, sid)
+                    keeps_park = outcome.park is not None or outcome.preserve_park
                     if key in self._in_flight:
-                        self._session_rearms_after_release[sid] = outcome.park is not None
+                        self._session_rearms_after_release[sid] = keeps_park
                     else:
                         # Direct test/helper invocations do not pass through
                         # ``_run_engine`` and therefore have no slot to release.
-                        await self._rearm_session_after_release(
-                            sid, carried_reply=outcome.park is not None,
-                        )
+                        await self._rearm_session_after_release(sid, keeps_park=keeps_park)
 
     def _select_resume_handler(
         self, session_row: WorkspaceSession,
@@ -1544,12 +1543,11 @@ class WorkerPool:
         await hint_freed_jobs(self, lease, outcome)
 
     async def _rearm_carried_reply(self, session_id: str) -> None:
-        """Re-arm the lease of a re-park that left the row ``resumable``.
+        """Re-arm the lease of a ``resumable`` row whose release dropped it.
 
-        The session adapter carries a reply accepted while the resume ran onto the new park and makes the row
-        ``resumable`` (``SessionClaimAdapter._repark_carrying_replies``), but the release drops the lease that reply's
-        flip armed. Re-arm here, after the release, with the flip's own ``mark_resumable``, for every live status the
-        park release accepts.
+        A reply accepted while a resume ran is carried onto the new park (``SessionClaimAdapter._repark_carrying_replies``),
+        and a Resume can land while the claim that paused the park is released: the release drops the lease either one
+        armed. ``mark_resumable`` as the flip does, for every live status the park release accepts.
         """
         if self._storage is None:
             return
@@ -1645,10 +1643,10 @@ class WorkerPool:
             )
 
     async def _rearm_session_after_release(
-        self, session_id: str, *, carried_reply: bool,
+        self, session_id: str, *, keeps_park: bool,
     ) -> None:
         """Re-arm session work after its released execution slot is free."""
-        if carried_reply:
+        if keeps_park:
             await self._rearm_carried_reply(session_id)
         await self._maybe_rearm_session(session_id)
 
@@ -1774,12 +1772,14 @@ class WorkerPool:
         if fresh is not None:
             # ONE field-scoped write, fenced on the row not having ENDED meanwhile.
             where: dict = {"status": NON_ENDED_STATUSES()}
+            patch: dict = {"status": SessionStatus.PAUSED}
+            if not is_tool_wait_park(session.parked_state):
+                # The rest answers the Stop too: left on the row it would stop the turn that a later Resume starts.
+                patch["interrupt_requested"] = False
             if by_flag:
                 where |= {"pause_requested": [True], "cancel_requested": [False]}
             try:
-                written = await storage.patch_if(
-                    session.id, to_jsonable_python({"status": SessionStatus.PAUSED}), where=where,
-                )
+                written = await storage.patch_if(session.id, to_jsonable_python(patch), where=where)
             except NotFoundError:
                 pass
             else:

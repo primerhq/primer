@@ -35,7 +35,12 @@ from primer.model.workspace_session import AgentSessionBinding, SessionMessageKi
 from primer.scheduler.in_memory import InMemoryScheduler
 from primer.session.yields import durably_mark_session_resumable, durably_wake_session
 from primer.worker.pool import WorkerPool
-from primer.workspace.session_factory import pause_session, resume_session
+from primer.workspace.session_factory import (
+    SessionInterruptDeps,
+    interrupt_session,
+    pause_session,
+    resume_session,
+)
 
 from tests.conftest import _FakeStorageProvider
 from tests.session.test_tool_wait_seam_e2e import (
@@ -45,7 +50,7 @@ from tests.session.test_tool_wait_seam_e2e import (
     _RecordingClaimEngine,
     _ToolWaitExecutor,
 )
-from tests.worker.test_completed_turn_reclaim import SID, WS, _World, world  # noqa: F401
+from tests.worker.test_completed_turn_reclaim import SID, WS, _until, _World, world  # noqa: F401
 from tests.worker.test_engine_session_resume import _RecordingExecutor
 from tests.worker.test_release_rollback_reproductions import (
     _AskThenAnswer,
@@ -310,6 +315,46 @@ async def test_a_resume_or_cancel_that_beats_the_claims_pause_write_is_not_undon
     assert row.parked_status == ("resumable" if woken else None)
     assert await world.engine.has_lease(ClaimKind.SESSION, SID), "the next claim goes on"
     assert len(world.llm_calls) == calls
+
+
+@pytest.mark.asyncio
+async def test_an_answer_held_by_a_pause_runs_when_the_resume_beats_the_release(world, monkeypatch):
+    """The release of the claim that rested the answered park PAUSED drops the claim the Resume armed, and the Stop
+    pressed after the answer belongs to the paused turn, not to the resumed one.
+    """
+    await world.create_session()
+    await world.steer("first")
+    pool = world.pool("wrk-a")
+    pool._build_session_executor = lambda s: _async(_AskThenAnswer(world, s))  # type: ignore[method-assign]
+    assert await world.claim_and_run(pool) == 1
+    await pause_session(workspace_id=WS, session_id=SID, sessions=world.sessions)
+    parked = await world.row()
+    assert await durably_wake_session(
+        parked, event_key=parked.parked_event_key, payload={"response": "blue"},
+        session_storage=world.sessions, engine=world.engine,
+    )
+    await interrupt_session(
+        workspace_id=WS, session_id=SID,
+        deps=SessionInterruptDeps(storage_provider=world.storage, event_bus=world.bus, claim_engine=world.engine),
+    )
+    real_pause = pool._pause_session
+
+    async def resumed_before_the_release(*args, **kwargs):
+        outcome = await real_pause(*args, **kwargs)
+        assert (await world.row()).status is SessionStatus.PAUSED
+        await resume_session(
+            workspace_id=WS, session_id=SID, sessions=world.sessions, scheduler=world.scheduler, claim_engine=world.engine,
+        )
+        return outcome
+
+    monkeypatch.setattr(pool, "_pause_session", resumed_before_the_release)
+
+    assert await world.claim_and_run(pool) == 1
+    await _until(lambda: not pool._turn_tasks, "the claim was not armed again in time")
+
+    row = await world.row()
+    assert (row.status, row.parked_status, row.interrupt_requested) == (SessionStatus.RUNNING, "resumable", False)
+    assert await world.engine.has_lease(ClaimKind.SESSION, SID), "nothing runs the answered session"
 
 
 @pytest.mark.asyncio
