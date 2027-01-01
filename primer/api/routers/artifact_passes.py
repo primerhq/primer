@@ -15,7 +15,7 @@ from primer.artifacts.access import MISSING, may_see
 from primer.artifacts.needs import more_than
 from primer.artifacts.passes import PASS_TTL_S, Pass, allow, mint_pass, permission_of, take_back
 from primer.artifacts.service import Artifacts
-from primer.canvas.files import canvas_file_secret
+from primer.common.signing import install_secret
 from primer.model.except_ import AccessDeniedError, ConflictError, NotFoundError
 from primer.model.page_artifact import Need, PageArtifact
 
@@ -108,7 +108,7 @@ async def page_pass(request: Request, response: Response, page_id: str, body: Sh
     )
     response.headers["Cache-Control"] = "no-store"
     return PagePass(
-        token=mint_pass(canvas_file_secret(request.app.state), claim),
+        token=mint_pass(install_secret(request.app.state), claim),
         expires_in=PASS_TTL_S,
         live=page.live,
     )

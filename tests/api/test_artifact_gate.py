@@ -25,7 +25,7 @@ from primer.artifacts.service import Artifacts
 from primer.artifacts.source import from_stored_files
 from primer.auth.api_tokens import extract_prefix, hash_token, mint_plaintext
 from primer.bus.in_memory import InMemoryEventBus
-from primer.canvas.files import canvas_file_secret
+from primer.common.signing import install_secret
 from primer.model.access import Access
 from primer.model.api_token import ApiToken
 from primer.model.collection import Collection
@@ -212,7 +212,7 @@ async def test_everything_is_not_what_no_page_does(app: FastAPI, people: People)
     assert (await _call(app, token, "GET", "/v1/collections")).status_code == 200
 
     never = [
-        ("PUT", "/v1/canvas_settings"), ("GET", "/v1/mcp"), ("POST", "/v1/mcp"), ("GET", "/v1/openapi.json"), ("GET", "/v1/no-such-thing"),
+        ("PUT", "/v1/egress_policy"), ("GET", "/v1/mcp"), ("POST", "/v1/mcp"), ("GET", "/v1/openapi.json"), ("GET", "/v1/no-such-thing"),
         ("GET", "/v1/collections/"), ("GET", "/console/config.json"), ("GET", f"/a/_open/{page.slug}"),
         ("GET", f"/a/_permission/{page.id}"), ("POST", f"/a/_permission/{page.id}"), ("DELETE", f"/a/_permission/{page.id}"),
         ("POST", f"/a/_pass/{page.id}"),
@@ -421,7 +421,7 @@ async def test_a_version_that_needs_more_asks_again_and_one_that_needs_less_does
 async def test_an_open_stream_ends_with_the_permission(app: FastAPI, people: People) -> None:
     page, token = await _allowed_pass(app, people.bob, SALES)
     sp = app.state.storage_provider
-    snapshot = AuthSnapshot("bob", "user", 0, None, page_pass=passes.read_pass(canvas_file_secret(app.state), token))
+    snapshot = AuthSnapshot("bob", "user", 0, None, page_pass=passes.read_pass(install_secret(app.state), token))
 
     assert await account_verdict(sp, snapshot) == ("valid", "")
     users = sp.get_storage(User)
@@ -445,7 +445,7 @@ async def test_a_run_a_page_started_is_held_to_what_no_page_does_and_to_nothing_
         if message["type"] == "http.response.start":
             answered.append(message["status"])
 
-    for method, path in (("DELETE", "/v1/collections/sales"), ("GET", "/v1/users/lookup"), ("PUT", "/v1/canvas_settings")):
+    for method, path in (("DELETE", "/v1/collections/sales"), ("GET", "/v1/users/lookup"), ("PUT", "/v1/egress_policy")):
         state = State()
         state.actor = Principal(
             type="user", id="ann", display="ann", role="admin", source="internal", user_id="ann", artifact_id="page-1",

@@ -7,11 +7,7 @@ React 19, TypeScript) that the FastAPI server serves at `/console/`. It is
 the only console: the legacy no-build JSX stack that used to live under `ui/`
 (transpiled at startup through `py-mini-racer`) was retired at the 6B
 cutover, together with the startup bundler (`primer/api/_jsx_bundle.py`).
-The one piece of the legacy tree that survives is `ui/canvas/`, the canvas
-frame source that `primer/canvas/frame.py` serves at `GET /canvas/frame`
-and that `primer/canvas/html_check.py` checks with `py-mini-racer`; it is
-packaged at `primer/_ui/canvas` and documented in [canvas](canvas.md).
-Beside it, `ui/artifacts/primer.js` is the script that artifact pages load.
+`ui/artifacts/primer.js` is the script that artifact pages load.
 The build has a second page, `web/artifact.html` with `web/src/artifact/`:
 the bar and the frame around an artifact at `/a/<address>`. It also asks the
 viewer what the page may do and makes its calls to the API
@@ -66,7 +62,7 @@ route, so a stale bookmark lands on the console instead of a 404.
   allows.
 - Interaction-gated lazy chunks: the first paint carries the shell only; the
   dialogs, command palette, studio layout, and the heavy viewers (terminal,
-  graph editor, code editors, canvas) arrive as lazy chunks on first use. The
+  graph editor, code editors) arrive as lazy chunks on first use. The
   bundle budget (section 9) enforces the result.
 - Accessibility from primitives: dialogs, tabs, selects, switches, and
   tooltips are Radix UI primitives, and the quality gate runs axe-core WCAG
@@ -97,7 +93,7 @@ route, so a stale bookmark lands on the console instead of a 404.
   fence in an answer runs in a sealed frame once the answer is complete; until
   then, and anywhere else, it is a code block.
   The page is `GET /live-answer/frame?v=<version>`
-  (`primer/canvas/live_answer.py`): one page made of `web/dist/live` (built by
+  (`primer/api/routers/live_answer.py`): one page made of `web/dist/live` (built by
   `vite.live.config.ts` with React, the parts and the compiler `sucrase`, which
   the console's bundle never holds), fonts inlined. The response headers are the
   lock: the policy gives the frame an opaque origin and no load by address, and
@@ -144,7 +140,7 @@ web/
       shell/             the chrome: activity rail, topbar, mobile nav,
                          global shortcuts
       studio/            the session area: layout, transcript, tabs, panels,
-                         canvas, terminal, viewers
+                         terminal, viewers
       platform/          the management area: one page per entity kind,
                          shared CRUD + bulk-action kit
       system/            dashboard, users, approvals, audit, secrets, ...
@@ -228,8 +224,7 @@ the document.
   mobile touch targets, input font sizes, and axe-core AA violations. It exits
   non-zero on any failure; CI runs it in the `web-console` job.
 - Repo constraints the web code obeys: no inline scripts (the CSP forbids
-  them); no text under the design system's minimum size; `ui/canvas/` is
-  untouched by web work (it is the canvas frame source, section 1).
+  them); no text under the design system's minimum size.
 
 ## 10. Testing patterns
 
@@ -237,9 +232,8 @@ the document.
   (`pnpm test`); the auth gate, palette, tabs, and primitive behaviors are
   covered there.
 - Mount contract: `tests/api/test_console_mount.py` pins the strict CSP,
-  immutable asset headers, SPA fallback, the config route, the `/console/canvas/*`
-  404 guard, and the `/console-next` redirects, against a synthetic build
-  directory.
+  immutable asset headers, SPA fallback, the config route, and the
+  `/console-next` redirects, against a synthetic build directory.
 - Live smoke: `tests/ui_e2e/test_console_smoke.py` loads the SPA against a
   live server (gated on `PRIMER_RUN_UI_E2E=1` like the rest of that
   directory) and checks the served CSP, zero page errors, the three areas,
@@ -250,14 +244,12 @@ the document.
 ## 11. Historical decisions
 
 - The legacy console shipped without a build step: `ui/` was JSX transpiled
-  at startup inside an embedded V8 isolate (`py-mini-racer`), and its HTML
-  carried inline scripts and vendored UMD bundles. That shape forced a weak
-  CSP (the legacy policy allowed `unsafe-eval` and `unsafe-inline`). The
-  cutover kept the parallel `/console-next` mount frozen until the final
-  approval, then flipped `/console` to the built SPA, deleted the startup
-  bundler and the legacy `ui/` tree, and left `ui/canvas/` (the canvas frame
-  source) and `py-mini-racer` (still required by `primer/canvas/html_check.py`)
-  in place.
+  at startup inside an embedded V8 isolate, and its HTML carried inline scripts
+  and vendored UMD bundles. That shape forced a weak CSP (the legacy policy
+  allowed `unsafe-eval` and `unsafe-inline`). The cutover kept the parallel
+  `/console-next` mount frozen until the final approval, then flipped
+  `/console` to the built SPA, deleted the startup bundler and the legacy
+  `ui/` tree.
 - Push over polling: the legacy console refreshed on timers. The console
   consumes the events stream and invalidates query keys, so the server drives
   freshness; the stream store reports its own status for the shell's live pill.

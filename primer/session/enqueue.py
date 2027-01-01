@@ -19,12 +19,9 @@ from typing import Any, Literal
 from pydantic_core import to_jsonable_python
 
 from primer.int.claim import ClaimKind
-from primer.model.chat import TextPart
 from primer.model.except_ import ConflictError, NotFoundError, PrimerError, WorkspaceUnreachableError
 from primer.model.principal import PrincipalRef, person_ref
 from primer.model.workspace_session import (
-    CANVAS_DIGEST_PAYLOAD_KEY,
-    CANVAS_EVENT_PAYLOAD_KEY,
     MACHINE_ATTRIBUTION_KEY,
     MAY_ANSWER_ASK_USER_KEY,
     PEER_PAYLOAD_KEY,
@@ -82,95 +79,17 @@ def queued_attribution(peer: PeerAttribution | None, *, by_a_person: bool) -> di
     return None
 
 
-def _delivered_canvas_event(extra_payload: dict | None) -> dict | None:
-    """The canvas click a wake delivers: ``extra_payload["canvas_event"]``, the event without what the user entered."""
-    found = extra_payload.get(CANVAS_EVENT_PAYLOAD_KEY) if isinstance(extra_payload, dict) else None
-    return found if isinstance(found, dict) else None
-
-
 def _attribution_to_queue(
-    peer: PeerAttribution | None, *, by_a_person: bool, extra_payload: dict | None, may_answer_ask_user: bool = True,
+    peer: PeerAttribution | None, *, by_a_person: bool, may_answer_ask_user: bool = True,
 ) -> dict | None:
-    """What a routed message this wake queues instead of writing carries (:func:`queued_attribution`), plus the canvas
-    click it delivers, so the drain that realizes it later hands the click back (``realize_next_pending``) and marks it
-    read then, not now; plus the channel steer refusal (:data:`MAY_ANSWER_ASK_USER_KEY`), set only when
-    ``may_answer_ask_user`` is False, so the drain that later wakes this row never lets it resolve a park this wake
-    itself was not allowed to.
+    """What a routed message this wake queues instead of writing carries (:func:`queued_attribution`), plus the channel
+    steer refusal (:data:`MAY_ANSWER_ASK_USER_KEY`), set only when ``may_answer_ask_user`` is False, so the drain that
+    later wakes this row never lets it resolve a park this wake itself was not allowed to.
     """
     attribution = queued_attribution(peer, by_a_person=by_a_person)
-    delivered = _delivered_canvas_event(extra_payload)
-    if delivered is not None:
-        attribution = {**(attribution or {}), CANVAS_EVENT_PAYLOAD_KEY: delivered}
     if not may_answer_ask_user:
         attribution = {**(attribution or {}), MAY_ANSWER_ASK_USER_KEY: False}
     return attribution
-
-
-def _queueable(extra_payload: dict | None) -> bool:
-    """Whether a queued message can carry ``extra_payload``: none, or only the canvas click (its attribution holds it).
-    """
-    return not extra_payload or set(extra_payload) == {CANVAS_EVENT_PAYLOAD_KEY}
-
-
-#: How long a wake waits on the canvas (its digest read, its read marks) before it goes on without them: the wake holds
-#: the session's turn while it waits, so a canvas table that does not answer must not hold the session with it.
-_CANVAS_TIMEOUT_S = 2.0
-
-
-async def _canvas_digest(deps: "SessionWakeDeps", session_id: str, extra_payload: dict | None) -> Any:
-    """The canvas changes the agent has not read, to ride the instruction this wake writes, or ``None``.
-
-    The click this wake delivers is left out (it is the instruction). Session core reaches the canvas lazily, and a
-    canvas never fails a wake: a failure, or no answer within :data:`_CANVAS_TIMEOUT_S`, is logged once and the wake
-    goes on without a digest.
-    """
-    try:
-        from primer.canvas.delivery import canvas_digest_for
-
-        delivered = _delivered_canvas_event(extra_payload)
-        exclude = delivered.get("id") if delivered is not None else None
-        async with asyncio.timeout(_CANVAS_TIMEOUT_S):
-            return await canvas_digest_for(
-                deps.storage_provider, session_id, exclude_event_id=exclude if isinstance(exclude, str) else None,
-            )
-    except TimeoutError:
-        logger.warning("canvas digest skipped for %s: the canvas did not answer within %s s", session_id, _CANVAS_TIMEOUT_S)
-        return None
-    except Exception:  # noqa: BLE001 -- the canvas is advisory to a wake
-        logger.warning("canvas digest skipped for %s", session_id, exc_info=True)
-        return None
-
-
-async def _mark_canvas_read(deps: "SessionWakeDeps", session_id: str, digest: Any, extra_payload: dict | None) -> None:
-    """Mark read the canvas events this wake handed the agent, and no other: the digest's lines and the click it
-    delivers (so a later ``canvas_get`` or ``canvas_wait`` does not return it again). Best effort: an event left unread
-    is listed again by the next digest, which is the safe way to fail.
-    """
-    seqs = list(digest.seqs) if digest is not None else []
-    delivered = _delivered_canvas_event(extra_payload)
-    seq = delivered.get("seq") if delivered is not None else None
-    if isinstance(seq, int) and not isinstance(seq, bool):
-        seqs.append(seq)
-    if not seqs:
-        return
-    try:
-        from primer.canvas.delivery import mark_delivered
-
-        async with asyncio.timeout(_CANVAS_TIMEOUT_S):
-            await mark_delivered(deps.storage_provider, session_id, seqs)
-    except TimeoutError:
-        logger.warning(
-            "canvas events %s of session %s stayed unread: the canvas did not answer within %s s", seqs, session_id, _CANVAS_TIMEOUT_S,
-        )
-    except Exception:  # noqa: BLE001 -- the instruction is written; the marks are advisory
-        logger.warning("canvas events %s of session %s stayed unread", seqs, session_id, exc_info=True)
-
-
-class CanvasClickDoesNotReopen(ConflictError):
-    """A canvas click (``extra_payload["canvas_event"]``) found its session ENDED: a click never reopens an ended or
-    cancelled session. Raised before anything is written. The delivery answers ``recorded``; the drain drops a queued
-    click with a summary record, and the click stays unread.
-    """
 
 
 @dataclass
@@ -303,7 +222,6 @@ async def wake_session(
     ``queued_message_id`` is the drain realizing the queue head: the caller deletes the queued row only when
     ``receipt`` says ``woken``.
 
-    The unread canvas changes ride the message and are marked read once it is written; neither ever fails the wake.
     Raises NotFoundError (missing or wrong workspace) and ConflictError (``workspace_lost``/``force_deleted``). The
     lifecycle lock serialises this process only, so every decision is also fenced in the data; a Cancel or pause that
     landed since wins.
@@ -318,13 +236,13 @@ async def wake_session(
     sessions = deps.storage_provider.get_storage(WorkspaceSession)
     # A plain text instruction from a routed caller can wait in the pending queue, so the open turn is decided for it
     # here (see the docstring). Calls carrying per-turn tools or attachment parts stay on their existing path:
-    # PendingSessionMessage cannot represent those payloads. A canvas click can: its attribution holds the event.
+    # PendingSessionMessage cannot represent those payloads.
     routed = (
         receipt is not None
         and bool(instruction)
         and external_tools is None
         and not extra_parts
-        and _queueable(extra_payload)
+        and not extra_payload
     )
     # A page's message always takes a turn of its own: read by a turn under way, it would run without the page's limits.
     takes_the_turn = routed or (bool(instruction) and by is not None and by.artifact_id is not None)
@@ -355,10 +273,6 @@ async def wake_session(
                         receipt.outcome = "gone"
                     return row
                 if row.status == SessionStatus.ENDED:
-                    if _delivered_canvas_event(extra_payload) is not None:
-                        # A canvas click is not a reopener: it is decided here, on the row read under the lock, so a
-                        # Cancel that landed after the delivery read the row, or after the click was queued, still wins.
-                        raise CanvasClickDoesNotReopen(f"Session {session_id!r} has ended; a canvas click does not reopen it")
                     # A message no person wrote does not undo an operator's Cancel: ``_reopen_ended_locked`` decides on
                     # the row just read (lock-free body, as we hold this non-reentrant lock; ConflictError for a
                     # non-restartable ``ended_reason``). The "workspace was removed" guard wraps only the writes INTO
@@ -375,7 +289,7 @@ async def wake_session(
                         if routed:
                             return await _defer_routed(
                                 deps, row=row, instruction=instruction, peer=peer, by_a_person=sent_by_a_person, open_turn=open_turn,
-                                receipt=receipt, queued_message_id=queued_message_id, extra_payload=extra_payload, by=by,
+                                receipt=receipt, queued_message_id=queued_message_id, by=by,
                                 trusted_responder_input=trusted_responder_input, may_answer_ask_user=may_answer_ask_user,
                             )
                         continue
@@ -436,11 +350,10 @@ async def wake_session(
                             text=instruction,
                             # The sender rides the queue: realize_next_pending hands it back to the wake that delivers
                             # this message. So does whether a person wrote it (a held trigger message must not reopen a
-                            # session cancelled before it is realized), the canvas click it is, marked read only when it
-                            # is realized, and the person whose input this is: the realized turn runs as them.
+                            # session cancelled before it is realized) and the person whose input this is: the realized
+                            # turn runs as them.
                             attribution=_attribution_to_queue(
-                                peer, by_a_person=sent_by_a_person, extra_payload=extra_payload,
-                                may_answer_ask_user=may_answer_ask_user,
+                                peer, by_a_person=sent_by_a_person, may_answer_ask_user=may_answer_ask_user,
                             ),
                             by=by,
                             trusted_responder_input=trusted_responder_input,
@@ -486,7 +399,7 @@ async def wake_session(
                             )
                         return await _defer_routed(
                             deps, row=row, instruction=instruction, peer=peer, by_a_person=sent_by_a_person, open_turn=open_turn,
-                            receipt=receipt, queued_message_id=queued_message_id, extra_payload=extra_payload, by=by,
+                            receipt=receipt, queued_message_id=queued_message_id, by=by,
                             trusted_responder_input=trusted_responder_input, may_answer_ask_user=may_answer_ask_user,
                         )
 
@@ -513,14 +426,7 @@ async def wake_session(
                         row,
                         starter=trusted_responder_input.person,
                         domain=trusted_responder_input.domain,
-                        user_input_payload={
-                            "text": instruction,
-                            **(
-                                extra_payload
-                                if trusted_responder_input.domain == "canvas_event" and extra_payload is not None
-                                else {}
-                            ),
-                        },
+                        user_input_payload={"text": instruction},
                         accepted_at=trusted_responder_input.accepted_at,
                         occurrence_id=trusted_responder_input.occurrence,
                         target_epoch=target_epoch,
@@ -556,7 +462,7 @@ async def wake_session(
                     )
                 return await _defer_routed(
                     deps, row=fresh, instruction=instruction, peer=peer, by_a_person=sent_by_a_person, open_turn=open_turn,
-                    receipt=receipt, queued_message_id=queued_message_id, extra_payload=extra_payload, by=by,
+                    receipt=receipt, queued_message_id=queued_message_id, by=by,
                     trusted_responder_input=trusted_responder_input, may_answer_ask_user=may_answer_ask_user,
                 )
 
@@ -571,13 +477,6 @@ async def wake_session(
                 limit = mutation_lock.IN_LOCK_IO_TIMEOUT_S if row.turn_status == "running" else None
                 async with _in_time(limit):
                     ws = await deps.workspace_registry.get_workspace(workspace_id)
-                # The canvas changes the agent has not read ride this instruction as one more text part, and the record
-                # keeps what they were (without what the user entered). The pause hold above writes no instruction, so a
-                # held message gets its digest when it is realized.
-                digest = await _canvas_digest(deps, session_id, extra_payload)
-                if digest is not None:
-                    extra_parts = [*(extra_parts or []), TextPart(text=digest.text)]
-                    extra_payload = {**(extra_payload or {}), CANVAS_DIGEST_PAYLOAD_KEY: digest.payload}
                 # A workspace DELETE racing this wake can still remove the on-disk root under the writes below, so
                 # ``_workspace_write`` maps that to NotFoundError rather than an unhandled 500.
                 async with _workspace_write(
@@ -611,7 +510,6 @@ async def wake_session(
                     user_input_record = user_input_record.model_copy(update={"seq": user_input_seq})
                     await writer.flush()
                 message_written = True
-                await _mark_canvas_read(deps, session_id, digest, extra_payload)
 
             # 2. Re-arm the scheduler-visible row: claimable + clear pause; CREATED/PAUSED/WAITING advance to RUNNING
             #    (like /resume). A human-intent wake DOES still clear an existing pause here, but it must not do so
@@ -966,15 +864,14 @@ async def _defer_routed(
     open_turn: str,
     receipt: SessionWakeReceipt,
     queued_message_id: str | None,
-    extra_payload: dict | None = None,
     by: PrincipalRef | None = None,
     trusted_responder_input: TrustedResponderInput | None = None,
     may_answer_ask_user: bool = True,
 ) -> WorkspaceSession:
     """The routed message waits: the turn is open, or older messages are queued. ``skip`` drops it; a message the drain
     is realizing stays where it is in the queue; any other is stored at the back of the queue, carrying its sender
-    (``queued_attribution``), the canvas click it is , and the channel steer refusal it is (``may_answer_ask_user``), so
-    the drain that later wakes it keeps that refusal too.
+    (``queued_attribution``) and the channel steer refusal it is (``may_answer_ask_user``), so the drain that later wakes
+    it keeps that refusal too.
     """
     if queued_message_id is not None:
         receipt.outcome = "queued"
@@ -988,9 +885,7 @@ async def _defer_routed(
         storage_provider=deps.storage_provider,
         session=row,
         text=instruction,
-        attribution=_attribution_to_queue(
-            peer, by_a_person=by_a_person, extra_payload=extra_payload, may_answer_ask_user=may_answer_ask_user,
-        ),
+        attribution=_attribution_to_queue(peer, by_a_person=by_a_person, may_answer_ask_user=may_answer_ask_user),
         by=by,
         trusted_responder_input=trusted_responder_input,
     )
@@ -1210,7 +1105,6 @@ async def _record_pause_superseded(
 
 
 __all__ = [
-    "CanvasClickDoesNotReopen",
     "OnlyAPersonReopens",
     "SessionWakeDeps",
     "SessionWakeReceipt",

@@ -12,9 +12,9 @@
 #   5. uv sync (installs project itself) - fast
 #   6. baked tokenizer vocabularies      - cheap; last, so it never busts 3
 #
-# The canvas frame source is resolved by `_resolve_ui_dir()` in
+# The script artifact pages load is resolved by `_resolve_ui_dir()` in
 # primer/api/_app_middleware.py: it prefers the packaged copy
-# (`primer/_ui/canvas`, force-included into the wheel) and falls back to
+# (`primer/_ui/artifacts`, force-included into the wheel) and falls back to
 # the repo-root `ui/` for an editable/dev checkout.
 #
 # The console SPA is built by the `web-builder` stage below (Node +
@@ -134,7 +134,7 @@ RUN git clone --depth 1 --branch "${PRIMER_WIKI_REF}" -- "${PRIMER_WIKI_REPO}" /
     && mkdir -p /app/docs \
     && cp -R /tmp/primer-wiki/pages /app/docs/wiki \
     && rm -rf /tmp/primer-wiki
-# The canvas frame source and the script that artifact pages load.
+# The script that artifact pages load.
 COPY ui ./ui
 # The console build (see the web-builder stage above). Copied next to
 # the source because this image installs the project editable: the SPA is

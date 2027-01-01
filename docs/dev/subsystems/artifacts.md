@@ -98,7 +98,7 @@ time asks again.
 - The frame is sandboxed without an origin. It has no cookie, no storage and no way to `/v1`. Its address is its credential:
   the token names the page, the version and the viewer, is good for a day, and opens nothing by itself, since access is asked
   again for every file.
-- Its policy lets it load its own files, the script hosts the canvas uses and the sites in `ArtifactSites`, and send data nowhere
+- Its policy lets it load its own files, the script hosts in `SCRIPT_HOSTS` (`primer/artifacts/content.py`) and the sites in `ArtifactSites`, and send data nowhere
   else. `Connection-Allowlist` says the same to browsers that know it, for what the policy has no rule for: names that are looked
   up, and WebRTC. In other browsers a page can still carry a little out that way, and the script hosts see which addresses it asks
   them for. Without HTTPS a browser does not tell the server where a file is opened, so an address of the frame also opens in a tab

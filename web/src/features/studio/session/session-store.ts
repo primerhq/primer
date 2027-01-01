@@ -664,7 +664,6 @@ const DELTA_CLASSES = new Set([
   "tool_input_delta",
   "part_end",
   "phase",
-  "canvas",
 ]);
 
 export interface SessionStoreHandle {
@@ -1291,10 +1290,6 @@ function applyDeltaFrame(
     }
     return;
   }
-
-  // canvas frames are session-scoped signals; the session view refetches on
-  // them. We surface nothing here beyond a no-op (the canvas panel owns
-  // those reads).
 }
 
 // ---- the single frame entry point (the hub routes here) --------------------

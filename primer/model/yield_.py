@@ -196,13 +196,10 @@ class Yielded:
           ``timer:{tool_call_id}``).
         * ``ask_user:{session_id}:{tool_call_id}``: ``POST /v1/sessions/{id}/ask_user/respond``.
         * ``watch:{session_id}:{tool_call_id}``: the local filesystem watcher.
-        * ``canvaswait:{session_id}:{tool_call_id}``: the event dispatcher delivers a ``canvas.event`` the wait asked
-          for.
         * ``mcp_task:{server_id}:{task_id}``: the MCP server signals task completion.
 
-        Inside a graph node the ``ask_user`` and ``canvaswait`` keys carry ``{node}`` (the fan-out instance id) before
-        the
-        call id, because two siblings can share a raw ``tool_call_id``.
+        Inside a graph node the ``ask_user`` key carries ``{node}`` (the fan-out instance id) before the call id,
+        because two siblings can share a raw ``tool_call_id``.
     timeout
         Seconds until the turn resumes with a :class:`YieldTimeout` payload. ``None`` is no time limit.
     resume_metadata

@@ -600,23 +600,13 @@ async def run_ensure_pass(
 
 async def builtin_toolset_providers(provider_registry) -> dict[str, ToolsetProvider]:
     """The providers of every built-in toolset, built once here for the boot pass and the setup seed route, which must
-    both cover all of them. One the registry cannot build is logged and skipped; one switched off on purpose
-    (``canvas``) is left out at INFO.
+    both cover all of them. One the registry cannot build is logged and skipped.
     """
     from primer.api.registries.provider_registry import RESERVED_TOOLSET_IDS
     from primer.model.except_ import PrimerError
 
-    try:
-        off = await provider_registry.toolsets_off_by_design()
-    except PrimerError as err:
-        # An undecodable canvas settings row: nothing is "off by design", so the canvas is tried below and skipped with a WARNING.
-        logger.warning("seed: could not read which built-in toolsets are switched off: %s", err)
-        off = frozenset()
     providers: dict[str, ToolsetProvider] = {}
     for tid in sorted(RESERVED_TOOLSET_IDS):
-        if tid in off:
-            logger.info("seed: the built-in toolset %r is switched off on this install; its tools are not seeded", tid)
-            continue
         try:
             providers[tid] = await provider_registry.get_toolset(tid)
         except PrimerError as err:

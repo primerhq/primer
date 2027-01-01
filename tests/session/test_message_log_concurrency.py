@@ -96,11 +96,11 @@ async def test_steers_event_rows_and_persists_racing_all_land_and_none_is_trunca
                 await asyncio.sleep(0)
             await writer.flush()
 
-        async def canvas():
+        async def notes():
             for i in range(6):
-                await env.event_line(record(500 + i, SessionMessageKind.CANVAS_EVENT, {"event": f"click {i}"}))
+                await env.event_line(record(500 + i, SessionMessageKind.PAUSE_SUPERSEDED, {"action": f"queued {i}"}))
 
-        await asyncio.gather(persists(), steers(), events(), canvas())
+        await asyncio.gather(persists(), steers(), events(), notes())
 
         lines = await _lines(env)  # every line parses: none was torn
         texts = [p["text"] for obj in lines if "role" in obj for p in obj.get("parts", []) if p.get("type") == "text"]
@@ -108,7 +108,7 @@ async def test_steers_event_rows_and_persists_racing_all_land_and_none_is_trunca
             assert texts.count(f"turn {i}") == 1 and texts.count(f"reply {i}") == 1 and texts.count(f"steer {i}") == 1
         seqs = [obj["seq"] for obj in lines if isinstance(obj.get("seq"), int)]
         assert sorted(s for s in seqs if 101 <= s <= 112) == list(range(101, 113))      # every event row survived
-        assert sorted(s for s in seqs if s >= 500) == list(range(500, 506))             # and every canvas row
+        assert sorted(s for s in seqs if s >= 500) == list(range(500, 506))             # and every note row
         assert spy.violations == []
         assert spy.acquisitions["messages_lock"] > 0 and spy.acquisitions["commit_lock"] > 0
     finally:

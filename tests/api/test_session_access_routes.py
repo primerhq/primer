@@ -164,7 +164,6 @@ READS = {
     "messages": ("get", f"/v1/sessions/{SID}/messages", None),
     "timeline": ("get", f"/v1/sessions/{SID}/turns/0/timeline", None),
     "external pending": ("get", f"/v1/sessions/{SID}/external_tools/pending", None),
-    "canvas": ("get", f"/v1/workspaces/{WS}/sessions/{SID}/canvas", None),
 }
 
 
@@ -309,24 +308,16 @@ async def test_delete_session_follows_the_full_gate(world, app, client, cast):
 
 
 async def test_session_ops_refuse_the_reader(world, app, client, cast):
-    """A rename and a canvas batch or clear put the owner's input into the session: full, not read."""
+    """A rename puts the owner's input into the session: full, not read."""
     sp = app.state.storage_provider
     await _seed_world(sp, cast, by=_dave_ref(cast))
 
     refused = await cast.erin.patch(f"/v1/workspaces/{WS}/sessions/{SID}", json={"name": "the label"})
     assert refused.status_code == 403 and refused.json()["detail"] == f"Session {SID!r} needs full access"
-    refused = await cast.erin.post(f"/v1/workspaces/{WS}/sessions/{SID}/canvas/ops", json={"source": 'note = Text("hi")\nroot += [note]'})
-    assert refused.status_code == 403 and refused.json()["detail"] == f"Session {SID!r} needs full access"
-    refused = await cast.erin.delete(f"/v1/workspaces/{WS}/sessions/{SID}/canvas")
-    assert refused.status_code == 403 and refused.json()["detail"] == f"Session {SID!r} needs full access"
 
     ok = await cast.carol.patch(f"/v1/workspaces/{WS}/sessions/{SID}", json={"name": "the label"})
     assert ok.status_code == 200, ok.text
     assert ok.json()["name"] == "the label"
-    ok = await cast.carol.post(f"/v1/workspaces/{WS}/sessions/{SID}/canvas/ops", json={"source": 'note = Text("hi")\nroot += [note]'})
-    assert ok.status_code == 200, ok.text
-    ok = await cast.carol.delete(f"/v1/workspaces/{WS}/sessions/{SID}/canvas")
-    assert ok.status_code in (200, 204), ok.text
 
 
 # ===========================================================================

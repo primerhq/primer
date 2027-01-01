@@ -149,7 +149,7 @@ def test_a_one_of_union_without_examples_is_named_in_its_discriminator():
 def test_every_live_tool_reference_call_example_validates_against_its_own_schema():
     """The corpus check that pins the minimal-arguments fallback against the whole live catalogue: the call
     example rendered for every tool (curated or generated) validates against that tool's own ``args_schema``.
-    Before the ``_minimal_arguments`` fix this red on 206 of the 496 pages - the generated route tools carry
+    Before the ``_minimal_arguments`` fix this red on 206 of the pages - the generated route tools carry
     no curated examples, so their pages emitted ``{}`` against schemas with required arguments."""
     import jsonschema
 

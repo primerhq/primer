@@ -148,13 +148,7 @@ async def list_tools(
             items.append(t)
 
     # 1. Built-in toolsets (resolved by the registry without a row).
-    from primer.api.routers.providers import _canvas_tools_on
-
-    canvas_on = await _canvas_tools_on(storage_provider)
-    builtin_ids = [
-        tid for tid in (spec["id"] for spec in _all_builtin_toolsets())
-        if not (tid == "canvas" and not canvas_on)
-    ]
+    builtin_ids = [spec["id"] for spec in _all_builtin_toolsets()]
     for tools in await asyncio.gather(*(_tools_for(tid, builtin=True) for tid in builtin_ids)):
         _merge(tools)
 

@@ -35,7 +35,6 @@ from primer.model.chat import Tool, ToolCallResult, ToolTurnCapReached, TurnStre
 from primer.toolset._describe import make_tool
 from primer.toolset._system_access import access_tools
 from primer.toolset._system_object_store import object_store_tools
-from primer.toolset._system_canvas import canvas_settings_tools
 from primer.toolset._helpers import err as _err, ok as _ok
 from primer.model.collection import Collection, Document
 from primer.model.secret import Secret, prepare_secret_write
@@ -1106,8 +1105,6 @@ def build_system_toolset(
     registry.update(object_store_tools(storage_provider=storage_provider))
     # Sharing: the twins of GET / PUT /v1/{plural}/{id}/access and GET /v1/users/lookup.
     registry.update(access_tools(storage_provider=storage_provider))
-    # Twins of GET / PUT /v1/canvas_settings (admin), not in the canvas toolset, which keeps its three tools.
-    registry.update(canvas_settings_tools(storage_provider))
 
     # call_tool applies the agent loop's approval gate, so a resolver is always built. Callers with an app-level
     # one MUST pass it: /tool_approval_policies/invalidate clears only that instance, so a private one keeps

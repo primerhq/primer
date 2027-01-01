@@ -4,11 +4,11 @@ The install-wide settings a user benefits from knowing are readable by any
 full user, with every secret served masked: the web-search and web-fetch
 providers plus their active configs, the speech (STT/TTS) providers plus
 the active speech config, the object-store providers plus the active
-store, canvas settings, and the MCP exposure singleton (not its ``/available`` catalogue, which is exposure administration and
+store, and the MCP exposure singleton (not its ``/available`` catalogue, which is exposure administration and
 stays admin-only). Restricted users
 still get nothing, unauthenticated callers get 401, and every write
 (create / update / delete, the ``_test`` probes, ``/find``, and the
-active-config / canvas / exposure PUTs) stays admin-only. Red before the
+active-config / exposure PUTs) stays admin-only. Red before the
 admin-tier split of the global-settings routers.
 """
 
@@ -72,7 +72,6 @@ READ_ROUTES = [
     "GET /v1/object_store_providers/as-s3-1",
     "GET /v1/object_store_providers/_types",
     "GET /v1/object_store_active_config",
-    "GET /v1/canvas_settings",
     "GET /v1/mcp_exposure",
 ]
 
@@ -97,7 +96,6 @@ WRITE_CALLS = [
      {"config": {"mode": "single", "provider_id": "wf-jina-1"}}),
     ("PUT", "/v1/speech_active_config", {"stt_provider_id": "stt-1"}),
     ("PUT", "/v1/object_store_active_config", {"provider_id": "as-s3-1"}),
-    ("PUT", "/v1/canvas_settings", {}),
     ("PUT", "/v1/mcp_exposure", {"enabled": True}),
 ]
 
@@ -342,9 +340,7 @@ async def test_admin_reads_and_writes_are_unchanged(gs, client) -> None:
     )
     assert resp.status_code == 200, resp.text
 
-    # Canvas settings and the MCP exposure singleton.
-    resp = await client.put("/v1/canvas_settings", json={})
-    assert resp.status_code == 200, resp.text
+    # The MCP exposure singleton.
     resp = await client.put("/v1/mcp_exposure", json={"enabled": False})
     assert resp.status_code == 200, resp.text
 

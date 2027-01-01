@@ -25,7 +25,6 @@ import pytest
 # test asserts through the registry, so every module under test must be
 # imported for its hook to exist here.
 import primer.agent.external_tools
-import primer.toolset.canvas
 import primer.toolset.events_wait
 import primer.toolset.mcp
 import primer.toolset.misc
@@ -53,7 +52,6 @@ BUILTIN_CASES = [
     pytest.param("watch_files", id="watch_files"),
     pytest.param("subscribe_to_trigger", id="subscribe_to_trigger"),
     pytest.param("subscribe_to_channel_event", id="subscribe_to_channel_event"),
-    pytest.param("canvas_wait", id="canvas_wait"),
     pytest.param("__mcp_task__", id="mcp_task"),
     pytest.param("_external", id="client_tool"),
     pytest.param("ask_user", id="ask_user"),

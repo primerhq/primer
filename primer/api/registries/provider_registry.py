@@ -197,8 +197,6 @@ _TRIGGER_TOOLSET_ID = "trigger"
 _WORKSPACE_EXT_TOOLSET_ID = "workspace_ext"
 _COLLECTIONS_TOOLSET_ID = "collections"
 _CRUD_TOOLSET_ID = "crud"
-# The session canvas (pivot P5, design 8.3): canvas_get, canvas_apply and canvas_wait.
-_CANVAS_TOOLSET_ID = "canvas"
 # Files kept with a workspace in the object store. Not "files": an install may have a tool server of its own by that name.
 _STORED_FILES_TOOLSET_ID = "stored_files"
 # Web pages made from files, that people open in the browser.
@@ -216,7 +214,6 @@ _FIXED_RESERVED_TOOLSET_IDS: frozenset[str] = frozenset({
     _WORKSPACE_EXT_TOOLSET_ID,
     _COLLECTIONS_TOOLSET_ID,
     _CRUD_TOOLSET_ID,
-    _CANVAS_TOOLSET_ID,
     _STORED_FILES_TOOLSET_ID,
     _ARTIFACTS_TOOLSET_ID,
     _DIAGNOSTICS_TOOLSET_ID,
@@ -256,19 +253,6 @@ def register_generated_api_toolset_ids(provider_ids: Set[str]) -> None:
             f"generated API provider ids collide with fixed built-ins: {sorted(collision)}"
         )
     _GENERATED_API_TOOLSET_IDS = _GENERATED_API_TOOLSET_IDS | generated
-
-
-async def toolsets_off_by_design(storage_provider: "StorageProvider") -> frozenset[str]:
-    """The reserved toolsets switched off on purpose (``canvas`` with agent tools off): readers leave them out rather
-    than report them missing.
-
-    Raises what ``read_canvas_settings`` raises for an undecodable row.
-    """
-    from primer.canvas.settings import read_canvas_settings
-
-    if (await read_canvas_settings(storage_provider)).agent_tools_enabled:
-        return frozenset()
-    return frozenset({_CANVAS_TOOLSET_ID})
 
 
 # Tool-manager SCOPES, not providers: none may be a stored Toolset row, which would be a second toolset behind the
@@ -425,7 +409,6 @@ class ProviderRegistry:
         trigger_toolset_provider: ToolsetProvider | None = None,
         workspace_ext_toolset_provider: ToolsetProvider | None = None,
         crud_toolset_provider: ToolsetProvider | None = None,
-        canvas_toolset_provider: ToolsetProvider | None = None,
         stored_files_toolset_provider: ToolsetProvider | None = None,
         artifacts_toolset_provider: ToolsetProvider | None = None,
         diagnostics_toolset_provider: ToolsetProvider | None = None,
@@ -463,7 +446,6 @@ class ProviderRegistry:
             _TRIGGER_TOOLSET_ID: trigger_toolset_provider,
             _WORKSPACE_EXT_TOOLSET_ID: workspace_ext_toolset_provider,
             _CRUD_TOOLSET_ID: crud_toolset_provider,
-            _CANVAS_TOOLSET_ID: canvas_toolset_provider,
             _STORED_FILES_TOOLSET_ID: stored_files_toolset_provider,
             _ARTIFACTS_TOOLSET_ID: artifacts_toolset_provider,
             _DIAGNOSTICS_TOOLSET_ID: diagnostics_toolset_provider,
@@ -612,14 +594,6 @@ class ProviderRegistry:
         self._set_fixed_toolset(_CRUD_TOOLSET_ID, provider)
 
     @property
-    def _canvas_toolset_provider(self) -> ToolsetProvider | None:
-        return self._builtin_toolset_providers.get(_CANVAS_TOOLSET_ID)
-
-    @_canvas_toolset_provider.setter
-    def _canvas_toolset_provider(self, provider: ToolsetProvider | None) -> None:
-        self._set_fixed_toolset(_CANVAS_TOOLSET_ID, provider)
-
-    @property
     def _stored_files_toolset_provider(self) -> ToolsetProvider | None:
         return self._builtin_toolset_providers.get(_STORED_FILES_TOOLSET_ID)
 
@@ -758,25 +732,12 @@ class ProviderRegistry:
 
         return await self._cached("cross_encoder", self._cross_encoder_cache, provider_id, build, retire_uncached=True)
 
-    async def toolsets_off_by_design(self) -> frozenset[str]:
-        """The reserved toolsets this install has switched off on purpose (module :func:`toolsets_off_by_design`)."""
-        return await toolsets_off_by_design(self._sp)
-
     async def get_toolset(self, toolset_id: str) -> ToolsetProvider:
         # Transparently resolve old `_*` ids to new prefix-less ids so
         # agent rows persisted before the rename continue to work.
         toolset_id = canonical_toolset_id(toolset_id)
         builtin = self._builtin_toolset_providers.get(toolset_id)
         if builtin is not None:
-            # Only canvas may be disabled by an operator; CanvasSettings is not read for every lookup, or a broken row
-            # would take the whole catalogue out.
-            if (
-                toolset_id == _CANVAS_TOOLSET_ID
-                and toolset_id in await self.toolsets_off_by_design()
-            ):
-                raise NotFoundError(
-                    f"Toolset {toolset_id!r} does not exist"
-                )
             return builtin
         async def build() -> ToolsetProvider:
             row = await self._sp.get_storage(Toolset).get(toolset_id)
@@ -1030,5 +991,4 @@ __all__ = [
     "RESERVED_WORKSPACE_PROVIDER_IDS",
     "canonical_toolset_id",
     "register_generated_api_toolset_ids",
-    "toolsets_off_by_design",
 ]

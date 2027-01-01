@@ -73,8 +73,8 @@ class TapEventClass(StrEnum):
     # human message, or held while an automated message was queued). Surfaced, not skipped: the record exists so the
     # change is never silent.
     PAUSE_SUPERSEDED = "pause_superseded"
-    # Mirror SessionMessageKind.CANVAS_OP and CANVAS_EVENT: the canvas records ride the tap like any other record, so a
-    # live console shows who changed the canvas and who clicked what. The transcript renderer shows them as chips.
+    # Mirror SessionMessageKind.CANVAS_OP and CANVAS_EVENT: written by older releases, kept so that an old transcript
+    # still opens.
     CANVAS_OP = "canvas_op"
     CANVAS_EVENT = "canvas_event"
 

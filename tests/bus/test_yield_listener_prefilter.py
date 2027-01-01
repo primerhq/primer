@@ -10,7 +10,7 @@ the drop count and reads no rows.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -29,6 +29,7 @@ from primer.model.workspace_session import (
     WorkspaceSession,
 )
 from primer.storage.sqlite import SqliteStorageProvider
+from primer.worker.yield_runtime import make_timeout_payload
 from tests._support.fake_storage import CountingStorage as _CountingStorage
 
 pytestmark = pytest.mark.asyncio
@@ -128,7 +129,6 @@ async def test_an_unknown_key_costs_one_query_and_wakes(world) -> None:
         "mcp_task:ts-1:task-1",
         "trigger:s1:tid-1",
         "tool_wait:task-1",
-        "canvaswait:s1:tc1",
         "external_tool:s1:tc1",
     ],
 )
@@ -145,6 +145,22 @@ async def test_every_park_key_prefix_still_reaches_the_query(world, key) -> None
     assert counting.find_calls >= 1
     row = await storage.get("s1")
     assert row.parked_status == "resumable"
+
+
+async def test_a_wait_of_an_older_release_still_ends_a_graph_park_it_is_not_first_on(world) -> None:
+    """No release makes a ``canvaswait:`` key now; one parked at the upgrade must still end at its time limit."""
+    storage, engine = world
+    old = "canvaswait:s1:tc2"
+    park = _parked("s1", "ask_user:s1:tc1")
+    park.parked_event_keys = ["ask_user:s1:tc1", old]
+    passed = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    park.parked_state = {"graph_checkpoint": {"pending_agent_yields": [{"event_key": old, "deadline": passed}]}}
+    await storage.create(park)
+    listener = YieldEventListener(bus=None, session_storage=storage, engine=engine)
+
+    await listener._handle_event(_Event(old, make_timeout_payload()))
+
+    assert (await storage.get("s1")).parked_status == "resumable"
 
 
 # ---------------------------------------------------------------------------

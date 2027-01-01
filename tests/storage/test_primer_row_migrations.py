@@ -1,5 +1,6 @@
-"""Migrations 50, 51 and 54 to 56: the session report subscriptions go, and an unedited Primer row learns to hand off
-work as child sessions, to work in two passes, to put cards and charts in an answer, then that a live block runs."""
+"""Migrations 50, 51 and 54 to 57: the session report subscriptions go, then what names the canvas tools, and an unedited
+Primer row learns to hand off work as child sessions, to work in two passes, to put cards and charts in an answer, then
+that a live block runs, and no longer hears of a canvas."""
 
 from __future__ import annotations
 
@@ -20,11 +21,20 @@ from primer.storage.migrations.m051_primer_child_sessions import M051PrimerChild
 from primer.storage.migrations.m054_primer_two_passes import M054PrimerTwoPasses
 from primer.storage.migrations.m055_primer_rich_answers import M055PrimerRichAnswers
 from primer.storage.migrations.m056_primer_live_blocks import M056PrimerLiveBlocks
+from primer.storage.migrations.m057_remove_canvas import (
+    M057RemoveCanvas, McpExposure, PendingSessionMessage, ToolApprovalPolicy,
+)
 from primer.storage.postgres import PostgresStorageProvider
 from primer.storage.sqlite import SqliteStorageProvider
 from tests.pg_gate import explicit_port, postgres_marks, require_postgres_url
 
 _WHAT = "the primer row migration tests"
+
+#: What migration 57 changes, as (the current text, the text it replaces).
+_CHANGED_57 = ((
+    " scan as charts and tables, or to click and fill in; the reply",
+    " scan as charts and tables, and use the canvas when the person should click or choose; the reply",
+),)
 
 #: What migration 56 adds to the prompt it replaces.
 _ADDED_56 = ", a code block marked jsx live that runs"
@@ -120,8 +130,12 @@ def _undo(prompt: list[str], changes: tuple[tuple[str, str], ...]) -> list[str]:
     return prompt
 
 
+def _primer_before_57() -> list[str]:
+    return _undo(list(PRIMER_PROMPT), _CHANGED_57)
+
+
 def _primer_before_56() -> list[str]:
-    return _undo(list(PRIMER_PROMPT), ((_ADDED_56, ""),))
+    return _undo(_primer_before_57(), ((_ADDED_56, ""),))
 
 
 def _primer_before_55() -> list[str]:
@@ -210,8 +224,8 @@ async def test_a_1_0_row_reaches_the_new_prompt_and_ten_steps_through_51_then_54
 @pytest.mark.parametrize(("edit", "moves"), [({}, True), ({"system_prompt": ["mine now"]}, False)], ids=["unedited", "edited"])
 @pytest.mark.parametrize(
     ("migration", "before"),
-    [(M055PrimerRichAnswers, _primer_before_55), (M056PrimerLiveBlocks, _primer_before_56)],
-    ids=["55", "56"],
+    [(M055PrimerRichAnswers, _primer_before_55), (M056PrimerLiveBlocks, _primer_before_56), (M057RemoveCanvas, _primer_before_57)],
+    ids=["55", "56", "57"],
 )
 async def test_a_prompt_migration_moves_only_an_unedited_row_and_leaves_the_steps(sp, migration, before, edit, moves):
     seeded = _seed(before(), **{"turn_continuation_steps": 3, **edit})
@@ -224,3 +238,32 @@ async def test_a_prompt_migration_moves_only_an_unedited_row_and_leaves_the_step
     row = await agents.get("primer")
     assert row.system_prompt == (list(PRIMER_PROMPT) if moves else seeded.system_prompt)
     assert (row.turn_continuation_steps, row.model) == (3, {"profile_id": "p"})
+
+
+async def _ids(sp, model) -> list[str]:
+    return sorted(row.id for row in (await sp.get_storage(model).list(OffsetPage(offset=0, length=20))).items)
+
+
+async def test_57_takes_the_canvas_out_of_grants_rules_and_queued_messages(sp):
+    kept = ["system__ask_user", "artifacts__create_artifact", "my_canvas__draw", "system__get_egress_policy"]
+    gone = ["canvas__canvas_apply", "canvas", "canvas_api__get", "system__get_canvas_settings", "system__update_canvas_settings"]
+    agents, exposures = sp.get_storage(StoredAgent), sp.get_storage(McpExposure)
+    await agents.create(StoredAgent(id="mine", description="mine", tools=[kept[0], *gone, *kept[1:]], temperature=0.5))
+    await exposures.create(McpExposure(id="mcp", allowed_tools=[*gone, *kept], enabled=True))
+    rules = sp.get_storage(ToolApprovalPolicy)
+    await rules.create(ToolApprovalPolicy(id="canvas-rule", toolset_id="canvas", tool_name="canvas_apply"))
+    await rules.create(ToolApprovalPolicy(id="settings-rule", toolset_id="system", tool_name="update_canvas_settings"))
+    await rules.create(ToolApprovalPolicy(id="kept-rule", toolset_id="system", tool_name="set_egress_policy"))
+    queued = sp.get_storage(PendingSessionMessage)
+    await queued.create(PendingSessionMessage(id="click", attribution={"canvas_event": {"id": "e1"}}))
+    await queued.create(PendingSessionMessage(id="typed", attribution={"user_id": "u1"}))
+    await queued.create(PendingSessionMessage(id="plain"))
+
+    await M057RemoveCanvas().apply(sp)
+    await M057RemoveCanvas().apply(sp)
+
+    agent, exposure = await agents.get("mine"), await exposures.get("mcp")
+    assert (agent.tools, agent.model_extra["temperature"]) == (kept, 0.5)
+    assert (exposure.allowed_tools, exposure.model_extra["enabled"]) == (kept, True)
+    assert await _ids(sp, ToolApprovalPolicy) == ["kept-rule"]
+    assert await _ids(sp, PendingSessionMessage) == ["plain", "typed"]

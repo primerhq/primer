@@ -25,7 +25,7 @@ mobile bottom navigation. The three areas are route groups:
 
 - `/studio/*` - session workspaces: the tree of each workspace's sessions (a
   session started by another sits under it, to any depth), the session document
-  (transcript, composer, approvals), tabs, panels, canvas, terminal, viewers.
+  (transcript, composer, approvals), tabs, panels, terminal, viewers.
 - `/platform/*` - the management area: providers, agents, graphs, profiles,
   channels, triggers, web settings, stored files, artifacts, approvals, secrets, and the capability
   banners; one page per entity kind over a shared list/CRUD kit.
@@ -57,8 +57,8 @@ navigation, sessions, theme and the global actions.
   what the person changed laid over it. The row is read again at save time; if
   it is gone or changed, nothing is written and the form keeps what was typed.
   Changing the kind of a row or of a part of it drops the old kind's settings.
-- **Lazy by area.** The heavy viewers (terminal, graph editor, code editors,
-  canvas) and the dialogs are lazy chunks; the first paint carries the shell.
+- **Lazy by area.** The heavy viewers (terminal, graph editor, code editors)
+  and the dialogs are lazy chunks; the first paint carries the shell.
 - **Mobile is one bundle.** Below the `md` band the desktop rail yields to a
   bottom navigation bar (`MobileBottomNav`), loaded on demand; the same
   routes render in a phone-adapted layout, not a second app.
@@ -72,9 +72,9 @@ web/src/features/
                AccountCorner, MobileBottomNav, ThemeSwitcher,
                useGlobalShortcuts
   studio/      StudioLayout, StudioLeftRail, StudioRightPanel, the session
-               document (session/), tabs (tabs/), canvas (canvas/),
-               terminal (terminal/), viewers (viewers/), the create
-               dialogs, the files and audit panels
+               document (session/), tabs (tabs/), terminal (terminal/),
+               viewers (viewers/), the create dialogs, the files and
+               audit panels
   platform/    PlatformShell plus the three groups: intelligence
                (providers, agents, graphs, profiles), connections (channels,
                triggers, web settings), governance (approvals, secrets),

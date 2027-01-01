@@ -21,7 +21,7 @@ from primer.access.person import Person
 from primer.artifacts.passes import PASS_PREFIX, holder_of, read_pass
 from primer.auth.api_tokens import PLAINTEXT_PREFIX, hash_token
 from primer.auth.tokens import verify_session
-from primer.canvas.files import canvas_file_secret
+from primer.common.signing import install_secret
 from primer.model.principal import Principal
 from primer.model.user import User
 from primer.api.route_tools import (
@@ -342,7 +342,7 @@ class AuthMiddleware:
 
         state = scope["state"]
         storage_provider = getattr(app_state, "storage_provider", None)
-        claim = read_pass(canvas_file_secret(app_state), _read_bearer(scope["headers"]) or "")
+        claim = read_pass(install_secret(app_state), _read_bearer(scope["headers"]) or "")
         holder = None
         if claim is not None and config is not None and storage_provider is not None:
             try:

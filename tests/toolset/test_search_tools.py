@@ -112,7 +112,7 @@ async def test_the_result_rows_carry_the_contract_keys(system_toolset):
 
 async def test_a_call_name_match_ranks_above_a_description_only_match(system_toolset):
     """'workers' is the call-name part of the workers__ tools (weight 3) but only a description word of the
-    canvas and llm-providers tools (weight 1)."""
+    llm-providers tools (weight 1)."""
     out = await _search(system_toolset, query="workers", limit=50)
     tools = [row["tool"] for row in out["tools"]]
     assert tools[0].startswith("workers__")
@@ -150,9 +150,9 @@ async def test_a_query_matching_nothing_returns_an_empty_list(system_toolset):
 
 
 async def test_a_role_gated_tool_is_listed_with_its_role(system_toolset):
-    """``system__get_canvas_settings`` needs admin; search still lists it, and says so."""
-    out = await _search(system_toolset, query="canvas", limit=50)
-    row = next(row for row in out["tools"] if row["tool"] == "system__get_canvas_settings")
+    """``system__get_egress_policy`` needs admin; search still lists it, and says so."""
+    out = await _search(system_toolset, query="egress", limit=50)
+    row = next(row for row in out["tools"] if row["tool"] == "system__get_egress_policy")
     assert row["required_role"] == "admin"
 
 

@@ -231,34 +231,14 @@ async def test_stream_non_admin_sees_only_readable_safe_events(app) -> None:
         await _append(app, "workspace.file_changed", workspace_id="ws-read")  # visible
         await _append(app, "agent.created", entity_kind="agent", entity_id="a1", workspace_id="ws-read")  # CRUD: invisible
         await _append(app, "workspace.file_changed", workspace_id="ws-private")  # unreadable workspace: invisible
+        await _append(app, "canvas.event", workspace_id="ws-read", payload={"value": "typed"})  # an older release's row: invisible
         await _append(app, "workspace.file_changed", workspace_id="ws-read")  # visible
         await _hint(app)
-        # Two frames arrive: the two visible rows. The CRUD row and the
-        # unreadable-workspace row were skipped, never leaked.
+        # Two frames arrive: the two visible rows. The CRUD row, the
+        # unreadable-workspace row and the old canvas row were skipped, never leaked.
         frames = await conn.read_frames(count=2)
         assert [f.data["event_type"] for f in frames] == ["workspace.file_changed", "workspace.file_changed"]
         assert [f.data["workspace_id"] for f in frames] == ["ws-read", "ws-read"]
-
-
-async def test_stream_non_admin_canvas_event_drops_input(app) -> None:
-    await _register_admin(app)
-    uid = await _seed_user(app, "streamuser")
-    await _seed_workspace(app, "ws-read", grants={uid: "full"})
-    cookie = await _cookie(app, "streamuser")
-    async with _SSEConnection(app, "/v1/events/stream", cookie=cookie) as conn:
-        await conn.read_frames(count=1)  # ready
-        await _append(
-            app, "canvas.event", workspace_id="ws-read",
-            payload={"value": "what-the-user-typed", "data": {"x": 1}, "name": "emit"},
-        )
-        await _hint(app)
-        frames = await conn.read_frames(count=1)
-        assert frames[0].data["event_type"] == "canvas.event"
-        payload = frames[0].data["payload"]
-        # The input keys are REMOVED for a non-admin reader (visibility.without_input).
-        assert "value" not in payload
-        assert "data" not in payload
-        assert payload["name"] == "emit"
 
 
 async def test_stream_non_admin_unreadable_workspace_is_refused_before_the_stream(app) -> None:

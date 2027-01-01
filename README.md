@@ -53,7 +53,7 @@ For long-horizon, always-on work. Agents run as sessions in real workspaces, wai
 
 ![The platform wiki open in Collections, with its page tree](https://raw.githubusercontent.com/primerhq/primer/main/docs/assets/pillar-knowledge.webp)
 
-**People in the loop.** The console and the canvas, questions and approvals, and Stop waiting, so a person decides when the work needs one.
+**People in the loop.** The console, questions and approvals, and Stop waiting, so a person decides when the work needs one.
 
 ![The agent asking a question with Monday and Friday choices](https://raw.githubusercontent.com/primerhq/primer/main/docs/assets/pillar-people.webp)
 

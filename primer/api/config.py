@@ -537,7 +537,7 @@ class AppConfig(BaseSettings):
         default=None,
         ge=1,
         description=(
-            "Days an ENDED session is kept after it ended; a leader-elected sweeper then deletes it (its slot, canvas, thread mappings and "
+            "Days an ENDED session is kept after it ended; a leader-elected sweeper then deletes it (its slot, thread mappings and "
             "peer-message ledger with it) in bounded batches. Unset (the default): no session is ever deleted by age. Env: "
             "PRIMER_SESSION_RETENTION_DAYS."
         ),

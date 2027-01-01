@@ -2,13 +2,13 @@
 
 The frame has no origin of its own, so its requests carry no cookie: the address is the credential, and its token
 says which page, which version and who is looking. The token alone opens nothing: access is asked again for every
-file. The policy lets a page talk only to its own files, to the script hosts the canvas uses, and to the sites an
-admin added.
+file. The policy lets a page talk only to its own files, to :data:`SCRIPT_HOSTS`, and to the sites an admin added.
 """
 
 from __future__ import annotations
 
 import contextlib
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -16,8 +16,6 @@ from urllib.parse import quote, urlsplit
 
 from itsdangerous import BadData
 
-from primer.canvas.frame import HOST_RE
-from primer.canvas.html_check import SCRIPT_HOSTS
 from primer.common.signing import timed_serializer
 from primer.model.except_ import ConflictError
 from primer.model.page_artifact import ARTIFACT_SITES_ID, ArtifactSites
@@ -28,6 +26,13 @@ if TYPE_CHECKING:
 CONTENT_PATH = "/a/_content/"
 CLIENT_PATH = "/a/_client/primer.js"
 CONTENT_TOKEN_TTL_S = 86_400
+#: Where every page may load scripts and styles from.
+SCRIPT_HOSTS: tuple[str, ...] = ("cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com", "esm.sh")
+#: A Host header that names a host: a DNS name, an IPv4 address, or a bracketed IPv6 address, with an optional port.
+#: Anything else (a space, a ``;``) would write into the policy, so it adds no origin.
+_HOST_RE = re.compile(
+    r"(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\])(?::[0-9]{1,5})?"
+)
 _SALT = "primer-artifact-content"
 _MAX_TOKEN_CHARS = 2048
 _SANDBOX = "allow-scripts allow-forms allow-modals allow-downloads"
@@ -74,13 +79,13 @@ def own_hosts(host: str | None, public_url: str | None) -> list[str]:
     """
     names: list[str] = []
     for candidate in (host, urlsplit(public_url).netloc if public_url else None):
-        if candidate and HOST_RE.fullmatch(candidate) and candidate not in names:
+        if candidate and _HOST_RE.fullmatch(candidate) and candidate not in names:
             names.append(candidate)
     return names
 
 
 def content_policy(hosts: Sequence[str], token: str, sites: ArtifactSites) -> str:
-    """The frame's policy for one page: its own files, the script hosts the canvas uses, and the sites an admin added."""
+    """The frame's policy for one page: its own files, :data:`SCRIPT_HOSTS`, and the sites an admin added."""
     base = [f"{host}{CONTENT_PATH}{token}/" for host in hosts]
     client = [f"{host}{CLIENT_PATH}" for host in hosts]
     script_hosts = [f"https://{host}" for host in SCRIPT_HOSTS]

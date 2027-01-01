@@ -197,8 +197,6 @@ def test_every_route_cap_applies_with_and_without_a_trailing_slash() -> None:
     mw = BodySizeLimitMiddleware(lambda *a: None, **body_limit_options(limits))
     for method, path in (
         ("PUT", "/v1/workspaces/w/files"),
-        ("POST", "/v1/workspaces/w/sessions/s/canvas/events"),
-        ("POST", "/v1/workspaces/w/sessions/s/canvas/ops"),
     ):
         # ``_NO_AUTH_LAYER`` keeps the historical caps: the comparison is about
         # the route's own cap, not the anonymous one.

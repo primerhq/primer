@@ -275,11 +275,7 @@ export function resolvePath(path: string): string {
   if (typeof path !== "string" || path.length === 0) {
     throw new TypeError("apiFetch: path must be a non-empty string");
   }
-  if (
-    path.startsWith("/v1/") ||
-    path.startsWith("/console/") ||
-    path.startsWith("/canvas/")
-  ) {
+  if (path.startsWith("/v1/") || path.startsWith("/console/")) {
     return path;
   }
   if (path.startsWith("/")) return `/v1${path}`;

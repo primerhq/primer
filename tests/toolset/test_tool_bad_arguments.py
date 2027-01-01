@@ -25,7 +25,6 @@ from primer.model.principal import PrincipalRef
 from primer.model.provider import SqliteConfig
 from primer.model.yield_ import YieldToWorker
 from primer.storage.sqlite import SqliteStorageProvider
-from primer.toolset.canvas import build_canvas_toolset
 from primer.toolset.collections import build_collections_toolset
 from primer.toolset.crud import build_crud_toolset
 from primer.toolset.misc import build_misc_toolset
@@ -89,7 +88,6 @@ async def test_no_internal_tool_raises_anything_but_a_primer_error_or_a_yield_on
         "misc": build_misc_toolset(),
         "collections": build_collections_toolset(storage_provider=sp),
         "workspace_ext": build_workspace_ext_toolset(storage_provider=sp),
-        "canvas": build_canvas_toolset(storage_provider=sp),
         "stored_files": build_stored_files_toolset(storage_provider=sp, object_store_registry=MagicMock()),
         "artifacts": build_artifacts_toolset(
             storage_provider=sp, object_store_registry=MagicMock(), provider_registry=MagicMock(),

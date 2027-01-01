@@ -245,9 +245,7 @@ async def agent_status(
 
     # Verify each tool's Toolset row exists, grouped by toolset, with the create check's resolution (built-ins have
     # none).
-    for ts_id in await missing_toolset_ids(
-        agent.tools, toolsets=toolsets, storage_provider=storage_provider,
-    ):
+    for ts_id in await missing_toolset_ids(agent.tools, toolsets=toolsets):
         issues.append(
             f"Toolset {ts_id!r} referenced by tools does not exist"
         )

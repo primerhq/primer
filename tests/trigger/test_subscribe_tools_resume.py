@@ -242,26 +242,3 @@ async def test_a_cancel_resumes_the_session_cancelled(world, monkeypatch, tool):
     answer, _ = await _resume(world, monkeypatch)
 
     assert answer == {"cancelled": True, "cancel_reason": "not needed any more"}
-
-
-@pytest.mark.parametrize("tool", list(TOOLS))
-async def test_a_canvas_event_that_reaches_the_park_comes_back_without_its_input(tool):
-    """The input rule: a ``canvas.event``'s ``value`` and ``data`` never ride a wake.
-
-    A fire never carries one; an envelope that reaches the park's key from the event log is answered as ``wait_for_event`` answers one: the input
-    removed (absent, not masked) and every other key kept.
-    """
-    from primer.worker.yield_resume_registry import ResumeContext, get_resume_hook
-
-    envelope = {
-        "event_type": "canvas.event", "session_id": "sess-other", "workspace_id": WS,
-        "payload": {"element_id": "pick", "kind": "select", "value": "the user's choice", "data": {"note": "typed"}, "by": "u-1"},
-    }
-    result = await get_resume_hook(tool)(
-        {"trigger_id": TOOLS[tool][1]}, envelope, ResumeContext(tool_name=tool, tool_call_id=CALL, session_id=SID),
-    )
-
-    assert not result.is_error
-    delivered = json.loads(result.output)
-    assert delivered["payload"] == {"element_id": "pick", "kind": "select", "by": "u-1"}
-    assert delivered["event_type"] == "canvas.event" and delivered["session_id"] == "sess-other"

@@ -27,7 +27,7 @@ from primer.artifacts.content import (
     read_content_token,
 )
 from primer.artifacts.service import Artifacts
-from primer.canvas.files import canvas_file_secret
+from primer.common.signing import install_secret
 from primer.model.access import AccessLevel
 from primer.model.except_ import NotFoundError
 from primer.model.page_artifact import PageArtifact, Snapshot
@@ -190,7 +190,7 @@ async def _opened(request: Request, page: PageArtifact, number: int | None) -> O
         author = author_row.username if author_row is not None else None
 
     token = mint_content_token(
-        canvas_file_secret(request.app.state),
+        install_secret(request.app.state),
         page_id=page.id,
         version=number,
         viewer=viewer.user_id if viewer else None,
@@ -218,7 +218,7 @@ async def _files_behind(request: Request, token: str) -> Snapshot | None:
     viewer who is, stops at the next one.
     """
     sp = get_storage_provider(request)
-    named = read_content_token(canvas_file_secret(request.app.state), token)
+    named = read_content_token(install_secret(request.app.state), token)
     page = await sp.get_storage(PageArtifact).get(named.page_id) if named is not None else None
     known, viewer = await _named_viewer(request, named) if named is not None else (False, None)
     if named is None or page is None or not known:

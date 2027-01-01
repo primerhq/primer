@@ -34,7 +34,7 @@ class OptionalTreeForceIncludeHook(BuildHookInterface):
         wiki = os.path.abspath(os.path.join(self.root, WIKI_SOURCE))
         web_dist = os.path.abspath(os.path.join(self.root, WEB_DIST_SOURCE))
         if version == "editable":
-            # Keep the map non-empty (the canvas frame source): an empty
+            # Keep the map non-empty (the script artifact pages load): an empty
             # force_include_editable falls back to the pyproject map, which
             # still names the wiki and the SPA build.
             build_data["force_include_editable"] = {

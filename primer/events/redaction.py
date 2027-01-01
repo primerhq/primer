@@ -60,7 +60,7 @@ def secret_field_names() -> frozenset[str]:
                 ):
                     continue
                 for fname, finfo in cls.model_fields.items():
-                    # "value" is a generic payload key (canvas events, message bodies), not a secret marker; the in-flight registry
+                    # "value" is a generic payload key (message bodies and more), not a secret marker; the in-flight registry
                     # masks real values.
                     if mod.__name__ == "primer.model.secret" and fname == "value":
                         continue

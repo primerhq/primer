@@ -54,3 +54,6 @@ async def test_a_live_users_park_is_still_woken_by_a_workspace_they_read(fake_st
                            status=SessionStatus.WAITING, created_at=NOW, initiated_by=ref)
     ev = Event(id=9, event_type="session.message_appended", occurred_at=NOW, workspace_id="ws-team", payload={})
     assert await EventDispatcher(storage_provider=sp)._read_blocked(row, ev) is False
+    # A wait stored before an upgrade can name a kind a non-admin may no longer see: it is never delivered.
+    old = ev.model_copy(update={"event_type": "canvas.event", "payload": {"value": "typed by a person"}})
+    assert await EventDispatcher(storage_provider=sp)._read_blocked(row, old) is True

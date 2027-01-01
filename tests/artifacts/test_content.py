@@ -6,7 +6,6 @@ import pytest
 from pydantic import ValidationError
 
 from primer.artifacts import content
-from primer.canvas.html_check import SCRIPT_HOSTS
 from primer.common.signing import timed_serializer
 from primer.int.storage_provider import StorageProvider
 from primer.model.page_artifact import ARTIFACT_SITES_ID, ArtifactSites
@@ -28,7 +27,7 @@ def test_a_token_that_is_not_ours_opens_nothing(which: str) -> None:
         "empty": "",
         "changed": f"x{token}",
         "another secret": content.mint_content_token("another secret", page_id="page-1", version=3, viewer="ann"),
-        "another salt": timed_serializer(SECRET, "primer.canvas.file.v1").dumps({"p": "page-1", "n": 3, "u": None, "e": 0}),
+        "another salt": timed_serializer(SECRET, "primer.another.v1").dumps({"p": "page-1", "n": 3, "u": None, "e": 0}),
         "too long": "x" * 5000,
     }
     assert content.read_content_token(SECRET, others[which]) is None
@@ -77,7 +76,7 @@ def test_a_page_reaches_only_its_own_files() -> None:
     assert policy["frame-ancestors"] == ["'self'"]
     assert not {"allow-same-origin", "allow-popups", "allow-top-navigation"} & set(policy["sandbox"])
     assert not {"https:", "*"} & {source for sources in policy.values() for source in sources}
-    assert {f"https://{host}" for host in SCRIPT_HOSTS} <= set(policy["script-src"])
+    assert {f"https://{host}" for host in content.SCRIPT_HOSTS} <= set(policy["script-src"])
 
 
 @pytest.mark.parametrize(("field", "directives"), [
@@ -100,7 +99,7 @@ def test_the_second_list_holds_what_the_policy_lets_through_and_keeps_webrtc_off
     assert addresses == [
         '"https://primer.test:8800/a/_content/t/*"', '"https://primer.test:8800/a/_client/primer.js"',
         '"http://primer.test:8800/a/_content/t/*"', '"http://primer.test:8800/a/_client/primer.js"',
-        *(f'"https://{host}/*"' for host in SCRIPT_HOSTS), '"https://data.example.com/*"',
+        *(f'"https://{host}/*"' for host in content.SCRIPT_HOSTS), '"https://data.example.com/*"',
     ]
     assert more == "redirects=allow"
 

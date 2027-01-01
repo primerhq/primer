@@ -51,13 +51,8 @@ _URL_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(r"(/v1/webhooks/)[A-Za-z0-9_-]*([A-Za-z0-9_-]{4})\b"),
         r"\1" + REDACTED + r"\2",
     ),
-    # A canvas file URL's capability token (the route takes no cookie): itsdangerous, so it holds "." and may end in "-".
-    # The last 4 characters stay for correlation.
-    (
-        re.compile(r"(/canvas/sessions/[^/\s'\"<>\\?#]{1,256}/files/)[A-Za-z0-9_.-]*([A-Za-z0-9_-]{4})(?![A-Za-z0-9_.-])"),
-        r"\1" + REDACTED + r"\2",
-    ),
-    # An artifact's content address, a credential in the same way.
+    # An artifact's content address is a credential (the frame sends no cookie). Its token is itsdangerous's, so it holds
+    # "." and may end in "-". The last 4 characters stay for correlation.
     (re.compile(r"(/a/_content/)[A-Za-z0-9_.-]*([A-Za-z0-9_-]{4})(?![A-Za-z0-9_.-])"), r"\1" + REDACTED + r"\2"),
 )
 

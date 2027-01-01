@@ -67,10 +67,9 @@ def _mount_routers(
 
     if runtime_mode == RuntimeMode.WORKER:
         return
-    # The canvas frame's public routes: OUTSIDE /v1 with no auth dependency, as the sandboxed (opaque-origin) frame
-    # sends no cookie, so a file URL is its own credential. Never in WORKER.
-    from primer.api.routers.canvas import canvas_public_router
-    app.include_router(canvas_public_router)
+    # The frame of a live block in an answer: outside /v1 and without sign-in, as the sealed frame sends no cookie.
+    from primer.api.routers.live_answer import live_answer_router
+    app.include_router(live_answer_router)
     # Links to stored files, outside /v1 too: a visitor without a session is sent to sign in, so the route checks it itself.
     from primer.api.routers.stored_files import file_links_router
     app.include_router(file_links_router)
@@ -269,16 +268,6 @@ def _mount_routers(
     # Sessions — feature => require_user.
     app.include_router(sessions_router.nested_session_router, prefix=prefix, dependencies=user_dep)
     app.include_router(sessions_router.top_session_router, prefix=prefix, dependencies=user_dep)
-    # Session canvas: read by any signed-in user, written under the steer rank rule inside the routes; settings admin.
-    from primer.api.routers.canvas import (
-        canvas_router,
-        canvas_settings_read_router,
-        canvas_settings_write_router,
-    )
-    app.include_router(canvas_router, prefix=prefix, dependencies=user_dep)
-    # Canvas settings are global settings: read at the user tier, the PUT is admin.
-    app.include_router(canvas_settings_read_router, prefix=prefix, dependencies=settings_read_dep)
-    app.include_router(canvas_settings_write_router, prefix=prefix, dependencies=admin_dep)
     # Workspace tap (read-only SSE): require_user; its WS role gate is in the handler.
     from primer.api.routers.tap import tap_router
     app.include_router(tap_router, prefix=prefix, dependencies=user_dep)

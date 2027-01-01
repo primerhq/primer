@@ -1,7 +1,7 @@
 """Deleting a session for good: the one cleanup the DELETE route, a workspace destroy and the retention sweep share.
 
 A session's row is not the only thing it leaves: in its workspace the slot ``.state/sessions/<sid>/`` and its to-do
-list, then the thread mappings that point at it, and its canvas. Each
+list, then the thread mappings that point at it. Each
 cleanup but the row delete is best effort (a failing one is logged and the row is still removed: a leftover holds no
 session and serves nothing). ``ToolApprovalRecord`` rows are left alone (they are the audit trail). The session's
 children are moved up to its own parent first: nothing here ever deletes a session that was not named.
@@ -67,15 +67,6 @@ async def delete_session_rows(
         await CorrelationStore(storage_provider).clear_for_session(session_id)
     except Exception as exc:  # noqa: BLE001
         logger.warning("delete_session: correlation cleanup failed (row still removed)", extra={"session_id": session_id, "error": str(exc)})
-    # The session's canvas (one SessionCanvas row per session, id = session id). A session that never drew has no row.
-    try:
-        from primer.model.canvas import SessionCanvas
-
-        await storage_provider.get_storage(SessionCanvas).delete(session_id)
-    except NotFoundError:
-        pass
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("delete_session: canvas cleanup failed (row still removed)", extra={"session_id": session_id, "error": str(exc)})
     # The session's waits go with the row: every caller ends up here (the DELETE route, a workspace destroy, the
     # retention sweep), so a gone session leaves no wait the sweeper would retry on.
     try:

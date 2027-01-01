@@ -7,15 +7,16 @@
 // restores the open documents.
 import { create } from "zustand";
 
-export type DocKind =
-  | "session"
-  | "multiplex"
-  | "file"
-  | "diff"
-  | "wiki"
-  | "canvas"
-  | "audit"
-  | "graph";
+const DOC_KINDS = [
+  "session",
+  "multiplex",
+  "file",
+  "diff",
+  "wiki",
+  "audit",
+  "graph",
+] as const;
+export type DocKind = (typeof DOC_KINDS)[number];
 
 export interface TabItem {
   id: string;
@@ -106,11 +107,12 @@ function readStored(): TabGroup[] | null {
     const groups: TabGroup[] = [];
     for (const g of parsed.groups.slice(0, MAX_GROUPS)) {
       if (typeof g?.id !== "string" || !Array.isArray(g?.tabs)) continue;
+      // A tab of a kind this release does not know (an older one had more) is dropped.
       const tabs = g.tabs
         .filter(
           (t) =>
             typeof t?.id === "string" &&
-            typeof t?.kind === "string" &&
+            DOC_KINDS.includes(t?.kind) &&
             typeof t?.workspaceId === "string" &&
             typeof t?.ref === "string",
         )

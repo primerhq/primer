@@ -112,8 +112,7 @@ DOCS: dict[str, ToolDoc] = {
             "list_builtin_toolsets). Built-in ids answer a synthesised row "
             "(provider internal, builtin true); user ids answer the stored "
             "row and need read access on it: a row you hold no level on "
-            "answers type=not-found, as a missing id does. The canvas "
-            "toolset answers type=not-found while its tools are switched off."
+            "answers type=not-found, as a missing id does."
         ),
         returns=(
             "the Toolset-shaped row: a synthesised built-in card, or the "
@@ -122,10 +121,7 @@ DOCS: dict[str, ToolDoc] = {
         errors=(
             ToolErrorDoc(
                 type="not-found",
-                meaning=(
-                    "no such toolset, a row you hold no level on, or canvas "
-                    "while its tools are off"
-                ),
+                meaning="no such toolset, or a row you hold no level on",
             ),
         ),
         examples=(
@@ -139,10 +135,9 @@ DOCS: dict[str, ToolDoc] = {
         purpose="List the built-in toolsets an agent can bind, with each card's label, tagline and availability.",
         when=(
             "Use when you want the fixed built-in toolset cards (system, "
-            "collections, canvas, misc and the rest) instead of the stored "
+            "collections, misc and the rest) instead of the stored "
             "toolset rows (use list_toolsets or find); not for one "
-            "toolset's row (use the built-in get shim). The canvas card is "
-            "left out while its tools are switched off, and the collections "
+            "toolset's row (use the built-in get shim). The collections "
             "card carries its internal-search state."
         ),
         returns=(

@@ -14,8 +14,6 @@
     "tests/e2e/test_base_prompt_journey.py": {"seconds": 2.374, "tests": 1},
     "tests/e2e/test_builtin_toolsets.py": {"seconds": 2.6, "tests": 12},
     "tests/e2e/test_cancel_of_a_slow_turn_reaches_the_tap_journey.py": {"seconds": 2.847, "tests": 1},
-    "tests/e2e/test_canvas_journey.py": {"seconds": 7.099, "tests": 5},
-    "tests/e2e/test_canvas_wait_timeout_journey.py": {"seconds": 27.41, "tests": 1},
     "tests/e2e/test_channel_session_lifecycle_relay_inprocess_journey.py": {"seconds": 0.028, "tests": 2},
     "tests/e2e/test_channel_thread_session_roundtrip.py": {"seconds": 0.02, "tests": 1},
     "tests/e2e/test_channels_cross_platform_validation_journey.py": {"seconds": 0.249, "tests": 1},

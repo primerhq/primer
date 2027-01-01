@@ -36,15 +36,3 @@ async def test_a_steer_that_makes_the_session_running_during_the_delete_gets_409
     row = await storage.get(sid)
     assert row is not None and row.status == SessionStatus.RUNNING and row.ended_reason is None
     assert leases == [], "the worker's lease must not be deleted"
-
-
-async def test_the_delete_route_still_removes_the_session_and_its_canvas(sessions_client, seeded_workspace, seeded_agent, app):  # noqa: F811
-    from primer.model.canvas import SessionCanvas
-
-    sid = await _new_session(sessions_client, seeded_workspace, seeded_agent)
-    sp = app.state.storage_provider
-    await sp.get_storage(SessionCanvas).create(SessionCanvas(id=sid, workspace_id=seeded_workspace.id))
-    resp = await sessions_client.delete(f"/v1/workspaces/{seeded_workspace.id}/sessions/{sid}")
-    assert resp.status_code == 204, resp.text
-    assert await sp.get_storage(WorkspaceSession).get(sid) is None
-    assert await sp.get_storage(SessionCanvas).get(sid) is None

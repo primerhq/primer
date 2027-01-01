@@ -72,9 +72,7 @@ class _AskUserArgs(BaseModel):
             "given, the operator answers with one (or several, when "
             "``multiple``) of the labels and optionally their own text "
             "(when ``allow_other``); the tool resumes with "
-            "``{response: {choices: [<label>, ...], other: <text> | null}}``. "
-            "Rich or custom interfaces belong on the canvas "
-            "(``canvas_apply`` + ``canvas_wait``), not here."
+            "``{response: {choices: [<label>, ...], other: <text> | null}}``."
         ),
     )
     multiple: bool = Field(

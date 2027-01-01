@@ -1327,12 +1327,9 @@ class SessionMessageKind(StrEnum):
     # A wake met an operator's pause: ``cleared`` (human-intent wake resumed it) or ``queued`` (non-human wake stored as
     # pending, pause holds).
     PAUSE_SUPERSEDED = "pause_superseded"
-    # Applied canvas batch (``rev``, ``source``, ``changed``, ``ops``). Written through the turn's writer, else a
-    # reserved seq, and not while a turn runs
-    # (its writer owns the seqs). Display only, never sent to the model.
+    # Written by older releases, kept so that an old transcript still opens: an unknown kind makes a whole session log
+    # count as damaged.
     CANVAS_OP = "canvas_op"
-    # A canvas interaction that started no turn: without ``client_event_id``, ``value`` and ``data`` (the transcript is
-    # read through workspace access).
     CANVAS_EVENT = "canvas_event"
 
 
@@ -1431,17 +1428,6 @@ that may resolve a park there, never this rule, including when the park it would
 the channel steer answered. Absent on every other queued message (a person's ordinary queued steer stores nothing here, as it
 always did) and on a row queued before the key existed, both read as ``True``, the drain's default when it realizes the row."""
 
-CANVAS_EVENT_PAYLOAD_KEY = "canvas_event"
-"""The key a canvas click lives under: in the ``payload`` of the USER_INPUT record its ``<canvas_event>`` block becomes, and in the
-``PendingSessionMessage.attribution`` of the steer it is queued as, from where the drain carries it back into the wake that realizes it. The
-value is ``primer.canvas.delivery.event_attribution``: the event WITHOUT what the user entered (its ``value`` and ``data``), which only the
-block's text carries. A queued message that carries it is a person's (``_written_by_a_person``)."""
-
-CANVAS_DIGEST_PAYLOAD_KEY = "canvas_digest"
-"""The key, in a USER_INPUT record's ``payload``, of the canvas changes ``wake_session`` added to the instruction as a ``<canvas_changes>``
-text part: ``{"rev", "events": [event_attribution ...]}``, again without what the user entered."""
-
-
 class PeerAttribution(BaseModel):
     """Who sent a message that came from another session (``message_session``).
 
@@ -1495,9 +1481,7 @@ __all__ = [
     "AgentSessionBinding",
     "GraphSessionBinding",
     "Instruction",
-    "CANVAS_DIGEST_PAYLOAD_KEY",
     "BY_ATTRIBUTION_KEY",
-    "CANVAS_EVENT_PAYLOAD_KEY",
     "MACHINE_ATTRIBUTION_KEY",
     "NON_ENDED_STATUSES",
     "NON_ENDED_STATUSES_NOT_PAUSED",

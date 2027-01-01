@@ -4,11 +4,11 @@
 
 A session is one execution of one agent or one graph on one workspace. It is where the claim engine (a lease on the row), the executor, the workspace (history and turn log) and the REST surface meet, one turn at a time. The `WorkspaceSession` row and `messages.jsonl` are the truth; the tap is a tail and the event bus is advisory.
 
-Related pages: [agents](agents.md) (the turn loop, approvals), [compaction](compaction.md), [the claim machine](../architecture/claim-machine.md) and [the worker system](../architecture/worker-system.md) (leases, claiming, tool jobs), [canvas](canvas.md), [external-tools](external-tools.md).
+Related pages: [agents](agents.md) (the turn loop, approvals), [compaction](compaction.md), [the claim machine](../architecture/claim-machine.md) and [the worker system](../architecture/worker-system.md) (leases, claiming, tool jobs), [external-tools](external-tools.md).
 
 **Parking or returning at once.** `ask_user`, an approval gate, a client tool and any waiting call inside a graph node **park**: the row takes `parked_*`, the lease is released and the answer resumes the turn. Every other wait **detaches** into a stored `SessionWait` and the call answers at once (section 12).
 
-**Access.** A session is read through its workspace: the row (with `parked_state` and pending messages), messages, turn log, timeline, list, tap and events need read on the workspace (`require_session` / `require_workspace`); a stranger gets the missing-row 404. Acting on it needs full, and the creator has no special admission. The cross-workspace lists and finds are scoped to the readable workspaces inside the query. Canvas input a user typed leaves the session only for admins reading the event log.
+**Access.** A session is read through its workspace: the row (with `parked_state` and pending messages), messages, turn log, timeline, list, tap and events need read on the workspace (`require_session` / `require_workspace`); a stranger gets the missing-row 404. Acting on it needs full, and the creator has no special admission. The cross-workspace lists and finds are scoped to the readable workspaces inside the query. 
 
 ## 2. Conceptual model
 
@@ -44,7 +44,7 @@ Compaction appends a `compaction_marker` (or a `compaction_note`), rewind append
 
 ### Responder attribution
 
-The row carries a storage-only ledger (`turn_person`, an epoch, a sequence high-water, reservations) that is never serialized publicly, and `primer/session/responder_attribution.py` owns it. Rules: a new session starts with an empty active epoch; a reopen or a binding switch rotates it in the same fenced write; only server-owned proof of an authenticated person counts, from the create, a plain REST steer, a canvas wake click, the MCP steer of a person, and classic `ask_user` and approval answers. An approval reservation records the approver for audit only and never changes who the turn runs as. Peers, machines, tool results, attachments and channels keep the prior authority.
+The row carries a storage-only ledger (`turn_person`, an epoch, a sequence high-water, reservations) that is never serialized publicly, and `primer/session/responder_attribution.py` owns it. Rules: a new session starts with an empty active epoch; a reopen or a binding switch rotates it in the same fenced write; only server-owned proof of an authenticated person counts, from the create, a plain REST steer, the MCP steer of a person, and classic `ask_user` and approval answers. An approval reservation records the approver for audit only and never changes who the turn runs as. Peers, machines, tool results, attachments and channels keep the prior authority.
 
 ## 3. Architecture patterns implemented
 
@@ -143,7 +143,7 @@ A storage error while parking leaves the row RUNNING with no lease until a messa
 
 ### Mid-turn steering
 
-A message to a busy agent session is queued. At the top of every round the loop takes rows whose person equals the running turn's (`MidTurnSteers`), appends them as user messages with a `STEER` record, and removes them only once the turn's messages or park are durable (at least once). Another person's row, a canvas row, an `ask_user` answer and anything after the last round boundary become their own turn. Graph sessions and subagents take none.
+A message to a busy agent session is queued. At the top of every round the loop takes rows whose person equals the running turn's (`MidTurnSteers`), appends them as user messages with a `STEER` record, and removes them only once the turn's messages or park are durable (at least once). Another person's row, an `ask_user` answer and anything after the last round boundary become their own turn. Graph sessions and subagents take none.
 
 ### Stop and Cancel
 
@@ -164,7 +164,7 @@ Both publish `session:{sid}:cancel`; Stop sets `interrupt_requested` and Cancel 
 
 **The cancel contract every resume hook answers.** A `YieldCancelled` gives an ok result (`is_error` false) with `cancelled: true` and `cancel_reason`, plus the tool's own context; a `YieldTimeout` gives each hook's own result. `tests/toolset/test_yield_cancel_contract.py` pins it for every hook.
 
-A `canvas_wait` whose element disappears or is disabled ends `unanswerable` at once. A `wait_for_event` on only `session.ended` for an interactive, not-ended session is refused, because it never ends by itself.
+A `wait_for_event` on only `session.ended` for an interactive, not-ended session is refused, because it never ends by itself.
 
 ### Tool jobs
 
@@ -174,7 +174,7 @@ With `tool_calls_as_claims_enabled`, a round that gains from it raises `ToolWait
 - **Stop** takes a round although no turn runs; a graph park with its own gate refuses with 409 while it is parked.
 - Every end of a session ends its open jobs; pause keeps them running; a binding switch or message waits for the round; the reconciler restores lost leases.
 
-### Messages between sessions and from the canvas
+### Messages between sessions
 
 `message_session` and an agent's `steer_workspace_session` go through `deliver_steer` with a `PeerAttribution`:
 
@@ -187,7 +187,7 @@ With `tool_calls_as_claims_enabled`, a round that gains from it raises `ToolWait
 | parked (`ask_user`, approval, wait) or paused | queued; the park is untouched and never answered | `queued` |
 | graph-bound | as above; restarts the graph, which never reads the text | as above |
 
-An agent target's text is prefixed `[from session <id> (agent <id>)]`. Events carry the attribution, never the text. Guards, in order, each writing nothing on refusal: a non-empty text of any length; not to itself; the sender's person holds full on the target's workspace (none reads as `not-found`); `if_idle`; delivery. Nothing limits how many messages sessions send or how long two of them answer each other: the tool description asks an agent not to answer a message that needs no action, and Stop or Pause ends an exchange. A canvas click follows the same routing; its delivery table and the digest of silent events that rides each instruction are in [canvas](canvas.md). A click never reopens an ended session.
+An agent target's text is prefixed `[from session <id> (agent <id>)]`. Events carry the attribution, never the text. Guards, in order, each writing nothing on refusal: a non-empty text of any length; not to itself; the sender's person holds full on the target's workspace (none reads as `not-found`); `if_idle`; delivery. Nothing limits how many messages sessions send or how long two of them answer each other: the tool description asks an agent not to answer a message that needs no action, and Stop or Pause ends an exchange. 
 
 ## 7. Persistence
 
@@ -207,7 +207,7 @@ REST create, the create tool and fresh-session triggers use `start_workspace_ses
 
 The turn log is written by `WorkspaceTurnLogWriter` (graph runs: under `.state/graphs/`; storage runs: rows), which resumes its seq from the file on restart.
 
-**Deleting.** `delete_session_rows` (`primer/session/purge.py`) removes the slot, thread mappings, canvas, waits and row (approval audit rows stay) and moves the children up. The route decides under the lifecycle lock on a fresh row, so a steer that restarted the session gets 409. A workspace destroy deletes its sessions through it, and `session_retention_days` (unset: never) starts a sweeper deleting old ENDED sessions, 100 per tick.
+**Deleting.** `delete_session_rows` (`primer/session/purge.py`) removes the slot, thread mappings, waits and row (approval audit rows stay) and moves the children up. The route decides under the lifecycle lock on a fresh row, so a steer that restarted the session gets 409. A workspace destroy deletes its sessions through it, and `session_retention_days` (unset: never) starts a sweeper deleting old ENDED sessions, 100 per tick.
 
 ## 8. Public surfaces
 
@@ -220,7 +220,6 @@ Nested under `/v1/workspaces/{wid}/sessions`:
 | `POST .../steer`, `restart` | A person's (`human_intent`); the turn runs as them. |
 | `PATCH .../{sid}`, `PUT .../response_format` | Field-scoped writes. |
 | `POST .../binding`, `rewind`, `compact` | See sections 2 and [compaction](compaction.md). |
-| `.../canvas`, `.../canvas/ops`, `.../canvas/events` | [canvas](canvas.md). |
 
 `GET /v1/sessions/{sid}/descendants` (the rows below one, with `total`, `running`, `needs_person` and `hidden`) and `GET /v1/workspaces/{wid}/session_tree` (the trees of the 50 newest sessions of the workspace, at most 1,000 rows with `more` per parent; `older` counts the workspace's sessions that belong to none of these trees) serve the console only; an agent has `list_my_sessions`. Counts include sessions the person cannot read, which are never named. The sidebar lists a session only under its own workspace: one started from another workspace is a top row that names its starter (`parent_workspace_id`), and the starter shows a link to it, never what is below it (`web/src/features/studio/workspace-links.ts`).
 
@@ -273,7 +272,7 @@ A path drives a session when it puts input into it. The person behind the call i
 | REST `steer`, `restart` | full, before anything is written | none | no | reopened |
 | trigger `session_append` | the subscription owner holds full at every fire, else `target_out_of_reach` | fire principal at or above the creator, else `steer_outranks_fire` | no | skipped |
 | cancel, resume, pause, interrupt (tools and REST), `DELETE` | full, before anything is written or published | none | no | refused (ended); delete removes it |
-| REST `binding`, `canvas` events and ops | full (`GET canvas` read) | none | no | 409 |
+| REST `binding` | full | none | no | 409 |
 | `ask_user` and `tool_approval` respond, yield cancel | full, before the park is read; approvers checked too | none | no | n/a |
 | channel replies and inbox decisions | not scoped by design: the channel binding was set up by a person; a restricted gate still refuses | none | no | reopened by a reply |
 | session reads and lists (tools) | read | none | no | n/a |
@@ -286,7 +285,7 @@ A path drives a session when it puts input into it. The person behind the call i
 | subscription list, get, delete; `trigger__update`, `delete` | only targets the person holds full on | none | no | n/a |
 | `trigger__fire_now` (tool and REST) | as above | caller at or above the trigger owner; a person may fire their own | no | n/a |
 
-Graph sessions call tools through a per-node manager with `run_scope`, so a tool never sees them as sessionless. The rows are pinned by `tests/api/test_session_drive_rule_table.py`, `test_session_control_rule_table.py`, `test_session_steer_restart_rank.py` and `test_canvas_routes.py` through the real dispatch and routes.
+Graph sessions call tools through a per-node manager with `run_scope`, so a tool never sees them as sessionless. The rows are pinned by `tests/api/test_session_drive_rule_table.py`, `test_session_control_rule_table.py` and `test_session_steer_restart_rank.py` through the real dispatch and routes.
 
 ### A turn runs as its person
 
@@ -314,7 +313,7 @@ The row holds `event_keys`, `resume_metadata`, a one-line `on`, `deadline` (the 
 
 - **Firing.** Every route that wakes parks also fires the waits on the key: the event listener, the events dispatcher (before the park state is read), the trigger `parked_session` subscriber (its own subscription's waits), the file watcher and the MCP task bridge. `WaitSweeper` (leader, 1s) fires due waits.
 - **A wait fires once**: a single conditional write stores the payload; then the resume hook runs and a second write stores its result, so a crash between them re-runs the hook from the stored payload.
-- **A repeating wait** (`wait_for_event` with `repeat`, not in a graph node) stays `waiting`. Each matching event makes its own `fired` row (`repeat_of`) whose id the event fixes, so a replay adds nothing, and `fired_count` moves only when the row was made. Its sink is `one_shot=False`; its key is unique, since a provider reuses call ids. It is never woken by its own session's events (`canvas.event` aside) or by any `wait.changed`. File, command and record events name no session, so a turn's own writes wake it too: match a path or workspace the session does not write to. A repeating wait that would make two sessions watch each other (an `eq` on `session_id`, or on `parent_session_id`) is refused with `conflict` (`answering_repeat`); longer rings are not caught. It ends on cancel, on its deadline, or when the session refuses a message.
+- **A repeating wait** (`wait_for_event` with `repeat`, not in a graph node) stays `waiting`. Each matching event makes its own `fired` row (`repeat_of`) whose id the event fixes, so a replay adds nothing, and `fired_count` moves only when the row was made. Its sink is `one_shot=False`; its key is unique, since a provider reuses call ids. It is never woken by its own session's events or by any `wait.changed`. File, command and record events name no session, so a turn's own writes wake it too: match a path or workspace the session does not write to. A repeating wait that would make two sessions watch each other (an `eq` on `session_id`, or on `parent_session_id`) is refused with `conflict` (`answering_repeat`); longer rings are not caught. It ends on cancel, on its deadline, or when the session refuses a message.
 - **A watched session that is deleted** ends every wait that names it with `eq` on `session_id`: each gets `{gone: true, session_id}` as a durable `session.wake`.
 - **Delivery** is a machine message through `deliver_steer`, as nobody in particular; only a wait that a page's run made keeps as whom that ran, so that the turns it starts stay the page's. A refusal that applies to every machine message (a cancelled or non-restartable session) cancels the wait; other failures are retried after 5s. A session's end drops its waiting waits, and purge removes all of its rows.
 - **Seeing and stopping.** `GET /v1/sessions/{sid}/waits` (read) and `system__list_waits` answer `SubscriptionView` rows: no payload, result or resume data, and the `session_append` triggers that feed the session are listed too. `POST .../waits/{wait_id}/cancel` (full; 409 if not waiting, 404 if not the session's) and `system__cancel_wait` run the tool's resume hook with `YieldCancelled`, so nothing is left to match; a trigger's row goes under the rule of the trigger's own delete route. A Python tool's cancel hook is user code: the caller waits for it for two seconds at most. The console shows the list in its Subscriptions tab.

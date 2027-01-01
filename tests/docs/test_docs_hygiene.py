@@ -59,7 +59,6 @@ SUBSYSTEM_DOCS = [
     "object-store",
     "stored-files",
     "artifacts",
-    "canvas",
     "self-repair",
 ]
 

@@ -163,6 +163,7 @@ async def graph_session(env: Env) -> None:
 
 
 async def canvas_records(env: Env) -> None:
+    """Rows an older release wrote: a log that holds these kinds still reads through every reader."""
     await env.ex._persist_turn([user_message("draw a box")])
     await env.event_line(record(1, SessionMessageKind.CANVAS_OP, {"op": "add", "id": "box"}))
     await env.event_line(record(2, SessionMessageKind.CANVAS_EVENT, {"event": "click", "id": "box"}))

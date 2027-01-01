@@ -513,7 +513,7 @@ async def test_generated_provider_joins_the_normal_catalogue_and_exposure_contra
 
 
 @pytest.mark.asyncio
-async def test_registry_uses_one_fixed_and_generated_provider_mapping(monkeypatch) -> None:
+async def test_registry_uses_one_fixed_and_generated_provider_mapping() -> None:
     _app, snapshot = _dispatch_app()
     fixed = snapshot.providers["dispatch_probe"]
     generated = snapshot.providers["dispatch_probe"]
@@ -526,7 +526,6 @@ async def test_registry_uses_one_fixed_and_generated_provider_mapping(monkeypatc
         "trigger_toolset_provider": fixed,
         "workspace_ext_toolset_provider": fixed,
         "crud_toolset_provider": fixed,
-        "canvas_toolset_provider": fixed,
         "stored_files_toolset_provider": fixed,
         "artifacts_toolset_provider": fixed,
     }
@@ -545,26 +544,12 @@ async def test_registry_uses_one_fixed_and_generated_provider_mapping(monkeypatc
         "trigger",
         "workspace_ext",
         "crud",
-        "canvas",
         "stored_files",
         "artifacts",
         "dispatch_probe",
     }
-    async def broken_optional_settings() -> frozenset[str]:
-        raise RuntimeError("canvas settings unreadable")
-
-    monkeypatch.setattr(registry, "toolsets_off_by_design", broken_optional_settings)
     assert await registry.get_toolset("_system") is fixed
     assert await registry.get_toolset("dispatch_probe") is generated
-    with pytest.raises(RuntimeError, match="canvas settings unreadable"):
-        await registry.get_toolset("canvas")
-
-    async def canvas_disabled() -> frozenset[str]:
-        return frozenset({"canvas"})
-
-    monkeypatch.setattr(registry, "toolsets_off_by_design", canvas_disabled)
-    with pytest.raises(NotFoundError, match="canvas"):
-        await registry.get_toolset("canvas")
 
     bare = ProviderRegistry(_FakeStorageProvider())
     assert bare._invalidation_subs == []  # noqa: SLF001
@@ -669,7 +654,7 @@ def test_independent_app_factories_compile_one_route_contract_without_sharing(
     assert openapi_calls == 1
     assert blueprint_compiles == 1
     assert openapi_calls * 3 <= factory_count
-    assert cold_route_parts == 430
+    assert cold_route_parts == 424
     # 391: 410 after the console-only skips, 399 after the services removal,
     # 390 after the memory removal, 375 after the harnesses removal, 377
     # after the git-collection sync and push routes, 385 after the secrets
@@ -685,8 +670,9 @@ def test_independent_app_factories_compile_one_route_contract_without_sharing(
     # read route, 403 after the two session tree routes, 410 after the six
     # stored files routes, 424 after the artifact routes,
     # 428 after those for what people allowed and which sites pages use, 429
-    # after the live stream of a session tree, 430 after the protection status.
-    # The 363 module-level declarations hit the identity cache. Only the 33
+    # after the live stream of a session tree, 430 after the protection status,
+    # 424 after the canvas removal.
+    # The module-level declarations hit the identity cache. Only the 33
     # fresh closure routes (the 32 CRUD/access routes plus the secrets
     # references read) derive their structural parts again.
     assert test_factory_route_parts == second_factory_route_parts == 33

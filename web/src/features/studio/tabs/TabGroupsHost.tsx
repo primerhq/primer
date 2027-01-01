@@ -34,9 +34,6 @@ const DiffViewer = lazy(() =>
 const AuditViewer = lazy(() =>
   import("../viewers/AuditViewer").then((m) => ({ default: m.AuditViewer })),
 );
-const CanvasViewer = lazy(() =>
-  import("../canvas/CanvasViewer").then((m) => ({ default: m.CanvasViewer })),
-);
 const GraphRunViewer = lazy(() =>
   import("../viewers/GraphRunViewer").then((m) => ({
     default: m.GraphRunViewer,
@@ -77,8 +74,6 @@ export function parseDocRoute(pathname: string, wid: string): DocRoute | null {
       return tail === "" ? null : { kind: "audit", ref: tail };
     case "diff":
       return tail === "" ? null : { kind: "diff", ref: tail };
-    case "canvas":
-      return tail === "" ? null : { kind: "canvas", ref: tail };
     case "graph":
       return tail === "" ? null : { kind: "graph", ref: tail };
     default:
@@ -102,8 +97,6 @@ export function urlForTab(tab: TabItem, wid: string): string {
       return `/studio/w/${w}/audit/${r}`;
     case "diff":
       return `/studio/w/${w}/diff/${r}`;
-    case "canvas":
-      return `/studio/w/${w}/canvas/${r}`;
     case "graph":
       return `/studio/w/${w}/graph/${r}`;
   }
@@ -125,8 +118,6 @@ function titleForDoc(route: DocRoute): string {
       return `Diff ${route.ref.slice(0, 7)}`;
     case "audit":
       return "Audit";
-    case "canvas":
-      return "Canvas";
     case "graph":
       return "Graph";
   }
@@ -187,7 +178,7 @@ export function TabGroupsHost() {
       title: titleForDoc(route),
     };
     // Every route open is a REAL tab: clicking a session, file, wiki, diff,
-    // audit, canvas or graph opens it alongside the existing tabs instead of
+    // audit or graph opens it alongside the existing tabs instead of
     // replacing a preview. The store stays idempotent for an identity
     // already open (activate, never duplicate), so no loop.
     openTab(tab, { promote: true });
@@ -285,8 +276,6 @@ export function TabGroupsHost() {
         return <DiffViewer wid={tab.workspaceId} sha={tab.ref} />;
       case "audit":
         return <AuditViewer wid={tab.workspaceId} sid={tab.ref} />;
-      case "canvas":
-        return <CanvasViewer wid={tab.workspaceId} sid={tab.ref} />;
       case "graph":
         return <GraphRunViewer wid={tab.workspaceId} sid={tab.ref} />;
     }
@@ -325,7 +314,7 @@ export function TabGroupsHost() {
             <EmptyState
               icon={FileText}
               heading="No document open"
-              guidance="Open a file, session, wiki page, diff, audit log, canvas or graph from the sidebars or the command palette."
+              guidance="Open a file, session, wiki page, diff, audit log or graph from the sidebars or the command palette."
             />
           ) : (
             <Suspense

@@ -913,11 +913,10 @@ def subscribe_resume(
 
     A fire gives ``{ok, fire_context, payload}``, a park stored with a deadline that passed ``{timed_out,
     elapsed_seconds, trigger_id}``, a cancel ``{cancelled, cancel_reason}``. A wake from the event log is an envelope,
-    masked as ``wait_for_event_resume`` masks one: input never leaves its session.
+    masked as ``wait_for_event_resume`` masks one.
     """
     del ctx  # the result needs nothing beyond the wake and the park's metadata
     from primer.events.redaction import redact_payload
-    from primer.events.visibility import payload_without_input
     from primer.model.yield_ import YieldCancelled, YieldTimeout
 
     if isinstance(event_payload, YieldTimeout):
@@ -934,7 +933,7 @@ def subscribe_resume(
     if isinstance(event_payload, dict) and isinstance(event_payload.get("event_type"), str) and "payload" in event_payload:
         event_payload = {
             **event_payload,
-            "payload": redact_payload(payload_without_input(event_payload["event_type"], event_payload["payload"])),
+            "payload": redact_payload(event_payload["payload"]),
         }
     return _ok(event_payload)
 

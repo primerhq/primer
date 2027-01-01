@@ -748,9 +748,9 @@ __all__ = [
 
 
 #: The keys a multi-event (graph) park can wait on besides its primary one: the human gates and the machine wakes a
-#: graph node's tool can yield on (a timer, an event wait, a file watch, a remote MCP task, a trigger, a canvas answer).
-#: Any other key costs no second query. The flip's own guards (one wake per key, the park's deadline) keep a repeat or
-#: an early fire from landing.
+#: graph node's tool can yield on (a timer, an event wait, a file watch, a remote MCP task, a trigger). ``canvaswait:``
+#: is a wait of an older release, kept so its time limit still wakes a graph park. Any other key costs no second query.
+#: The flip's own guards (one wake per key, the park's deadline) keep a repeat or an early fire from landing.
 _MEMBER_WAKE_PREFIXES = ("ask_user:", "tool_approval:", "timer:", "evwait:", "watch:", "mcp_task:", "trigger:", "canvaswait:")
 
 

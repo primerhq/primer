@@ -410,10 +410,9 @@ class TestUrlSecretRedaction:
         ("many callback queries", "/oauth/callback?" * 10_000),
         ("a callback query of many parameters", "/oauth/callback?" + "code=a&state=b&" * 10_000),
         ("a callback query of ampersands", "/oauth/callback?code=" + "&" * 40_000),
-        # The canvas file token rule runs on every record; its token class holds "." and its end is a lookahead.
-        ("a canvas file token of dots", "/canvas/sessions/s1/files/" + "a." * 20_000),
-        ("many canvas file paths", "/canvas/sessions/s1/files/" * 10_000),
-        ("a canvas file path with a long session id", "/canvas/sessions/" + "s" * 40_000 + "/files/abcd"),
+        # The page address rule runs on every record; its token class holds "." and its end is a lookahead.
+        ("a page token of dots", "/a/_content/" + "a." * 20_000),
+        ("many page paths", "/a/_content/" * 10_000),
     ]
 
     @pytest.mark.parametrize("name,text", _HOSTILE, ids=[case[0] for case in _HOSTILE])
@@ -531,15 +530,15 @@ class TestUrlSecretRedaction:
         assert "/v1/webhooks/[REDACTED]cdef?x=1" in out
         assert "202" in out
 
-    def test_uvicorn_access_line_masks_the_canvas_file_token(self):
-        """A canvas file URL is its own credential, so its token is masked like a webhook's: the last 4 characters stay
+    def test_uvicorn_access_line_masks_the_page_token(self):
+        """The address of a page's file is its own credential, so its token is masked like a webhook's: the last 4 characters stay
         for correlation, and the dots between the token's parts do not end the mask."""
         from uvicorn.logging import AccessFormatter
 
-        from primer.canvas.files import mint_file_url
+        from primer.artifacts.content import content_url, mint_content_token
 
-        url = mint_file_url("s3cret", "ses-01a1", "assets/c.png")
-        token = url.rsplit("/", 1)[1]
+        token = mint_content_token("s3cret", page_id="page-1", version=None, viewer=None)
+        url = content_url(token, "assets/c.png")
         assert "." in token
         configure_logging()
         access = logging.getLogger("uvicorn.access")
@@ -556,22 +555,17 @@ class TestUrlSecretRedaction:
             access.handlers, access.propagate, access.level = saved
         out = buf.getvalue()
         assert token not in out and token.split(".")[0] not in out and token.split(".")[-1] not in out
-        assert f"/canvas/sessions/ses-01a1/files/[REDACTED]{token[-4:]} HTTP/1.1" in out
+        assert f"/a/_content/[REDACTED]{token[-4:]}/assets/c.png HTTP/1.1" in out
 
     @pytest.mark.parametrize("token_end, after", [
-        ("p0", ""), ("p0", "?x=1"), ("p0", " HTTP/1.1"), ("p0", '"'), ("x-", ""), ("x-", " HTTP/1.1"), ("_-", '"'),
+        ("p0", ""), ("p0", "/a.png"), ("p0", "?x=1"), ("p0", " HTTP/1.1"), ("p0", '"'), ("x-", ""), ("x-", " HTTP/1.1"), ("_-", '"'),
     ])
-    def test_a_canvas_file_token_is_masked_to_its_end(self, token_end, after):
+    def test_a_page_token_is_masked_to_its_end(self, token_end, after):
         """A token may end in "-" (base64url): the mask runs to the last token character, whatever follows, and keeps only 4."""
         from primer.common.log import redact_url_secrets
 
         token = "eyJzIjoiczEiLCJwIjoiYS5wbmcifQ.aBcD9w.Q1w2E3r4T5y6U7i8O9" + token_end
-        assert redact_url_secrets(f"/canvas/sessions/s1/files/{token}{after}") == f"/canvas/sessions/s1/files/[REDACTED]{token[-4:]}{after}"
-
-    def test_the_frame_url_is_left_alone(self):
-        from primer.common.log import redact_url_secrets
-
-        assert redact_url_secrets("/canvas/frame?v=0123456789abcdef") == "/canvas/frame?v=0123456789abcdef"
+        assert redact_url_secrets(f"/a/_content/{token}{after}") == f"/a/_content/[REDACTED]{token[-4:]}{after}"
 
     def test_uvicorn_access_line_masks_the_oauth_callback_code_and_state(self):
         """The access line of an MCP OAuth callback carries the authorization code and the state; both are masked there,

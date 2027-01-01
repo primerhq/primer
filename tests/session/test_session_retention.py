@@ -9,7 +9,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from primer.api.config import AppConfig
-from primer.model.canvas import SessionCanvas
 from primer.model.except_ import NotFoundError
 from primer.model.workspace_refusal import MachineOfflineError
 from primer.model.provider import SqliteConfig
@@ -35,7 +34,6 @@ async def _session(
         ended_at=None if ended_days_ago is None else NOW - timedelta(days=ended_days_ago), parent_session_id=parent,
     )
     await sp.get_storage(WorkspaceSession).create(row)
-    await sp.get_storage(SessionCanvas).create(SessionCanvas(id=sid, workspace_id=workspace))
 
 
 async def _ids(sp) -> set[str]:
@@ -51,13 +49,12 @@ def test_the_config_knob_exists_and_is_off_by_default():
         AppConfig(session_retention_days=0)
 
 
-async def test_the_helper_removes_the_session_and_what_hangs_off_it(sp):
+async def test_the_helper_removes_the_session(sp):
     from primer.session.purge import delete_session_rows
 
     await _session(sp, "s-1")
     await delete_session_rows(sp, "s-1")
     assert await _ids(sp) == set()
-    assert await sp.get_storage(SessionCanvas).get("s-1") is None
 
 
 @pytest.mark.parametrize("slot_fails", [False, True])
@@ -128,7 +125,6 @@ async def test_destroying_a_workspace_deletes_its_sessions_after_ending_them(sp,
     await _session(sp, "other", workspace="ws-keep")
     assert await purge_workspace_sessions(sp, "ws-gone") == 2
     assert await _ids(sp) == {"other"}
-    assert await sp.get_storage(SessionCanvas).get("a") is None and await sp.get_storage(SessionCanvas).get("other") is not None
 
 
 @pytest.mark.parametrize("how", ["sweep", "workspace destroy"])

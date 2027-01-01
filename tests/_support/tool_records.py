@@ -58,21 +58,3 @@ def last_tool_result(req: dict) -> str:
 
 def scenario_requests(registry, scenario: str) -> list[dict]:
     return [req for req in registry.requests if req.get("model") == scenario]
-
-
-def canvas_wait_shape(items: list[dict]) -> dict | None:
-    """The wait shape from a transcript's ``tool_result`` record, parsed (a detached
-    ``canvas_wait`` answers at once; the result is the record's JSON ``output``)."""
-    for item in items:
-        if item.get("kind") != "tool_result":
-            continue
-        output = (item.get("payload") or {}).get("output")
-        if not isinstance(output, str):
-            continue
-        try:
-            parsed = json.loads(output)
-        except (TypeError, ValueError):
-            continue
-        if isinstance(parsed, dict) and parsed.get("waiting") is True:
-            return parsed
-    return None

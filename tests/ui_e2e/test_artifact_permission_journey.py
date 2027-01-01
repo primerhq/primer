@@ -203,7 +203,7 @@ def test_everything_is_shown_as_such_and_is_not_what_no_page_does(page: Page, pu
     _shows(result, "200 true")
 
     went = frame.evaluate(
-        '() => primer.fetch("/v1/canvas_settings", {method: "PUT", body: "{}"})'
+        '() => primer.fetch("/v1/egress_policy", {method: "PUT", body: "{}"})'
         '.then(() => "went through", (error) => error.code)'
     )
     assert went == "not-allowed"

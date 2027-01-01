@@ -34,7 +34,7 @@ from primer.api.errors import common_responses
 from primer.events.filters import validate_filter
 from primer.events.recorder import EVENTS_APPENDED_KEY
 from primer.events.redaction import redact_event
-from primer.events.visibility import user_safe, without_input
+from primer.events.visibility import user_safe
 from primer.model.access import AccessLevel
 from primer.model.event import Event, EventSubscription
 from primer.model.except_ import (
@@ -53,8 +53,7 @@ _SCAN_CAP = 10_000
 _BACK_WINDOW = 2_000
 _BACK_MAX_WINDOWS = 20
 
-# A non-admin sees their workspace's lifecycle only (``user_safe``), with a canvas.event's ``value`` and ``data``
-# removed (``without_input``). Both live in ``primer.events.visibility``, shared with ``wait_for_event``.
+# A non-admin sees their workspace's lifecycle only: ``user_safe``, which ``wait_for_event`` shares.
 
 
 class EventListResponse(BaseModel):
@@ -152,9 +151,7 @@ def _visible(page: list[Event], is_admin: bool, event_type: str | None) -> list[
     """The rows of a store page that pass the Python-side filters (the glob tail, the non-admin visibility)."""
     if is_admin:
         return [e for e in page if not event_type or fnmatchcase(e.event_type, event_type)]
-    # Events are not scoped to sessions (the caller may open them all), but a canvas interaction's INPUT never leaves
-    # its session for a non-admin.
-    return [without_input(e) for e in page if user_safe(e.event_type)]
+    return [e for e in page if user_safe(e.event_type)]
 
 
 async def _read_back(
@@ -300,10 +297,7 @@ async def _stream_events(
                         readable = await readable_workspace_ids(storage_provider, person)
                         last_refresh = time.monotonic()
                     if _stream_visible(row, is_admin=is_admin, event_type=event_type, readable=readable):
-                        redacted = redact_event(row)
-                        if not is_admin:
-                            redacted = without_input(redacted)
-                        yield _event_sse_frame(redacted)
+                        yield _event_sse_frame(redact_event(row))
                         last_data = time.monotonic()
                 if len(page) < _STREAM_BATCH:
                     break

@@ -13,7 +13,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
 from primer.auth.tokens import sign_session
-from primer.canvas.files import FILE_TOKEN_SALT, mint_file_url
 from primer.common.signing import timed_serializer
 from primer.workspace.remote.proof import (
     InternalTicket,
@@ -150,7 +149,7 @@ def test_neither_ticket_passes_for_the_other() -> None:
 
 @pytest.mark.parametrize(
     "salt",
-    ["primer.session.v1", FILE_TOKEN_SALT, "primer.runner.stream", "primer.runner.internal"],
+    ["primer.session.v1", "primer-artifact-content", "primer.runner.stream", "primer.runner.internal"],
 )
 def test_each_ticket_has_a_salt_of_its_own(salt: str) -> None:
     # The exact payload each reader wants, signed for every purpose of this deployment.
@@ -171,13 +170,11 @@ def test_a_well_signed_ticket_of_another_shape_is_refused(payload: object) -> No
     assert read_stream_ticket(SECRET, raw) is None
 
 
-def test_a_login_cookie_and_a_canvas_token_are_not_tickets() -> None:
+def test_a_login_cookie_is_not_a_ticket() -> None:
     cookie = sign_session(user_id="u-1", username="admin", secret=SECRET)
-    canvas = mint_file_url(SECRET, "session-1", "a.png").rsplit("/", 1)[1]
 
-    for raw in (cookie, canvas):
-        assert read_stream_ticket(SECRET, raw) is None
-        assert InternalTickets(SECRET).accept(raw, **NAMES) is False
+    assert read_stream_ticket(SECRET, cookie) is None
+    assert InternalTickets(SECRET).accept(cookie, **NAMES) is False
 
 
 def test_an_internal_ticket_works_once() -> None:

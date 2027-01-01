@@ -32,7 +32,6 @@ dependencies = [
     "opentelemetry-instrumentation-asyncpg>=0.63b1",
     "opentelemetry-instrumentation-httpx>=0.63b1",
     "prometheus-client>=0.25.0",
-    "mini-racer>=0.14.1",
     "pgvector>=0.4.2",
     "pydantic>=2.13.4",
     "pydantic-settings>=2.14.1",
@@ -115,10 +114,8 @@ packages = ["primer"]
 # nothing docs-related under primer/ left to exclude from the wheel.
 
 [tool.hatch.build.targets.wheel.force-include]
-# Ship the canvas frame source and the script artifacts load inside the wheel. The repo-root
-# `ui/canvas` and `ui/artifacts` trees are mapped to `primer/_ui/canvas` and `primer/_ui/artifacts`
-# so an installed `primer-ai` serves both without a separate checkout; `_resolve_ui_dir()` prefers it.
-"ui/canvas" = "primer/_ui/canvas"
+# Ship the script artifact pages load inside the wheel: an installed `primer-ai` serves it without a
+# separate checkout, and `_resolve_ui_dir()` prefers it.
 "ui/artifacts" = "primer/_ui/artifacts"
 # Ship the platform wiki beside the package; resolve_wiki_dir() prefers this
 # location so an installed primer-ai seeds the same sources without a checkout.

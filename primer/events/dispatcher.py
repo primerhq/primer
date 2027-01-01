@@ -18,7 +18,7 @@ from primer.bus.scheduler_tasks import _BackgroundTask
 from primer.events.filters import matches_async
 from primer.events.recorder import EVENTS_APPENDED_KEY
 from primer.events.redaction import redact_event
-from primer.events.visibility import without_input
+from primer.events.visibility import user_safe
 from primer.int.coordinator import ROLE_EVENT_DISPATCHER, ROLE_EVENT_RETENTION
 from primer.model.event import (
     Event,
@@ -66,8 +66,8 @@ def _too_big_for_notify(event_key: str, envelope: dict) -> bool:
 
 
 def _wake_envelope(event: Event, parked_at: datetime | None, subscription_id: str) -> dict:
-    """The event as a wake's payload: secrets masked and what a user entered removed, stamped with the park and entry."""
-    return with_wake_entry(with_wake_park(without_input(redact_event(event)).model_dump(mode="json"), parked_at), subscription_id)
+    """The event as a wake's payload: secrets masked, stamped with the park and entry."""
+    return with_wake_entry(with_wake_park(redact_event(event).model_dump(mode="json"), parked_at), subscription_id)
 
 
 def _own_wait_change(sink: Any, event: Event) -> bool:
@@ -497,9 +497,8 @@ class EventDispatcher(_BackgroundTask):
             return False
         if row is not None and await self._read_blocked(row, event):
             return await self._pass_over(sub, sink, event)
-        # The envelope becomes the agent's tool result: stored secrets are masked as GET /v1/events does, what a user entered
-        # (canvas value and data) is removed from EVERY wake (any user can read the waiting row; canvas_wait restores it from
-        # its own canvas), and it names the park read, so the flip refuses a late copy for a session parked again.
+        # The envelope becomes the agent's tool result: stored secrets are masked as GET /v1/events does, and it names the
+        # park read, so the flip refuses a late copy for a session parked again.
         envelope = _wake_envelope(event, parked_at, sub.id)
         # The guarded storage flip comes before the cursor advances or a one-shot completes: a NOTIFY only proves a volatile
         # message was accepted. If storage or claim arming fails, this durable event is retried.
@@ -521,9 +520,9 @@ class EventDispatcher(_BackgroundTask):
         from primer.model.workspace_session import WorkspaceSession
         from primer.session.waits import fire_waits_for_key, waits_for_key
 
-        # Never woken by its own session (the canvas aside): a match on session.replied would start a turn after every turn.
-        # Nor by any wait.changed: two sessions repeating on it would wake each other for ever.
-        if event.event_type == "wait.changed" or (event.session_id == sink.session_id and event.event_type != "canvas.event"):
+        # Never woken by its own session: a match on session.replied would start a turn after every turn. Nor by any
+        # wait.changed: two sessions repeating on it would wake each other for ever.
+        if event.event_type == "wait.changed" or event.session_id == sink.session_id:
             return True
         waiter = await self._sp.get_storage(WorkspaceSession).get(sink.session_id)
         if waiter is None or not await waits_for_key(self._sp, sink.event_key):
@@ -540,7 +539,7 @@ class EventDispatcher(_BackgroundTask):
         """Consume an event the session's person may not read, and keep the subscription for the next one."""
         logger.info(
             "event-dispatcher: not delivering event %d to session %s "
-            "(subscription %s): the turn person no longer reads %r",
+            "(subscription %s): the turn person may not read it (workspace %r)",
             event.id, sink.session_id, sub.id, event.workspace_id,
         )
         await self._sp.get_event_store().set_cursor(sub.id, event.id)
@@ -595,7 +594,8 @@ class EventDispatcher(_BackgroundTask):
     async def _read_blocked(self, row: "WorkspaceSession", event: Event) -> bool:
         """Whether a non-admin park must not be woken by ``event``: its turn person is judged on the event's workspace.
 
-        An event without a workspace never wakes such a park; a storage error raises, so the cursor is held (fail closed).
+        An event without a workspace, or of a kind a non-admin may not see, never wakes such a park; a storage error
+        raises, so the cursor is held (fail closed).
         """
         from primer.trigger.owner import principal_is_gone
         from primer.trigger.reach import current_person
@@ -609,7 +609,8 @@ class EventDispatcher(_BackgroundTask):
         person = await current_person(principal, self._sp)
         if person.is_admin:
             return False
-        if event.workspace_id is None:
+        # A wait made before an upgrade can still name a kind a non-admin may no longer see.
+        if event.workspace_id is None or not user_safe(event.event_type):
             return True
         return await workspace_level(self._sp, person, event.workspace_id) is None
 

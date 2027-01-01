@@ -181,7 +181,7 @@ PLANNED_PATHS = frozenset({
     "knowledge", "knowledge/collections", "knowledge/documents", "knowledge/git-collections", "knowledge/search", "knowledge/navigation", "knowledge/the-platform-wiki",
     "triggers", "triggers/triggers", "triggers/subscriptions", "triggers/fire-now", "triggers/waiting-for-events",
     "channels", "channels/providers", "channels/channels", "channels/bindings", "channels/reply-binding",
-    "human-in-the-loop", "human-in-the-loop/ask-user", "human-in-the-loop/inform-user", "human-in-the-loop/open-file", "human-in-the-loop/canvas", "human-in-the-loop/artifacts", "human-in-the-loop/artifact-pages",
+    "human-in-the-loop", "human-in-the-loop/ask-user", "human-in-the-loop/inform-user", "human-in-the-loop/open-file", "human-in-the-loop/artifacts", "human-in-the-loop/artifact-pages",
     "toolsets", "toolsets/builtin-toolsets", "toolsets/mcp-toolsets", "toolsets/python-toolsets", "toolsets/list-and-describe-tools",
     "providers", "providers/llm", "providers/agent-runtimes", "providers/model-profiles", "providers/embedding", "providers/embedding-model-options", "providers/cross-encoder", "providers/semantic-search", "providers/object-store", "providers/web-search-and-fetch",
     "runbooks/configure-internal-collections",

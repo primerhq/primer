@@ -35,7 +35,6 @@ from primer.workspace.local.tools.exec_ import Exec
 
 # build_* factories.
 from primer.api.registries import ProviderRegistry, WorkspaceRegistry
-from primer.toolset.canvas import CANVAS_TOOLSET_ID, build_canvas_toolset
 from primer.toolset.misc import MISC_TOOLSET_ID, build_misc_toolset
 from primer.toolset.stored_files import STORED_FILES_TOOLSET_ID, build_stored_files_toolset
 from primer.toolset.artifacts import ARTIFACTS_TOOLSET_ID, build_artifacts_toolset
@@ -98,8 +97,6 @@ def _build_providers():
         build_workspace_ext_toolset(
             storage_provider=_FakeStorageProvider(),
         ),
-        # canvas: the longest descriptions of any toolset, so the anatomy is worth holding it to.
-        build_canvas_toolset(storage_provider=_FakeStorageProvider()),
         build_stored_files_toolset(storage_provider=_FakeStorageProvider(), object_store_registry=MagicMock()),
         build_artifacts_toolset(
             storage_provider=_FakeStorageProvider(), object_store_registry=MagicMock(), provider_registry=MagicMock(),
@@ -137,7 +134,6 @@ async def test_every_internal_toolset_conforms():
         TRIGGER_TOOLSET_ID,
         WORKSPACES_TOOLSET_ID,
         WORKSPACE_EXT_TOOLSET_ID,
-        CANVAS_TOOLSET_ID,
         SYSTEM_TOOLSET_ID,
         STORED_FILES_TOOLSET_ID,
         ARTIFACTS_TOOLSET_ID,

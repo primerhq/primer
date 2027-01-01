@@ -60,15 +60,13 @@ files a task touches (never `git add -A`).
   to build without it.
 - **Layout:**
   - `primer/<subsystem>/` - the backend, one package per subsystem: `api`,
-    `model`, `agent`, `session`, `canvas`, `knowledge`, `speech`, `worker`, `claim`,
+    `model`, `agent`, `session`, `knowledge`, `speech`, `worker`, `claim`,
     `graph`, `workspace`, `channel`, `toolset`, `llm`, `embedder`, `vector`,
     `trigger`, `bus`, `mcp`, `storage`, `bootstrap`, and more.
   - `web/` - the operator console: a Vite + React 19 + TypeScript SPA,
     built to `web/dist` and served at `/console` (one URL grammar, real
     routes; no runtime transpile).
-  - `ui/canvas/` - the canvas frame source, served at `GET /canvas/frame`
-    and checked with `py-mini-racer` (the only piece of the legacy `ui/`
-    tree that survives).
+  - `ui/artifacts/` - `primer.js`, the script that artifact pages load.
   - `tests/` - `tests/<subsystem>/` unit tests, `tests/e2e/` end-to-end against
     a live server, `tests/ui_e2e/` Playwright, `tests/distributed/`,
     `tests/docs/` hygiene.

@@ -30,7 +30,7 @@ SPECS = (
              "feature", 5,
              tools=scoped("artifacts", "create_artifact update_draft publish_artifact unpublish_artifact activate_version list_artifacts "
                                        "get_artifact set_artifact_access delete_artifact"),
-             related=("human-in-the-loop/artifact-pages", "human-in-the-loop/canvas", "workspaces/stored-files"),
+             related=("human-in-the-loop/artifact-pages", "workspaces/stored-files"),
              must=("`preview_url`", "`needs`", "You can only ask", "2,000 files")),
     PageSpec("human-in-the-loop/artifact-pages", "What an artifact page can do",
              "Write an artifact's page: what the browser allows it, how it asks the viewer, and how it runs tools, agents and graphs.",

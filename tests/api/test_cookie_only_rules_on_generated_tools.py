@@ -435,9 +435,6 @@ class _GeneratedOnlyRegistry:
     async def get_toolset(self, toolset_id: str):
         return self._providers.get(toolset_id)
 
-    async def toolsets_off_by_design(self):
-        return frozenset()
-
 
 def _mcp_server_for(app):
     from primer.mcp.exposure import ExposureDeps

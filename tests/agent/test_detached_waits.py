@@ -5,9 +5,8 @@ Every wait except ``system__ask_user``, an approval gate (``tool_name == "_appro
 ``YieldToWorker``, ``is_detachable`` decides, a detachable one becomes a ``SessionWait`` and an immediate
 ``wait_call_result`` answer; the rest re-raise and park. ``workspace_ext__invoke_graph`` is NOT converted.
 
-The workspace_ext kinds run through the manager with their REAL handlers; wait_for_event with its real handler;
-canvas_wait with the tool's own yield shape; the MCP-task and Python-toolset kinds are stubs mirroring the real
-providers' stamp-and-raise.
+The workspace_ext kinds run through the manager with their REAL handlers; wait_for_event with its real handler; the
+MCP-task and Python-toolset kinds are stubs mirroring the real providers' stamp-and-raise.
 """
 
 from __future__ import annotations
@@ -267,27 +266,6 @@ async def test_watch_files_detaches(sp: _FakeStorageProvider) -> None:
     _detached(result)
     waits = await _waits(sp)
     assert len(waits) == 1 and waits[0].tool_name == "watch_files"
-
-
-@pytest.mark.asyncio
-async def test_canvas_wait_detaches(sp: _FakeStorageProvider) -> None:
-    """canvas_wait detaches like every converted kind. The stub raises the
-    tool's own yield shape (its real handler needs a canvas drawn on the
-    session first; the kind's coverage is the engine's decision on that
-    yield)."""
-    provider = _StubProvider(
-        "canvas", "canvas_wait",
-        raise_yield=YieldToWorker(
-            Yielded(tool_name="canvas_wait", event_key=f"canvaswait:{SESSION_ID}:call-1",
-                    timeout=3600.0, resume_metadata={}),
-            tool_call_id="call-1",
-        ),
-    )
-    manager = _manager({"canvas": provider}, sp)
-    result = await manager.execute(_call("canvas__canvas_wait", {}))
-    _detached(result)
-    waits = await _waits(sp)
-    assert len(waits) == 1 and waits[0].tool_name == "canvas_wait"
 
 
 @pytest.mark.asyncio
