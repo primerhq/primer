@@ -36,6 +36,9 @@ def test_valid_signatures_are_accepted_and_wrong_ones_refused():
     assert webhooks._verify_webhook_signature(
         "s3cret", body, "", None, trigger_id="tr-w46-5", legacy_body_only=True,
     ) == (False, "hmac_mismatch")
+    assert webhooks._verify_webhook_signature(
+        "", body, _sig("", body), None, trigger_id="tr-w46-8", legacy_body_only=True,
+    ) == (False, "hmac_mismatch")
 
 
 def test_W46_a_non_ascii_signature_is_a_mismatch():

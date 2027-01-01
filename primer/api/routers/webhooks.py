@@ -201,7 +201,10 @@ def _verify_webhook_signature(
 
     With ``ts_header`` it covers ``"<ts>\\n<body>"`` and the timestamp is checked first; without, the body only, while
     ``legacy_body_only`` allows it. An accepted timestamped signature is ``replayed`` until its timestamp expires.
+    An empty secret verifies nothing.
     """
+    if not secret:
+        return False, "hmac_mismatch"
     if ts_header is not None:
         # Strict: ``isdigit()`` alone lets ``²`` through and huge digit strings overflow, both a 500. 12 digits leaves
         # headroom over unix seconds.
