@@ -119,7 +119,7 @@ jobs:
             kubernetes:
               enabled: false
           YAML
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Build web console
@@ -317,7 +317,7 @@ jobs:
           uv pip install --no-deps ./runtime
       - name: Install Playwright chromium
         run: uv run playwright install --with-deps chromium
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Build web console
