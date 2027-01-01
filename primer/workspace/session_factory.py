@@ -1011,7 +1011,8 @@ async def pause_session(
     * Any other live session gets ``pause_requested=True`` on its ROW: the worker that claims it next reads the flag off
       the row before it builds an executor, moves it to PAUSED and runs no turn. A turn already in flight does not see
       it and finishes; the turn's end then rests the row PAUSED, ``pause_requested`` still set, and ``wake_session``'s
-      pause hold keeps every machine wake off it until a resume or a person's message.
+      pause hold keeps every machine wake off it until a resume or a person's message. A turn that ends in a park keeps
+      it, and the claim its wake arms rests the row PAUSED with the park.
     * ``NotFoundError`` when the session does not exist on the workspace, ``ConflictError`` when it has ended.
     """
     # Serialize against a concurrent resume/cancel on the same session so the
@@ -1052,8 +1053,8 @@ async def resume_session(
     """Idempotent start-or-resume (shared by ``POST .../sessions/{sid}/resume`` and the ``resume_workspace_session``
     tool).
 
-    * RUNNING already: nothing is armed. A turn that waits to retry makes its next try now (``ask_to_retry_now``);
-      otherwise nothing is written.
+    * RUNNING already: nothing is armed. A pause not yet taken (``pause_requested``) is taken back, and a turn that
+      waits to retry makes its next try now (``ask_to_retry_now``); otherwise nothing is written.
     * CREATED, PAUSED and WAITING go RUNNING: ``started_at`` is stamped if unset, the pause flag and a workspace refusal
       are cleared, and the session is enqueued and its claim lease upserted.
     * ``NotFoundError`` when the session does not exist on the workspace, ``ConflictError`` when it has ended.
@@ -1085,7 +1086,16 @@ async def resume_session(
             if s.status == SessionStatus.ENDED:
                 raise ConflictError(f"Session {session_id!r} has ended")
             if s.status == SessionStatus.RUNNING:
-                return await ask_to_retry_now(sessions, s)
+                if not s.pause_requested:
+                    return await ask_to_retry_now(sessions, s)
+                # Taking the pause back is all there is to do: a running turn holds its claim and a park's wake arms one.
+                lifted = await sessions.patch_if(
+                    session_id, {"pause_requested": False}, where={"status": [raw_generation(s, "status")]},
+                )
+                if lifted is not None:
+                    return await ask_to_retry_now(sessions, lifted)
+                s = await sessions.get(session_id) or s   # its status moved: decide again
+                continue
             if s.status not in _RESUMABLE:
                 raise ConflictError(
                     f"Session {session_id!r} cannot resume from status {s.status.value}"
@@ -1139,7 +1149,7 @@ async def resume_session(
                     )
                 s = fresh
         fresh = await sessions.get(session_id)
-        if fresh is not None and fresh.status == SessionStatus.RUNNING:
+        if fresh is not None and fresh.status == SessionStatus.RUNNING and not fresh.pause_requested:
             return fresh                    # a message started it meanwhile
         raise ConflictError(
             f"Session {session_id!r} changed status twice while resuming; try again"

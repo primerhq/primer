@@ -145,20 +145,17 @@ async def _resume(storage_provider: Any, row: WorkspaceSession, deps: SessionAct
         fresh = await sessions.get(row.id)
         if fresh is None or fresh.status == SessionStatus.ENDED:
             return False
-        if fresh.status != SessionStatus.PAUSED:
-            if not fresh.pause_requested:
-                return False
-            patch: dict[str, Any] = {"pause_requested": False}
-        elif _paused_while_idle(fresh) and not await has_queued_messages(storage_provider, fresh.id):
-            patch = {"status": SessionStatus.WAITING if fresh.started_at is not None else SessionStatus.CREATED}
-        else:
+        if fresh.status != SessionStatus.PAUSED and not fresh.pause_requested:
+            return False
+        if not _paused_while_idle(fresh) or await has_queued_messages(storage_provider, fresh.id):
             await resume_session(
                 workspace_id=fresh.workspace_id, session_id=fresh.id, sessions=sessions, scheduler=deps.scheduler,
                 claim_engine=deps.claim_engine,
             )
             return True
+        status = SessionStatus.WAITING if fresh.started_at is not None else SessionStatus.CREATED
         written = await sessions.patch_if(
-            fresh.id, to_jsonable_python(patch), where={"status": [raw_generation(fresh, "status")]},
+            fresh.id, to_jsonable_python({"status": status}), where={"status": [raw_generation(fresh, "status")]},
         )
         if written is not None:
             return True

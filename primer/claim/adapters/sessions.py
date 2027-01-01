@@ -303,15 +303,11 @@ class SessionClaimAdapter(ClaimAdapter):
     def _park_release_lifecycle_fence(entity_id: str, sess) -> dict:
         """The lifecycle shape in which a park may commit.
 
-        A pause, Cancel or transition out of the live status set can land after dispatch chose a park and before the
-        release transaction. The adapter owns none of those fields and must not duplicate their lifecycle paths.
-        Refusing the release leaves its transaction and lease intact; the later claim takes the canonical dispatch exit.
+        A Cancel or a move out of the live status set after dispatch chose the park refuses the release; the later claim
+        takes the canonical dispatch exit. A pause does not: the release never writes the flag, so one that lands here is
+        kept, and the parked row keeps its question until its wake pauses it.
         """
-        if (
-            sess.status not in _PARK_RELEASE_LIVE_STATUSES
-            or sess.pause_requested
-            or sess.cancel_requested
-        ):
+        if sess.status not in _PARK_RELEASE_LIVE_STATUSES or sess.cancel_requested:
             raise ConflictError(
                 f"session {entity_id!r}: its lifecycle no longer permits the park release"
             )
@@ -319,7 +315,6 @@ class SessionClaimAdapter(ClaimAdapter):
         # transition after this read must refuse this attempt so the retry decides the fresh lifecycle instead.
         return {
             "status": [raw_generation(sess, "status")],
-            "pause_requested": [raw_generation(sess, "pause_requested")],
             "cancel_requested": [raw_generation(sess, "cancel_requested")],
         }
 

@@ -22,11 +22,31 @@ from pydantic_core import to_jsonable_python
 
 import primer.observability.metrics as metrics
 import primer.session.dispatch as session_dispatch
+import primer.toolset.system  # noqa: F401 - registers the ask_user resume hook
+import primer.worker.tool_wait_resume_coordinator as tool_wait_resume
+from primer.bus.in_memory import InMemoryEventBus
+from primer.claim.adapters.sessions import SessionClaimAdapter
+from primer.claim.in_memory import InMemoryClaimEngine
 from primer.int.claim import ClaimKind, ParkRequest, ReleaseOutcome
-from primer.model.workspace_session import SessionMessageKind, SessionStatus
-from primer.workspace.session_factory import pause_session
+from primer.model.chat import ToolResultPart
+from primer.model.scheduler import WorkerConfig
+from primer.model.tool_call_task import ToolCallTask, ToolCallTaskState
+from primer.model.workspace_session import AgentSessionBinding, SessionMessageKind, SessionStatus, WorkspaceSession
+from primer.scheduler.in_memory import InMemoryScheduler
+from primer.session.yields import durably_mark_session_resumable, durably_wake_session
+from primer.worker.pool import WorkerPool
+from primer.workspace.session_factory import pause_session, resume_session
 
+from tests.conftest import _FakeStorageProvider
+from tests.session.test_tool_wait_seam_e2e import (
+    _batch_park,
+    _FakeEventBus,
+    _FakeWorkspaceIO,
+    _RecordingClaimEngine,
+    _ToolWaitExecutor,
+)
 from tests.worker.test_completed_turn_reclaim import SID, WS, _World, world  # noqa: F401
+from tests.worker.test_engine_session_resume import _RecordingExecutor
 from tests.worker.test_release_rollback_reproductions import (
     _AskThenAnswer,
     _park_release_abandoned_then_reclaimed,
@@ -98,41 +118,198 @@ async def test_the_re_claim_is_counted_and_logged_once(world, caplog):
     assert SID in text and "already parked" in text, text
 
 
-@pytest.mark.asyncio
-async def test_a_pause_after_the_dispatch_snapshot_wins_over_the_stashed_park(world, monkeypatch):
-    """A pause in the old top-read/fresh-stash-read window must not create an unclaimable RUNNING parked row."""
+class _PauseWhileAsking(_AskThenAnswer):
+    """The person presses Pause while the turn that ends in a question still runs."""
+
+    async def invoke(self, messages, **kwargs):
+        if not self._world.llm_calls:
+            await pause_session(workspace_id=WS, session_id=SID, sessions=self._world.sessions)
+        async for event in super().invoke(messages, **kwargs):
+            yield event
+
+
+async def _pause_mid_turn(world, monkeypatch) -> None:
+    await world.create_session()
+    await world.steer("first")
+    pool = world.pool("wrk-a")
+    pool._build_session_executor = lambda s: _async(_PauseWhileAsking(world, s))  # type: ignore[method-assign]
+    assert await world.claim_and_run(pool) == 1
+
+
+async def _pause_between_the_claims_guards(world, monkeypatch) -> None:
     await _leave_a_lost_park(world)
     world.expire_lease()
     real_noop = session_dispatch._noop_if_turn_already_completed
-    raced = False
 
     async def pause_between_guards(*args):
-        nonlocal raced
         result = await real_noop(*args)
-        if not raced:
-            raced = True
-            written = await world.sessions.patch_if(
-                SID,
-                {"pause_requested": True},
-                where={"status": [SessionStatus.RUNNING.value], "pause_requested": [False]},
-            )
-            assert written is not None
+        monkeypatch.setattr(session_dispatch, "_noop_if_turn_already_completed", real_noop)   # one press
+        await pause_session(workspace_id=WS, session_id=SID, sessions=world.sessions)
         return result
 
     monkeypatch.setattr(session_dispatch, "_noop_if_turn_already_completed", pause_between_guards)
-    pool = world.pool("wrk-b")
+    assert await world.claim_and_run(world.pool("wrk-b")) == 1
+
+
+async def _pause_before_the_release(world, monkeypatch) -> None:
+    await _leave_a_lost_park(world)
+    world.expire_lease()
+    real_release = world.engine.release
+
+    async def pause_before_release(lease, *, outcome):
+        if outcome.park is not None:
+            await pause_session(workspace_id=WS, session_id=SID, sessions=world.sessions)
+        return await real_release(lease, outcome=outcome)
+
+    monkeypatch.setattr(world.engine, "release", pause_before_release)
+    assert await world.claim_and_run(world.pool("wrk-b")) == 1
+
+
+@pytest.mark.parametrize("pause", [_pause_mid_turn, _pause_between_the_claims_guards, _pause_before_the_release])
+@pytest.mark.asyncio
+async def test_a_pause_keeps_the_question_and_resume_goes_on_with_its_answer(world, monkeypatch, pause):
+    await pause(world, monkeypatch)
+
+    parked = await world.row()
+    assert (parked.status, parked.parked_status, parked.pause_requested) == (SessionStatus.RUNNING, "parked", True)
+    assert parked.pending_park is None
+    assert len(world.llm_calls) == 1, "nothing ran twice"
+
+    assert await durably_wake_session(
+        parked, event_key=parked.parked_event_key, payload={"response": "blue"},
+        session_storage=world.sessions, engine=world.engine,
+    )
+    assert await world.claim_and_run(world.pool("wrk-answer")) == 1
+    paused = await world.row()
+    assert (paused.status, paused.parked_status) == (SessionStatus.PAUSED, "resumable")
+    assert paused.parked_state["resume_event_payload"] == {"response": "blue"}
+    assert len(world.llm_calls) == 1
+
+    await resume_session(
+        workspace_id=WS, session_id=SID, sessions=world.sessions, scheduler=world.scheduler, claim_engine=world.engine,
+    )
+    resumed = _RecordingExecutor()
+    pool = world.pool("wrk-resume")
+    pool._build_agent_executor = lambda s, w: _async(resumed)  # type: ignore[method-assign]
     pool._build_session_executor = lambda s: _async(_AskThenAnswer(world, s))  # type: ignore[method-assign]
+    assert await world.claim_and_run(pool) == 1
+    [injected] = resumed.injected
+    assert "blue" in injected[-1].parts[0].output
+    assert await world.claim_and_run(pool) == 1
+
+    row = await world.row()
+    assert (row.status, row.parked_status, row.pause_requested) == (SessionStatus.WAITING, None, False)
+    assert len(world.llm_calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_pause_while_a_round_of_jobs_starts_keeps_the_round(monkeypatch):
+    storage = _FakeStorageProvider()
+    sessions = storage.get_storage(WorkspaceSession)
+    tasks = storage.get_storage(ToolCallTask)
+    sid = "s-pause-round"
+    await sessions.create(WorkspaceSession(
+        id=sid, workspace_id="w1", binding=AgentSessionBinding(agent_id="ag1"),
+        status=SessionStatus.RUNNING, created_at=datetime.now(timezone.utc), turn_status="running",
+    ))
+
+    class _PausedRound(_ToolWaitExecutor):
+        async def invoke(self, messages, **kwargs):
+            await pause_session(workspace_id="w1", session_id=sid, sessions=sessions)
+            async for event in super().invoke(messages, **kwargs):
+                yield event
+
+    park = _batch_park(ToolResultPart(id="call_c", output="notified ok", error=False))
+    deps = session_dispatch.SessionDispatchDeps(
+        storage_provider=storage, workspace_io=_FakeWorkspaceIO(), event_bus=_FakeEventBus(),
+        build_executor=lambda s: _async(_PausedRound(park)), claim_engine=_RecordingClaimEngine(),
+    )
+    engine = InMemoryClaimEngine(adapters={ClaimKind.SESSION: SessionClaimAdapter(session_storage=sessions)})
+    await engine.upsert(ClaimKind.SESSION, sid)
+    [lease] = await engine.claim_due("wrk-a", max_count=1)
+    await engine.release(lease, outcome=await session_dispatch.run_one_session_turn(lease, deps))
+
+    parked = await sessions.get(sid)
+    assert (parked.status, parked.parked_status, parked.pause_requested) == (SessionStatus.RUNNING, "parked", True)
+
+    for n in (1, 2):
+        task = await tasks.get(f"{sid}/x:tool:0:{n}")
+        done = ToolResultPart(id=task.id, output=f"ran {n}", error=False).model_dump(mode="json")
+        await tasks.update(task.model_copy(update={"state": ToolCallTaskState.DONE, "result_state": done}))
+    assert await durably_mark_session_resumable(
+        parked, event_key=parked.parked_event_key, payload={"tool_wait_ready": True},
+        session_storage=sessions, engine=engine,
+    )
+
+    executor = _RecordingExecutor()
+    pool = WorkerPool(
+        config=WorkerConfig(concurrency=1), scheduler=None, storage=storage,  # type: ignore[arg-type]
+        workspace_registry=None, provider_registry=None, engine=engine, event_bus=InMemoryEventBus(),  # type: ignore[arg-type]
+    )
+    pool._worker_id = "wrk-b"
+    monkeypatch.setattr(pool, "_load_workspace_for_persist", lambda _w: _async(None))
+    monkeypatch.setattr(pool, "_build_agent_executor", lambda _s, _w: _async(executor))
+    monkeypatch.setattr(tool_wait_resume, "persist_resume_tool_result_records", lambda *a, **k: _async(None))
+
+    [lease] = await engine.claim_due("wrk-b", max_count=1)
+    await pool._run_engine_session(lease)
+    paused = await sessions.get(sid)
+    assert (paused.status, paused.parked_status) == (SessionStatus.PAUSED, "resumable")
+    assert executor.injected == []
+
+    scheduler = InMemoryScheduler()
+    await scheduler.initialize()
+    await resume_session(
+        workspace_id="w1", session_id=sid, sessions=sessions, scheduler=scheduler, claim_engine=engine,
+    )
+    [lease] = await engine.claim_due("wrk-b", max_count=1)
+    await pool._run_engine_session(lease)
+
+    [injected] = executor.injected
+    assert [part.output for part in injected[-1].parts] == ["ran 1", "ran 2", "notified ok"]
+    row = await sessions.get(sid)
+    assert (row.status, row.parked_status) == (SessionStatus.RUNNING, None)
+    await scheduler.aclose()
+
+
+@pytest.mark.parametrize("first", [{"pause_requested": False}, {"cancel_requested": True}], ids=["resume", "cancel"])
+@pytest.mark.parametrize("woken", [False, True], ids=["armed_turn", "woken_park"])
+@pytest.mark.asyncio
+async def test_a_resume_or_cancel_that_beats_the_claims_pause_write_is_not_undone(world, monkeypatch, woken, first):
+    """The claim read the pause, a Resume or Cancel wrote, then the claim wrote: it must not rest the row PAUSED."""
+    await world.create_session()
+    await world.steer("first")
+    pool = world.pool("wrk-a")
+    pool._build_session_executor = lambda s: _async(_AskThenAnswer(world, s))  # type: ignore[method-assign]
+    if woken:
+        assert await world.claim_and_run(pool) == 1
+    await pause_session(workspace_id=WS, session_id=SID, sessions=world.sessions)
+    if woken:
+        parked = await world.row()
+        assert await durably_wake_session(
+            parked, event_key=parked.parked_event_key, payload={"response": "blue"},
+            session_storage=world.sessions, engine=world.engine,
+        )
+    real_patch_if = world.sessions.patch_if
+
+    async def the_other_lands_first(id, patch=None, *, where, set_paths=None, conn=None):
+        if patch and patch.get("status") == SessionStatus.PAUSED.value:
+            await real_patch_if(SID, first, where={"status": [SessionStatus.RUNNING.value]})
+        return await real_patch_if(id, patch, where=where, set_paths=set_paths, conn=conn)
+
+    monkeypatch.setattr(world.sessions, "patch_if", the_other_lands_first)
+    calls = len(world.llm_calls)
 
     assert await world.claim_and_run(pool) == 1
 
     outcome = world.outcomes[-1]
     row = await world.row()
-    assert outcome.park is None and outcome.preserve_park is True
-    assert row.status is SessionStatus.PAUSED
-    assert row.parked_status is None
-    assert row.pause_requested is True
-    assert row.pending_park is None
-    assert len(world.llm_calls) == 1, "the paused re-claim must not build or run a second turn"
+    assert (outcome.entity_noop, outcome.requeue_after) == (True, timedelta(seconds=1))
+    assert row.status is SessionStatus.RUNNING
+    assert {name: getattr(row, name) for name in first} == first
+    assert row.parked_status == ("resumable" if woken else None)
+    assert await world.engine.has_lease(ClaimKind.SESSION, SID), "the next claim goes on"
+    assert len(world.llm_calls) == calls
 
 
 @pytest.mark.asyncio
@@ -160,44 +337,6 @@ async def test_a_cancel_after_the_dispatch_snapshot_wins_over_the_stashed_park(w
     assert row.status is SessionStatus.ENDED and row.ended_reason == "cancelled"
     assert row.pending_park is None
     assert len(world.llm_calls) == 1
-
-
-@pytest.mark.asyncio
-async def test_a_pause_after_the_stash_guard_aborts_the_park_release_and_wins_on_reclaim(world):
-    """The release transaction fences the last gap: after guard return, before adapter write."""
-    await _leave_a_lost_park(world)
-    world.expire_lease()
-    real_release = world.engine.release
-    paused = False
-
-    async def pause_before_release(lease, *, outcome):
-        nonlocal paused
-        if outcome.park is not None and not paused:
-            paused = True
-            await pause_session(
-                workspace_id=WS,
-                session_id=SID,
-                sessions=world.sessions,
-            )
-        return await real_release(lease, outcome=outcome)
-
-    world.engine.release = pause_before_release  # type: ignore[method-assign]
-    pool = world.pool("wrk-late-pause")
-    pool._build_session_executor = lambda s: _async(_AskThenAnswer(world, s))  # type: ignore[method-assign]
-    assert await world.claim_and_run(pool) == 1
-
-    deferred = await world.row()
-    assert deferred.status is SessionStatus.RUNNING and deferred.pause_requested is True
-    assert deferred.parked_status is None, "the refused release must not create an ineligible parked orphan"
-    assert deferred.pending_park is not None
-    assert len(world.llm_calls) == 1
-
-    world.expire_lease()
-    assert await world.claim_and_run(world.pool("wrk-pause-reclaim")) == 1
-    paused_row = await world.row()
-    assert paused_row.status is SessionStatus.PAUSED
-    assert paused_row.parked_status is None and paused_row.pending_park is None
-    assert len(world.llm_calls) == 1, "the pause reclaim must not call the model again"
 
 
 @pytest.mark.parametrize("live_status", [SessionStatus.WAITING, SessionStatus.CREATED])
@@ -276,97 +415,6 @@ async def test_a_graph_repark_after_a_live_status_change_drops_the_old_resume_le
     assert reparking.parked_status == "parked" and reparking.parked_event_key == "graph:new"
     assert not await world.engine.has_lease(ClaimKind.SESSION, SID), "the old resume handler must not be re-armed"
     assert await world.engine.claim_due("wrk-graph-again", max_count=1) == []
-
-
-@pytest.mark.asyncio
-async def test_two_refused_pause_writes_finish_with_a_fresh_cancel_decision(world, monkeypatch):
-    await _leave_a_lost_park(world)
-    world.expire_lease()
-    real_noop = session_dispatch._noop_if_turn_already_completed
-    real_patch_if = world.sessions.patch_if
-    pause_writes = 0
-
-    async def pause_between_guards(*args):
-        result = await real_noop(*args)
-        written = await real_patch_if(
-            SID,
-            {"pause_requested": True},
-            where={"status": [SessionStatus.RUNNING.value], "pause_requested": [False]},
-        )
-        assert written is not None
-        return result
-
-    async def refuse_both_pause_writes(id, patch=None, *, where, set_paths=None, conn=None):
-        nonlocal pause_writes
-        if patch and patch.get("status") == SessionStatus.PAUSED.value:
-            pause_writes += 1
-            if pause_writes == 2:
-                cancelled = await real_patch_if(
-                    SID,
-                    {"cancel_requested": True},
-                    where={"pause_requested": [True], "cancel_requested": [False]},
-                )
-                assert cancelled is not None
-            return None
-        return await real_patch_if(id, patch, where=where, set_paths=set_paths, conn=conn)
-
-    monkeypatch.setattr(session_dispatch, "_noop_if_turn_already_completed", pause_between_guards)
-    world.sessions.patch_if = refuse_both_pause_writes  # type: ignore[method-assign]
-    pool = world.pool("wrk-cas-race")
-    pool._build_session_executor = lambda s: _async(_AskThenAnswer(world, s))  # type: ignore[method-assign]
-    assert await world.claim_and_run(pool) == 1
-
-    row = await world.row()
-    assert pause_writes == 2
-    assert row.status is SessionStatus.ENDED and row.ended_reason == "cancelled"
-    assert row.parked_status is None and row.pending_park is None
-    assert world.outcomes[-1].park is None
-    assert len(world.llm_calls) == 1, "CAS exhaustion must not fall through to an executor or model call"
-
-
-@pytest.mark.asyncio
-async def test_two_refused_pause_writes_requeue_entity_noop_when_the_third_read_still_sees_pause(world, monkeypatch):
-    await _leave_a_lost_park(world)
-    world.expire_lease()
-    real_noop = session_dispatch._noop_if_turn_already_completed
-    real_patch_if = world.sessions.patch_if
-    pause_writes = 0
-    adapter_writes = 0
-
-    async def pause_between_guards(*args):
-        result = await real_noop(*args)
-        written = await real_patch_if(
-            SID,
-            {"pause_requested": True},
-            where={"status": [SessionStatus.RUNNING.value], "pause_requested": [False]},
-        )
-        assert written is not None
-        return result
-
-    async def refuse_both_pause_writes(id, patch=None, *, where, set_paths=None, conn=None):
-        nonlocal pause_writes, adapter_writes
-        if patch and patch.get("status") == SessionStatus.PAUSED.value:
-            pause_writes += 1
-            return None
-        if patch and ("pending_park" in patch or "turn_no" in patch):
-            adapter_writes += 1
-        return await real_patch_if(id, patch, where=where, set_paths=set_paths, conn=conn)
-
-    monkeypatch.setattr(session_dispatch, "_noop_if_turn_already_completed", pause_between_guards)
-    world.sessions.patch_if = refuse_both_pause_writes  # type: ignore[method-assign]
-    pool = world.pool("wrk-cas-pause")
-    pool._build_session_executor = lambda s: _async(_AskThenAnswer(world, s))  # type: ignore[method-assign]
-
-    assert await world.claim_and_run(pool) == 1
-
-    outcome = world.outcomes[-1]
-    row = await world.row()
-    assert pause_writes == 2
-    assert outcome.entity_noop is True and outcome.requeue_after == timedelta(seconds=1)
-    assert outcome.park is None and adapter_writes == 0
-    assert row.status is SessionStatus.RUNNING and row.pause_requested is True
-    assert row.parked_status is None and row.pending_park is not None
-    assert len(world.llm_calls) == 1, "the entity-noop requeue must not run an executor or model"
 
 
 @pytest.mark.asyncio

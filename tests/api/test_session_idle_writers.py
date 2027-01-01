@@ -474,6 +474,49 @@ async def test_resume_on_a_running_session_writes_nothing(
     assert _upserted(app) == []
 
 
+@pytest.mark.parametrize("over", [
+    {"turn_status": "running"}, {"turn_status": "claimable"}, _ask_user_park("parked"), _ask_user_park("resumable"),
+    _tool_wait_park("parked"), _tool_wait_park("resumable"),
+], ids=["turn_running", "armed", "parked_question", "woken_question", "parked_round", "woken_round"])
+async def test_resume_takes_back_a_pause_a_running_session_has_not_taken(app, client, sp, monkeypatch, enqueued, over) -> None:
+    """A running turn holds its claim and a park's wake arms one, so taking the flag back is the whole resume."""
+    before = await _seed(sp, status=SessionStatus.RUNNING, pause_requested=True, **over)
+    writes = _wrap(monkeypatch, sp)
+
+    r = await client.post(f"/v1/workspaces/{WID}/sessions/{SID}/resume")
+
+    assert r.status_code == 200, r.text
+    assert (r.json()["status"], r.json()["pause_requested"]) == ("running", False)
+    assert writes.attempts == ["patch_if"]
+    assert await _stored(sp) == before.model_copy(update={"pause_requested": False})
+    assert (enqueued, _upserted(app)) == ([], [])
+
+
+@pytest.mark.parametrize("case", ["moved_once", "moved_twice"])
+async def test_resume_of_a_running_session_that_rests_under_it_decides_again(
+    app, client, sp, monkeypatch, enqueued, case: str,
+) -> None:
+    """The turn ends and rests PAUSED between the read and the write: the second read resumes it as a PAUSED one. A row
+    that moves twice is 409, never a 200 over a pause still pending."""
+    await _seed(sp, status=SessionStatus.RUNNING, pause_requested=True)
+    competing = [_set(status=SessionStatus.PAUSED)]
+    if case == "moved_twice":
+        competing.append(_set(status=SessionStatus.RUNNING))
+    _wrap(monkeypatch, sp, *competing)
+
+    r = await client.post(f"/v1/workspaces/{WID}/sessions/{SID}/resume")
+
+    row = await _stored(sp)
+    if case == "moved_once":
+        assert r.status_code == 200, r.text
+        assert (row.status, row.pause_requested, row.turn_status) == (SessionStatus.RUNNING, False, "claimable")
+        assert (enqueued, _upserted(app)) == ([SID], [(ClaimKind.SESSION, SID)])
+    else:
+        assert r.status_code == 409, r.text
+        assert (row.status, row.pause_requested) == (SessionStatus.RUNNING, True)
+        assert (enqueued, _upserted(app)) == ([], [])
+
+
 @pytest.mark.parametrize("status, started_at", [
     (SessionStatus.CREATED, None), (SessionStatus.WAITING, _STARTED),
 ], ids=["created_unstarted", "waiting_started"])

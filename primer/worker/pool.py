@@ -15,7 +15,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable, Coroutine, Iterable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -1263,7 +1263,7 @@ class WorkerPool:
                     # and replays the hook. The normal-turn path applies the
                     # same guard in run_one_session_turn; the resume branch
                     # bypasses that function, so re-check here (e2e t0867).
-                    outcome = await self._pause_session(session_row)
+                    outcome = await self._pause_session(session_row, by_flag=True)
                 elif session_resume_coordinator.resume_already_applied(session_row):
                     # The resume of THIS park already ran and its release never committed (abandoned at the pool's
                     # bound, or raised, so the park columns are still there). Running the handler again would inject the
@@ -1759,8 +1759,9 @@ class WorkerPool:
         # drop_lease=True so the ended session is not re-claimed.
         return ReleaseOutcome(success=True, drop_lease=True)
 
-    async def _pause_session(self, session):
-        """Write a PAUSED status to a resumable session and keep the park.
+    async def _pause_session(self, session, *, by_flag: bool = False):
+        """Write a PAUSED status to a resumable session and keep the park. ``by_flag``: only while the pause is still
+        requested and no Cancel came, so neither a Resume that took it back under this claim nor a Cancel is lost.
 
         ``preserve_park=True`` tells ``on_release`` to leave ``parked_status`` and ``parked_state`` untouched, so a
         later /resume re-arms the lease and replays the hook. A successful release still bumps ``turn_no`` and stamps
@@ -1772,12 +1773,22 @@ class WorkerPool:
         fresh = await storage.get(session.id)
         if fresh is not None:
             # ONE field-scoped write, fenced on the row not having ENDED meanwhile.
+            where: dict = {"status": NON_ENDED_STATUSES()}
+            if by_flag:
+                where |= {"pause_requested": [True], "cancel_requested": [False]}
             try:
-                await storage.patch_if(
-                    session.id, to_jsonable_python({"status": SessionStatus.PAUSED}), where={"status": NON_ENDED_STATUSES()},
+                written = await storage.patch_if(
+                    session.id, to_jsonable_python({"status": SessionStatus.PAUSED}), where=where,
                 )
             except NotFoundError:
                 pass
+            else:
+                if written is None and by_flag:
+                    # The next claim reads the row again: it resumes the park, or ends the session.
+                    return ReleaseOutcome(
+                        success=False, requeue_after=timedelta(seconds=1), entity_noop=True,
+                        last_error="the pause was taken back, or the session was cancelled or ended, under the claim",
+                    )
         else:
             # As for _end_session's vanished row above: success=True is left as-is; SessionClaimAdapter.on_release's
             # re-fetch makes this inert today, coincidentally rather than by design.

@@ -727,10 +727,12 @@ async def _settle_the_arm(
                 )
                 if paused is not None:
                     return
-        elif message_written:
+        if message_written:
+            where = {**held, "status": [s.value for s in (SessionStatus.CREATED, SessionStatus.RUNNING, SessionStatus.WAITING)]}
+            if to_a_pause:   # only once a Resume took it back: one that stands, or a Cancel, keeps the turn idle
+                where |= {"pause_requested": [False], "cancel_requested": [False]}
             promoted = await sessions.patch_if(
-                session_id, to_jsonable_python({"turn_status": "claimable", "armed_at": None, **runs_as}),
-                where={**held, "status": [s.value for s in (SessionStatus.CREATED, SessionStatus.RUNNING, SessionStatus.WAITING)]},
+                session_id, to_jsonable_python({"turn_status": "claimable", "armed_at": None, **runs_as}), where=where,
             )
             if promoted is not None:
                 if deps.claim_engine is not None:
