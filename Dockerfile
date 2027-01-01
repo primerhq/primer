@@ -43,7 +43,7 @@ RUN python3 /bake/bake_tokenizers.py \
 # editable install. Built in its own stage so the final image carries no
 # Node, pnpm store, or node_modules. The lockfile goes in first so the
 # dependency install stays cached until web/pnpm-lock.yaml changes.
-FROM node:22-slim AS web-builder
+FROM node:26-slim AS web-builder
 WORKDIR /web
 RUN corepack enable
 COPY web/package.json web/pnpm-lock.yaml ./
