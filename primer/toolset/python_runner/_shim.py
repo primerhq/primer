@@ -16,7 +16,7 @@ the seccomp filter and by the container backend's process limits instead.
 from __future__ import annotations
 
 SHIM_SOURCE = r'''
-import json, sys, traceback
+import json, os, sys, threading, traceback
 
 
 def _apply_limits(limits):
@@ -265,6 +265,140 @@ class _Yield(Exception):
         self.meta = meta
 
 
+class PrimerError(Exception):
+    """A call to primer that failed: ``type`` says how, the text says why."""
+
+    def __init__(self, type, message):
+        super().__init__(message)
+        self.type = type
+
+
+class _Primer:
+    """Asks primer over the process's own input and output: one line out, one line back, one call at a time.
+
+    It keeps private copies of both, and the tool gets an empty input and standard error in their place, so neither a
+    print nor a started program can get between a call and its answer."""
+
+    def __init__(self):
+        self._in = os.fdopen(os.dup(0), "rb")
+        self._out = os.fdopen(os.dup(1), "wb")
+        nothing = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(nothing, 0)
+        os.close(nothing)
+        os.dup2(2, 1)
+        sys.stdout = sys.stderr
+        self._lock = threading.Lock()
+        self.refusal = None
+
+    def request(self):
+        return json.loads(self._in.readline())
+
+    def finish(self, answer):
+        """The tool's own answer, and the last thing written: it has no newline, which tells it from a call."""
+        with self._lock:
+            self.refusal = "the tool has already returned"
+            self._out.write(json.dumps(answer).encode())
+            self._out.flush()
+
+    def call(self, tool, arguments):
+        try:
+            line = json.dumps({"tool": tool, "arguments": arguments}).encode() + b"\n"
+        except (TypeError, ValueError) as exc:
+            raise PrimerError("bad-request", "the arguments of %s must be plain data: %s" % (tool, exc)) from None
+        with self._lock:
+            if self.refusal:
+                raise PrimerError("not-available", self.refusal)
+            self._out.write(line)
+            self._out.flush()
+            line = self._in.readline()
+        if not line:
+            raise PrimerError("not-available", "primer did not answer")
+        answer = json.loads(line)
+        if not answer["ok"]:
+            raise PrimerError(answer["error"]["type"], answer["error"]["message"])
+        try:
+            return json.loads(answer["text"])
+        except ValueError:
+            return answer["text"]
+
+
+class _Tools:
+    def __init__(self, primer):
+        self._primer = primer
+
+    def call(self, tool, /, **arguments):
+        return self._primer.call(tool, arguments)
+
+
+class _Agents:
+    def __init__(self, tools):
+        self._tools = tools
+
+    def invoke(self, agent, input):
+        return self._tools.call("system__invoke_agent", agent_id=agent, prompt=input)["output"]
+
+
+class _Collections:
+    def __init__(self, tools):
+        self._tools = tools
+
+    def search(self, collection, query, limit=20):
+        return self._tools.call("collections__search", collection=collection, query=query, limit=limit)["hits"]
+
+    def read(self, collection, path):
+        return self._tools.call("collections__read_document", collection=collection, path=path)["body"]
+
+    def write(self, collection, path, text):
+        self._tools.call("system__put_document", collection_id=collection, path=path, content=text)
+
+    def list(self, collection, folder=""):
+        found, after = [], None
+        while True:
+            page = self._tools.call("system__list_documents", collection_id=collection, after_path=after,
+                                    prefix=folder.rstrip("/") + "/" if folder.strip("/") else None)
+            found += page["documents"]
+            after = page.get("next_after_path")
+            if not after:
+                return found
+
+
+class _Files:
+    def __init__(self, tools, workspace):
+        self._tools = tools
+        self._workspace = workspace
+
+    def _call(self, tool, **arguments):
+        if not self._workspace:
+            raise PrimerError("no-workspace", "this tool was not called from a workspace, so it has no files")
+        return self._tools.call(tool, workspace_id=self._workspace, **arguments)
+
+    def read(self, path):
+        return self._call("workspaces__read_workspace_file", path=path)["content"]
+
+    def write(self, path, text):
+        self._call("workspaces__write_workspace_file", path=path, content=text)
+
+    def list(self, path="."):
+        found = []
+        while True:
+            page = self._call("workspaces__list_workspace_files", path=path, limit=2000, offset=len(found))
+            found += page["items"]
+            if not page["items"] or len(found) >= page["total"]:
+                return found
+
+
+class _Ctx(dict):
+    """The call's ids, as a dictionary, and what the code can do with primer. What a call takes is decided by the tool
+    behind it, in primer."""
+
+    def __init__(self, data, primer):
+        super().__init__(data)
+        self.tools = _Tools(primer)
+        self.agents = _Agents(self.tools)
+        self.collections = _Collections(self.tools)
+        self.files = _Files(self.tools, data.get("workspace_id"))
+
+
 def _build_namespace():
     def ask_user(question, meta=None):
         raise _Yield("ask_user", {"question": question}, meta or {})
@@ -297,6 +431,7 @@ def _build_namespace():
         "watch_files": watch_files,
         "primer_tool": primer_tool,
         "resumes": resumes,
+        "PrimerError": PrimerError,
     }
 
 
@@ -305,8 +440,9 @@ def _err(kind, message, tb=""):
                                    "traceback": tb}}
 
 
-def _main():
-    req = json.loads(sys.stdin.read())
+def _main(primer):
+    req = primer.request()
+    primer.refusal = req.get("no_calls")
     _apply_limits(req.get("limits") or {})
     if _apply_seccomp(bool(req.get("allow_network"))) == "failed":
         # The host HAS libseccomp but the filter could not be loaded: running
@@ -339,12 +475,12 @@ def _main():
         kwargs = {"payload": req.get("payload"), "meta": req.get("meta")}
     else:
         kwargs = dict(req.get("args") or {})
-        try:
-            import inspect
-            if "ctx" in inspect.signature(fn).parameters:
-                kwargs["ctx"] = req.get("ctx")
-        except (TypeError, ValueError):
-            pass
+    try:
+        import inspect
+        if "ctx" in inspect.signature(fn).parameters:
+            kwargs["ctx"] = _Ctx(req.get("ctx") or {}, primer)
+    except (TypeError, ValueError):
+        pass
 
     try:
         result = fn(**kwargs)
@@ -371,14 +507,12 @@ def _main():
     return {"ok": True, "value": result}
 
 
-# stdout carries the one response object: a print() in the tool goes to stderr instead of corrupting it.
-_stdout, sys.stdout = sys.stdout, sys.stderr
+_primer = _Primer()
 try:
-    _out = _main()
+    _out = _main(_primer)
 except Exception as _exc:
     _out = {"ok": False, "error": {"type": type(_exc).__name__,
                                    "message": str(_exc),
                                    "traceback": traceback.format_exc()[-4000:]}}
-sys.stdout = _stdout
-sys.stdout.write(json.dumps(_out))
+_primer.finish(_out)
 '''

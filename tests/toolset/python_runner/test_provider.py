@@ -265,8 +265,8 @@ class _MarkerRunner(Runner):
     def gone(self) -> bool:
         return self.gone_flag
 
-    async def run(self, request: dict[str, Any], *, timeout_seconds: float) -> ShimResponse:
-        self.calls.append(request)
+    async def run(self, request: dict[str, Any], *, timeout_seconds: float, answer=None) -> ShimResponse:
+        self.calls.append({**request, "answer": answer})
         return ShimResponse(ok=True, value=f"from-marker:{request['fn']}")
 
 
@@ -591,3 +591,20 @@ class _MachineSandbox:
     @property
     def machine_isolation_level(self) -> str | None:
         return self._level
+
+
+@pytest.mark.asyncio
+async def test_only_the_first_function_of_a_wired_toolset_can_call_primer() -> None:
+    """The code is told why it cannot, and who answers is not wired then."""
+    runner = _MarkerRunner()
+    config = PythonConfig(source=SRC, source_version=2)
+    wired = PythonToolsetProvider(toolset_id="ts-1", config=config, runner=runner, registry=object)
+    ctx = ToolContext(tool_call_id="tc-1", session_id="s-1", workspace_id=None)
+    await wired.call(tool_name="ask", arguments={"question": "?"}, ctx=ctx)
+    await wired.resume_tool(tool_id="ask", payload={}, resume_metadata={"source_version": 2})
+    await _provider(runner=runner).call(tool_name="ask", arguments={"question": "?"}, ctx=ctx)
+
+    first, second, unwired = runner.calls
+    assert first["answer"] is not None and "no_calls" not in first
+    assert second["answer"] is None and "second function" in second["no_calls"]
+    assert unwired["answer"] is None and "without a way" in unwired["no_calls"]

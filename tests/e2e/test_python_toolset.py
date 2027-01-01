@@ -1,11 +1,17 @@
-"""E2E: a registered python function reaches the tool catalogue, runs out of process when called, a runaway one is
-killed instead of wedging the worker, and an edit of the source shows through the runtime route. The yield/resume round
-trip is unit-tested in tests/toolset/python_runner/test_provider.py; the ask_user cycle journey covers the machinery."""
+"""E2E: a registered python function reaches the tool catalogue, an edit of the source shows through the runtime route,
+and the code of a tool reads a collection, runs an agent and writes a file in the turn that called it. The yield/resume
+round trip and the time limit are unit-tested in tests/toolset/python_runner/."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import httpx
 import pytest
+
+from tests._support.mock_llm import AfterTool, Rule
+from tests._support.runs import make_local_workspace, make_scripted_agent, start_agent_session, wait_completed
+from tests._support.tool_records import tool_result
 
 GREET = (
     "@primer_tool()\n"
@@ -17,17 +23,22 @@ GREET = (
     "    return 'hello ' + name\n"
 )
 
-SPIN = (
-    "@primer_tool(timeout_seconds=2)\n"
-    "def spin(a: str) -> str:\n"
-    '    """Loop forever.\n\n'
-    "    Use when testing the timeout.\n\n"
-    "    Args:\n        a: Ignored.\n"
-    '    """\n'
-    "    while True:\n"
-    "        pass\n"
-)
+REPORT = '''@primer_tool()
+def report(ctx) -> dict:
+    """Write the report.
 
+    Use when someone asks for the report.
+    """
+    notes = ctx.collections.read("{collection}", "intro")
+    print("not a word of this reaches primer")
+    text = ctx.agents.invoke("{writer}", "Write the report from: " + notes)
+    ctx.files.write("report.md", text)
+    ctx.collections.write("{collection}", "report", text)
+    try:
+        ctx.tools.call("system__ask_user", prompt="Shall I go on?")
+    except PrimerError as error:
+        return {{"files": [file["path"] for file in ctx.files.list()], "question": error.type}}
+'''
 
 async def _create(client: httpx.AsyncClient, tid: str, source: str) -> httpx.Response:
     return await client.post(
@@ -132,32 +143,6 @@ async def test_editing_the_source_bumps_the_version_and_the_derived_tools(
 
 
 @pytest.mark.asyncio
-async def test_a_runaway_tool_is_killed_at_its_timeout(
-    client: httpx.AsyncClient, unique_suffix: str
-) -> None:
-    """A while-True tool must return a timeout error, not wedge a worker.
-
-    Driven through the toolset call route rather than an agent turn, so the
-    assertion is about the runner rather than about LLM scripting.
-    """
-    tid = f"toolset-spin-{unique_suffix}"
-    try:
-        assert (await _create(client, tid, SPIN)).status_code == 201
-        r = await client.post(
-            f"/v1/toolsets/{tid}/call",
-            json={"tool_name": "spin", "arguments": {"a": "1"}},
-            timeout=30.0,
-        )
-        # The route shape varies by deployment; what matters is that the
-        # server answered rather than hanging, and said the tool timed out.
-        assert r.status_code in (200, 400, 404, 422), r.text
-        if r.status_code == 200:
-            assert "timeout" in r.text.lower()
-    finally:
-        await _cleanup(client, tid)
-
-
-@pytest.mark.asyncio
 async def test_env_secrets_never_come_back_on_read(
     client: httpx.AsyncClient, unique_suffix: str
 ) -> None:
@@ -180,3 +165,43 @@ async def test_env_secrets_never_come_back_on_read(
         assert "s3cret-value" not in read.text
     finally:
         await _cleanup(client, tid)
+
+
+@pytest.mark.asyncio
+async def test_the_code_of_a_tool_uses_primer(
+    client: httpx.AsyncClient, mock_llm, unique_suffix: str, tmp_path: Path,
+) -> None:
+    registry, base_url = mock_llm
+    tid, cid = f"toolset-sdk-{unique_suffix}", f"col-sdk-{unique_suffix}"
+    wid = await make_local_workspace(client, suffix=f"sdk-{unique_suffix}", root=tmp_path)
+    writer = await make_scripted_agent(
+        client, registry, base_url, suffix=f"writer-{unique_suffix}", scenario=f"writer:{unique_suffix}",
+        rules=[Rule(when_last_user_contains="from: zebras run", emit_text="The zebras ran.")],
+    )
+    scenario = f"caller:{unique_suffix}"
+    try:
+        r = await client.post("/v1/collections", json={"id": cid, "description": "notes of the journey"})
+        assert r.status_code == 201, r.text
+        r = await client.post(f"/v1/collections/{cid}/docs", json={"parent": "", "slug": "intro", "body": "zebras run"})
+        assert r.status_code == 201, r.text
+        r = await _create(client, tid, REPORT.format(collection=cid, writer=writer["agent_id"]))
+        assert r.status_code == 201, r.text
+        caller = await make_scripted_agent(
+            client, registry, base_url, suffix=f"caller-{unique_suffix}", scenario=scenario, tools=[f"{tid}__report"],
+            rules=[
+                AfterTool("call_report", emit_text="Here it is."),
+                Rule(emit_tool=f"{tid}__report", emit_tool_call_id="call_report"),
+            ],
+        )
+        sid = await start_agent_session(client, workspace_id=wid, agent_id=caller["agent_id"])
+        result = await tool_result(registry, scenario, "call_report")
+        assert "report.md" in result["files"] and result["question"] == "cannot-wait"
+        await wait_completed(client, sid)
+
+        r = await client.get(f"/v1/workspaces/{wid}/files/read", params={"path": "report.md"})
+        assert r.status_code == 200 and "The zebras ran." in r.text, r.text
+        r = await client.get(f"/v1/collections/{cid}/docs", params={"path": "report"})
+        assert r.status_code == 200 and "The zebras ran." in r.text, r.text
+    finally:
+        await _cleanup(client, tid)
+        await client.delete(f"/v1/collections/{cid}")

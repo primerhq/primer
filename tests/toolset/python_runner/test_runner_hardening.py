@@ -91,19 +91,11 @@ def test_a_tool_cannot_leave_its_process_group(call: str) -> None:
 # --------------------------------------------------------------------------- Output cap
 
 
-async def test_stdout_past_the_cap_kills_the_tool_and_is_never_buffered_whole(runner, monkeypatch) -> None:
+async def test_an_answer_past_the_cap_kills_the_tool_and_is_never_buffered_whole(monkeypatch) -> None:
     seen: list[int] = []
     real = runners_mod.parse_response
     monkeypatch.setattr(runners_mod, "parse_response", lambda raw: seen.append(len(raw)) or real(raw))
-    module = (
-        "import os\n"
-        "def run():\n"
-        "    chunk = b'x' * (1 << 20)\n"
-        "    for _ in range(300):\n"
-        "        os.write(1, chunk)\n"
-        "    return 1\n"
-    )
-    resp = await runner.run(_req(module), timeout_seconds=30)
+    resp = await LocalHardenedRunner().run(_req("def run():\n    return 'x' * (40 << 20)\n"), timeout_seconds=30)
     assert seen == []
     assert resp.ok is False
     assert resp.error == {

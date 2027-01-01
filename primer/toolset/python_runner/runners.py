@@ -20,10 +20,12 @@ import sys
 import sysconfig
 import tempfile
 from abc import ABC, abstractmethod
+from collections.abc import Awaitable, Callable
 from enum import Enum
 from typing import Any
 
 from primer.common import hardening
+from primer.common.own_time import off_the_clock
 from primer.common.process_group import command_session, kill_process_group, start_to_the_end
 from primer.toolset.python_runner._shim import SHIM_SOURCE
 from primer.toolset.python_runner.protocol import ShimResponse, parse_response
@@ -34,9 +36,14 @@ logger = logging.getLogger(__name__)
 # module docstring.
 _BASE_ENV = {"PATH": "/usr/bin:/bin"}
 
-# What the host holds of a tool's output: the response line, and the end of stderr for a crash report.
+# What the host holds of a tool's output: one line of it, and the end of stderr for a crash report.
 STDOUT_CAP_BYTES = 16 * 1024 * 1024
 STDERR_TAIL_BYTES = 64 * 1024
+
+#: What primer says to a call from the code: ``(tool, arguments)`` in, ``{"ok": True, "text"}`` or ``{"ok": False,
+#: "error": {"type", "message"}}`` out. It raises nothing but a cancel.
+Answer = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
+
 
 def _escape_sbpl_literal(value: str) -> str:
     """Escape a string for a seatbelt profile string literal (a backslash, then a double quote)."""
@@ -192,21 +199,48 @@ def _output_too_large_error() -> ShimResponse:
     )
 
 
-async def _communicate_capped(
-    proc: asyncio.subprocess.Process, data: bytes
+def refusal(kind: str, message: str) -> dict[str, Any]:
+    """What the code gets as a ``PrimerError`` of type ``kind``."""
+    return {"ok": False, "error": {"type": kind, "message": message}}
+
+
+async def reply_to(line: bytes, answer: Answer | None) -> bytes:
+    """The line to send back for one the tool's process wrote."""
+    try:
+        call = json.loads(line)
+        tool, arguments = call["tool"], call["arguments"]
+        good = isinstance(tool, str) and isinstance(arguments, dict)
+    except (ValueError, KeyError, TypeError):
+        good = False
+    if not good:
+        reply = refusal("bad-request", "this is no call of a tool")
+    elif answer is None:
+        reply = refusal("not-available", "this call cannot use primer")
+    else:
+        reply = await answer(tool, arguments)
+    data = json.dumps(reply).encode()
+    if len(data) > STDOUT_CAP_BYTES:
+        data = json.dumps(refusal(
+            "too-large", f"the answer of {tool} is larger than {STDOUT_CAP_BYTES >> 20} MiB; what it did is done",
+        )).encode()
+    return data + b"\n"
+
+
+async def _converse(
+    proc: asyncio.subprocess.Process, request: dict[str, Any], answer: Answer | None, clock: asyncio.Timeout,
 ) -> tuple[bytes | None, bytes]:
-    """``proc.communicate(data)`` holding at most :data:`STDOUT_CAP_BYTES` of stdout and :data:`STDERR_TAIL_BYTES` of
-    stderr (a pipe has no RLIMIT_FSIZE, so a printing loop would fill API memory). Returns ``(None, b"")`` once stdout
-    passes the cap; the caller must kill the group.
+    """Send the request, answer each line of the tool's process, and return what it wrote after the last one and the end
+    of its stderr. ``clock`` stands still while primer answers.
+
+    A pipe has no RLIMIT_FSIZE, so an endless line would fill API memory: past :data:`STDOUT_CAP_BYTES` this returns
+    ``(None, b"")`` and the caller must kill the group.
     """
-    async def feed() -> None:
+    async def send(line: bytes) -> None:
         try:
-            proc.stdin.write(data)
+            proc.stdin.write(line)
             await proc.stdin.drain()
         except (BrokenPipeError, ConnectionResetError):
-            pass          # the shim exited without reading its request; its exit code and output say why
-        finally:
-            proc.stdin.close()
+            pass          # the process is gone; its exit code and output say why
 
     async def tail() -> bytes:
         kept = bytearray()
@@ -215,19 +249,23 @@ async def _communicate_capped(
             del kept[:-STDERR_TAIL_BYTES]
         return bytes(kept)
 
-    feeding, draining = asyncio.ensure_future(feed()), asyncio.ensure_future(tail())
+    draining = asyncio.ensure_future(tail())
     try:
+        await send(json.dumps(request).encode() + b"\n")
         out = bytearray()
         while chunk := await proc.stdout.read(1 << 16):
             out += chunk
             if len(out) > STDOUT_CAP_BYTES:
                 return None, b""
-        await feeding
+            if b"\n" in chunk:      # one call at a time: nothing follows a line before its answer
+                line, _, out = out.partition(b"\n")
+                await send(await off_the_clock(clock, reply_to(bytes(line), answer)))
+        proc.stdin.close()
         stderr = await draining
         await proc.wait()
         return bytes(out), stderr
     finally:
-        feeding.cancel()
+        proc.stdin.close()
         draining.cancel()
 
 
@@ -240,8 +278,9 @@ class Runner(ABC):
 
     @abstractmethod
     async def run(
-        self, request: dict[str, Any], *, timeout_seconds: float
-    ) -> ShimResponse: ...
+        self, request: dict[str, Any], *, timeout_seconds: float, answer: Answer | None = None,
+    ) -> ShimResponse:
+        """``answer`` is asked for each call the code makes to primer. ``timeout_seconds`` does not count that time."""
 
     async def aclose(self) -> None:  # noqa: B027 - an optional hook: the default runner holds nothing to release
         """Release the resources the runner holds (the provider's per-workspace cache calls it when it evicts a runner). The default holds none."""
@@ -266,15 +305,15 @@ class LocalHardenedRunner(Runner):
         return base
 
     async def run(
-        self, request: dict[str, Any], *, timeout_seconds: float
+        self, request: dict[str, Any], *, timeout_seconds: float, answer: Answer | None = None,
     ) -> ShimResponse:
         # One scratch dir per call: the tool's cwd, TMPDIR and only writable place. Resolved once here, so these and the
         # sandbox profile name one path even where the temp dir is a symlink (macOS /var).
         with tempfile.TemporaryDirectory(prefix="primer-tool-") as scratch:
-            return await self._run_in(os.path.realpath(scratch), request, timeout_seconds)
+            return await self._run_in(os.path.realpath(scratch), request, timeout_seconds, answer)
 
     async def _run_in(
-        self, scratch: str, request: dict[str, Any], timeout_seconds: float
+        self, scratch: str, request: dict[str, Any], timeout_seconds: float, answer: Answer | None,
     ) -> ShimResponse:
         if self._level is IsolationLevel.LANDLOCK:
             request = {**request, "landlock": {
@@ -293,10 +332,8 @@ class LocalHardenedRunner(Runner):
         ))
         finished = False
         try:
-            stdout, stderr = await asyncio.wait_for(
-                _communicate_capped(proc, json.dumps(request).encode()),
-                timeout=timeout_seconds,
-            )
+            async with asyncio.timeout(timeout_seconds) as clock:
+                stdout, stderr = await _converse(proc, request, answer, clock)
             if stdout is None:
                 # Past the cap: the finally below kills the group.
                 return _output_too_large_error()
@@ -362,8 +399,9 @@ class SandboxRunner(Runner):
             await close()
 
     async def run(
-        self, request: dict[str, Any], *, timeout_seconds: float
+        self, request: dict[str, Any], *, timeout_seconds: float, answer: Answer | None = None,
     ) -> ShimResponse:
+        request = {**request, "no_calls": "a tool cannot call primer from this kind of workspace yet"}
         try:
             result = await self._sandbox.exec(
                 ["python3", "-I", "-S", "-c", SHIM_SOURCE],

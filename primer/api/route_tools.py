@@ -1104,6 +1104,7 @@ class GeneratedRouteTool:
     metadata: RouteToolMetadata
     bindings: tuple[_ArgumentBinding, ...]
     tool: Tool
+    tags: frozenset[str]
     multi_segment_path_params: frozenset[str] = frozenset()
 
 
@@ -1373,6 +1374,7 @@ class _GeneratedRouteToolBlueprint:
     read_only: bool
     preview_args: tuple[str, ...] | None
     preview_lead: tuple[str, ...] | None
+    tags: frozenset[str]
     # Wire names with the ``{param:path}`` convertor, read from the Starlette template as OpenAPI drops it.
     multi_segment_path_params: frozenset[str] = frozenset()
 
@@ -1865,6 +1867,7 @@ def _compile_route_tool_blueprints(
                 read_only=tool.read_only,
                 preview_args=tool.preview_args,
                 preview_lead=tool.preview_lead,
+                tags=frozenset(operation.get("tags") or ()),
                 multi_segment_path_params=frozenset(_multi_segment_path_params(full_path)),
             )
             if _tool_from_blueprint(blueprint) != tool:
@@ -2017,6 +2020,7 @@ def build_generated_route_toolsets(
                 metadata=blueprint.metadata,
                 bindings=blueprint.bindings,
                 tool=tool,
+                tags=blueprint.tags,
                 multi_segment_path_params=blueprint.multi_segment_path_params,
             )
             tool_id = tool.id
@@ -2209,6 +2213,13 @@ def _publish_generated_default_gates(snapshot: GeneratedRouteToolSnapshot) -> No
     )
 
 
+def generated_route_tool(toolset_id: str, name: str) -> GeneratedRouteTool | None:
+    """The route behind a tool of the most recent app build, or None for a tool that no route made."""
+
+    made = _LATEST_SNAPSHOT.operations if _LATEST_SNAPSHOT is not None else ()
+    return next((item for item in made if (item.tool.toolset_id, item.tool.id) == (toolset_id, name)), None)
+
+
 def generated_route_toolset_providers() -> Mapping[str, InternalToolsetProvider]:
     """Return the providers from the most recent deterministic app build."""
 
@@ -2230,6 +2241,7 @@ __all__ = [
     "canonical_tool_id",
     "coverage_projection",
     "derive_argument_schema",
+    "generated_route_tool",
     "generated_route_toolset_providers",
     "is_trusted_route_tool_scope",
     "route_tool",

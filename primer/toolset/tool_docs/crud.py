@@ -262,7 +262,9 @@ DOCS: dict[str, ToolDoc] = {
             "function than to assemble from existing tools; the caller "
             "needs the admin role. Every @primer_tool function needs a "
             "docstring with a Use when line and a documented entry per "
-            "argument, or the source does not register. The toolset id must "
+            "argument, or the source does not register. A function with a "
+            "parameter named ``ctx`` can run agents and call other tools "
+            "through it, as the person it runs for. The toolset id must "
             "not be a reserved scope id."
         ),
         returns=(
@@ -284,12 +286,18 @@ DOCS: dict[str, ToolDoc] = {
                 args={
                     "toolset_id": "csv-extras",
                     "source": (
-                        "from primer import primer_tool\n\n"
-                        "@primer_tool\ndef to_csv(rows):\n"
-                        '    """Render rows as csv. Use when the caller wants csv text."""\n'
+                        "@primer_tool()\n"
+                        "def to_csv(rows: list[dict]) -> str:\n"
+                        '    """Render rows as csv.\n\n'
+                        "    Use when the caller wants csv text.\n\n"
+                        "    Args:\n"
+                        "        rows: The rows, each with the same keys.\n"
+                        '    """\n'
                         "    import csv, io\n"
                         "    buf = io.StringIO()\n"
-                        "    csv.DictWriter(buf, fieldnames=list(rows[0])).writeheader()\n"
+                        "    writer = csv.DictWriter(buf, fieldnames=list(rows[0]))\n"
+                        "    writer.writeheader()\n"
+                        "    writer.writerows(rows)\n"
                         "    return buf.getvalue()\n"
                     ),
                 },
@@ -336,12 +344,18 @@ DOCS: dict[str, ToolDoc] = {
                 args={
                     "toolset_id": "csv-extras",
                     "source": (
-                        "from primer import primer_tool\n\n"
-                        "@primer_tool\ndef to_csv(rows):\n"
-                        '    """Render rows as csv. Use when the caller wants csv text."""\n'
+                        "@primer_tool()\n"
+                        "def to_csv(rows: list[dict]) -> str:\n"
+                        '    """Render rows as csv.\n\n'
+                        "    Use when the caller wants csv text.\n\n"
+                        "    Args:\n"
+                        "        rows: The rows, each with the same keys.\n"
+                        '    """\n'
                         "    import csv, io\n"
                         "    buf = io.StringIO()\n"
-                        "    csv.DictWriter(buf, fieldnames=list(rows[0])).writeheader()\n"
+                        "    writer = csv.DictWriter(buf, fieldnames=list(rows[0]))\n"
+                        "    writer.writeheader()\n"
+                        "    writer.writerows(rows)\n"
                         "    return buf.getvalue()\n"
                     ),
                 },

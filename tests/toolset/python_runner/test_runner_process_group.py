@@ -249,7 +249,7 @@ async def test_a_shim_that_finishes_leaves_a_process_it_started_alone(tmp_path: 
     """Nothing is killed on a normal finish."""
     _shell_as_the_shim(
         monkeypatch,
-        f"sleep 60 > /dev/null 2>&1 & echo $! > {tmp_path}/child; echo '{{\"ok\": true, \"value\": \"done\"}}'",
+        f"sleep 60 > /dev/null 2>&1 & echo $! > {tmp_path}/child; printf '{{\"ok\": true, \"value\": \"done\"}}'",
     )
     child = None
     try:
