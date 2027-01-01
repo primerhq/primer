@@ -285,11 +285,13 @@ def _outermost(folders: list[Path]) -> list[Path]:
 
 
 def _denied_files(policy: ConfinePolicy) -> list[Path]:
-    """The server's own files: its config and key files, and its database with what SQLite keeps beside it."""
+    """The server's own files: its config and key files, and its database with what SQLite keeps beside it. Resolved for
+    every command: a mounted secret is a link that moves when the mount is updated.
+    """
     database = [] if policy.db_file is None else [
         policy.db_file, *(Path(f"{policy.db_file}{end}") for end in _DB_JOURNALS)
     ]
-    return [path for path in (policy.config_path, *policy.config_files, *database) if path is not None]
+    return [path.resolve() for path in (policy.config_path, *policy.config_files, *database) if path is not None]
 
 
 def _local_bin_symlink_roots(user_home: Path, homes: list[Path]) -> list[Path]:
@@ -416,7 +418,7 @@ def build_policy(config: AppConfig) -> ConfinePolicy:
         bwrap=os.path.abspath(shutil.which("bwrap") or "/usr/bin/bwrap"),
         other_homes=others,
         config_files=(
-            *config._config_files, *([config.tls_key_file.resolve()] if config.tls_key_file is not None else []),
+            *config._config_files, *([config.tls_key_file] if config.tls_key_file is not None else []),
             *key_files(config),
         ),
     )

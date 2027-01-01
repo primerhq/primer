@@ -632,7 +632,7 @@ def test_build_policy_closes_the_key_primer_serves_https_with(tmp_path, monkeypa
     certificates(tmp_path)
     (tmp_path / "live.pem").symlink_to(tmp_path / "leaf.pem")
     config = AppConfig(tls_cert_file=tmp_path / "live.pem", tls_key_file=tmp_path / "live.pem")
-    assert (tmp_path / "leaf.pem").resolve() in confine.build_policy(config).config_files
+    assert (tmp_path / "leaf.pem").resolve() in confine._denied_files(confine.build_policy(config))
 
 
 def test_build_policy_names_the_database_the_server_opens(tmp_path, monkeypatch) -> None:
@@ -725,12 +725,16 @@ def test_the_key_files_are_closed_like_the_database(tmp_path, monkeypatch) -> No
     # Not under /tmp, which bwrap covers whole.
     with tempfile.TemporaryDirectory(dir="/var/tmp") as folder:
         data = Path(folder).resolve()
-        own, named, control = data / "encryption.key", data / "mounted-key", data / "notes.txt"
-        for file in (own, named, control):
+        own, before, now, control = (data / name for name in ("encryption.key", "before", "now", "notes.txt"))
+        for file in (own, before, now, control):
             file.write_text("x")
+        named = data / "mounted-key"
+        named.symlink_to(before)
         monkeypatch.setenv("PRIMER_ENCRYPTION_KEY_FILE", str(named))
         db = StorageProviderConfig(provider=StorageProviderType.SQLITE, config=SqliteConfig(path=data / "p.sqlite"))
         files = confine.build_policy(AppConfig(db=db, encryption_key="k" * 32)).config_files
+        named.unlink()
+        named.symlink_to(now)  # an updated mount: the policy is from the start of the server
 
         def argv(level: ExecIsolation) -> list[str]:
             policy = replace(make_policy(tmp_path / "home", level=level), config_files=files)
@@ -738,7 +742,7 @@ def test_the_key_files_are_closed_like_the_database(tmp_path, monkeypatch) -> No
 
         profile, mounts = argv(ExecIsolation.SANDBOX_EXEC)[2], argv(ExecIsolation.BWRAP)
 
-    for key in (own, named):
+    for key in (own, now):
         assert all(f'(deny {op} (literal "{key}"))' in profile for op in ("file-read*", "file-write*"))
         assert mounts[mounts.index(str(key)) - 2 : mounts.index(str(key))] == ["--ro-bind", "/dev/null"]
     assert str(control) not in profile and str(control) not in mounts

@@ -102,14 +102,10 @@ def test_the_folder_of_a_new_key_is_private(tmp_path) -> None:
 
 
 def test_every_file_that_can_hold_the_key(tmp_path) -> None:
-    real = tmp_path / "real"
-    real.mkdir()
-    (tmp_path / "linked").symlink_to(real)
-    config = _sqlite(tmp_path / "linked" / "p.sqlite", encryption_key="k" * 32, encryption_key_file=real / "named")
+    named = tmp_path / "named"
+    config = _sqlite(tmp_path / "p.sqlite", encryption_key="k" * 32, encryption_key_file=named)
 
-    assert key_files(config) == (
-        real.resolve() / "encryption.key", real.resolve() / "encryption.key.part", real.resolve() / "named",
-    )
+    assert key_files(config) == (tmp_path / "encryption.key", tmp_path / "encryption.key.part", named)
     assert key_files(_sqlite(":memory:")) == ()
 
 

@@ -73,6 +73,16 @@ def test_a_row_round_trips_and_no_secret_is_left_in_it() -> None:
     assert SEALER.open_row(*AT, json.loads(text)) == doc
 
 
+def test_a_place_is_the_same_before_and_after_json() -> None:
+    """A key that is no text and a tuple change their form when the row is written."""
+    doc = {"config": {1: ("plain", StoredSecret("one")), None: StoredSecret("two")}}
+
+    stored = json.loads(json.dumps(SEALER.seal_row(*AT, doc)))
+
+    assert SEALER.open_row(*AT, stored) == {"config": {"1": ["plain", "one"], "null": "two"}}
+    assert SEALER.left_plain(_Provider, doc, stored) == frozenset()
+
+
 def test_a_url_without_a_password_stays_readable() -> None:
     sealed = SEALER.seal_row(*AT, _doc("https://h.example/x"))
 
