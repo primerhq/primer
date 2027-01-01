@@ -8,6 +8,7 @@ The derivation (salt, info, ``v1.`` framing) is part of the stored format: chang
 from __future__ import annotations
 
 import base64
+import contextlib
 import re
 
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
@@ -37,15 +38,16 @@ class SecretBox:
     no state besides the keys and is safe to share.
     """
 
-    def __init__(self, fernet: MultiFernet) -> None:
-        self._fernet = fernet
+    def __init__(self, first: Fernet, *older: Fernet) -> None:
+        self._first = first
+        self._fernet = MultiFernet([first, *older])
 
     @classmethod
     def from_key_material(cls, material: str, *older: str) -> SecretBox:
         """The box that seals with ``material`` and opens with it or any of ``older``. Two boxes built from the same
         text open each other's values. ``ValueError`` for empty material.
         """
-        return cls(MultiFernet([_fernet(text) for text in (material, *older)]))
+        return cls(*(_fernet(text) for text in (material, *older)))
 
     def encrypt(self, plaintext: str) -> str:
         """``plaintext`` sealed: ``"v1."`` and a Fernet token. Different every time it is called."""
@@ -61,11 +63,15 @@ class SecretBox:
             raise SecretBoxError("the sealed value cannot be opened with the current encryption key, or it is damaged") from None
 
     def rotate(self, text: str) -> str:
-        """``text`` sealed again with the first key; any other text, a value no key opens too, comes back as it is."""
+        """What an older key sealed, sealed again with the first; any other text, a value no key opens too, as it is."""
         if not text.startswith(_PREFIX):
             return text
         try:
-            return _PREFIX + self._fernet.rotate(text[len(_PREFIX):].encode("ascii")).decode("ascii")
+            token = text[len(_PREFIX):].encode("ascii")
+            with contextlib.suppress(InvalidToken):
+                self._first.decrypt(token)
+                return text
+            return _PREFIX + self._fernet.rotate(token).decode("ascii")
         except (InvalidToken, ValueError, TypeError):
             return text
 

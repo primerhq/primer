@@ -34,7 +34,7 @@ from primer.storage.sqlite import SqliteStorageProvider, _table_name_for
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["EncryptionStatus", "StoredSecrets", "open_storage", "stored_secret_models"]
+__all__ = ["EncryptionStatus", "StoredSecrets", "find_old_key", "key_of", "open_storage", "stored_secret_models"]
 
 #: The shortest key text accepted at all, and the shortest one a new install takes: its length is its whole strength.
 _MIN_KEY = 16
@@ -125,10 +125,8 @@ async def _take_keys(config: AppConfig, sp: StorageProvider) -> _Keys:
         logger.info("made an encryption key at %s: keep a copy of this file outside this machine", path)
     if found is None:
         raise ConfigError(_refusal(config, state, None))
-    if len(found.text) < _MIN_KEY:
-        raise ConfigError(f"{_named(found)} must be at least {_MIN_KEY} characters")
-    key = SecretKey.from_text(found.text)
-    old, old_file = _old_key(config, state, found, key)
+    key = key_of(found)
+    old, old_file = find_old_key(config, state, found, key)
     old_key = None if old is None else SecretKey.from_text(old)
     recorded = KeyState(key_id=key.id, pending=[_PLAIN]) if state is None else _next_state(state, key, old_key)
     if recorded is None:
@@ -140,11 +138,18 @@ async def _take_keys(config: AppConfig, sp: StorageProvider) -> _Keys:
     return _Keys(found=found, old=old, old_file=old_file, state=recorded)
 
 
-def _old_key(
+def key_of(found: FoundKey) -> SecretKey:
+    """The key of ``found``; :class:`ConfigError` when its text is too short to take at all."""
+    if len(found.text) < _MIN_KEY:
+        raise ConfigError(f"{_named(found)} must be at least {_MIN_KEY} characters")
+    return SecretKey.from_text(found.text)
+
+
+def find_old_key(
     config: AppConfig, state: KeyState | None, found: FoundKey, key: SecretKey,
 ) -> tuple[str | None, Path | None]:
-    """``PRIMER_ENCRYPTION_KEY_OLD``, else primer's own key file when the key comes from elsewhere and the file holds
-    a key the database still needs: both keys are in place, so no setting has to say so.
+    """``PRIMER_ENCRYPTION_KEY_OLD``, else the other key in primer's own key file when the key comes from elsewhere:
+    both are in place, so no setting has to say so.
     """
     if config.encryption_key_old is not None and (text := config.encryption_key_old.get_secret_value()):
         return text, None
@@ -155,8 +160,7 @@ def _old_key(
         text = read_key_file(own)
     except ConfigError:
         return None, None
-    needed = {state.key_id, *state.pending} - {_PLAIN, key.id}
-    return (text, own) if SecretKey.from_text(text).id in needed else (None, None)
+    return (None, None) if SecretKey.from_text(text).id == key.id else (text, own)
 
 
 def _next_state(state: KeyState, key: SecretKey, old: SecretKey | None) -> KeyState | None:
@@ -216,29 +220,29 @@ def _box(keys: _Keys, session_secret: str) -> SecretBox:
 
 
 async def _seal_stored(sp: StorageProvider, box: SecretBox) -> KeyState:
-    """Seal every secret still plain and, while something is pending, every sealed one again under the key in use.
-    Returns the state now recorded. Under ``migration_lock``.
+    """Seal every secret still plain or under another key, whether or not something is pending: a process that ran on
+    with the old key may have written since. Returns the state now recorded. Under ``migration_lock``.
     """
     state = await sp.get_key_state()
     if state is None or state.key_id != sp.sealer.key.id:
         raise ConfigError("another process changed the encryption key while this one started: start it again")
-    rewrap = box.rotate if state.pending else None
     held = await _seal_session_secret(sp)
     for model in stored_secret_models():
-        held |= await _seal_rows(sp, model, rewrap)
-    if not state.pending:
-        return state
-    kinds = {kind for model in stored_secret_models() if (kind := kind_for_model(model))}
-    await sp.get_event_store().rewrite_payloads(tuple(sorted(kinds | _SECRET_EVENT_KINDS)), redact_payload)
-    pending = [p for p in state.pending if p != _PLAIN and p[:8] in held]
+        held |= await _seal_rows(sp, model, box.rotate)
+    old = sp.sealer.old
+    earlier = {*state.pending, *([] if old is None else [old.id])} - {_PLAIN, state.key_id}
+    pending = sorted(p for p in earlier if p[:8] in held)
     if _PLAIN in state.pending:
+        kinds = {kind for model in stored_secret_models() if (kind := kind_for_model(model))}
+        await sp.get_event_store().rewrite_payloads(tuple(sorted(kinds | _SECRET_EVENT_KINDS)), redact_payload)
         try:
             await sp.drop_old_copies()
         except Exception as exc:  # another process has the file open, the disk is full: never a reason not to start
             logger.warning("replaced values could not be removed from disk, the next start tries again: %s", exc)
             pending = [_PLAIN, *pending]
     done = KeyState(key_id=state.key_id, pending=pending)
-    await sp.set_key_state(done)
+    if done != state:
+        await sp.set_key_state(done)
     return done
 
 
@@ -248,11 +252,7 @@ async def _seal_session_secret(sp: StorageProvider) -> set[str]:
     if raw is None:
         return set()
     if key_ids_in(raw) != {sp.sealer.key.id[:8]}:
-        try:
-            opened = sp.sealer.open_text(*SESSION_SECRET_PLACE, value=raw)
-        except SealError as exc:
-            logger.error("the stored session secret is left as it is: %s", exc)
-            return set(key_ids_in(raw))
+        opened = sp.sealer.open_text(*SESSION_SECRET_PLACE, value=raw)  # it opened for ``prepare_storage`` too
         new = sp.sealer.seal_text(*SESSION_SECRET_PLACE, value=opened)
         if await sp.write_raw_session_secret(raw, new):
             raw = new
@@ -260,7 +260,7 @@ async def _seal_session_secret(sp: StorageProvider) -> set[str]:
 
 
 async def _seal_rows(
-    sp: StorageProvider, model: type[Identifiable], rewrap: Callable[[str], str] | None,
+    sp: StorageProvider, model: type[Identifiable], rewrap: Callable[[str], str],
 ) -> set[str]:
     """Seal the rows of ``model``; returns the ids of the keys they are under. A write another process beat is redone.
     """
@@ -287,7 +287,7 @@ def _sealed(
     table: str,
     row_id: str,
     raw: dict,
-    rewrap: Callable[[str], str] | None,
+    rewrap: Callable[[str], str],
 ) -> dict | None:
     """``raw`` with its secrets sealed, or ``None`` when there is nothing to write. A row that does not read is left."""
     try:
@@ -299,10 +299,7 @@ def _sealed(
     except ValidationError:  # its message quotes values, so only the row is named
         logger.error("a stored row is left as it is: %s row %r does not read", model.__name__, row_id)
         return None
-    canonical = dump_for_storage(row)
-    if rewrap is None and not sealer.left_plain(model, canonical, raw):
-        return None
-    new = sealer.reseal_row(model, table, row_id, raw, canonical, rewrap=rewrap)
+    new = sealer.reseal_row(model, table, row_id, raw, dump_for_storage(row), rewrap=rewrap)
     return None if new == raw else new
 
 
@@ -310,14 +307,13 @@ def _report(keys: _Keys, state: KeyState) -> None:
     earlier = ", ".join(p for p in state.pending if p != _PLAIN)
     if earlier:
         logger.warning("stored values are still under an earlier key (%s): keep it set until a start finishes", earlier)
-    elif keys.old is None:
-        return
-    elif keys.old_file is not None:
+    elif keys.old is not None:
         logger.info(
-            "the stored secrets are under the new key: the key file at %s is not needed any more", keys.old_file
+            "the stored secrets are under the new key: %s (if a primer process still ran with the old key, stop it and "
+            "restart this one first)",
+            "PRIMER_ENCRYPTION_KEY_OLD can be removed" if keys.old_file is None
+            else f"the key file at {keys.old_file} is not needed any more",
         )
-    else:
-        logger.info("the stored secrets are under the new key: PRIMER_ENCRYPTION_KEY_OLD can be removed")
 
 
 def _status(config: AppConfig, keys: _Keys, state: KeyState | None) -> EncryptionStatus:

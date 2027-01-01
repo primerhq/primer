@@ -9,6 +9,7 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 from urllib.parse import urlparse
 
+import aiosqlite
 import pytest
 import pytest_asyncio
 
@@ -16,7 +17,7 @@ import primer.model
 from primer.events import registry
 from primer.model.channel import ChannelProvider
 from primer.model.common import Identifiable, StoredSecret, dump_for_storage
-from primer.model.except_ import RowDecodeError, ValidationError
+from primer.model.except_ import ProviderError, RowDecodeError, ValidationError
 from primer.model.mcp_oauth import McpOAuthClient, McpOAuthPendingSignIn, McpOAuthTokenSet
 from primer.model.oidc import OidcProvider
 from primer.model.provider import PoolConfig, PostgresConfig, SqliteConfig
@@ -257,6 +258,30 @@ async def test_a_patch_seals_what_the_row_still_holds_plain_or_old(sp, before, a
     assert (await storage.get("a")).value.get_secret_value() == SECRET + "a"
 
 
+async def test_a_patch_never_hands_sqlite_a_secret_in_the_clear(tmp_path) -> None:
+    """The row ends sealed even when the first statement was plain, but the write-ahead log would keep that one."""
+    sp = SqliteStorageProvider(SqliteConfig(path=tmp_path / "trace.sqlite"))
+    await sp.initialize()
+    sp.sealer = Sealer(KEY)
+    try:
+        storage = sp.get_storage(LLMProvider)
+        entity = await storage.create(LLMProvider.model_validate({"id": "row-1", **SAMPLES[LLMProvider]}))
+        config = _doc(entity)["config"]
+        statements: list[str] = []
+        await sp.connection.set_trace_callback(statements.append)
+
+        assert await storage.patch_if("row-1", {"config": config}, where=_ANY) is not None
+        assert await storage.patch_if(
+            "row-1", set_paths={("config", name): config[name] for name in ("url", "api_key")}, where=_ANY,
+        ) is not None
+
+        updates = [text for text in statements if text.startswith('UPDATE "llmprovider"')]
+        assert len(updates) >= 2 and "v2." in updates[0]
+        assert not [text for text in statements if SECRET in text]
+    finally:
+        await sp.aclose()
+
+
 @pytest.mark.parametrize("write", ["create", "patch"])
 async def test_a_value_that_looks_sealed_is_refused(sp, write) -> None:
     storage = sp.get_storage(Secret)
@@ -362,6 +387,27 @@ async def test_raw_rows_are_paged_and_written_only_over_what_was_read(sp) -> Non
     assert len(await events.read_after(0)) == published, "a raw write publishes nothing"
 
 
+@pytest.mark.parametrize("delete", [False, True], ids=["update", "delete"])
+async def test_a_raw_write_never_replaces_one_that_came_in_between(tmp_path, delete) -> None:
+    sp = SqliteStorageProvider(SqliteConfig(path=tmp_path / "between.sqlite"))
+    await sp.initialize()
+    try:
+        await sp.get_storage(Secret).create(_secret())
+        old = await _raw(sp, Secret, "a")
+        theirs = {**old, "description": "theirs"}
+        real = sp._write  # noqa: SLF001
+
+        async def beaten(sql, *params):
+            await real('UPDATE "secret" SET data = ? WHERE id = ?', json.dumps(theirs), "a")
+            return await real(sql, *params)
+
+        sp._write = beaten  # noqa: SLF001
+        assert not await sp.write_raw(Secret, "a", old, None if delete else {**old, "description": "ours"})
+        assert await _raw(sp, Secret, "a") == theirs
+    finally:
+        await sp.aclose()
+
+
 async def test_stored_event_payloads_can_be_rewritten(sp) -> None:
     await sp.get_storage(Secret).create(_secret())
     events = sp.get_event_store()
@@ -407,5 +453,23 @@ async def test_sqlite_keeps_no_old_copy_after_the_rewrite(tmp_path) -> None:
 
         files = [f for f in (path, path.with_name(path.name + "-wal")) if f.exists()]
         assert files and not [f.name for f in files if SECRET.encode() in f.read_bytes()]
+    finally:
+        await sp.aclose()
+
+
+async def test_a_log_that_another_process_still_reads_is_reported(tmp_path) -> None:
+    """Else a start would record that no old copy is left while the write-ahead log holds them."""
+    path = tmp_path / "busy.sqlite"
+    sp = SqliteStorageProvider(SqliteConfig(path=path, busy_timeout_ms=1))
+    await sp.initialize()
+    try:
+        await sp.get_storage(Secret).create(_secret())
+        async with aiosqlite.connect(path) as reader:
+            await reader.execute("BEGIN")
+            async with reader.execute("SELECT count(*) FROM secret") as cur:
+                await cur.fetchone()
+            with pytest.raises(ProviderError, match="still holds old copies"):
+                await sp.drop_old_copies()
+        await sp.drop_old_copies()
     finally:
         await sp.aclose()

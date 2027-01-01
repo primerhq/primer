@@ -40,12 +40,12 @@ def key_file_for(config: AppConfig) -> Path | None:
 
 
 def key_files(config: AppConfig) -> tuple[Path, ...]:
-    """Every file that can hold the key, resolved: workspace commands may open none of them. Primer's own is listed even
+    """Every file that can hold the key, as named: workspace commands may open none of them. Primer's own is listed even
     when the key comes from elsewhere (an old one can still lie there).
     """
     own = key_file_for(config)
     paths = (own, None if own is None else _part_of(own), config.encryption_key_file)
-    return tuple(path.expanduser().resolve() for path in paths if path is not None)
+    return tuple(path.expanduser().absolute() for path in paths if path is not None)
 
 
 def find_key(config: AppConfig) -> FoundKey | None:

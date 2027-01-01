@@ -65,6 +65,16 @@ def test_an_unsealed_fernet_token_is_not_accepted_without_the_version_prefix():
         box.decrypt(box.encrypt("tok").removeprefix("v1."))
 
 
+def test_only_what_an_older_key_sealed_is_sealed_again():
+    old, new = SecretBox.from_key_material("j" * 32), SecretBox.from_key_material(KEY)
+    both = SecretBox.from_key_material(KEY, "j" * 32)
+
+    assert new.decrypt(both.rotate(old.encrypt("tok"))) == "tok"
+    lost = SecretBox.from_key_material("i" * 32).encrypt("tok")
+    for text in (new.encrypt("tok"), lost, "v1.a-value-of-the-user", "v1.\u00e9", "plain"):
+        assert both.rotate(text) == text
+
+
 def test_empty_key_material_is_refused():
     with pytest.raises(ValueError):
         SecretBox.from_key_material("")

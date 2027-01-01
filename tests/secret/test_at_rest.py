@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import subprocess
 import sys
@@ -23,7 +24,7 @@ from primer.model.secret import Secret
 from primer.secret import at_rest
 from primer.secret.at_rest import open_storage, stored_secret_models
 from primer.storage.migrations import LATEST_VERSION
-from primer.storage.sealing import SecretKey, key_ids_in
+from primer.storage.sealing import KeyState, Sealer, SecretKey, key_ids_in
 from primer.storage.sqlite import SqliteStorageProvider
 from tests.storage.test_sealed_rows import SAMPLES, SECRET
 
@@ -100,13 +101,13 @@ async def _assert_all_under(config: AppConfig, key: str) -> None:
         assert key_ids_in(await sp.raw_session_secret()) == _under(key)
 
 
-async def _assert_opens(config: AppConfig, box: SecretBox) -> None:
+async def _assert_opens(config: AppConfig, box: SecretBox, session: str = SESSION) -> None:
     """The rows, the session secret and the token read back as they were before there was any key."""
     async with _provider(config) as sp:
         await open_storage(config, sp)
         provider = await sp.get_storage(LLMProvider).get("llm")
         assert provider.config.api_key.get_secret_value() == SECRET
-        assert (await sp.get_system_state()).session_secret == SESSION
+        assert (await sp.get_system_state()).session_secret == session
         token = (await sp.get_storage(Secret).get("s")).value.get_secret_value()
         assert box.decrypt(token) == "tok"
 
@@ -141,9 +142,12 @@ async def test_without_a_key_and_without_a_sqlite_file_nothing_is_sealed(fake_st
     assert not (Path.home() / ".primer").exists()
 
 
-async def test_the_first_key_seals_what_was_written_before(tmp_path) -> None:
+@pytest.mark.parametrize("routers", [True, False], ids=["server", "primer init"])
+async def test_the_first_key_seals_what_was_written_before(tmp_path, routers) -> None:
     config = _config(tmp_path, encryption_key=KEY)
     await _seed(config)
+    if not routers:
+        registry._reset_for_test()  # noqa: SLF001
 
     stored = await _start(config)
 
@@ -161,15 +165,17 @@ async def test_the_first_key_seals_what_was_written_before(tmp_path) -> None:
     await _assert_opens(config, SecretBox.from_key_material(KEY))
 
 
-async def test_a_start_with_the_recorded_key_rewrites_nothing(tmp_path) -> None:
+@pytest.mark.parametrize("old", [None, KEY], ids=["no old key", "the same key as the old one"])
+async def test_a_start_with_the_recorded_key_rewrites_nothing(tmp_path, old) -> None:
     config = _config(tmp_path, encryption_key=KEY)
     await _seed(config)
     await _start(config)
     before = await _raw(config, LLMProvider, "llm"), await _raw(config, Secret, "s")
 
-    await _start(config)
+    await _start(_config(tmp_path, encryption_key=KEY, encryption_key_old=old))
 
     assert (await _raw(config, LLMProvider, "llm"), await _raw(config, Secret, "s")) == before
+    assert (await _state(config)).pending == []
 
 
 @pytest.mark.parametrize(
@@ -214,12 +220,47 @@ async def test_the_made_key_file_is_the_old_key_by_itself(tmp_path, caplog) -> N
     assert path.read_text() == made and made.strip() not in caplog.text
 
 
-async def test_a_key_file_holding_a_third_key_is_not_used(tmp_path) -> None:
+@pytest.mark.parametrize("text", ["", KEY3], ids=["empty", "a third key"])
+async def test_a_useless_key_file_opens_nothing_and_stops_nothing(tmp_path, text) -> None:
     await _start(_config(tmp_path, encryption_key=KEY))
-    (tmp_path / "encryption.key").write_text(KEY3)
+    (tmp_path / "encryption.key").write_text(text)
 
+    await _start(_config(tmp_path, encryption_key=KEY))
     with pytest.raises(ConfigError, match="the key given has the id"):
         await _start(_config(tmp_path, encryption_key=KEY2))
+
+
+@pytest.mark.parametrize("own_file", [False, True], ids=["old key set", "own key file"])
+async def test_what_a_process_with_the_old_key_writes_after_the_change_is_sealed_again(tmp_path, own_file) -> None:
+    first = _config(tmp_path, encryption_key=None if own_file else KEY)
+    await _start(first)
+    changed = _config(tmp_path, encryption_key=KEY2, encryption_key_old=None if own_file else KEY)
+    await _start(changed)
+    old = (tmp_path / "encryption.key").read_text().strip() if own_file else KEY
+    async with _provider(first) as sp:
+        sp.sealer = Sealer(SecretKey.from_text(old))
+        value = SecretBox.from_key_material(old).encrypt("tok")
+        await sp.get_storage(Secret).create(Secret(id="late", name="late", description="d", value=value))
+
+    await _start(changed)
+
+    async with _provider(changed) as sp:
+        sp.sealer = Sealer(SecretKey.from_text(KEY2))
+        value = (await sp.get_storage(Secret).get("late")).value.get_secret_value()
+    assert SecretBox.from_key_material(KEY2).decrypt(value) == "tok"
+
+
+async def test_a_key_changed_by_another_process_during_the_start_ends_it(tmp_path, monkeypatch) -> None:
+    config = _config(tmp_path, encryption_key=KEY)
+    prepare = at_rest.prepare_storage
+
+    async def changed_meanwhile(sp) -> None:
+        await prepare(sp)
+        await sp.set_key_state(KeyState(key_id=SecretKey.from_text(KEY2).id))
+
+    monkeypatch.setattr(at_rest, "prepare_storage", changed_meanwhile)
+    with pytest.raises(ConfigError, match="another process changed the encryption key"):
+        await _start(config)
 
 
 @pytest.mark.parametrize("change", [False, True], ids=["first key", "key change"])
@@ -344,6 +385,34 @@ async def test_a_row_that_does_not_read_is_left_and_the_rest_is_sealed(tmp_path,
     assert await _raw(config, LLMProvider, "broken") == {"provider": "no"}
     assert "'broken' does not read" in caplog.text
     await _assert_all_under(config, KEY)
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["before the change", "after it"])
+@pytest.mark.parametrize("copied", [False, True], ids=["does not read", "copied from another row"])
+async def test_a_row_left_under_the_old_key_keeps_that_key_needed(tmp_path, caplog, copied, late) -> None:
+    config = _config(tmp_path, encryption_key=KEY)
+    changed = _config(tmp_path, encryption_key=KEY2, encryption_key_old=KEY)
+    await _seed(config)
+    await _start(config)
+    left = await _raw(config, LLMProvider, "llm")  # sealed for the row "llm", so it opens in no other
+    if not copied:
+        left = {"provider": "no", "config": {"api_key": Sealer(SecretKey.from_text(KEY)).seal_text(
+            "llmprovider", "left", "config", "api_key", value=SECRET,
+        )}}
+    if late:
+        await _start(changed)
+    async with _provider(config) as sp:
+        await sp.connection.execute("INSERT INTO llmprovider (id, data) VALUES ('left', ?)", (json.dumps(left),))
+        await sp.connection.commit()
+    caplog.clear()
+
+    stored = await _start(changed)
+
+    assert await _raw(changed, LLMProvider, "left") == left
+    assert (await _state(changed)).pending == [SecretKey.from_text(KEY).id]
+    assert not stored.status.old_key_can_go
+    assert "keep it set" in caplog.text and "can be removed" not in caplog.text
+    await _assert_all_under(changed, KEY2)
 
 
 async def test_two_services_starting_together_use_one_key(tmp_path) -> None:

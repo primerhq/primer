@@ -203,6 +203,26 @@ class Sealer:
             for name, value in doc.items()
         }
 
+    def open_or_blank(
+        self, model_cls: Any, table: str, row_id: str, doc: dict, blank: Callable[[tuple], str],
+    ) -> tuple[dict, list[str]]:
+        """:meth:`open_row` with ``blank(place)`` for each sealed text that does not open, and those fields' names."""
+        lost: list[str] = []
+
+        def leaf(text: str, place: tuple) -> str:
+            try:
+                return self._open(text, place, model_cls.__name__)
+            except SealError:
+                lost.append(_field(place))
+                return blank(place)
+
+        names = secret_fields_of(model_cls)
+        opened = {
+            name: _walk(value, (table, row_id, name), leaf) if name in names else value
+            for name, value in doc.items()
+        }
+        return opened, lost
+
     def left_plain(self, model_cls: Any, canonical: dict, raw: dict) -> frozenset[str]:
         """The secret fields where ``raw`` holds a secret of ``canonical`` unsealed, elsewhere or under another key."""
         if self.key is None:

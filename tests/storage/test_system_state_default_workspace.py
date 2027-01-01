@@ -21,8 +21,13 @@ import pytest
 
 from primer.model.provider import PoolConfig, PostgresConfig, SqliteConfig
 from primer.storage.postgres import PostgresStorageProvider
+from primer.storage.sealing import KeyState
 from primer.storage.sqlite import SqliteStorageProvider
 from tests.pg_gate import explicit_port, needs_postgres, require_postgres_url
+
+
+#: The other column these old tables lack: what the database records about its encryption.
+_KEYS = KeyState(key_id="0123456789abcdef", pending=["plain"])
 
 
 async def test_a_database_predating_the_column_is_upgraded(tmp_path):
@@ -56,6 +61,9 @@ async def test_a_database_predating_the_column_is_upgraded(tmp_path):
         assert state.default_agent_id == "primer", "the upgrade must not disturb the neighbouring column"
         await provider.set_default_workspace_id("primer")
         assert (await provider.get_system_state()).default_workspace_id == "primer"
+        assert await provider.get_key_state() is None
+        await provider.set_key_state(_KEYS)
+        assert await provider.get_key_state() == _KEYS
     finally:
         await provider.aclose()
 
@@ -150,7 +158,9 @@ async def test_a_postgres_database_predating_the_column_is_upgraded():
         try:
             await first.set_default_agent_id("primer")
             async with first.pool.acquire() as conn:
-                await conn.execute(f"ALTER TABLE {first.system_state_table} DROP COLUMN default_workspace_id")
+                await conn.execute(
+                    f"ALTER TABLE {first.system_state_table} DROP COLUMN default_workspace_id, DROP COLUMN encryption"
+                )
         finally:
             await first.aclose()
 
@@ -162,6 +172,9 @@ async def test_a_postgres_database_predating_the_column_is_upgraded():
             assert state.default_agent_id == "primer", "the upgrade must not disturb the neighbouring column"
             await upgraded.set_default_workspace_id("primer")
             assert (await upgraded.get_system_state()).default_workspace_id == "primer"
+            assert await upgraded.get_key_state() is None
+            await upgraded.set_key_state(_KEYS)
+            assert await upgraded.get_key_state() == _KEYS
         finally:
             await upgraded.aclose()
 

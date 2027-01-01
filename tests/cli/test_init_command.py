@@ -147,6 +147,7 @@ class TestInitBaselinesTheSchema:
         cfg_file = _write_config(tmp_path)
         result = runner.invoke(cli_mod.app, ["init", "--config", str(cfg_file)])
         assert result.exit_code == 0, result.output
+        assert (tmp_path / "encryption.key").exists(), "init wrote its rows without a key"
 
         async def _with_storage(fn):
             cfg = cli_mod._load_config(cfg_file, cli_mod.RuntimeMode.API)
