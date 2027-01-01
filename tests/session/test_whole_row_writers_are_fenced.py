@@ -137,7 +137,9 @@ async def test_the_pools_end_keeps_the_reason_of_a_row_another_path_ended_first(
 async def test_the_pools_pause_never_puts_back_a_seq_reserved_after_its_read(new_world):
     async with asyncio.timeout(BOUND_S):
         world = await new_world()
-        row = await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_no=1, last_seq=2, created_at=T0)
+        row = await seed_session(
+            world, sid="ses-b", status=SessionStatus.RUNNING, pause_requested=True, turn_no=1, last_seq=2, created_at=T0,
+        )
         _install(world, lambda: _reserve(world))
 
         await WorkerPool._pause_session(_pool(world), row)

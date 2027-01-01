@@ -1087,12 +1087,12 @@ class WorkerPool:
                             "failed; it will expire and be re-claimed",
                             lease.entity_id,
                         )
-                carried_reply = self._session_rearms_after_release.pop(
+                keeps_park = self._session_rearms_after_release.pop(
                     lease.entity_id, None,
                 )
-                if carried_reply is not None:
+                if keeps_park is not None:
                     await self._rearm_session_after_release(
-                        lease.entity_id, carried_reply=carried_reply,
+                        lease.entity_id, keeps_park=keeps_park,
                     )
             self._wake.set()
 
@@ -1251,19 +1251,11 @@ class WorkerPool:
                         outcome = await self._end_session(
                             session_row, reason="cancelled"
                         )
-                elif session_row.status == SessionStatus.PAUSED and not stopped_round:
-                    # The carried-reply bridge reads before it re-arms. A pause can land between that read and
-                    # ``mark_resumable``, so the resulting claim must take the same park-preserving exit as a
-                    # pause request instead of running the resume handler.
+                elif (session_row.status == SessionStatus.PAUSED or session_row.pause_requested) and not stopped_round:
+                    # Paused while parked: rest PAUSED and keep the park, so a later /resume arms the lease and replays
+                    # the hook (run_one_session_turn applies the same guard to a normal turn). A row that is PAUSED
+                    # already comes here when a second answer, or a carried reply, armed its lease again.
                     outcome = await self._pause_session(session_row)
-                elif session_row.pause_requested and not stopped_round:
-                    # Pause-while-parked: the operator paused a resumable
-                    # session. Transition to PAUSED and preserve the park
-                    # instead of resuming, so a later /resume re-arms the lease
-                    # and replays the hook. The normal-turn path applies the
-                    # same guard in run_one_session_turn; the resume branch
-                    # bypasses that function, so re-check here (e2e t0867).
-                    outcome = await self._pause_session(session_row, by_flag=True)
                 elif session_resume_coordinator.resume_already_applied(session_row):
                     # The resume of THIS park already ran and its release never committed (abandoned at the pool's
                     # bound, or raised, so the park columns are still there). Running the handler again would inject the
@@ -1443,14 +1435,13 @@ class WorkerPool:
                 # checkpoint realizes the queued head in order.
                 if outcome.drop_lease:
                     key = (ClaimKind.SESSION, sid)
+                    keeps_park = outcome.park is not None or outcome.preserve_park
                     if key in self._in_flight:
-                        self._session_rearms_after_release[sid] = outcome.park is not None
+                        self._session_rearms_after_release[sid] = keeps_park
                     else:
                         # Direct test/helper invocations do not pass through
                         # ``_run_engine`` and therefore have no slot to release.
-                        await self._rearm_session_after_release(
-                            sid, carried_reply=outcome.park is not None,
-                        )
+                        await self._rearm_session_after_release(sid, keeps_park=keeps_park)
 
     def _select_resume_handler(
         self, session_row: WorkspaceSession,
@@ -1544,12 +1535,11 @@ class WorkerPool:
         await hint_freed_jobs(self, lease, outcome)
 
     async def _rearm_carried_reply(self, session_id: str) -> None:
-        """Re-arm the lease of a re-park that left the row ``resumable``.
+        """Re-arm the lease of a ``resumable`` row whose release dropped it.
 
-        The session adapter carries a reply accepted while the resume ran onto the new park and makes the row
-        ``resumable`` (``SessionClaimAdapter._repark_carrying_replies``), but the release drops the lease that reply's
-        flip armed. Re-arm here, after the release, with the flip's own ``mark_resumable``, for every live status the
-        park release accepts.
+        A reply accepted while a resume ran is carried onto the new park (``SessionClaimAdapter._repark_carrying_replies``),
+        and a Resume can land while the claim that paused the park is released: the release drops the lease either one
+        armed. ``mark_resumable`` as the flip does, for every live status the park release accepts.
         """
         if self._storage is None:
             return
@@ -1645,10 +1635,10 @@ class WorkerPool:
             )
 
     async def _rearm_session_after_release(
-        self, session_id: str, *, carried_reply: bool,
+        self, session_id: str, *, keeps_park: bool,
     ) -> None:
         """Re-arm session work after its released execution slot is free."""
-        if carried_reply:
+        if keeps_park:
             await self._rearm_carried_reply(session_id)
         await self._maybe_rearm_session(session_id)
 
@@ -1759,9 +1749,9 @@ class WorkerPool:
         # drop_lease=True so the ended session is not re-claimed.
         return ReleaseOutcome(success=True, drop_lease=True)
 
-    async def _pause_session(self, session, *, by_flag: bool = False):
-        """Write a PAUSED status to a resumable session and keep the park. ``by_flag``: only while the pause is still
-        requested and no Cancel came, so neither a Resume that took it back under this claim nor a Cancel is lost.
+    async def _pause_session(self, session):
+        """Write a PAUSED status to a resumable session and keep the park, only while the pause that ``session`` was
+        read with still stands: neither a Resume nor a Cancel that landed under this claim is lost.
 
         ``preserve_park=True`` tells ``on_release`` to leave ``parked_status`` and ``parked_state`` untouched, so a
         later /resume re-arms the lease and replays the hook. A successful release still bumps ``turn_no`` and stamps
@@ -1772,18 +1762,20 @@ class WorkerPool:
         storage = self._storage.get_storage(WorkspaceSession)
         fresh = await storage.get(session.id)
         if fresh is not None:
-            # ONE field-scoped write, fenced on the row not having ENDED meanwhile.
-            where: dict = {"status": NON_ENDED_STATUSES()}
-            if by_flag:
-                where |= {"pause_requested": [True], "cancel_requested": [False]}
+            # ONE field-scoped write.
+            where: dict = {"status": NON_ENDED_STATUSES(), "pause_requested": [True], "cancel_requested": [False]}
+            if session.status == SessionStatus.PAUSED:
+                where = {"status": [SessionStatus.PAUSED]}
+            patch: dict = {"status": SessionStatus.PAUSED}
+            if not is_tool_wait_park(session.parked_state):
+                # The rest answers the Stop too: left on the row it would stop the turn that a later Resume starts.
+                patch["interrupt_requested"] = False
             try:
-                written = await storage.patch_if(
-                    session.id, to_jsonable_python({"status": SessionStatus.PAUSED}), where=where,
-                )
+                written = await storage.patch_if(session.id, to_jsonable_python(patch), where=to_jsonable_python(where))
             except NotFoundError:
                 pass
             else:
-                if written is None and by_flag:
+                if written is None:
                     # The next claim reads the row again: it resumes the park, or ends the session.
                     return ReleaseOutcome(
                         success=False, requeue_after=timedelta(seconds=1), entity_noop=True,
