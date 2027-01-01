@@ -92,6 +92,10 @@ Resource limits are set by the shim itself, before it compiles the user
 module, with soft equal to hard. A soft-only limit is decorative, because the
 tool could raise it straight back to the hard value.
 
+A tool can ask primer over its own stdin and stdout, and this needs no
+network, no address and no password. It can do no more than the person the
+tool runs for.
+
 ## 6. Wiring
 
 ### Notes on the syscall filter

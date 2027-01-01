@@ -15,12 +15,14 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Awaitable, AsyncIterator, Callable
+from functools import partial
 from typing import Any, ClassVar
 
 from primer.int.toolset import ToolsetProvider
 from primer.model.chat import Tool, ToolCallResult
 from primer.model.providers.toolset import PythonConfig
 from primer.model.yield_ import ToolContext, YieldToWorker
+from primer.toolset.python_runner.door import call_primer
 from primer.toolset.python_runner.protocol import (
     PHASE_CALL,
     PHASE_RESUME,
@@ -124,10 +126,13 @@ class PythonToolsetProvider(ToolsetProvider):
         config: PythonConfig,
         runner: Runner,
         sandbox_runner_for: Callable[[str], Awaitable[Runner | None]] | None = None,
+        registry: Callable[[], Any] | None = None,
     ) -> None:
         self._toolset_id = toolset_id
         self._config = config
         self._runner = runner
+        #: The ``ProviderRegistry`` the code's calls to primer go through, asked for late: it makes this provider.
+        self._registry = registry
         # workspace_id -> the runner resolved for it (or the _NO_SANDBOX
         # marker for a local workspace); a small LRU (_SANDBOX_RUNNER_CACHE_MAX)
         # whose GONE runners are closed as they leave the cache (evicted or
@@ -341,9 +346,14 @@ class PythonToolsetProvider(ToolsetProvider):
             address_space_bytes=_DEFAULT_ADDRESS_SPACE_BYTES,
         )
         request["allow_network"] = self._config.allow_network
-        response = await runner.run(
-            request, timeout_seconds=reg.timeout_seconds
-        )
+        answer = None
+        if phase == PHASE_RESUME:
+            request["no_calls"] = "the second function of a tool that waits cannot call primer yet"
+        elif self._registry is None:
+            request["no_calls"] = "this toolset was made without a way to call primer"
+        else:
+            answer = partial(call_primer, self._registry(), ctx, scoped_tool_name(self._toolset_id, reg.tool.id))
+        response = await runner.run(request, timeout_seconds=reg.timeout_seconds, answer=answer)
 
         if response.yield_request is not None:
             if ctx is None:

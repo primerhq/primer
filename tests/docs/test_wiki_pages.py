@@ -106,8 +106,9 @@ def test_planned_paths_are_slugs_and_cover_every_spec():
     # 117: 114 on main after the two start-here pages landed with the rename,
     # 115 after the git-backed collections page, 116 after the secrets page,
     # 117 after the working-principles page, 118 after the parent and child sessions page, 119 after the stored files page,
-    # 121 after the two artifacts pages, 122 after the rich answers page, 121 after the canvas removal.
-    assert set(all_specs()) <= PLANNED_PATHS and len(PLANNED_PATHS) == 121
+    # 121 after the two artifacts pages, 122 after the rich answers page, 121 after the canvas removal,
+    # 122 after the page on Python tools that use primer.
+    assert set(all_specs()) <= PLANNED_PATHS and len(PLANNED_PATHS) == 122
 
 
 # ---- every page against its spec ----------------------------------------------------------------------------------

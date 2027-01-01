@@ -307,11 +307,12 @@ def _build_default_toolset_factory(
     oauth: "ToolsetOAuthService | None" = None,
     storage_provider: Any = None,
     workspace_registry: Any = None,
+    registry: "Callable[[], ProviderRegistry] | None" = None,
 ) -> Callable[[Toolset], ToolsetProvider]:
     """The default ``toolset_factory``.
 
     ``allowed_stdio_commands`` restricts MCP stdio launches (None: no check). ``workspace_registry`` gives python
-    toolsets a per-call sandbox runner. With a ``storage_provider``, http/sse MCP providers connect through the egress
+    toolsets a per-call sandbox runner, ``registry`` (asked for late) what their code calls primer through. With a ``storage_provider``, http/sse MCP providers connect through the egress
     guard unless an admin authored the toolset; without one nothing is guarded.
     """
     def _factory(toolset: Toolset) -> ToolsetProvider:  # pragma: no cover
@@ -350,6 +351,7 @@ def _build_default_toolset_factory(
                     if workspace_registry is not None
                     else None
                 ),
+                registry=registry,
             )
         if toolset.provider == ToolsetProviderType.INTERNAL:
             raise ConfigError(

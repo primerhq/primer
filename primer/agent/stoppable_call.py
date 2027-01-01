@@ -101,6 +101,23 @@ async def run_under_stop(
     return await run_stoppable(call, interrupt=interrupt, interruptible=interruptible, name=name)
 
 
+async def through_a_cancel(call: Callable[[], Awaitable[T]], *, name: str) -> T:
+    """``call()``, for one that is not interruptible inside one that is: a cancel waits up to
+    :data:`NON_INTERRUPTIBLE_GRACE_S` for it, then leaves it to end by itself.
+    """
+    task = asyncio.ensure_future(call())
+    task.set_name(f"stoppable:{name}")
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        try:
+            await asyncio.wait({task}, timeout=NON_INTERRUPTIBLE_GRACE_S)
+        finally:
+            _ABANDONED.add(task)
+            task.add_done_callback(_retire)
+        raise
+
+
 def _outcome(task: asyncio.Task, interrupt: asyncio.Event, *, stopped_first: bool, name: str):
     """The finished call's result, or None when it is to be answered as a Stop, or its error as it was inline."""
     if task.cancelled():

@@ -13,7 +13,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from functools import cache
+from functools import cache, partial
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, ValidationError, create_model
@@ -31,6 +31,7 @@ from primer.agent.approval import (
     evaluate_approval_gate,
 )
 from primer.agent.inner_dispatch import dispatch_inner_tool, inner_role_refusal
+from primer.agent.stoppable_call import through_a_cancel
 from primer.authz import _role_allows
 from primer.common.entity_checks import EntityCheckError
 from primer.common.line_window import ranged_read
@@ -1027,37 +1028,16 @@ def _call_tool_tool(
         )
         if refusal is not None:
             return refusal
+        can_wait = ctx is None or ctx.can_wait
+        if listed.yields and not can_wait:
+            return _err(f"tool {tool_name!r} in toolset {toolset_id!r} can wait, and the code of a tool cannot", error_type="cannot-wait")
 
         # Approval gate, BEFORE the dispatch, so a gated tool called through this door cannot bypass its
         # ToolApprovalPolicy. As in primer.agent.tool_manager: resolve the policy for the INNER tool and, when approval
         # is required, park on ``_approval``; the resume path re-dispatches the inner tool (resume_call_tool_dispatch).
-        # With ``ctx`` None (the MCP endpoint) there is nothing to park, so a gated call is refused, but the gate is
-        # EVALUATED first: a conditional policy that lets this call through must not refuse it here.
-        if approval_resolver is not None and ctx is None:
-            policy = await approval_resolver.find(
-                toolset_id=toolset_id, tool_name=tool_name,
-            )
-            verdict = None
-            if policy is not None and policy.enabled:
-                verdict = await evaluate_approval_gate(
-                    policy=policy,
-                    context=ApprovalContext(
-                        tool_name=tool_name, toolset_id=toolset_id, arguments=args.arguments or {},
-                        agent_id=None, session_id=None, chat_id=None, requested_at=datetime.now(UTC),
-                        # The MCP caller acting directly, as the MCP endpoint's own gate names it.
-                        identity=await tool_identity(None, registry.storage_provider),
-                    ),
-                    provider_registry=registry,
-                )
-            if verdict is not None and verdict.required:
-                return _err(
-                    f"tool {tool_name!r} in toolset "
-                    f"{toolset_id!r} requires approval but there is "
-                    "no session or chat to park for it; invoke it through "
-                    "an agent session or chat.",
-                    error_type="approval-required",
-                )
-        if approval_resolver is not None and ctx is not None:
+        # Where nothing can park (``ctx`` None is the MCP endpoint) a gated call is refused, but the gate is EVALUATED
+        # first: a conditional policy that lets this call through must not refuse it here.
+        if approval_resolver is not None:
             policy = await approval_resolver.find(
                 toolset_id=toolset_id, tool_name=tool_name,
             )
@@ -1068,11 +1048,11 @@ def _call_tool_tool(
                     arguments=args.arguments or {},
                     # The run's agent, as the direct gate reads it off the bound session (the manager put it on the context): a Rego or
                     # LLM-judge policy keyed on ``input.agent_id`` decides the call through the door as it decides the direct one.
-                    agent_id=ctx.agent_id,
-                    session_id=ctx.session_id,
-                    chat_id=ctx.chat_id,
+                    agent_id=ctx.agent_id if ctx is not None else None,
+                    session_id=ctx.session_id if ctx is not None else None,
+                    chat_id=ctx.chat_id if ctx is not None else None,
                     requested_at=datetime.now(UTC),
-                    # The run's person and actor, as the direct gate builds them.
+                    # The run's person and actor, as the direct gate builds them; with no context the MCP caller acting directly.
                     identity=await tool_identity(ctx, registry.storage_provider),
                 )
                 verdict = await evaluate_approval_gate(
@@ -1080,6 +1060,13 @@ def _call_tool_tool(
                     context=approval_ctx,
                     provider_registry=registry,
                 )
+                if verdict.required and (ctx is None or not ctx.can_wait):
+                    return _err(
+                        f"tool {tool_name!r} in toolset {toolset_id!r} requires approval but "
+                        + ("there is no session or chat to park for it; invoke it through an agent session or chat."
+                           if ctx is None else "the code of a tool cannot wait for it."),
+                        error_type="approval-required",
+                    )
                 if verdict.required:
                     # Lazy import: avoids a circular import with
                     # primer.graph (which imports primer.agent.tool_manager,
@@ -1145,7 +1132,8 @@ def _call_tool_tool(
         # The caller's own context goes to the inner tool, unchanged: a pausing tool parks under THIS call's id, an owner-dependent tool
         # sees the run's identity, and the provider's principal is the context's (never one a model chose). A pause propagates.
         try:
-            result = await dispatch_inner_tool(
+            dispatch = partial(
+                dispatch_inner_tool,
                 provider=provider,
                 toolset_id=toolset_id,
                 tool_name=tool_name,
@@ -1154,6 +1142,8 @@ def _call_tool_tool(
                 storage_provider=registry.storage_provider,
                 secret_provider=getattr(registry, "secret_provider", None),
             )
+            # A Stop cuts the code of a tool, never a write in the middle; the turn's own ``call_tool`` is asked about its inner tool.
+            result = await (dispatch() if can_wait or listed.interruptible else through_a_cancel(dispatch, name=tool_name))
         except PrimerError as exc:
             return _err_from_primer(exc, error_type="tool-call-error")
         return ToolCallResult(

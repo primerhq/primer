@@ -41,10 +41,11 @@ registration never ran it.
 | `schema.py` | Function signature to a self-contained JSON Schema. Pure, AST-based; a parameter default must be a literal (read with `ast.literal_eval`), anything else is a `SchemaError` naming the parameter. `X | None` maps to `{"type": [X, "null"]}` (a wider union to an `anyOf` with `{"type": "null"}`), never OpenAPI's `nullable`, which Draft 2020-12 ignores. |
 | `registration.py` | Collects `@primer_tool` / `@resumes` and builds `Tool` descriptors. |
 | `protocol.py` | The host side of the shim wire format. |
-| `_shim.py` | The in-sandbox runner, shipped as a source string. |
+| `_shim.py` | The in-sandbox runner and `ctx`, shipped as a source string. |
 | `runners.py` | `LocalHardenedRunner`, `SandboxRunner`, isolation detection. |
 | `yielding.py` | Yield request to `Yielded`, with host-built event keys. |
 | `provider.py` | `PythonToolsetProvider` plus the shared resume hook. |
+| `door.py` | The calls the code makes to primer: what is refused, and the one way in, `system__call_tool`. |
 
 ## 5. Data model
 
@@ -132,18 +133,56 @@ declared `interruptible=False`. Registration failures and an unknown id keep the
 
 ### Wire protocol
 
-One JSON round trip over stdin/stdout:
+The process and primer talk over the process's stdin and stdout, one line of JSON at a time:
 
 ```
-host   -> {module, fn, phase: "call"|"resume", args, ctx, payload, meta,
-           limits, allow_network}
-sandbox -> {ok: true, value}
+host    -> {module, fn, phase: "call"|"resume", args, ctx, payload, meta, limits, allow_network, no_calls}
+sandbox -> {tool, arguments}                               a call to primer, as often as the code makes one
+host    -> {ok: true, text}                                what the tool behind it answered
+         | {ok: false, error: {type, message}}             raised in the code as PrimerError
+sandbox -> {ok: true, value}                               the end, and the only line without a newline
          | {ok: true, yield: {kind, params, meta}}
          | {ok: false, error: {type, message, traceback}}
 ```
 
-Output that is not exactly one response object is an error, never a value: a
-runner that died half way must not be able to look like a tool that succeeded.
+The shim keeps private copies of stdin and stdout and gives the code an empty input and stderr in their place, so a
+`print` or a started program cannot get between a call and its answer. Calls go one after the other, also from threads.
+
+Output that is not exactly one response object at the end is an error, never a value: a runner that died half way must
+not be able to look like a tool that succeeded. One line may hold `STDOUT_CAP_BYTES` (16 MiB). A longer answer of a tool
+reaches the code as the error `too-large`.
+
+`no_calls` is a sentence. When it is set, every call raises `PrimerError` of type `not-available` with that sentence and
+primer is not asked. It is set for the second function of a tool that waits, and for a call that runs in the sandbox of
+a workspace.
+
+### Calls to primer
+
+`call_primer` in `door.py` sends each call through `system__call_tool` with the context of the Python tool's own call, so
+access, roles, approvals, secrets and the events are decided where they are for an agent. The person is the one the tool
+runs for. The agent's list of tools does not limit the code.
+
+The context carries `can_wait=False`. `call_tool` then refuses a tool that is listed as one that waits (`cannot-wait`)
+and a call that needs an approval (`approval-required`), before anything runs.
+
+Out of reach for everybody is what a page may never do (`primer/artifacts/never.py`), and `system__call_tool` itself. A
+tool made from a route is judged by its route, so a new route is refused until it stands in one of the lists there. The
+error type is `forbidden`.
+
+An agent the code runs follows that agent's own rules. When it has to wait for a person, its run ends: what it waited for
+is cleared as a cancel would do, and the code gets `needs-a-person` with the question.
+
+At most `MAX_NESTED` calls from code stand inside each other (`too-deep`), because each holds a process.
+
+The time limit of a tool counts its own work. `off_the_clock` stops the clock while primer answers.
+
+A Stop ends the process and the inner call together. A write that is not interruptible gets a few seconds to end first
+(`through_a_cancel` in `primer/agent/stoppable_call.py`). After each call `call_primer` looks at the Stop itself, because
+a tool can swallow the cancel.
+
+Every inner call writes the event `tool.called` with `via`, the name of the Python tool.
+
+A call over MCP has no session. The person is then the one who asked, and `ctx.files` raises `no-workspace`.
 
 ### Yielding and resume
 
@@ -177,67 +216,13 @@ concurrent editors cannot land on the same number.
 
 ## 8. Public surfaces
 
-### The console builder
+### The console
 
-`ui/components/toolsets/python-editor.jsx` is the page; the editing surface
-itself is `python-code-editor.jsx`, wrapping CodeMirror 6 from
-`ui/vendor/codemirror.min.js`.
+`PythonSourceEditor.tsx` in `web/src/features/platform/capabilities/` is the editor of the Source field, a small
+CodeMirror that loads only when a Python toolset is open. `PythonToolHelp.tsx` below it lists what the code can call,
+with an example, because these names stand in no Python documentation.
 
-The vendored bundle is built from pinned npm packages to a single IIFE
-exposing one global, `window.CM6`, holding only the names the editor uses.
-`ui/vendor/MANIFEST.md` carries the package inventory, both sha256s, and the
-rebuild recipe; `codemirror.entry.js` is vendored beside it as the bundle's
-source and is deliberately not loaded by the browser. This is the only
-vendored file with transitive packages baked in, which is why the manifest
-spells out what "no transitive deps" means for it: resolved once, pinned by
-version, frozen into a file whose hash is recorded.
-
-If the bundle fails to load the editor renders a plain textarea instead. Both
-carry `data-testid="python-source"`, and the real one is distinguished by
-`data-editor="codemirror"` -- the e2e suite asserts on that, because every
-static test passes either way.
-
-A PLAIN Escape is consumed by the editor, not left for the overlay it sits in
-(Shift, Ctrl, Alt or Meta with Escape is not bound: such a chord is still an
-Escape for the console's stack and closes the overlay). The
-keymap ends with a plain `Escape` entry that returns `true`, so CodeMirror
-calls `preventDefault` and the console's Escape stack (which ignores a
-handled event, see `ui-pages.md`) leaves the toolsets overlay open. Before it,
-a stray Escape in the source closed the overlay with unsaved edits in it.
-CodeMirror starts its tab-focus mode (the next Tab leaves the editor instead
-of indenting) in a keydown handler that a keymap entry which handles the key
-stops, so the entry starts the mode itself with `view.setTabFocusMode(2000)`,
-the library's own two seconds. The entry is last on purpose: the completion
-list, the search panel and the other library entries that use Escape run
-first and keep their meaning. `indentWithTab` stays first, so Tab still
-indents; Escape then Tab is how a keyboard user leaves the editor, with two
-caveats: the Tab has to come within the two seconds, and an Escape that the
-selection (collapsing it), the completion list or the search panel used first
-does not start the mode, so those need a SECOND Escape. Ctrl+M (Shift+Alt+M on
-a Mac) is the library's own toggle of the same mode.
-`tests/ui/test_python_editor_escape.py` pins the keymap in V8 and
-`tests/ui_e2e/test_python_editor_escape_journey.py` presses the keys in the
-real overlay.
-
-The editable content is named (`aria-label="Python source"` through
-`EditorView.contentAttributes`, and on the textarea fallback) and described by
-a visually hidden hint (`aria-describedby`; `PY_LEAVE_HINT`) that says all
-three ways out, because an editor that indents on Tab is a keyboard trap (WCAG
-2.1.2) for anyone who is not told. `tests/ui_e2e/test_python_add_function_menu_journey.py`
-checks every way out the hint names in a browser. The "Add function" menu above
-the editor is a layer of the Escape stack while it is open: an Escape closes it,
-focus goes back to its button, and the overlay and the unsaved draft stay
-(`tests/ui/test_python_add_function_menu.py`).
-
-### Completions
-
-Deliberately not general Python. The completion list covers the six names
-primer injects (`primer_tool`, `resumes`, `ask_user`, `sleep_for`,
-`watch_files`, `ctx`) and the docstring sections, because those appear in no
-Python documentation anywhere. Each carries an `info` string: the list is the
-only place that surface is discoverable.
-
-### Live validation
+### Validation
 
 `POST /v1/toolsets/{id}/validate` runs `register_module` against candidate
 source and returns the tools it would produce, or the error with its field
@@ -248,17 +233,13 @@ half-written function, so treating it as an HTTP error would make the
 editor's happy path an error path. The PUT route still 422s, because there an
 invalid source is a rejected write.
 
-The console debounces at 450ms and feeds the result to two places: CodeMirror
-diagnostics (the failing line is marked) and the function outline (which lists
-what the DRAFT would register, beside a separate panel showing what is saved
-and callable). Those two panels differ exactly while there are unsaved edits,
-which is the gap an operator needs to see before saving.
-
-`RegisteredTool.lineno` exists for this: the outline can list a function only
-if it can also jump to it.
+Each tool in the answer carries the line it starts on (`RegisteredTool.lineno`).
 
 ## 9. Internal contracts
 
+- **Code never gets more than the person it runs for.** Each call to primer is
+  allowed or refused by the access of that person, never by the access of the
+  author.
 - **Output that is not exactly one response object is an error, never a
   value.** A runner that died half way must not be able to look like a
   tool that succeeded.
@@ -278,26 +259,18 @@ if it can also jump to it.
 The pure halves (`docstring.py`, `schema.py`) are unit-tested directly.
 Registration is tested against modules that would fail if they were ever
 imported, which is what pins the never-execute contract. The runner is
-exercised end to end through `tests/toolset/`, and the console builder's
-two rendering paths both carry `data-testid="python-source"`, with the
-CodeMirror one distinguished by `data-editor="codemirror"`, because every
-static test passes either way and only the e2e suite can tell them apart.
+exercised end to end through `tests/toolset/`. `test_calls.py` holds the line
+between the process and primer, `test_door.py` what is allowed.
 
 ## 11. Historical decisions
 
-- **Completions are deliberately not general Python.** Why: the list
-  covers the six names primer injects and the docstring sections, because
-  those appear in no Python documentation anywhere. General completion is
-  the editor's job, not ours.
-- **The CodeMirror bundle is vendored as a single pinned IIFE.** Why: it
-  is the only vendored file with transitive packages baked in, so
-  `ui/vendor/MANIFEST.md` spells out what "no transitive deps" means for
-  it: resolved once, pinned by version, frozen into a file whose hash is
-  recorded.
-- **The editor degrades to a textarea.** Why: a failed bundle load should
-  cost syntax highlighting, not the ability to edit a tool.
+- **Code asks primer over its own stdin and stdout, not over the network.**
+  Why: the runner may deny the network, and an address with a token in the
+  hands of a tool's code could be used from anywhere and after the call.
+- **Code has no way to wait.** Why: its process is held open while primer
+  answers, and a question to a person has no end anybody can name.
 
-### Watch parks (GS-12)
+### Watch parks
 
 A python tool's `watch_files(paths)` parks on `watch:{session}[:{graph node}]:{tool_call}` (the node only inside a graph, as for `ask_user` and
 timers). `to_yielded` writes `paths`, `batch_window_ms` (default 250, 0 to 5000) and `workspace_id` at the TOP of `resume_metadata`, where the

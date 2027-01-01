@@ -32,6 +32,7 @@ import {
   useEntityPage,
 } from "../shared";
 import type { KeyValueRow } from "../shared";
+import { PythonToolHelp } from "./PythonToolHelp";
 
 interface ToolsetRow {
   id?: string | null;
@@ -753,6 +754,7 @@ function ToolsetDetail({ id }: { id: string }) {
                       <PythonSourceEditor value={source} onChange={setSource} />
                     </Suspense>
                   </FormField>
+                  <PythonToolHelp />
                   <FormField label="Environment">
                     <KeyValueEditor
                       rows={envRows}
