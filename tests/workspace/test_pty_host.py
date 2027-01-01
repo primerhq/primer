@@ -1,8 +1,7 @@
 """Unit tests for the local-workspace PTY host (BE3 bounded output queue,
 BE7 write remainder loop).
 
-These exercise the pure helpers / methods directly — no real pseudo-terminal
-is spawned — so they run on every platform.
+All but one exercise the pure helpers / methods directly, without a real pseudo-terminal.
 """
 
 from __future__ import annotations
@@ -13,8 +12,10 @@ import pytest
 
 from primer.workspace.local.pty_host import (
     _OUTPUT_QUEUE_MAX_CHUNKS,
+    LocalPtySession,
     _enqueue_output,
 )
+from tests._support.process_probes import kill_all
 
 
 def test_output_queue_bounded_drop_oldest() -> None:
@@ -53,13 +54,30 @@ def test_output_queue_eof_sentinel_survives_full_queue() -> None:
     assert items[-1] == b""
 
 
+def test_the_terminal_ends_with_its_shell_when_a_program_is_left_running(tmp_path) -> None:
+    """On the server's event loop, which starts processes its own way."""
+    uvloop = pytest.importorskip("uvloop")
+    shell = "trap '' HUP; sleep 60 < /dev/null > /dev/null 2>&1 & echo $! > job.pid"
+
+    async def until_it_ends() -> None:
+        session = LocalPtySession(root=tmp_path, cmd=["/bin/sh", "-c", shell])
+        await session.start()
+        async with asyncio.timeout(10):
+            async for _ in session.output():
+                pass
+
+    try:
+        with asyncio.Runner(loop_factory=uvloop.new_event_loop) as runner:
+            runner.run(until_it_ends())
+    finally:
+        kill_all(int((tmp_path / "job.pid").read_text()))
+
+
 @pytest.mark.asyncio
 async def test_write_loops_over_short_writes(tmp_path, monkeypatch) -> None:
     """A large stdin write is fully delivered even when os.write accepts only
     a few bytes per call (BE7: loop over the remainder)."""
     import os as _os
-
-    from primer.workspace.local.pty_host import LocalPtySession
 
     _SENTINEL_FD = 0x7FED_1234
     real_write = _os.write
@@ -90,8 +108,6 @@ async def test_write_loops_over_short_writes(tmp_path, monkeypatch) -> None:
 async def test_write_drops_on_dead_pty(tmp_path, monkeypatch) -> None:
     """OSError from os.write (dead pty) is swallowed, not raised."""
     import os as _os
-
-    from primer.workspace.local.pty_host import LocalPtySession
 
     _SENTINEL_FD = 0x7FED_5678
     real_write = _os.write

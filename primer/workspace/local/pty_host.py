@@ -14,11 +14,12 @@ import pty
 import shutil
 import signal
 import struct
+import sys
 import termios
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-from primer.common.process_group import start_to_the_end
+from primer.common.process_group import inherit_only_stdio, start_to_the_end
 from primer.model.workspace import WorkspaceTemplate
 from primer.workspace.local.confine import (
     confine,
@@ -170,6 +171,8 @@ class LocalPtySession:
                 fcntl.ioctl(slave_fd, termios.TIOCSCTTY, 0)
             except OSError:
                 pass
+            if sys.platform == "linux":
+                inherit_only_stdio()
 
         try:
             _set_winsize(master_fd, self._cols, self._rows)

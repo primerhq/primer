@@ -19,7 +19,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
-def _inherit_only_stdio() -> None:
+def inherit_only_stdio() -> None:
     """Runs in the child, before its pipes become 0, 1 and 2. On Linux uvloop passes every inheritable descriptor on, the
     originals of those pipes among them: a program the command leaves running would keep its output open for ever."""
     for name in os.listdir("/proc/self/fd"):
@@ -36,7 +36,7 @@ def command_session() -> dict[str, Any]:
     """:data:`NEW_SESSION` for a command that may leave a program running. Only on uvloop, which runs Python after each
     fork anyway: asyncio closes the descriptors itself, and would start every command more slowly."""
     if sys.platform == "linux" and type(asyncio.get_running_loop()).__module__ == "uvloop":
-        return {**NEW_SESSION, "preexec_fn": _inherit_only_stdio}
+        return {**NEW_SESSION, "preexec_fn": inherit_only_stdio}
     return {**NEW_SESSION}
 
 
