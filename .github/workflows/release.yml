@@ -156,7 +156,7 @@ jobs:
           fi
       # The package ships the console (hatch_build.py refuses a standard build
       # without it). Node and pnpm as in the web-console job of ci.yml.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Enable pnpm
@@ -297,7 +297,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       # The package ships the console (hatch_build.py refuses a standard build
       # without it). Node and pnpm as in the web-console job of ci.yml.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Enable pnpm
