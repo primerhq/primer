@@ -35,7 +35,7 @@ def _tools(storage_provider, **options):
     return _crud_tools_for(entity_label="widget", entity_label_plural="widgets", model_cls=_Widget, storage_provider=storage_provider, **options)
 
 
-def _refuses(entity, existing):
+def _refuses(entity, existing, person):
     raise PrimerValidationError("token: re-enter the secret: the stored one is kept only for the same host")
 
 

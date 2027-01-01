@@ -560,8 +560,8 @@ function EgressSection() {
             </Badge>
           </div>
           <p className="text-[13px] text-text-secondary">
-            Internal targets the agent web tools may reach. One CIDR, IP, or
-            host name per line.
+            Internal targets the agent web tools and the Python tools may reach.
+            One CIDR, IP, or host name per line.
           </p>
           {allow.length > 0 ? (
             <div className="flex flex-wrap gap-1.5">

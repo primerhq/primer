@@ -1,7 +1,8 @@
 """The host side of the shim's wire format.
 
 One JSON round trip: the host writes a request on stdin, the shim writes
-exactly one response object on stdout. Anything else the process emits is
+exactly one response object on stdout (between the two, what the code asks of
+primer: ``runners._converse``). Anything else the process emits is
 treated as a failure, never as a value.
 """
 
@@ -32,6 +33,7 @@ def build_request(
     ctx: dict[str, Any],
     payload: Any = None,
     meta: Any = None,
+    env: dict[str, str] | None = None,
     cpu_seconds: int,
     address_space_bytes: int,
 ) -> dict[str, Any]:
@@ -44,6 +46,7 @@ def build_request(
         "ctx": ctx,
         "payload": payload,
         "meta": meta,
+        "env": env or {},       # set by the shim once it is confined, never given to the process
         "limits": {
             "cpu_seconds": cpu_seconds,
             "address_space_bytes": address_space_bytes,

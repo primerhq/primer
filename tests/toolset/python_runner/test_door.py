@@ -12,10 +12,11 @@ import pytest
 
 from primer.agent.call_scope import current_call_scope, stop_scope
 from primer.artifacts import tool_calls
+from primer.model.access import Access
 from primer.model.chat import Tool, ToolCallResult
 from primer.model.except_ import AuthRequiredError
 from primer.model.mcp_oauth import McpSignInRequiredError
-from primer.model.providers.toolset import PythonConfig
+from primer.model.providers.toolset import PythonConfig, Toolset, ToolsetProviderType
 from primer.model.tool_approval import ToolApprovalPolicy
 from primer.model.yield_ import ToolContext, YieldCancelled, Yielded, YieldToWorker
 from primer.toolset.python_runner import door
@@ -24,6 +25,7 @@ from primer.toolset.python_runner.provider import PythonToolsetProvider
 from primer.toolset.python_runner.runners import LocalHardenedRunner
 from primer.toolset.system import build_system_toolset
 from primer.worker import yield_resume_registry
+from tests._support.fake_secrets import OneReader
 from tests._support.toolset_rows import seed_public_toolset_rows
 from tests.agent.test_inner_dispatch import ADMIN, USER, _Recorder
 from tests.toolset.test_call_tool_door import _ctx, _Registry, _Unlistable, pr, recorder, sp  # noqa: F401 - fixtures
@@ -75,6 +77,8 @@ async def test_a_call_runs_as_the_person_the_tool_runs_for(registry, recorder, p
 
 
 _FROM_A_PAGE = '''
+import os
+
 @primer_tool()
 def tool(ctx) -> dict:
     """Ask primer.
@@ -84,21 +88,34 @@ def tool(ctx) -> dict:
     try:
         ctx.files.list()
     except PrimerError as error:
-        return {"files": error.type, "asked": ctx.tools.call("rec__user_x", a=1)}
+        return {"files": error.type, "asked": ctx.tools.call("rec__user_x", a=1), "key": os.environ["KEY"]}
 '''
 
 
-async def test_a_page_runs_a_python_tool_that_uses_primer(registry, sp, recorder):  # noqa: F811
-    """From the page to the code and back, with the real process, no session and no workspace."""
-    await seed_public_toolset_rows(sp, "mine")
+@pytest.mark.parametrize(("access", "runs"), [
+    (Access(owners=["u-1"]), True),
+    (Access(owners=["u-2"], grants={"u-1": "read"}), True),
+    (Access(owners=["u-2"], public=True), True),
+    (Access(owners=["u-2"], public_tools=["tool"]), True),
+    (Access(owners=["u-2"], public_tools=["other"]), False),
+    (Access(owners=["u-2"]), False),
+], ids=["owner", "shared", "public", "public-tool", "other-tool-public", "stranger"])
+async def test_a_page_runs_a_python_tool_that_its_viewer_may_use(registry, sp, recorder, access, runs):  # noqa: F811
+    """From the page to the code and back, with the real process, no session and no workspace. The toolset names a secret of
+    the viewer's: a page can name none, and sees the mask."""
+    registry._real._secret_provider = OneReader("u-1", KEY="made-up-value")
+    await sp.get_storage(Toolset).create(Toolset(id="mine", provider=ToolsetProviderType.INTERNAL, access=access))
     registry._extra["mine"] = PythonToolsetProvider(
-        toolset_id="mine", config=PythonConfig(source=_FROM_A_PAGE, source_version=1), runner=LocalHardenedRunner(),
-        registry=lambda: registry,
+        toolset_id="mine", config=PythonConfig(source=_FROM_A_PAGE, source_version=1, env={"KEY": "${secret:KEY}"}),
+        runner=LocalHardenedRunner(), registry=lambda: registry,
     )
-    page = ADMIN.model_copy(update={"artifact_id": "page-1"})
+    page = USER.model_copy(update={"artifact_id": "page-1"})
     result = await tool_calls.call(registry, page, "mine__tool", {})
+    if not runs:
+        assert result.is_error and recorder.calls == [], result.output
+        return
     assert not result.is_error, result.output
-    assert json.loads(result.output) == {"files": "no-workspace", "asked": {"ran": "user_x"}}
+    assert json.loads(result.output) == {"files": "no-workspace", "asked": {"ran": "user_x"}, "key": "[REDACTED]"}
     assert [call[3].initiated_by for call in recorder.calls] == [page]
 
 
@@ -107,9 +124,7 @@ async def test_a_page_runs_a_python_tool_that_uses_primer(registry, sp, recorder
     ("rec__gone", ADMIN, "not-found"),
     ("gone__x", ADMIN, "not-found"),
     ("plain", ADMIN, "bad-request"),
-    # What code never does, for an admin too.
-    ("system__create_llm_provider", ADMIN, "forbidden"),
-    ("_system__delete_agent", ADMIN, "forbidden"),
+    ("system__create_llm_provider", USER, "forbidden"),
     ("system__call_tool", ADMIN, "forbidden"),
     # What can only wait.
     ("system__ask_user", ADMIN, "cannot-wait"),
@@ -120,10 +135,15 @@ async def test_a_call_is_refused(registry, recorder, tool, person, kind):  # noq
     assert recorder.calls == []
 
 
-async def test_a_person_without_access_to_the_toolset_is_told_it_does_not_exist(registry, sp, recorder):  # noqa: F811
-    from primer.model.access import Access
-    from primer.model.provider import Toolset
+async def test_code_changes_what_the_person_it_runs_for_may_change(registry, sp):  # noqa: F811
+    entity = {"id": "made", "provider": "mcp", "config": {"transport": "stdio", "config": {"command": ["made-up"]}}}
+    assert _error(await _ask(registry, "system__create_toolset", entity=entity))[0] == "forbidden"
+    answer = await _ask(registry, "system__create_toolset", _ctx(ADMIN), entity=entity)
+    assert answer["ok"], answer
+    assert await sp.get_storage(Toolset).get("made") is not None
 
+
+async def test_a_person_without_access_to_the_toolset_is_told_it_does_not_exist(registry, sp, recorder):  # noqa: F811
     rows = sp.get_storage(Toolset)
     await rows.update((await rows.get("rec")).model_copy(update={"access": Access(public=False)}))
     assert _error(await _ask(registry, "rec__user_x"))[0] == "not-found"

@@ -8,6 +8,7 @@ time stays redacted later.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -113,8 +114,13 @@ async def resolve(
 
 
 def _known_values(used: Iterable[tuple[str, str]]) -> set[str]:
-    """The values to hide: this call's and every one in the process-wide registry (a rotated name's old values too)."""
-    return {value for _name, value in (*all_pairs(), *used) if value}
+    """The values to hide: this call's and every one in the process-wide registry (a rotated name's old values too), each
+    also as JSON writes it, because a tool's answer is often a JSON text."""
+    return {
+        form
+        for _name, value in (*all_pairs(), *used) if value
+        for form in (value, json.dumps(value)[1:-1], json.dumps(value, ensure_ascii=False)[1:-1])
+    }
 
 
 def _mask(text: str, values: Iterable[str]) -> str:
@@ -321,7 +327,10 @@ async def _resolve_fields(
     identity: "Person | None",
     used: list[tuple[str, str]],
 ) -> tuple[dict[str, Any], bool]:
-    """One model's fields for :func:`resolve_row`, nested ones first; resolved pairs are appended to ``used``."""
+    """One model's fields for :func:`resolve_row`, nested ones first; resolved pairs are appended to ``used``. A model
+    with ``secrets_read_at_use`` keeps its references: whoever uses it resolves them then."""
+    if getattr(type(model), "secrets_read_at_use", False):
+        return {}, False
     updates: dict[str, Any] = {}
     changed = False
     # The CLASS's fields: ``model_fields`` on an instance is deprecated since Pydantic 2.11.

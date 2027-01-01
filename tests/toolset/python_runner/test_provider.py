@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from primer.model.providers.toolset import PythonConfig
+from primer.model.access import Access
+from primer.model.principal import PrincipalRef
+from primer.model.providers.toolset import PythonConfig, Toolset, ToolsetProviderType
+from primer.model.user import User
 from primer.model.yield_ import ToolContext, YieldToWorker
+from primer.secret.registry import register_pairs
 from primer.toolset.python_runner.provider import (
     PythonToolsetProvider,
     python_tool_resume,
@@ -17,6 +23,8 @@ from primer.toolset.python_runner.provider import (
 from primer.toolset.python_runner.protocol import ShimResponse
 from primer.toolset.python_runner.runners import LocalHardenedRunner
 from primer.worker.yield_resume_registry import ResumeContext, get_resume_hook
+from tests._support.fake_secrets import OneReader
+from tests.agent.test_inner_dispatch import ADMIN, USER
 
 SRC = '''
 @primer_tool()
@@ -125,7 +133,7 @@ async def test_a_timeout_is_an_error_result_not_a_hang() -> None:
 async def test_a_yielding_tool_raises_yield_to_worker() -> None:
     with pytest.raises(YieldToWorker) as exc:
         await _provider().call(
-            tool_name="ask", arguments={"question": "ship it?"}, ctx=CTX
+            tool_name="ask", arguments={"question": "ship it?"}, ctx=replace(CTX, initiated_by=USER)
         )
     y = exc.value.yielded
     assert y.event_key == "ask_user:s-1:tc-1"
@@ -133,6 +141,7 @@ async def test_a_yielding_tool_raises_yield_to_worker() -> None:
     assert y.resume_metadata["source_version"] == 2
     assert y.resume_metadata["toolset_id"] == "ts-1"
     assert y.resume_metadata["tool_id"] == "ask"
+    assert PrincipalRef.model_validate(y.resume_metadata["initiated_by"]) == USER
 
 
 @pytest.mark.asyncio
@@ -193,6 +202,23 @@ async def test_resume_refuses_when_the_source_was_edited() -> None:
     assert "edited" in res.output
 
 
+@pytest.mark.parametrize("phase", ["call", "resume"])
+@pytest.mark.parametrize(("needs", "confines", "runs"), [(True, False, False), (True, True, True), (False, False, True)])
+async def test_code_that_is_no_admins_runs_only_where_it_is_confined(monkeypatch, phase, needs, confines, runs) -> None:
+    """The server that runs it may be another one than the one that took it."""
+    provider = PythonToolsetProvider(
+        toolset_id="ts-1", config=PythonConfig(source=SRC, source_version=2, needs_confinement=needs), runner=LocalHardenedRunner(),
+    )
+    monkeypatch.setattr("primer.toolset.python_runner.runners.confines_tools", lambda: confines)
+    if phase == "call":
+        res = await provider.call(tool_name="greet", arguments={"name": "ada"}, ctx=CTX)
+    else:
+        res = await provider.resume_tool(
+            tool_id="ask", payload={"response": "hello ada"}, resume_metadata={"source_version": 2, "tool_meta": {}},
+        )
+    assert (not res.is_error, res.output == "hello ada", "cannot confine" in res.output) == (runs, runs, not runs)
+
+
 @pytest.mark.asyncio
 async def test_the_shared_hook_routes_through_the_resolver() -> None:
     provider = _provider()
@@ -238,14 +264,14 @@ async def test_the_provider_reports_its_isolation_level() -> None:
 
 
 class _Recording:
-    """Keeps what each call would run."""
+    """Keeps what each call would run, and answers with the variables it would get."""
 
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
 
     async def run(self, request: dict[str, Any], *, timeout_seconds: float, answer=None) -> ShimResponse:
         self.calls.append({**request, "answer": answer})
-        return ShimResponse(ok=True, value="done")
+        return ShimResponse(ok=True, value=request["env"])
 
 
 @pytest.mark.asyncio
@@ -253,7 +279,9 @@ async def test_only_the_first_function_of_a_wired_toolset_can_call_primer() -> N
     """The code is told why it cannot, and who answers is not wired then."""
     runner = _Recording()
     config = PythonConfig(source=SRC, source_version=2)
-    wired = PythonToolsetProvider(toolset_id="ts-1", config=config, runner=runner, registry=object)
+    wired = PythonToolsetProvider(
+        toolset_id="ts-1", config=config, runner=runner, registry=lambda: SimpleNamespace(secret_provider=None),
+    )
     ctx = ToolContext(tool_call_id="tc-1", session_id="s-1", workspace_id=None)
     await wired.call(tool_name="ask", arguments={"question": "?"}, ctx=ctx)
     await wired.resume_tool(tool_id="ask", payload={}, resume_metadata={"source_version": 2})
@@ -264,3 +292,68 @@ async def test_only_the_first_function_of_a_wired_toolset_can_call_primer() -> N
     assert first["answer"] is not None and "no_calls" not in first
     assert second["answer"] is None and "second function" in second["no_calls"]
     assert [(call["answer"], "without a way" in call["no_calls"]) for call in without] == [(None, True)] * 2
+
+
+async def _stored(storage, access: Access, **people: dict[str, Any]) -> None:
+    """The toolset's row and the two users, each with what ``people`` says of them."""
+    await storage.get_storage(Toolset).create(
+        Toolset(id="ts-1", provider=ToolsetProviderType.PYTHON, config=PythonConfig(source=SRC, source_version=2), access=access)
+    )
+    for ref in (USER, ADMIN):
+        row = {"role": ref.role, **people.get(ref.display, {})}
+        await storage.get_storage(User).create(User(id=ref.id, username=ref.display, created_at=datetime.now(UTC), **row))
+
+
+@pytest.mark.parametrize("phase", ["call", "resume"])
+@pytest.mark.parametrize(("person", "runs"), [
+    (USER, True), (USER.model_copy(update={"artifact_id": "page-1"}), True), (ADMIN, False), (None, False),
+], ids=["reader", "page-of-the-reader", "somebody-else", "nobody"])
+async def test_a_secret_that_env_names_is_read_for_the_person_the_tool_runs_for(fake_storage_provider, phase, person, runs) -> None:
+    runner, value = _Recording(), 'made-up "value"'
+    await _stored(fake_storage_provider, Access(public=True))
+    config = PythonConfig(source=SRC, source_version=2, env={"TOKEN": "Bearer ${secret:KEY}", "PLAIN": "as it is"})
+    provider = PythonToolsetProvider(
+        toolset_id="ts-1", config=config, runner=runner,
+        registry=lambda: SimpleNamespace(secret_provider=OneReader(USER.id, KEY=value), storage_provider=fake_storage_provider),
+    )
+    if phase == "call":
+        res = await provider.call(tool_name="greet", arguments={"name": "ada"}, ctx=replace(CTX, initiated_by=person))
+    else:
+        waited = {"source_version": 2, "initiated_by": person and person.model_dump(mode="json")}
+        res = await provider.resume_tool(tool_id="ask", payload={"response": "yes"}, resume_metadata=waited)
+    assert res.is_error is not runs, res.output
+    if not runs:
+        assert "the secret KEY" in res.output and runner.calls == []
+        return
+    assert [call["env"] for call in runner.calls] == [{"TOKEN": f"Bearer {value}", "PLAIN": "as it is"}]
+    # Whoever passes a call on hides the value in its result. Nobody does after a wait, so that is done here.
+    assert ("made-up" in res.output) is (phase == "call")
+
+
+@pytest.mark.parametrize(("who", "now", "access", "runs"), [
+    (USER, {}, Access(grants={USER.id: "read"}), True),
+    (USER, {}, Access(public_tools=["ask"]), True),
+    (USER, {}, Access(public_tools=["greet"]), False),
+    (USER, {}, Access(), False),
+    (USER, {"disabled": True}, Access(public=True), False),
+    (ADMIN, {}, Access(), True),
+    (ADMIN, {"role": "user"}, Access(), False),
+], ids=["shared", "the-tool-is-public", "another-tool-is-public", "shared-no-more", "disabled", "an-admin", "an-admin-no-more"])
+async def test_the_rest_of_a_tool_that_waited_runs_only_for_who_may_still_use_it(fake_storage_provider, who, now, access, runs) -> None:
+    await _stored(fake_storage_provider, access, **{who.display: now})
+    runner = _Recording()
+    provider = PythonToolsetProvider(
+        toolset_id="ts-1", config=PythonConfig(source=SRC, source_version=2), runner=runner,
+        registry=lambda: SimpleNamespace(secret_provider=None, storage_provider=fake_storage_provider),
+    )
+    res = await provider.resume_tool(
+        tool_id="ask", payload={"response": "yes"}, resume_metadata={"source_version": 2, "initiated_by": who.model_dump(mode="json")},
+    )
+    assert (not res.is_error, len(runner.calls), "may not use it any more" in res.output) == (runs, int(runs), not runs)
+
+
+async def test_a_question_does_not_show_a_secret() -> None:
+    register_pairs([("KEY", "made-up-value")])
+    with pytest.raises(YieldToWorker) as parked:
+        await _provider().call(tool_name="ask", arguments={"question": "is made-up-value right?"}, ctx=CTX)
+    assert parked.value.yielded.resume_metadata["params"]["question"] == "is [REDACTED] right?"

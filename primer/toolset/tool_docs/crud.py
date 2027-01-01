@@ -17,6 +17,15 @@ from __future__ import annotations
 from primer.model.chat import ToolExample
 from primer.toolset.tool_docs import ToolDoc, ToolErrorDoc
 
+_PYTHON_FORBIDDEN = ToolErrorDoc(
+    type="forbidden",
+    meaning=(
+        "no signed-in person, no full access to an existing toolset, or a "
+        "server that cannot confine the code, where the write is left to an "
+        "admin"
+    ),
+)
+
 DOCS: dict[str, ToolDoc] = {
     "create_agent": ToolDoc(
         purpose="Create a new Agent from a full entity body; the stored row is returned.",
@@ -259,12 +268,16 @@ DOCS: dict[str, ToolDoc] = {
         ),
         when=(
             "Use when a capability is easier to express as a python "
-            "function than to assemble from existing tools; the caller "
-            "needs the admin role. Every @primer_tool function needs a "
+            "function than to assemble from existing tools. The person the "
+            "call acts for owns the new toolset; others run its tools once "
+            "it is shared with them or made public. Every @primer_tool "
+            "function needs a "
             "docstring with a Use when line and a documented entry per "
             "argument, or the source does not register. A function with a "
             "parameter named ``ctx`` can run agents and call other tools "
-            "through it, as the person it runs for. The toolset id must "
+            "through it, as the person it runs for. The code reaches public "
+            "addresses with urllib or http.client, and an internal one that "
+            "an admin allowed. The toolset id must "
             "not be a reserved scope id."
         ),
         returns=(
@@ -280,6 +293,7 @@ DOCS: dict[str, ToolDoc] = {
                 type="conflict",
                 meaning="the toolset id is reserved (a built-in scope) and cannot be created",
             ),
+            _PYTHON_FORBIDDEN,
         ),
         examples=(
             ToolExample(
@@ -314,8 +328,8 @@ DOCS: dict[str, ToolDoc] = {
             "are re-derived and the cached adapter is evicted."
         ),
         when=(
-            "Use when the caller has the admin role and a python toolset's "
-            "functions must change. The id must name a python toolset: an "
+            "Use when a python toolset's functions must change; the caller "
+            "needs full access to the toolset. An "
             "id that is not a Python toolset returns ``type=validation-error``, "
             "and an unknown or unreadable id returns "
             "``{ok: false, error: not-found}``. When the new source differs "
@@ -338,6 +352,7 @@ DOCS: dict[str, ToolDoc] = {
                 type="validation-error",
                 meaning="the arguments do not match, or the toolset is not a Python toolset",
             ),
+            _PYTHON_FORBIDDEN,
         ),
         examples=(
             ToolExample(

@@ -835,6 +835,12 @@ def _confine_policy_isolation():
 
 
 @pytest.fixture
+def confined_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A server that confines the code of a Python tool, whatever the one under the tests can do."""
+    monkeypatch.setattr("primer.toolset.python_runner.runners.confines_tools", lambda: True)
+
+
+@pytest.fixture
 def fake_storage_provider() -> _FakeStorageProvider:
     return _FakeStorageProvider()
 

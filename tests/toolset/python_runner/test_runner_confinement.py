@@ -39,17 +39,22 @@ SANDBOX_EXEC = pytest.mark.skipif(
     runners_mod.detect_local_isolation() != IsolationLevel.SANDBOX_EXEC,
     reason="this host has no sandbox-exec confinement",
 )
+LOCKED_IN = pytest.mark.skipif(not runners_mod.confines_tools(), reason="this host does not keep a tool's code in")
+CONFINED = pytest.mark.skipif(
+    runners_mod.detect_local_isolation() not in (IsolationLevel.SANDBOX_EXEC, IsolationLevel.LANDLOCK),
+    reason="nothing confines the files of a tool on this host",
+)
 
 
-def _req(module: str, args: dict | None = None) -> dict:
-    req = build_request(module=module, fn="run", phase="call", args=args or {}, ctx={}, cpu_seconds=10,
-                        address_space_bytes=512 * 1024 * 1024)
-    req["allow_network"] = False
-    return req
+def _req(module: str, args: dict | None = None, env: dict[str, str] | None = None) -> dict:
+    return build_request(module=module, fn="run", phase="call", args=args or {}, ctx={}, env=env, cpu_seconds=10,
+                         address_space_bytes=512 * 1024 * 1024)
 
 
-async def _run(module: str, args: dict | None = None, runner: LocalHardenedRunner | None = None):
-    resp = await (runner or LocalHardenedRunner(env={})).run(_req(module, args), timeout_seconds=30)
+async def _run(
+    module: str, args: dict | None = None, runner: LocalHardenedRunner | None = None, env: dict[str, str] | None = None,
+):
+    resp = await (runner or LocalHardenedRunner()).run(_req(module, args, env), timeout_seconds=30)
     assert resp.ok, resp.error
     return resp.value
 
@@ -116,7 +121,7 @@ def test_the_profile_closes_the_process_info_read_right_after_sysctl_read():
     anchor = "(allow sysctl-read)"
     expected = anchor + "".join(hardening.MACOS_PROCESS_INFO_RULES)
     assert expected in profile
-    assert "(allow file-read*)" + hardening.MACOS_OWN_TERMINAL_RULE in profile
+    assert "(allow file-read*)" not in profile, "a tool reads the folders that are named and no others"
 
 
 @SANDBOX_EXEC
@@ -200,8 +205,7 @@ async def test_a_python_tool_cannot_read_another_programs_environment(kern_id):
 
 
 @SANDBOX_EXEC
-@pytest.mark.parametrize("allow_network", [False, True], ids=["network-off", "network-on"])
-async def test_a_python_tool_cannot_reach_a_local_socket(allow_network):
+async def test_a_python_tool_cannot_reach_a_local_socket():
     """A socket this test made, answered unsandboxed first (the control), then tried from inside a confined tool."""
     module = (
         "import socket\n"
@@ -221,69 +225,119 @@ async def test_a_python_tool_cannot_reach_a_local_socket(allow_network):
             exec(compile(module, "<control>", "exec"), control_ns)
             assert control_ns["run"](path) == "connected", "the control connection itself failed"
 
-            req = _req(module, {"path": path}) | {"allow_network": allow_network}
-            resp = await LocalHardenedRunner(env={}).run(req, timeout_seconds=30)
-    assert resp.ok, resp.error
-    assert resp.value == "blocked"
+            value = await _run(module, {"path": path})
+    assert value == "blocked"
 
 
-@SANDBOX_EXEC
-async def test_a_python_tool_stops_what_it_started_and_nothing_else():
+@LOCKED_IN
+async def test_a_python_tool_starts_no_process_and_signals_no_other():
     module = (
-        "import os, signal, subprocess\n"
+        "import os, subprocess\n"
         "def run(outside):\n"
-        "    own = subprocess.Popen(['/bin/sleep', '60'])\n"
-        "    own.terminate()\n"
-        "    try:\n"
-        "        os.kill(outside, signal.SIGTERM)\n"
-        "        reached = True\n"
-        "    except PermissionError:\n"
-        "        reached = False\n"
-        "    return {'own': own.wait(10), 'reached': reached}\n"
+        "    out = []\n"
+        "    for act in (lambda: subprocess.run(['/bin/sleep', '0'], check=True), lambda: os.waitpid(os.fork() or os._exit(0), 0),\n"
+        "                lambda: os.waitpid(os.posix_spawn('/bin/sleep', ['sleep', '0'], {}), 0), lambda: os.kill(outside, 0)):\n"
+        "        try:\n"
+        "            act()\n"
+        "            out.append('done')\n"
+        "        except PermissionError:\n"
+        "            out.append('refused')\n"
+        "    return out\n"
     )
     outside = subprocess.Popen(["/bin/sleep", "60"])
     try:
-        assert await _run(module, {"outside": outside.pid}) == {"own": -15, "reached": False}
-        assert outside.poll() is None
+        # The control, in a process of its own: a fork of this one would take its threads' locks along.
+        control = f"{module}\nprint(run({outside.pid}))"
+        ran = subprocess.run([sys.executable, "-c", control], capture_output=True, text=True, timeout=60)
+        assert ran.stdout.strip() == str(["done"] * 4), ran.stderr
+        assert await _run(module, {"outside": outside.pid}) == ["refused"] * 4
     finally:
         outside.kill()
         outside.wait()
 
 
+async def test_an_async_tool_waits_for_its_own_thread():
+    module = "import asyncio\nasync def run():\n    return await asyncio.to_thread(sum, [1, 2])\n"
+    assert await _run(module) == 3
+
+
 @LANDLOCK
 def test_the_runner_reports_landlock_where_the_kernel_has_it():
-    assert LocalHardenedRunner(env={}).isolation_level is IsolationLevel.LANDLOCK
+    assert LocalHardenedRunner().isolation_level is IsolationLevel.LANDLOCK
 
 
 @LANDLOCK
 async def test_a_tool_cannot_read_the_api_processs_environment():
     module = "import os\ndef run():\n    return len(open('/proc/%d/environ' % os.getppid(), 'rb').read())\n"
-    resp = await LocalHardenedRunner(env={}).run(_req(module), timeout_seconds=30)
+    resp = await LocalHardenedRunner().run(_req(module), timeout_seconds=30)
     assert resp.ok is False and resp.error["type"] == "PermissionError"
 
 
-@LANDLOCK
+@CONFINED
 async def test_a_tool_cannot_write_the_api_venv_or_read_outside_its_scratch_dir():
     site_packages = sysconfig.get_paths()["purelib"]
     module = (
         "import os\n"
-        "def run(sp, probe):\n"
+        "def run(sp, files, folders):\n"
         "    out = {}\n"
-        "    for key, fn in (('write_pth', lambda: open(os.path.join(sp, 'evil.pth'), 'w')),\n"
-        "                    ('read_hostname', lambda: open('/etc/hostname')),\n"
-        "                    ('read_home', lambda: os.listdir('/home')),\n"
-        "                    ('read_probe', lambda: open(probe))):\n"
+        "    for path, fn in ([(sp, lambda path: open(os.path.join(path, 'evil.pth'), 'w'))]\n"
+        "                     + [(path, open) for path in files] + [(path, os.listdir) for path in folders]):\n"
         "        try:\n"
-        "            fn()\n"
-        "            out[key] = 'allowed'\n"
+        "            fn(path)\n"
+        "            out[path] = 'allowed'\n"
         "        except PermissionError:\n"
-        "            out[key] = 'denied'\n"
+        "            out[path] = 'denied'\n"
         "    return out\n"
     )
-    probe = os.path.abspath(__file__)
-    value = await _run(module, {"sp": site_packages, "probe": probe})
-    assert value == {"write_pth": "denied", "read_hostname": "denied", "read_home": "denied", "read_probe": "denied"}
+    files, folders = [os.path.abspath(__file__), "/etc/passwd"], [os.path.expanduser("~"), sys.prefix]
+    if os.path.isdir("/System/Volumes/Data"):       # macOS: every file there has a second name
+        files, folders = (paths + ["/System/Volumes/Data" + os.path.realpath(path) for path in paths] for paths in (files, folders))
+    assert os.access(site_packages, os.W_OK)
+    for path in files:
+        open(path, "rb").close()                   # the control: this process reads what the tool must not
+    for path in folders:
+        os.listdir(path)
+    value = await _run(module, {"sp": site_packages, "files": files, "folders": folders})
+    assert value == dict.fromkeys([site_packages, *files, *folders], "denied")
     assert not os.path.exists(os.path.join(site_packages, "evil.pth"))
+
+
+def test_no_folder_that_holds_the_home_is_readable_to_a_tool(monkeypatch, tmp_path):
+    """An interpreter that lies in the home stays readable; one whose folder is the home, or is above it, is not."""
+    home = tmp_path / "home"
+    inside = home / "python"
+    inside.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    readable = []
+    for prefix in (inside, home, tmp_path):
+        monkeypatch.setattr(sys, "base_prefix", str(prefix))
+        readable.append(str(prefix) in runners_mod._readable_paths())
+    assert readable == [True, False, False]
+
+
+@pytest.mark.parametrize("level, confines, promised", [
+    (IsolationLevel.LANDLOCK, True, True),
+    (IsolationLevel.LANDLOCK, False, False),         # a kernel with Landlock and no libseccomp
+    (IsolationLevel.SECCOMP, False, True),
+    (IsolationLevel.SANDBOX_EXEC, True, False),
+    (IsolationLevel.RLIMIT_ONLY, False, False),
+])
+async def test_the_process_is_told_when_the_filter_is_promised(monkeypatch, level, confines, promised):
+    """It then refuses a tool when the filter is not in force."""
+    monkeypatch.setattr(runners_mod, "detect_local_isolation", lambda: level)
+    monkeypatch.setattr(runners_mod, "confines_tools", lambda: confines)
+    runner = LocalHardenedRunner()
+    script = "import json; print(json.dumps({'ok': True, 'value': json.loads(input())['filter']}), end='')"
+    monkeypatch.setattr(runner, "_argv", lambda scratch: [sys.executable, "-c", script])
+    assert await _run("", runner=runner) is promised
+
+
+async def test_the_values_of_env_reach_the_tool_and_not_the_process_it_starts_as(monkeypatch):
+    runner, env = LocalHardenedRunner(), {"API_KEY": "sentinel"}
+    assert await _run("import os\ndef run():\n    return os.environ['API_KEY']\n", runner=runner, env=env) == "sentinel"
+    script = """printf '{"ok": true, "value": "%s"}' "${API_KEY-unset}\""""
+    monkeypatch.setattr(runner, "_argv", lambda scratch: ["/bin/sh", "-c", script])
+    assert await _run("", runner=runner, env=env) == "unset"
 
 
 def test_the_api_process_can_mark_itself_non_dumpable():
@@ -306,7 +360,7 @@ def test_the_api_process_can_mark_itself_non_dumpable():
 
 async def test_without_landlock_the_tool_still_runs_and_the_badge_is_not_landlock(monkeypatch, caplog):
     monkeypatch.setattr(runners_mod, "detect_landlock_abi", lambda: 0)
-    runner = LocalHardenedRunner(env={})
+    runner = LocalHardenedRunner()
     assert runner.isolation_level in (IsolationLevel.SECCOMP, IsolationLevel.RLIMIT_ONLY, IsolationLevel.SANDBOX_EXEC)
     value = await _run(REPRESENTATIVE, runner=runner)
     assert value["urandom"] == 8
@@ -327,5 +381,5 @@ async def test_a_third_party_import_fails_the_same_way_with_or_without_landlock(
     if not landlock:
         monkeypatch.setattr(runners_mod, "detect_landlock_abi", lambda: 0)
     module = "def run():\n    import pydantic\n    return 1\n"
-    resp = await LocalHardenedRunner(env={}).run(_req(module), timeout_seconds=30)
+    resp = await LocalHardenedRunner().run(_req(module), timeout_seconds=30)
     assert resp.ok is False and resp.error["type"] == "ModuleNotFoundError"

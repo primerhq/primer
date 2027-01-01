@@ -75,6 +75,19 @@ def test_the_reported_level_is_one_of_the_declared_four() -> None:
     assert detect_local_isolation() in set(IsolationLevel)
 
 
+@pytest.mark.parametrize(("level", "library", "confines"), [
+    (IsolationLevel.SANDBOX_EXEC, None, True),
+    (IsolationLevel.LANDLOCK, "libseccomp.so.2", True),
+    (IsolationLevel.LANDLOCK, None, False),
+    (IsolationLevel.SECCOMP, "libseccomp.so.2", False),
+    (IsolationLevel.RLIMIT_ONLY, None, False),
+])
+def test_a_host_confines_tools_when_their_files_network_and_signals_are_closed(monkeypatch, level, library, confines) -> None:
+    monkeypatch.setattr(runners, "detect_local_isolation", lambda: level)
+    monkeypatch.setattr(runners.ctypes.util, "find_library", lambda name: library)
+    assert runners.confines_tools.__wrapped__() is confines
+
+
 def test_the_local_runner_reports_its_detected_level() -> None:
     assert LocalHardenedRunner().isolation_level == detect_local_isolation()
 
@@ -95,9 +108,8 @@ def test_missing_seccomp_logs_the_best_effort_note_once(monkeypatch, caplog) -> 
 
 
 def test_sandbox_exec_level_logs_no_best_effort_note(monkeypatch, caplog) -> None:
-    # On macOS the sandbox-exec profile already carries
-    # (deny network*), so the network deny is enforced there without
-    # libseccomp and there is nothing to warn about.
+    # On macOS the sandbox-exec profile already denies a connection of the
+    # tool's own, so there is nothing to warn about without libseccomp.
     import logging
 
     monkeypatch.setattr(runners, "_seccomp_note_done", False)

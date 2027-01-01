@@ -1,7 +1,6 @@
 """The python-toolset tools live on ``crud`` now, not on ``system``.
 
-They are the escalation path the runner's isolation exists to contain, so
-they belong with the rest of the construction surface, behind the same
+They belong with the rest of the construction surface, behind the same
 approval policies.
 """
 
@@ -38,10 +37,10 @@ async def test_they_are_gone_from_the_system_toolset() -> None:
     assert PY_TOOLS.isdisjoint(ids)
 
 
-def test_the_mutators_are_still_admin_gated() -> None:
+def test_every_user_may_call_them() -> None:
     provider = build_crud_toolset(storage_provider=_SP())
-    for name in ("create_python_toolset", "update_python_toolset_source"):
-        assert provider.required_role(name) == "admin", name
+    for name in PY_TOOLS:
+        assert provider.required_role(name) == "user", name
 
 
 def test_none_of_them_yield() -> None:

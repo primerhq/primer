@@ -26,10 +26,8 @@ SECCOMP_ONLY = pytest.mark.skipif(
 
 
 def _req(module: str, args: dict | None = None) -> dict:
-    req = build_request(module=module, fn="run", phase="call", args=args or {}, ctx={}, cpu_seconds=10,
-                        address_space_bytes=512 * 1024 * 1024)
-    req["allow_network"] = False
-    return req
+    return build_request(module=module, fn="run", phase="call", args=args or {}, ctx={}, cpu_seconds=10,
+                         address_space_bytes=512 * 1024 * 1024)
 
 
 def _shim(module: str) -> dict:
@@ -43,7 +41,7 @@ def _shim(module: str) -> dict:
 
 @pytest.fixture
 def runner() -> LocalHardenedRunner:
-    r = LocalHardenedRunner(env={})
+    r = LocalHardenedRunner()
     if r.isolation_level is not IsolationLevel.SECCOMP:
         pytest.skip("needs libseccomp on the host")
     return r

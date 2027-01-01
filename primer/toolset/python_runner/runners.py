@@ -2,7 +2,7 @@
 
 It runs under ``-I -S`` with no PYTHONPATH, never primer's site-packages: a tool that can ``import primer.storage`` has
 primer's database credentials. The isolation level achieved is reported, never assumed (``rlimit-only`` stops neither
-file reads nor egress).
+file reads nor egress), and where it is too weak only an admin writes the code (:func:`confines_tools`).
 """
 
 from __future__ import annotations
@@ -10,11 +10,13 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import ctypes.util
+import functools
 import json
 import logging
 import os
 import platform
 import shutil
+import socket
 import ssl
 import sys
 import sysconfig
@@ -27,6 +29,7 @@ from primer.common import hardening
 from primer.common.own_time import off_the_clock
 from primer.common.process_group import command_session, kill_process_group, start_to_the_end
 from primer.toolset.python_runner._shim import SHIM_SOURCE
+from primer.toolset.python_runner.network import connect_for
 from primer.toolset.python_runner.protocol import ShimResponse, parse_response
 
 logger = logging.getLogger(__name__)
@@ -50,26 +53,31 @@ def _escape_sbpl_literal(value: str) -> str:
 
 
 def _macos_sandbox_profile(scratch: str) -> str:
-    """A seatbelt profile that denies by default and lets one call write only its scratch dir and ``/dev/null`` (a
-    redirect to it needs that).
+    """A seatbelt profile that denies by default and lets one call read what Python itself needs and write only its
+    scratch dir and ``/dev/null`` (a redirect to it needs that). What a file is called, its size, times and owner stay
+    visible, as under Landlock.
 
-    ``scratch`` is resolved first: seatbelt matches ``subpath`` against the RESOLVED target, and macOS's temp dir
+    Every path is resolved first: seatbelt matches ``subpath`` against the RESOLVED target, and macOS's temp dir
     is a symlink (``/var``).
     """
-    resolved = _escape_sbpl_literal(os.path.realpath(scratch))
+    def below(*paths: str) -> str:
+        return " ".join(f'(subpath "{_escape_sbpl_literal(path)}")' for path in sorted({os.path.realpath(p) for p in paths}))
+
     return (
         "(version 1)"
         "(deny default)"
-        "(allow process-exec)"
-        "(allow process-fork)"
+        "(allow process-exec)"        # the interpreter itself; without process-fork the code starts no other process
         + hardening.MACOS_OWN_SIGNALS_RULE
         + "(allow sysctl-read)"
         + "".join(hardening.MACOS_PROCESS_INFO_RULES)
-        + "(allow file-read*)"
-        + hardening.MACOS_OWN_TERMINAL_RULE
-        + f'(allow file-write* (subpath "{resolved}"))'
+        + "(allow file-read-metadata)"
+        + '(allow file-read* (literal "/"))'      # a program does not start without it
+        + f"(allow file-read* {below(*_MACOS_READ, *_readable_paths(), scratch)})"
+        + f"(allow file-write* {below(scratch)})"
         '(allow file-write* (literal "/dev/null"))'
         "(deny network*)"
+        # Of a connection that primer hands over: every client sets one, and TLS reads one.
+        "(if (defined? 'socket-option-get) (allow socket-option-get socket-option-set))"
     )
 
 
@@ -93,20 +101,27 @@ def detect_landlock_abi() -> int:
         return 0
 
 
-# Readable by a tool under Landlock (a missing path is skipped): system libraries, name resolution and TLS files, zone
-# data, ``/dev/urandom``. ``_landlock_read_paths`` adds the interpreter's stdlib and the ssl module's certificate paths.
-_LANDLOCK_READ = (
+# Readable by a tool (a missing path is skipped): system libraries, name resolution and TLS files, zone data,
+# ``/dev/urandom``. ``_readable_paths`` adds the interpreter's stdlib and the ssl module's certificate paths.
+_READ = (
     "/usr/lib", "/usr/lib64", "/usr/local/lib", "/lib", "/lib64", "/etc/ld.so.cache",
     "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/gai.conf", "/etc/host.conf", "/etc/localtime",
     "/etc/ssl", "/etc/pki", "/usr/share/ca-certificates", "/usr/share/zoneinfo",
     "/dev/urandom",
 )
 _LANDLOCK_READ_WRITE = ("/dev/null",)
+# On macOS also what a program needs to start, and the libraries that Homebrew's Python uses.
+_MACOS_READ = (
+    # Not /System as a whole: the volume with everybody's files is below it too.
+    "/System/Library", "/System/Cryptexes", "/System/Volumes/Preboot/Cryptexes", "/Library/Apple", "/usr/share", "/usr/bin", "/bin", "/private/var/db/dyld", "/private/var/db/timezone",
+    "/opt/homebrew/Cellar", "/opt/homebrew/opt", "/opt/homebrew/lib", "/usr/local/Cellar", "/usr/local/opt",
+    "/dev/null", "/dev/zero", "/dev/random", "/dev/fd", "/dev/autofs_nowait", "/dev/dtracehelper",
+)
 
 
-def _landlock_read_paths() -> list[str]:
-    paths = list(_LANDLOCK_READ)
-    paths += [sys.base_prefix, sys.base_exec_prefix, sysconfig.get_paths()["stdlib"], sysconfig.get_paths()["platstdlib"]]
+def _readable_paths() -> list[str]:
+    paths = list(_READ)
+    paths += [sys.base_prefix, sys.base_exec_prefix, sysconfig.get_paths()["stdlib"]]
     verify = ssl.get_default_verify_paths()
     paths += [p for p in (verify.cafile, verify.capath, verify.openssl_cafile, verify.openssl_capath) if p]
     try:
@@ -115,7 +130,13 @@ def _landlock_read_paths() -> list[str]:
         paths.append(certifi.where())
     except ImportError:
         pass
-    return sorted({p for p in paths if os.path.exists(p)})
+    home = os.path.realpath(os.path.expanduser("~"))
+
+    def holds_the_home(path: str) -> bool:      # of the server's user, wherever the interpreter was installed
+        path = os.path.realpath(path)
+        return os.path.commonpath([home, path]) == path
+
+    return sorted({p for p in paths if os.path.exists(p) and not holds_the_home(p)})
 
 
 def detect_local_isolation() -> IsolationLevel:
@@ -134,6 +155,15 @@ def detect_local_isolation() -> IsolationLevel:
     return IsolationLevel.RLIMIT_ONLY
 
 
+@functools.cache
+def confines_tools() -> bool:
+    """Whether this host keeps a tool's code from primer's own files, network and processes, so that anybody may write it."""
+    level = detect_local_isolation()
+    return level is IsolationLevel.SANDBOX_EXEC or (
+        level is IsolationLevel.LANDLOCK and ctypes.util.find_library("seccomp") is not None
+    )
+
+
 def warn_if_unconfined(level: IsolationLevel) -> None:
     """Warn at startup when nothing confines a tool's file reads (no Landlock); tools still run."""
     if level is IsolationLevel.LANDLOCK:
@@ -148,10 +178,10 @@ _seccomp_note_done = False
 
 
 def _note_seccomp_best_effort(level: IsolationLevel) -> None:
-    """Warn once per process that without libseccomp the network deny is best effort (the shim
+    """Warn once per process that without libseccomp the rule for addresses is best effort (the shim
     installs no syscall filter).
 
-    Not on macOS, where the sandbox-exec profile already denies the network.
+    Not on macOS, where the sandbox-exec profile already denies a connection of the tool's own.
     """
     global _seccomp_note_done
     if _seccomp_note_done or level is IsolationLevel.SANDBOX_EXEC:
@@ -160,9 +190,9 @@ def _note_seccomp_best_effort(level: IsolationLevel) -> None:
         return
     _seccomp_note_done = True
     logger.warning(
-        "no libseccomp on this host (isolation level %r): the python tool network deny is best effort, because the "
-        "shim installs no syscall filter; egress is bounded only by the platform's other confinement, if any. "
-        "Install libseccomp on Linux to enforce it.", level.value,
+        "no libseccomp on this host (isolation level %r): the rule for internal addresses is best effort for python "
+        "tools, because the shim installs no syscall filter. Install libseccomp on Linux to enforce it.",
+        level.value,
     )
 
 
@@ -193,15 +223,19 @@ def refusal(kind: str, message: str) -> dict[str, Any]:
     return {"ok": False, "error": {"type": kind, "message": message}}
 
 
-async def reply_to(line: bytes, answer: Answer | None) -> bytes:
-    """The line to send back for one the tool's process wrote."""
+def _read(line: bytes) -> dict[str, Any]:
+    """What a line of the tool's process asks for; nothing when it is none of ours."""
     try:
-        call = json.loads(line)
-        tool, arguments = call["tool"], call["arguments"]
-        good = isinstance(tool, str) and isinstance(arguments, dict)
-    except (ValueError, KeyError, TypeError):
-        good = False
-    if not good:
+        asked = json.loads(line)
+    except ValueError:
+        return {}
+    return asked if isinstance(asked, dict) else {}
+
+
+async def _reply_to(call: dict[str, Any], answer: Answer | None) -> bytes:
+    """The line to send back for a call."""
+    tool, arguments = call.get("tool"), call.get("arguments")
+    if not (isinstance(tool, str) and isinstance(arguments, dict)):
         reply = refusal("bad-request", "this is no call of a tool")
     elif answer is None:
         reply = refusal("not-available", "this call cannot use primer")
@@ -216,20 +250,33 @@ async def reply_to(line: bytes, answer: Answer | None) -> bytes:
 
 
 async def _converse(
-    proc: asyncio.subprocess.Process, request: dict[str, Any], answer: Answer | None, clock: asyncio.Timeout,
+    proc: asyncio.subprocess.Process, ours: socket.socket, request: dict[str, Any], answer: Answer | None, clock: asyncio.Timeout,
 ) -> tuple[bytes | None, bytes]:
     """Send the request, answer each line of the tool's process, and return what it wrote after the last one and the end
-    of its stderr. ``clock`` stands still while primer answers.
+    of its stderr. ``ours`` is the other end of its stdin. ``clock`` stands still while primer answers a call, and goes
+    on while it opens a connection: that is the tool's own work.
 
     A pipe has no RLIMIT_FSIZE, so an endless line would fill API memory: past :data:`STDOUT_CAP_BYTES` this returns
     ``(None, b"")`` and the caller must kill the group.
     """
+    loop, handed = asyncio.get_running_loop(), None
+
     async def send(line: bytes) -> None:
         try:
-            proc.stdin.write(line)
-            await proc.stdin.drain()
+            await loop.sock_sendall(ours, line)
         except (BrokenPipeError, ConnectionResetError):
             pass          # the process is gone; its exit code and output say why
+
+    async def hand_over(connection: socket.socket | bytes) -> None:
+        nonlocal handed
+        if isinstance(connection, socket.socket):
+            handed = connection
+            try:
+                socket.send_fds(ours, [b"[]"], [connection.fileno()])
+                return
+            except OSError as exc:
+                connection = json.dumps([str(exc)]).encode()
+        await send(connection)
 
     async def tail() -> bytes:
         kept = bytearray()
@@ -246,23 +293,31 @@ async def _converse(
             out += chunk
             if len(out) > STDOUT_CAP_BYTES:
                 return None, b""
-            if b"\n" in chunk:      # one call at a time: nothing follows a line before its answer
-                line, _, out = out.partition(b"\n")
-                await send(await off_the_clock(clock, reply_to(bytes(line), answer)))
-        proc.stdin.close()
+            if b"\n" not in chunk:
+                continue
+            *lines, out = out.split(b"\n")
+            for line in lines:
+                if handed is not None:       # Any line says that the process has it. macOS loses one that is closed here earlier.
+                    handed.close()
+                asked = _read(line)
+                if "connect" in asked:
+                    await hand_over(await connect_for(asked))
+                elif line:
+                    await send(await off_the_clock(clock, _reply_to(asked, answer)))
+        ours.close()
         stderr = await draining
         await proc.wait()
         return bytes(out), stderr
     finally:
-        proc.stdin.close()
+        if handed is not None:
+            handed.close()
         draining.cancel()
 
 
 class LocalHardenedRunner:
     """Runs one shim request in a subprocess on this host, hardened as far as the platform allows."""
 
-    def __init__(self, env: dict[str, str] | None = None) -> None:
-        self._env = dict(env or {})
+    def __init__(self) -> None:
         self._level = detect_local_isolation()
         _note_seccomp_best_effort(self._level)
 
@@ -271,10 +326,12 @@ class LocalHardenedRunner:
         return self._level
 
     def _argv(self, scratch: str) -> list[str]:
-        base = [sys.executable, "-I", "-S", "-c", SHIM_SOURCE]
+        base = ["-I", "-S", "-c", SHIM_SOURCE]
         if self._level is IsolationLevel.SANDBOX_EXEC:
-            return [hardening.MACOS_SANDBOX_EXEC, "-p", _macos_sandbox_profile(scratch), *base]
-        return base
+            # The interpreter itself, not a virtual environment's link to it: the profile does not let that folder be read.
+            python = os.path.realpath(sys.executable)
+            return [hardening.MACOS_SANDBOX_EXEC, "-p", _macos_sandbox_profile(scratch), python, *base]
+        return [sys.executable, *base]
 
     async def run(
         self, request: dict[str, Any], *, timeout_seconds: float, answer: Answer | None = None,
@@ -288,25 +345,39 @@ class LocalHardenedRunner:
     async def _run_in(
         self, scratch: str, request: dict[str, Any], timeout_seconds: float, answer: Answer | None,
     ) -> ShimResponse:
+        request = {
+            **request,
+            "filter": self._level is IsolationLevel.SECCOMP or (self._level is IsolationLevel.LANDLOCK and confines_tools()),
+        }
         if self._level is IsolationLevel.LANDLOCK:
             request = {**request, "landlock": {
-                "read": _landlock_read_paths(), "read_write": [p for p in _LANDLOCK_READ_WRITE if os.path.exists(p)], "scratch": scratch,
+                "read": _readable_paths(), "read_write": [p for p in _LANDLOCK_READ_WRITE if os.path.exists(p)], "scratch": scratch,
             }}
-        # Its own session, so a timeout or cancel kills the shim's whole process group; a process the tool
-        # detached (setsid) survives.
-        proc = await start_to_the_end(asyncio.create_subprocess_exec(
-            *self._argv(scratch),
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env={**_BASE_ENV, "TMPDIR": scratch, **self._env},
-            cwd=scratch,
-            **command_session(),
-        ))
+        # A socket, not a pipe: an open connection goes through it too.
+        ours, theirs = socket.socketpair()
+        ours.setblocking(False)
+        with ours:
+            # Its own session, so a timeout or cancel kills the shim's whole process group; a process the tool
+            # detached (setsid) survives.
+            with theirs:
+                proc = await start_to_the_end(asyncio.create_subprocess_exec(
+                    *self._argv(scratch),
+                    stdin=theirs,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    env={**_BASE_ENV, "TMPDIR": scratch},
+                    cwd=scratch,
+                    **command_session(),
+                ))
+            return await self._finish(proc, ours, request, timeout_seconds, answer)
+
+    async def _finish(
+        self, proc: asyncio.subprocess.Process, ours: socket.socket, request: dict[str, Any], timeout_seconds: float, answer: Answer | None,
+    ) -> ShimResponse:
         finished = False
         try:
             async with asyncio.timeout(timeout_seconds) as clock:
-                stdout, stderr = await _converse(proc, request, answer, clock)
+                stdout, stderr = await _converse(proc, ours, request, answer, clock)
             if stdout is None:
                 # Past the cap: the finally below kills the group.
                 return _output_too_large_error()

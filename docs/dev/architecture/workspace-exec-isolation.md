@@ -104,8 +104,7 @@ under the denied home unreadable.
   write to `/dev/null` (a shell redirect otherwise dies with EPERM);
   `network-outbound`.
 - a command keeps to its own terminal: no other terminal or serial device is
-  read (`MACOS_OWN_TERMINAL_RULE`, `primer/common/hardening.py`, shared with
-  the python tool profile).
+  read (`MACOS_OWN_TERMINAL_RULE`, `primer/common/hardening.py`).
 - a per-port `deny network-outbound` for each loopback port (the localhost
   host form, the only per-port deny seatbelt accepts).
 - deny outbound connections to Unix sockets, then allow them for the workspace

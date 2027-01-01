@@ -1,5 +1,5 @@
-"""Runs act with their person, over the live API. A private toolset is absent from user B's run (``not available to
-you``) and marking ONE tool public offers only that tool; a private model profile refuses B's turn
+"""Runs act with their person, over the live API. User A writes a python toolset: it is absent from user B's run (``not
+available to you``), and marking ONE tool public lets B run only that tool; a private model profile refuses B's turn
 (``model_profile_unusable``, the session stays paused) until an admin grants use; a non-admin reads a global setting
 with its secret masked and cannot write it."""
 
@@ -12,10 +12,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tests._support.mock_llm import Rule
+from tests._support.mock_llm import AfterTool, Rule
 from tests._support.model_profiles import profile_id_for
 from tests._support.runs import make_local_workspace, make_scripted_agent, start_agent_session, wait_completed, wait_for_status
 from tests._support.e2e_sessions import logged_in_user as _user
+from tests._support.tool_records import last_tool_result
 
 pytestmark = pytest.mark.asyncio
 
@@ -38,7 +39,7 @@ TOOLS = (
 
 
 async def _access(client: httpx.AsyncClient, plural: str, entity_id: str, **changes) -> dict:
-    """Read the sharing, apply ``changes`` to the whole desired state and write it back with the rev just read (an admin's door)."""
+    """Read the sharing, apply ``changes`` to the whole desired state and write it back with the rev just read."""
     view = (await client.get(f"/v1/{plural}/{entity_id}/access")).json()
     body = {
         "owners": [o["id"] for o in view["owners"]],
@@ -77,19 +78,27 @@ async def test_a_private_toolset_is_absent_from_a_users_run_and_a_public_tool_op
     registry, mock_url = mock_llm
     tid = f"acl4-py-{unique_suffix}"
     scenario = f"scripted:acl4-tools-{unique_suffix}"
-    created = await authed_client.post("/v1/toolsets", json={"id": tid, "provider": "python", "config": {"source": TOOLS, "source_version": 1}})
-    assert created.status_code == 201, created.text
-    agent = await make_scripted_agent(
-        authed_client, registry, mock_url, suffix=f"t-{unique_suffix}", scenario=scenario,
-        tools=[f"{tid}__greet", f"{tid}__shout"], rules=[Rule(emit_text="done")],
-    )
-    # The agent and the model it runs on are public: only the toolset is private, so it is the one thing that differs for B.
-    await _public_infra(authed_client, agent["provider_id"], profile_id_for(agent["provider_id"], scenario))
-    await _access(authed_client, "agents", agent["agent_id"], public=True)
     wid = await make_local_workspace(authed_client, suffix=f"t-{unique_suffix}", root=tmp_path)
-    async with _user(authed_client, base_url, f"acl4-b-{unique_suffix}") as (b_id, b):
+    async with (
+        _user(authed_client, base_url, f"acl4-a-{unique_suffix}") as (_, a),
+        _user(authed_client, base_url, f"acl4-b-{unique_suffix}") as (b_id, b),
+    ):
         await _share_workspace_full(authed_client, wid, b_id)
+        created = await a.post("/v1/toolsets", json={"id": tid, "provider": "python", "config": {"source": TOOLS, "source_version": 1}})
+        assert created.status_code == 201, created.text
         try:
+            agent = await make_scripted_agent(
+                authed_client, registry, mock_url, suffix=f"t-{unique_suffix}", scenario=scenario,
+                tools=[f"{tid}__greet", f"{tid}__shout"], rules=[
+                    AfterTool("call_greet", emit_text="done"),
+                    Rule(when_tool_offered=f"{tid}__greet", emit_tool=f"{tid}__greet", emit_args={"name": "ada"}, emit_tool_call_id="call_greet"),
+                    Rule(emit_text="done"),
+                ],
+            )
+            # The agent and the model it runs on are public: only the toolset is private, so it is the one thing that differs for B.
+            await _public_infra(authed_client, agent["provider_id"], profile_id_for(agent["provider_id"], scenario))
+            await _access(authed_client, "agents", agent["agent_id"], public=True)
+
             before = len(registry.requests)
             sid = await start_agent_session(b, workspace_id=wid, agent_id=agent["agent_id"])
             assert (await wait_completed(b, sid)).get("status") != "ended"
@@ -97,12 +106,13 @@ async def test_a_private_toolset_is_absent_from_a_users_run_and_a_public_tool_op
             assert not [n for n in _offered(first) if n.startswith(tid)], "B's run was offered a toolset B may not read"
             assert "not available to you" in _text(first) and tid in _text(first), "the model is told what is missing"
 
-            # One tool made public: just that tool is offered.
-            await _access(authed_client, "toolsets", tid, public_tools=["greet"])
+            # One tool made public by its owner: just that tool is offered, and it runs for B.
+            await _access(a, "toolsets", tid, public_tools=["greet"])
             before = len(registry.requests)
             sid2 = await start_agent_session(b, workspace_id=wid, agent_id=agent["agent_id"])
             assert (await wait_completed(b, sid2)).get("status") != "ended"
             second = [r for r in registry.requests[before:] if r.get("model") == scenario][-1]
+            assert "hello ada" in last_tool_result(second)
             offered = [n for n in _offered(second) if n.startswith(tid)]
             assert [n.rsplit("__", 1)[-1] for n in offered] == ["greet"], offered
             assert "some tools not available to you" in _text(second)

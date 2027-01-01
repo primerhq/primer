@@ -32,8 +32,8 @@ class _SetEgressPolicyArgs(BaseModel):
     allow: list[str] = Field(
         ...,
         description=(
-            "The internal targets the agent web tools may reach, beside the env baseline: each entry a "
-            "CIDR ('10.20.0.0/16'), a single IP ('192.168.1.5') or an exact host name ("
+            "The internal targets the agent web tools and the Python tools may reach, beside the env "
+            "baseline: each entry a CIDR ('10.20.0.0/16'), a single IP ('192.168.1.5') or an exact host name ("
             "'registry.internal'). The metadata floor refuses an entry covering 169.254.0.0/16 or "
             "fe80::/10 (their IPv4-mapped forms included) or the metadata host names; loopback is not "
             "under the floor."

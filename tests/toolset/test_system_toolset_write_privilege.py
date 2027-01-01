@@ -1,8 +1,7 @@
-"""The system ``create_toolset`` / ``update_toolset`` tools: a python toolset is admin-only, and a caller below admin
-cannot repoint a toolset at a new endpoint while its stored secrets ride along.
+"""Who may write a toolset: the rule itself for a python one, and the system ``create_toolset`` / ``update_toolset`` tools.
 
-A python toolset's source runs on the server host, so creating or changing one is the same class of power as a stdio MCP
-toolset. The stored secrets are kept only for the same origin (scheme, host, port) whoever calls.
+A caller below admin cannot repoint a toolset at a new endpoint while its stored secrets ride along. They are kept only
+for the same origin (scheme, host, port) whoever calls.
 """
 
 from __future__ import annotations
@@ -11,10 +10,12 @@ import json
 
 import pytest
 
+from primer.access.person import Person
 from primer.api.registries import ProviderRegistry
 from primer.model.provider import Toolset
 from primer.model.yield_ import ToolContext
 from primer.toolset.system import build_system_toolset
+from primer.toolset.toolset_checks import own_python_fields, toolset_admin_reason
 from tests._support.caller import caller as _ctx
 from tests.conftest import _FakeStorageProvider
 
@@ -32,6 +33,7 @@ def greet(name: str) -> str:
 '''
 PYTHON = {"id": "ts-py", "provider": "python", "config": {"source": PY_SOURCE, "source_version": 1}}
 PYTHON_OTHER = {**PYTHON, "config": {"source": PY_SOURCE.replace("hello", "hi"), "source_version": 1}}
+PYTHON_ADMINS = {**PYTHON, "config": {"source": PY_SOURCE.replace("hello", "welcome"), "source_version": 1}}
 HTTP_PLAIN = {"id": "ts-py", "provider": "mcp", "config": {"transport": "http", "config": {"url": "http://mcp.example.com/mcp"}}}
 
 MASK = "**********"
@@ -71,59 +73,91 @@ def _error_type(result) -> str | None:
     return json.loads(result.output).get("type") if result.is_error else None
 
 
-# ---- python toolsets (AUTHZ-01, SSRF-01) ---------------------------------------------------------
+# ---- python toolsets: anybody writes one that the server confines ---------------------------------
 
 
-@pytest.mark.parametrize("ctx", [_ctx("user"), None], ids=["user", "no-identity"])
-async def test_a_caller_below_admin_cannot_create_a_python_toolset(toolset_and_storage, ctx):
+OWNER, FULL = Person("u-owner", "user"), Person("u-full", "user")
+CHANGED = PY_SOURCE.replace("hello", "hi")
+
+
+def _python(source: str = PY_SOURCE, **config) -> Toolset:
+    return Toolset.model_validate({
+        "id": "ts-py", "provider": "python", "config": {"source": source, "source_version": 1, **config},
+        "access": {"owners": ["u-owner"], "grants": {"u-full": "full"}},
+    })
+
+
+@pytest.mark.parametrize(("written", "stored", "person", "refused"), [
+    (_python(), None, OWNER, None),
+    (_python(), None, Person(None, "user"), "signed-in"),
+    (_python(), None, Person("u-r", "restricted"), "signed-in"),
+    (_python(), None, None, "signed-in"),
+    (_python(CHANGED), _python(), FULL, None),
+    (_python(), Toolset.model_validate(HTTP_PLAIN), FULL, None),
+    (Toolset.model_validate(HTTP_PLAIN), _python(), FULL, None),
+    (_python(CHANGED, env={"KEY": MASK}), _python(env={"KEY": "s3cret"}), FULL, None),
+], ids=["create", "nobody", "restricted", "no-person", "change", "from-http", "to-http", "keeps-values"])
+def test_who_may_write_a_python_toolset(confined_host, written, stored, person, refused):
+    reason = toolset_admin_reason(written, stored, person)
+
+    assert (reason is None) is (refused is None), reason
+    assert refused is None or refused in reason
+
+
+_THEIRS, _AN_ADMINS = _python(needs_confinement=True), _python()
+
+
+@pytest.mark.parametrize(("stored", "source", "person", "needs"), [
+    (None, PY_SOURCE, OWNER, True),
+    (None, PY_SOURCE, None, True),
+    (None, PY_SOURCE, Person("u-admin", "admin"), False),
+    (_AN_ADMINS, CHANGED, OWNER, True),
+    (_THEIRS, CHANGED, Person("u-admin", "admin"), False),
+    # Who saves the same source again has not written it.
+    (_AN_ADMINS, PY_SOURCE, OWNER, False),
+    (_THEIRS, PY_SOURCE, Person("u-admin", "admin"), True),
+    (Toolset.model_validate(HTTP_PLAIN), PY_SOURCE, OWNER, True),
+], ids=["create", "no-person", "admin-creates", "change", "admin-changes", "same-source", "admin-same-source", "from-http"])
+def test_the_server_says_whether_the_source_is_an_admins(stored, source, person, needs):
+    written = _python(source, needs_confinement=not needs)       # what the client says does not count
+
+    own_python_fields(written, stored, person)
+
+    assert written.config.needs_confinement is needs
+
+
+async def test_a_user_run_writes_a_python_toolset_where_the_server_confines_it(toolset_and_storage, confined_host, monkeypatch):
+    toolset, storage = toolset_and_storage
+    created = await _call(toolset, "create_toolset", {"entity": PYTHON}, _ctx("user"))
+    assert not created.is_error, created.output
+    assert (await storage.get("ts-py")).config.needs_confinement is True
+    by_an_admin = await _call(toolset, "update_toolset", {"id": "ts-py", "entity": PYTHON_ADMINS}, _ctx("admin"))
+    assert not by_an_admin.is_error, by_an_admin.output
+    assert (await storage.get("ts-py")).config.needs_confinement is False
+    changed = await _call(toolset, "update_toolset", {"id": "ts-py", "entity": PYTHON_OTHER}, _ctx("user"))
+    assert not changed.is_error, changed.output
+    stored = (await storage.get("ts-py")).config
+    assert "hi" in stored.source and stored.needs_confinement is True
+
+    monkeypatch.setattr("primer.toolset.python_runner.runners.confines_tools", lambda: False)
+    refused = [
+        await _call(toolset, "update_toolset", {"id": "ts-py", "entity": PYTHON}, _ctx("user")),
+        await _call(toolset, "create_toolset", {"entity": {**PYTHON, "id": "ts-2"}}, _ctx("user")),
+    ]
+    assert [_error_type(result) for result in refused] == ["forbidden"] * 2
+    assert "Landlock" in json.loads(refused[0].output)["message"]
+    assert "hi" in (await storage.get("ts-py")).config.source and await storage.get("ts-2") is None
+    by_an_admin = await _call(toolset, "create_toolset", {"entity": {**PYTHON, "id": "ts-2"}}, _ctx("admin"))
+    assert not by_an_admin.is_error, by_an_admin.output
+
+
+async def test_a_run_without_an_identity_cannot_create_a_python_toolset(toolset_and_storage, confined_host):
     toolset, storage = toolset_and_storage
 
-    result = await _call(toolset, "create_toolset", {"entity": PYTHON}, ctx)
+    result = await _call(toolset, "create_toolset", {"entity": PYTHON}, None)
 
-    assert result.is_error and _error_type(result) == "forbidden", result.output
-    assert "python" in json.loads(result.output)["message"], result.output
+    assert _error_type(result) == "forbidden", result.output
     assert await storage.get("ts-py") is None, "the refused toolset was stored"
-
-
-async def test_a_user_run_cannot_change_a_python_toolset(toolset_and_storage):
-    toolset, storage = toolset_and_storage
-    assert not (await _call(toolset, "create_toolset", {"entity": PYTHON}, _ctx("admin"))).is_error
-
-    result = await _call(toolset, "update_toolset", {"id": "ts-py", "entity": PYTHON_OTHER}, _ctx("user"))
-
-    assert result.is_error and _error_type(result) == "forbidden", result.output
-    assert "hello" in (await storage.get("ts-py")).config.source
-
-
-async def test_a_user_run_cannot_turn_an_http_toolset_into_a_python_one(toolset_and_storage):
-    toolset, storage = toolset_and_storage
-    assert not (await _call(toolset, "create_toolset", {"entity": {**HTTP_PLAIN, "id": "ts-x"}}, _ctx("user"))).is_error
-
-    result = await _call(toolset, "update_toolset", {"id": "ts-x", "entity": {**PYTHON, "id": "ts-x"}}, _ctx("user"))
-
-    assert result.is_error and _error_type(result) == "forbidden", result.output
-    assert (await storage.get("ts-x")).provider.value == "mcp"
-
-
-async def test_a_user_run_cannot_turn_a_python_toolset_into_an_http_one(toolset_and_storage):
-    """The stored row counts too: the incoming body runs nothing, so only the ``existing`` side of the rule can refuse it."""
-    toolset, storage = toolset_and_storage
-    assert not (await _call(toolset, "create_toolset", {"entity": PYTHON}, _ctx("admin"))).is_error
-
-    result = await _call(toolset, "update_toolset", {"id": "ts-py", "entity": HTTP_PLAIN}, _ctx("user"))
-
-    assert result.is_error and _error_type(result) == "forbidden", result.output
-    assert (await storage.get("ts-py")).provider.value == "python"
-
-
-async def test_an_admin_can_create_and_change_a_python_toolset(toolset_and_storage):
-    toolset, storage = toolset_and_storage
-
-    created = await _call(toolset, "create_toolset", {"entity": PYTHON}, _ctx("admin"))
-    changed = await _call(toolset, "update_toolset", {"id": "ts-py", "entity": PYTHON_OTHER}, _ctx("admin"))
-
-    assert not created.is_error and not changed.is_error, (created.output, changed.output)
-    assert "hi" in (await storage.get("ts-py")).config.source
 
 
 # ---- repointing a toolset that holds secrets (SSRF-02, SEC-02) -----------------------------------

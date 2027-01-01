@@ -2213,13 +2213,6 @@ def _publish_generated_default_gates(snapshot: GeneratedRouteToolSnapshot) -> No
     )
 
 
-def generated_route_tool(toolset_id: str, name: str) -> GeneratedRouteTool | None:
-    """The route behind a tool of the most recent app build, or None for a tool that no route made."""
-
-    made = _LATEST_SNAPSHOT.operations if _LATEST_SNAPSHOT is not None else ()
-    return next((item for item in made if (item.tool.toolset_id, item.tool.id) == (toolset_id, name)), None)
-
-
 def generated_route_toolset_providers() -> Mapping[str, InternalToolsetProvider]:
     """Return the providers from the most recent deterministic app build."""
 
@@ -2241,7 +2234,6 @@ __all__ = [
     "canonical_tool_id",
     "coverage_projection",
     "derive_argument_schema",
-    "generated_route_tool",
     "generated_route_toolset_providers",
     "is_trusted_route_tool_scope",
     "route_tool",

@@ -15,13 +15,20 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from functools import partial
 from typing import Any, ClassVar
 
+from primer.access.person import Person, person_for_tool, person_from_ref
+from primer.access.tools import toolset_use
 from primer.int.toolset import ToolsetProvider
 from primer.model.chat import Tool, ToolCallResult
+from primer.model.principal import PrincipalRef
 from primer.model.providers.toolset import PythonConfig
 from primer.model.yield_ import ToolContext, YieldToWorker
+from primer.secret.placeholders import SecretNotAvailableError, mask_values, redact_result, resolve
+from primer.secret.registry import register_pairs
+from primer.toolset.python_runner import runners
 from primer.toolset.python_runner.door import call_primer
 from primer.toolset.python_runner.protocol import (
     PHASE_CALL,
@@ -146,6 +153,11 @@ class PythonToolsetProvider(ToolsetProvider):
     def isolation_level(self) -> str:
         return self._runner.isolation_level.value
 
+    def required_role(self, tool_name: str) -> str:
+        """No floor of its own: whoever may use the toolset may run its tools."""
+        del tool_name
+        return "user"
+
     async def list_tools(self, *, principal: str | None = None) -> AsyncIterator[Tool]:
         for reg in self._registered.values():
             yield reg.tool
@@ -164,7 +176,7 @@ class PythonToolsetProvider(ToolsetProvider):
                 output=f"no tool named {tool_name!r} in toolset {self._toolset_id!r}",
                 is_error=True,
             )
-        return await self._invoke(reg, phase=PHASE_CALL, arguments=arguments, ctx=ctx)
+        return await self._invoke(reg, phase=PHASE_CALL, arguments=arguments, ctx=ctx, person=person_for_tool(ctx))
 
     async def resume_tool(
         self,
@@ -199,15 +211,53 @@ class PythonToolsetProvider(ToolsetProvider):
                 ),
                 is_error=True,
             )
-        return await self._invoke(
+        waited_for = resume_metadata.get("initiated_by")
+        person = await self._still_may_use(PrincipalRef.model_validate(waited_for), tool_id) if waited_for else person_from_ref(None)
+        if person is None:
+            return ToolCallResult(
+                output=f"{tool_id!r} did not go on: the person it runs for may not use it any more; the answer was not applied", is_error=True,
+            )
+        result = await self._invoke(
             reg,
             phase=PHASE_RESUME,
             arguments=None,
             ctx=None,
+            person=person,
             payload=_jsonable(payload),
-            meta=(resume_metadata or {}).get("tool_meta"),
+            meta=resume_metadata.get("tool_meta"),
             fn_name=reg.resume_fn_name,
         )
+        return redact_result(result, [])      # no dispatcher stands before this door to do it
+
+    async def _still_may_use(self, ref: PrincipalRef, tool_id: str) -> Person | None:
+        """Who the rest of a tool that waited runs for, with the role they hold now. ``None`` when they are gone or may not
+        use the tool any more: a wait has no upper bound."""
+        from primer.trigger.owner import principal_is_gone  # lazy: the trigger package imports the toolsets
+        from primer.trigger.reach import current_person
+
+        if self._registry is None:
+            return person_from_ref(ref)
+        storage = self._registry().storage_provider
+        if await principal_is_gone(ref, storage):
+            return None
+        person = await current_person(ref, storage)
+        allowed = (await toolset_use(storage, person, [self._toolset_id]))[self._toolset_id]
+        return person if allowed is None or tool_id in allowed else None
+
+    async def _env(self, person: Person) -> dict[str, str]:
+        """The variables of one call. A secret that one of them names is read as ``person``, whoever wrote the toolset.
+        :class:`SecretNotAvailableError` names the first that ``person`` may not use."""
+        secrets = self._registry().secret_provider if self._registry is not None else None
+        env = {name: value.get_secret_value() for name, value in self._config.env.items()}
+        if secrets is None:
+            return env
+        # A page names no secret, but these are the toolset's.
+        person, used = replace(person, artifact_id=None), []
+        for name, text in env.items():
+            env[name], read = await resolve(text, identity=person, provider=secrets)
+            used += read
+        register_pairs(used)
+        return env
 
     async def _invoke(
         self,
@@ -216,10 +266,30 @@ class PythonToolsetProvider(ToolsetProvider):
         phase: str,
         arguments: dict[str, Any] | None,
         ctx: ToolContext | None,
+        person: Person,
         payload: Any = None,
         meta: Any = None,
         fn_name: str | None = None,
     ) -> ToolCallResult:
+        # Asked here too: the server that runs a tool may be another one than the server that took its source.
+        if self._config.needs_confinement and not runners.confines_tools():
+            return ToolCallResult(
+                output=(
+                    f"{reg.tool.id!r} did not run: somebody who is not an admin changed its code last, and this server cannot "
+                    "confine the code of a tool. That takes macOS, or a Linux kernel with Landlock (5.13 or newer) and the libseccomp library."
+                ),
+                is_error=True,
+            )
+        try:
+            env = await self._env(person)
+        except SecretNotAvailableError as exc:
+            return ToolCallResult(
+                output=(
+                    f"{reg.tool.id!r} did not run: its toolset uses the secret {exc.name}, which the person it runs for has no access "
+                    "to, or which does not exist. Its owner or an admin can share it."
+                ),
+                is_error=True,
+            )
         request = build_request(
             module=self._config.source,
             fn=fn_name or reg.fn_name,
@@ -228,10 +298,10 @@ class PythonToolsetProvider(ToolsetProvider):
             ctx=_ctx_to_json(ctx),
             payload=payload,
             meta=meta,
+            env=env,
             cpu_seconds=int(reg.timeout_seconds) + 1,
             address_space_bytes=_DEFAULT_ADDRESS_SPACE_BYTES,
         )
-        request["allow_network"] = self._config.allow_network
         answer = None
         if phase == PHASE_RESUME:
             request["no_calls"] = "the second function of a tool that waits cannot call primer yet"
@@ -260,9 +330,14 @@ class PythonToolsetProvider(ToolsetProvider):
             except YieldKindError as exc:
                 return ToolCallResult(output=str(exc), is_error=True)
             # The resume hook is module-level and gets no provider, so the
-            # attribution has to travel in the metadata.
+            # attribution has to travel in the metadata, and so does the person.
             yielded.resume_metadata["toolset_id"] = self._toolset_id
             yielded.resume_metadata["tool_id"] = reg.tool.id
+            if ctx.initiated_by is not None:
+                yielded.resume_metadata["initiated_by"] = ctx.initiated_by.model_dump(mode="json")
+            params = yielded.resume_metadata["params"]
+            if isinstance(params.get("question"), str):      # everybody who reads the workspace sees it
+                yielded.resume_metadata["params"] = {**params, "question": mask_values(params["question"])}
             raise YieldToWorker(yielded, tool_call_id=ctx.tool_call_id)
 
         if not response.ok:

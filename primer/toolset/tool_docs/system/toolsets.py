@@ -36,11 +36,11 @@ DOCS: dict[str, ToolDoc] = {
             "toolsets) or for browsing (use ``list_toolsets``). The caller is "
             "stamped as the owner and any ``access`` in the body is ignored. "
             "Creating or changing an MCP toolset on the ``stdio`` transport "
-            "(it launches a command on the server host) or a python toolset "
-            "(its source runs on the server host) requires the admin role, as "
-            "does pointing an MCP toolset at an internal address or changing "
-            "its URL or OAuth endpoints while sending a secret back masked: "
-            "below the role or without an identity the write is "
+            "(it launches a command on the server host) requires the admin "
+            "role, as does pointing an MCP toolset at an internal address or "
+            "changing its URL or OAuth endpoints while sending a secret back "
+            "masked, and a python toolset where the server cannot confine "
+            "its code: below the role or without an identity the write is "
             "type=forbidden and nothing is stored. A duplicate id is "
             "type=conflict (a reserved id too, naming the reserved set), a "
             "bad body type=validation-error, and a body carrying a mask a "
@@ -51,7 +51,9 @@ DOCS: dict[str, ToolDoc] = {
             "itself on reads, resolved at build time as the row's recorded "
             "referrer; a reference to a secret the writer may not use is "
             "type=validation-error, the message naming the field "
-            "and the secret, and nothing is stored. The write does not check "
+            "and the secret, and nothing is stored. A python toolset's env "
+            "is checked only at each call, as the person it runs for. The "
+            "write does not check "
             "that an http or sse MCP server is reachable before saving (only "
             "the REST create route does)."
         ),
@@ -74,8 +76,9 @@ DOCS: dict[str, ToolDoc] = {
             ToolErrorDoc(
                 type="forbidden",
                 meaning=(
-                    "the run is not admin on a host-executing write (stdio or "
-                    "python) or on a re-pointed URL/OAuth endpoint"
+                    "the run is not admin on a stdio write, on a re-pointed "
+                    "URL/OAuth endpoint, or on a python write where the "
+                    "server cannot confine the code"
                 ),
             ),
         ),
@@ -168,9 +171,10 @@ DOCS: dict[str, ToolDoc] = {
             "access on the row; the stored access is kept and the body's "
             "access is ignored." + _ACCESS
             + " The same admin-only rules as the create apply to a change "
-            "that runs a command or source on the server host (stdio or "
-            "python) or re-points the MCP URL or OAuth endpoints with the "
-            "secrets kept masked: type=forbidden to anyone else, and an "
+            "that runs a command on the server host (stdio) or re-points "
+            "the MCP URL or OAuth endpoints with the secrets kept masked, "
+            "and to a python toolset where the server cannot confine its "
+            "code: type=forbidden to anyone else, and an "
             "accepted OAuth re-point signs it out until an admin "
             "connects it again. A served mask is refused (re-enter the "
             "secret); a python source is re-registered before the write. "
@@ -180,7 +184,9 @@ DOCS: dict[str, ToolDoc] = {
             "as the writer when it adds or changes the reference); a "
             "reference to a secret the writer may not use is "
             "type=validation-error, the message naming the "
-            "field and the secret, and nothing is stored. The write does "
+            "field and the secret, and nothing is stored. A python "
+            "toolset's env is checked only at each call, as the person it "
+            "runs for. The write does "
             "not check that an http or sse MCP server is reachable before "
             "saving (only the REST create route does)."
         ),

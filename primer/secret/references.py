@@ -163,6 +163,8 @@ def _join(names: list[str]) -> str:
 
 def _walk(model: BaseModel, path: str, fields: dict[str, list[str]]) -> None:
     """One model's fields of :func:`reference_fields`; nested models recurse with the dotted path so far."""
+    if getattr(type(model), "secrets_read_at_use", False):
+        return
     # The CLASS's fields: ``model_fields`` on an instance is deprecated since Pydantic 2.11.
     for field_name in type(model).model_fields:
         value = getattr(model, field_name, None)

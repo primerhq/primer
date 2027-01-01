@@ -226,6 +226,12 @@ or a mixed field keeps the mask, and an update that sends the served
 reference back keeps the reference, exactly like a mask keeps a stored
 literal.
 
+A Python toolset is the exception. Its `env` may name a secret too, also in the
+middle of a value, but a save checks and records nothing. The config keeps its
+references (`PythonConfig.secrets_read_at_use`), and each call reads them as the
+person the tool runs for, so sharing a toolset shares no secret of its writer.
+See [python-runner-toolset](python-runner-toolset.md).
+
 A delete removes the row; runs that still name it get the refusal until the
 row is recreated.
 

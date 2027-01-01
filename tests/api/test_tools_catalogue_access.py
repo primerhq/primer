@@ -67,9 +67,8 @@ async def actors(client, app) -> AsyncIterator[tuple[AsyncClient, str, AsyncClie
 async def _owner_and_toolset(
     client, app,
 ) -> tuple[AsyncClient, str, str]:
-    # Python toolset source runs on the host, so creating one is admin-only:
-    # the owner here is a second admin (ada), distinct from the first-boot
-    # admin the ``client`` fixture logs in as.
+    # A second admin (ada), distinct from the first-boot admin the ``client`` fixture logs in as: a plain user writes a
+    # python toolset only where the host confines its code.
     a, a_uid = await _second_user(client, app, "ada", role="admin")
     r = await a.post("/v1/toolsets", json=_py_toolset_body("ts-a"))
     assert r.status_code == 201, r.text

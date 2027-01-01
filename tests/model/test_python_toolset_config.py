@@ -15,7 +15,7 @@ def test_python_is_a_provider_type() -> None:
 def test_defaults_are_the_spec_values() -> None:
     cfg = PythonConfig(source="def f(): pass", source_version=1)
     assert cfg.default_timeout_seconds == 30.0
-    assert cfg.allow_network is False
+    assert cfg.needs_confinement is False, "only an admin could write the rows from before the field"
     assert cfg.env == {}
 
 
@@ -35,10 +35,10 @@ def test_unknown_fields_are_rejected() -> None:
         PythonConfig(source="x", source_version=1, sandbox="none")
 
 
-@pytest.mark.parametrize("image", [None, "python:3.12"])
-def test_a_row_from_before_still_loads(image: str | None) -> None:
-    """Every row an older primer stored has ``image``."""
-    row = {"source": "x", "source_version": 1, "image": image}
+@pytest.mark.parametrize("old", [{"image": None}, {"image": "python:3.12"}, {"allow_network": True}])
+def test_a_row_from_before_still_loads(old: dict) -> None:
+    """Every row an older primer stored has ``image`` and ``allow_network``."""
+    row = {"source": "x", "source_version": 1, **old}
     assert Toolset.model_validate({"id": "t", "provider": "python", "config": row}).config == PythonConfig(
         source="x", source_version=1,
     )

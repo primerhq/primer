@@ -328,9 +328,10 @@ A worker drives the operator's locally installed, logged-in CLI (`claude`, `code
 
 ### Writes that run code on the host
 
-Creating or changing a `stdio` or python toolset is admin-only, on REST and the system tools (`toolset_admin_reason`,
+Creating or changing a `stdio` toolset is admin-only, on REST and the system tools (`toolset_admin_reason`,
 `toolset/toolset_checks.py`); a call with no known role is refused, so an MCP client cannot use the generic tools for
-it. A `stdio` command must also pass `mcp_stdio_allowed_commands`. On an OAuth MCP toolset, changing the URL or the OAuth block is admin-only too and deletes the shared sign-in.
+it. Every signed-in user writes a python toolset that the host confines
+([python-runner-toolset](python-runner-toolset.md) says what stays with an admin). A `stdio` command must also pass `mcp_stdio_allowed_commands`. On an OAuth MCP toolset, changing the URL or the OAuth block is admin-only too and deletes the shared sign-in.
 Deleting is user-tier. An operator may also switch on the seeded approval policy for these writes
 ([bootstrap-primer](bootstrap-primer.md)).
 

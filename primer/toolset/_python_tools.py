@@ -1,4 +1,4 @@
-"""The python-toolset management tools: registering python is running python, so the mutators are admin-gated.
+"""The python-toolset management tools. Who may write one is the toolset router's rule (``toolset_admin_reason``).
 
 Kept out of ``system.py`` so the ``crud`` toolset registers the same handlers under its own scope.
 """
@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from primer.access.person import person_for_tool
 from primer.access.service import update_keeping_access
+from primer.common.entity_checks import EntityCheckError
 from primer.access.policy import require
 from primer.model.access import Access, AccessLevel
 from primer.model.chat import Tool, ToolCallResult
@@ -22,10 +23,13 @@ from primer.toolset._helpers import ok as _ok
 from primer.toolset._system_common import _err_from_validation
 from primer.toolset._system_guards import refuse_create, toolset_guards
 from primer.toolset.internal import ToolHandler
+from primer.toolset.toolset_checks import check_new_toolset_id, own_python_fields, toolset_admin_reason
 
 if TYPE_CHECKING:
+    from primer.access.person import Person
     from primer.api.registries.provider_registry import ProviderRegistry
     from primer.int.storage_provider import StorageProvider
+    from primer.model.provider import Toolset
 
 
 class _CreatePythonToolsetArgs(BaseModel):
@@ -76,6 +80,12 @@ def _refuse_unless_python(existing) -> ToolCallResult | None:
         f"{existing.provider.value!r}); pass the id of a Python toolset",
         error_type="validation-error",
     )
+
+
+def _refuse_the_writer(row: Toolset, person: Person) -> ToolCallResult | None:
+    """The answer when the write of a python toolset is an admin's and ``person`` is none, as the REST routes give it."""
+    reason = None if person.is_admin else toolset_admin_reason(row, None, person)
+    return _err(reason, error_type="forbidden") if reason else None
 
 
 def _derived(source: str, toolset_id: str, timeout: float) -> list[dict]:
@@ -133,25 +143,28 @@ def build_python_toolset_tools(
         person = person_for_tool(ctx)
         row.access = Access.owned_by(person.user_id) if person.user_id is not None else Access()
         # Refused BEFORE registration: no code of a refused toolset is parsed.
-        refusal = refuse_create(guards, row)
+        refusal = _refuse_the_writer(row, person) or refuse_create(guards, row)
         if refusal is not None:
             return refusal
         try:
+            check_new_toolset_id(row)
             tools = _derived(
                 args.source, args.toolset_id, args.default_timeout_seconds
             )
+        except EntityCheckError as exc:
+            return _err(exc.tool_message(), error_type=exc.tool_error_type)
         except RegistrationError as exc:
             return _ok(
                 {"ok": False, "error": str(exc), "field": exc.field,
                  "lineno": exc.lineno}
             )
+        own_python_fields(row, None, person)
         await storage_provider.get_storage(Toolset).create(row)
         return _ok({"ok": True, "toolset_id": args.toolset_id, "tools": tools})
 
     async def _update_python_toolset_source_handler(args_json: dict, ctx: ToolContext | None = None):
         from primer.model.providers.toolset import Toolset
         from primer.toolset.python_runner.registration import RegistrationError
-        from primer.toolset.toolset_checks import own_python_source_version
 
         try:
             args = _UpdatePythonToolsetSourceArgs.model_validate(args_json)
@@ -170,7 +183,7 @@ def build_python_toolset_tools(
             return _ok({"ok": False, "error": "not-found"})
         except AccessDeniedError as exc:
             return _err(exc.message, error_type="forbidden")
-        refusal = _refuse_unless_python(existing)
+        refusal = _refuse_unless_python(existing) or _refuse_the_writer(existing, person)
         if refusal is not None:
             return refusal
         try:
@@ -188,7 +201,7 @@ def build_python_toolset_tools(
         updated.config.source = args.source
         # The REST route's rule, through the same helper: the version moves only when the source does, so a
         # parked call stays resumable.
-        own_python_source_version(updated, existing)
+        own_python_fields(updated, existing, person)
         try:
             # Guarded on the stored sharing's rev (a share changed meanwhile is a conflict, never a resurrected grant).
             await update_keeping_access(store, updated, existing, what=f"toolset {args.toolset_id!r}")
@@ -246,7 +259,7 @@ def build_python_toolset_tools(
                 id="create_python_toolset",
                 toolset_id=toolset_id,
                 args_schema=_CreatePythonToolsetArgs.model_json_schema(),
-                required_role="admin",
+                required_role="user",
             ),
             _create_python_toolset_handler,
         ),
@@ -257,7 +270,7 @@ def build_python_toolset_tools(
                 args_schema=(
                     _UpdatePythonToolsetSourceArgs.model_json_schema()
                 ),
-                required_role="admin",
+                required_role="user",
                 # A row write THEN a registry cache eviction, no transaction between (the shape of the system toolset's hooked
                 # updates, see tests/toolset/test_interruptible_declarations.py). Unconditional: the app wiring always passes the
                 # registry, and a standalone build merely over-declares, which is the safe side of "when unsure".
