@@ -847,12 +847,6 @@ async def run_one_session_turn(
             ))
         if (stopped := await _tell_of_the_park(park, _yielded_record(park))) is not None:
             return stopped
-        await _event_recorder(deps).emit(
-            "session.parked",
-            workspace_id=session.workspace_id,
-            session_id=session_id,
-            payload={"event_key": park.yielded.event_key},
-        )
 
         yielded = park.yielded
         parked_at = _now()
@@ -1068,16 +1062,6 @@ async def run_one_session_turn(
 
         if (stopped := await _tell_of_the_park(tool_wait, _tool_wait_yielded_record(tool_wait))) is not None:
             return stopped
-        await _event_recorder(deps).emit(
-            "session.parked",
-            workspace_id=session.workspace_id,
-            session_id=session_id,
-            payload={
-                "event_key": tool_wait.event_key,
-                "outstanding_task_count": len(tool_wait.outstanding_task_ids),
-                "notifying_task_count": len(tool_wait.notifying_results),
-            },
-        )
 
         parked_at = _now()
         # A round's park has no deadline: its jobs wake the session when they are all done, however long they take.

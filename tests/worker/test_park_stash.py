@@ -27,6 +27,7 @@ import primer.worker.tool_wait_resume_coordinator as tool_wait_resume
 from primer.bus.in_memory import InMemoryEventBus
 from primer.claim.adapters.sessions import SessionClaimAdapter
 from primer.claim.in_memory import InMemoryClaimEngine
+from primer.events.recorder import EventRecorder
 from primer.int.claim import ClaimKind, ParkRequest, ReleaseOutcome
 from primer.model.chat import ToolResultPart
 from primer.model.scheduler import WorkerConfig
@@ -111,6 +112,22 @@ async def test_the_applied_park_release_writes_the_park_and_clears_the_stash(wor
     assert row.pending_park is None, "the release that applies a park clears its stash in the same transaction"
     assert row.turn_no == 0, "a park is not a completed turn"
     assert seen["model_calls"] == 1
+
+
+@pytest.mark.asyncio
+async def test_the_park_is_announced_once_and_only_when_the_row_shows_it(world, monkeypatch):
+    """The console reads the open question the moment it hears ``session.parked``."""
+    heard: list[tuple[dict, str | None]] = []
+
+    async def emit(self, event_type, *, payload=None, **_kwargs):
+        if event_type == "session.parked":
+            heard.append((payload, (await world.row()).parked_status))
+
+    monkeypatch.setattr(EventRecorder, "emit", emit)
+
+    await _park_release_abandoned_then_reclaimed(world)
+
+    assert heard == [({"event_key": f"ask_user:{SID}:tc-1"}, "parked")]
 
 
 @pytest.mark.asyncio

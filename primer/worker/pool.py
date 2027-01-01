@@ -1442,6 +1442,16 @@ class WorkerPool:
                         # Direct test/helper invocations do not pass through
                         # ``_run_engine`` and therefore have no slot to release.
                         await self._rearm_session_after_release(sid, keeps_park=keeps_park)
+                # Only now: whoever hears it reads the row at once, and before the commit that shows no question. A
+                # resume that found jobs still open keeps its park, which is not a new one.
+                park = outcome.park
+                if session_row is not None and park is not None and park.parked_at != session_row.parked_at:
+                    from primer.events.recorder import recorder_for
+
+                    await recorder_for(self._storage, self._event_bus).emit(
+                        "session.parked", workspace_id=session_row.workspace_id, session_id=sid,
+                        payload={"event_key": park.parked_event_key},
+                    )
 
     def _select_resume_handler(
         self, session_row: WorkspaceSession,

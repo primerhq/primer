@@ -34,6 +34,7 @@ describe("invalidateQueriesForEvent", () => {
       ids,
       [
         queryKeys.allSessions,
+        queryKeys.pendingYields,
         queryKeys.sessions("w1"),
         queryKeys.session("s1"),
         queryKeys.sessionWaits("s1"),

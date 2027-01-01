@@ -163,11 +163,10 @@ class _RecordingClaims:
 
 
 class _Observed:
-    """What a turn published and emitted, for the assertions that are about events and not records."""
+    """The terminals a turn published, for the assertions that are about events and not records."""
 
-    def __init__(self, monkeypatch, bus, session_id: str) -> None:
+    def __init__(self, bus, session_id: str) -> None:
         self.terminal: list[dict] = []
-        self.emitted: list[str] = []
         publish = bus.publish
 
         async def spy_publish(key: str, payload: dict) -> None:
@@ -176,13 +175,6 @@ class _Observed:
             await publish(key, payload)
 
         bus.publish = spy_publish
-        emitted = self.emitted
-
-        class _Recorder:
-            async def emit(self, name: str, **_kwargs: Any) -> None:
-                emitted.append(name)
-
-        monkeypatch.setattr(dispatch, "_event_recorder", lambda deps: _Recorder())
 
 
 async def _turn(seeded_session, io, bus, storage, executor, *, claim_engine=None):
@@ -209,10 +201,10 @@ def _call_ids(records: list[dict]) -> list[str]:
 
 class TestAStopPendingWhenATurnWouldParkOnATimer:
     async def test_the_turn_ends_waiting_instead_of_parking_and_the_log_is_paired(
-        self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
+        self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
         sid = seeded_session.id
-        seen = _Observed(monkeypatch, fake_event_bus, sid)
+        seen = _Observed(fake_event_bus, sid)
         llm = _OneRoundLlm([("a", "wait"), ("b", "wait")])
         manager = _Manager(parking="a", key="timer:", storage=fake_storage_provider, bus=fake_event_bus, sid=sid)
 
@@ -238,7 +230,6 @@ class TestAStopPendingWhenATurnWouldParkOnATimer:
         assert sorted((p["output"], p["error"]) for p in results.values()) == sorted([(PARKED_STOP, True), (STOPPED, True)])
         assert max(i for i, k in enumerate(_kinds(records)) if k == SessionMessageKind.TOOL_RESULT) < len(records) - 1
         assert seen.terminal == [{"status": "waiting", "ended_reason": None}]
-        assert "session.parked" not in seen.emitted
 
     async def test_the_calls_that_finished_before_the_yielding_one_keep_their_real_results_in_the_transcript(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
@@ -263,11 +254,11 @@ class TestAStopPendingWhenATurnWouldParkOnATimer:
         ]
 
     async def test_without_a_stop_the_timer_park_parks_as_before(
-        self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
+        self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
         """The control: the parking call does not call ``stop_lands``, so the park happens."""
         sid = seeded_session.id
-        seen = _Observed(monkeypatch, fake_event_bus, sid)
+        seen = _Observed(fake_event_bus, sid)
         llm = _OneRoundLlm([("a", "wait")])
         manager = _Manager(parking="a", key="timer:", storage=fake_storage_provider, bus=fake_event_bus, sid=sid)
 
@@ -283,7 +274,7 @@ class TestAStopPendingWhenATurnWouldParkOnATimer:
         records = _records(fake_workspace_io, sid)
         assert SessionMessageKind.YIELDED in _kinds(records)
         assert SessionMessageKind.TOOL_RESULT not in _kinds(records) and SessionMessageKind.CANCELLED not in _kinds(records)
-        assert "session.parked" in seen.emitted and seen.terminal == []
+        assert seen.terminal == []
 
 
 class TestAHumanGateStillParks:
@@ -309,12 +300,12 @@ class TestAHumanGateStillParks:
 
 class TestCancelBeatsStop:
     async def test_both_pending_at_a_timer_park_end_the_session_as_a_cancel(
-        self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
+        self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
         """The loop only sees that the turn's event is set; the cancelled exit then reaches decides Stop-versus-Cancel
         from the row, and a Cancel always wins: ENDED/cancelled with the operator_cancel reason."""
         sid = seeded_session.id
-        seen = _Observed(monkeypatch, fake_event_bus, sid)
+        seen = _Observed(fake_event_bus, sid)
         llm = _OneRoundLlm([("a", "wait")])
         manager = _Manager(
             parking="a", key="timer:", storage=fake_storage_provider, bus=fake_event_bus, sid=sid, also_cancel=True,
@@ -470,7 +461,7 @@ class TestTheExternalCallCleanupCannotFailOrStallTheCancelledExit:
             return await update(await rows.get(row_id))
 
         monkeypatch.setattr(rows, "patch_if", patch_if)
-        seen = _Observed(monkeypatch, bus, seeded_session.id)
+        seen = _Observed(bus, seeded_session.id)
         llm = _OneRoundLlm([("a", "wait")])
         manager = _ExternalToolManager(parking="a", key="", storage=storage, bus=bus, sid=seeded_session.id)
         outcome = await _turn(seeded_session, io, bus, storage, _RealLoopExecutor(llm, manager))
@@ -534,10 +525,10 @@ class TestAStopCancelsTheCallThatWouldPark:
         return list(page.items)
 
     async def test_a_timer_call_is_cancelled_and_the_turn_ends_waiting_with_the_log_paired(
-        self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
+        self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
         sid = seeded_session.id
-        seen = _Observed(monkeypatch, fake_event_bus, sid)
+        seen = _Observed(fake_event_bus, sid)
         llm = _OneRoundLlm([("a", "wait"), ("b", "wait")])
         manager = _Manager(
             parking="a", key="timer:", storage=fake_storage_provider, bus=fake_event_bus, sid=sid, interruptible=True,
@@ -562,7 +553,6 @@ class TestAStopCancelsTheCallThatWouldPark:
         assert sorted(results) == sorted(calls) and len(calls) == 2, f"the round is not paired: {results}"
         assert [(results[c]["output"], results[c]["error"]) for c in calls] == [(PARKED_STOP, True), (STOPPED, True)]
         assert seen.terminal == [{"status": "waiting", "ended_reason": None}]
-        assert "session.parked" not in seen.emitted
 
     async def test_the_pending_row_of_a_cancelled_external_call_is_cancelled(
         self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
@@ -633,10 +623,10 @@ class TestAStopCancelsTheCallThatWouldPark:
 
 class TestAStopPendingWhenABatchWouldParkAsClaims:
     async def test_no_row_or_claim_is_created_and_the_notifying_call_keeps_its_result(
-        self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider, monkeypatch,
+        self, seeded_session, fake_workspace_io, fake_event_bus, fake_storage_provider,
     ) -> None:
         sid = seeded_session.id
-        seen = _Observed(monkeypatch, fake_event_bus, sid)
+        seen = _Observed(fake_event_bus, sid)
         claims = _RecordingClaims()
         llm = _OneRoundLlm([("n", "notify_tool"), ("a", "wait"), ("b", "wait")])
         manager = _Manager(parking=None, key="", storage=fake_storage_provider, bus=fake_event_bus, sid=sid)
@@ -666,4 +656,3 @@ class TestAStopPendingWhenABatchWouldParkAsClaims:
         assert sorted((p["output"], p["error"]) for p in results.values()) == sorted([("delivered", False), (STOPPED, True), (STOPPED, True)])
         assert SessionMessageKind.CLIENT_ACTION in _kinds(records), "the delivered notifying call's client action was lost"
         assert seen.terminal == [{"status": "waiting", "ended_reason": None}]
-        assert "session.parked" not in seen.emitted
