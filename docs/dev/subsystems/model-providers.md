@@ -316,6 +316,8 @@ A worker drives the operator's locally installed, logged-in CLI (`claude`, `code
   and preview models.
 - **The HuggingFace embedder L2-normalises** every vector (the stores rank by cosine) and adds the model family's
   query and document prefixes. The OpenAI embedder forwards `dimensions` unchecked.
+- **In-process models keep `transformers`' own layers.** By default it swaps them for compiled kernels downloaded from the
+  model hub; `primer/__init__.py` sets `USE_HUB_KERNELS=NO` unless the operator set it.
 - **Failure messages** name the configured provider id and kind and carry the provider's own words, capped (300
   characters, 4000 for a message kept as is), normalised and credential-masked **before** the cap
   (`describe_failure`, `scrubbed_event_text`). Masking is best effort: it covers the configured key and URL password,

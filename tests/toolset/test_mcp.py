@@ -16,6 +16,7 @@ import pytest
 from mcp import ClientSession
 from mcp.client._memory import InMemoryTransport
 from mcp.server.lowlevel import Server
+from mcp.shared.exceptions import MCPError
 
 from primer.model.chat import Tool, ToolCallResult
 from primer.model.except_ import (
@@ -93,7 +94,8 @@ def _make_test_server() -> Server:
                     type="text", text="simulated tool failure",
                 )],
             )
-        raise ValueError(f"unknown tool {name}")
+        # The SDK hides the text of any other exception from the client.
+        raise MCPError(code=mcp_types.INVALID_PARAMS, message=f"unknown tool {name}")
 
     return Server("primer-test-server", on_list_tools=_list, on_call_tool=_call)
 

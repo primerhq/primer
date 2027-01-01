@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 import pytest
 
-from primer.api.stored_file_response import RangeNotSatisfiable, wanted_range
+from primer.api.stored_file_response import BytesResponse, RangeNotSatisfiable, wanted_range
 
 
 @pytest.mark.parametrize(
@@ -39,3 +41,27 @@ def test_wanted_range_refuses(header: str, size: int) -> None:
 
 def test_wanted_range_of_an_empty_file_without_a_header_is_whole() -> None:
     assert wanted_range(None, 0) is None
+
+
+@pytest.mark.parametrize(("method", "want"), [("GET", b"abc"), ("HEAD", b"")])
+async def test_only_a_get_opens_the_store(method: str, want: bytes) -> None:
+    opened, sent = [], []
+
+    @asynccontextmanager
+    async def store():
+        opened.append(method)
+
+        async def chunks():
+            yield b"abc"
+
+        yield chunks()
+
+    async def send(message) -> None:
+        sent.append(message)
+
+    response = BytesResponse(store(), status_code=200, headers={"Content-Length": "3"})
+    await response({"type": "http", "method": method, "asgi": {"spec_version": "2.4"}}, None, send)
+
+    assert opened == ([method] if want else [])
+    assert (b"content-length", b"3") in sent[0]["headers"]
+    assert b"".join(m.get("body", b"") for m in sent[1:]) == want

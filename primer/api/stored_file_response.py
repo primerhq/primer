@@ -64,6 +64,9 @@ class BytesResponse(StreamingResponse):
         self._opened = opened
 
     async def __call__(self, scope, receive, send) -> None:
+        if scope["method"] == "HEAD":  # the headers say it all: nothing is read from the store
+            await super().__call__(scope, receive, send)
+            return
         async with self._opened as chunks:
             self.body_iterator = chunks
             await super().__call__(scope, receive, send)
