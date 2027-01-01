@@ -267,9 +267,9 @@ unreadable or empty is a `ConfigError`), and primer's own key file:
 with Postgres. With none of them, a SQLite install makes its own key file at
 the start (64 random hex characters, mode 0600, never overwritten, the path said
 in the log) and any other install runs without encryption and says how to turn
-it on. An in-memory database gets no file. The key file is closed to workspace
-commands like the database. An empty `PRIMER_ENCRYPTION_KEY`, `_FILE` or `_OLD`
-variable counts as unset.
+it on. An in-memory database gets no file. The key files are closed to workspace
+commands like the database, wherever their names lead when the command starts. An
+empty `PRIMER_ENCRYPTION_KEY`, `_FILE` or `_OLD` variable counts as unset.
 
 A key has at least 16 characters. A new install also refuses a key or a session
 secret set by hand that is shorter than 32; an install that already runs warns.
@@ -291,12 +291,12 @@ of an earlier key.
    `ConfigError` naming the key id and the places looked at, and nothing is
    written.
 2. `prepare_storage`, then the session secret, then the box.
-3. Under `migration_lock`: seal every secret still plain, the session secret
-   included. While something is pending, seal the sealed ones again with the key
-   in use, rewrite the stored change events of the models that hold a secret and
-   clear `pending`. The first sealing also removes replaced values from disk
-   (`drop_old_copies`); if that fails the start goes on with a warning and the
-   next one tries again. It never keeps an old key needed.
+3. Under `migration_lock`: seal every secret still plain or under another key,
+   the session secret included, and set `pending` to what could not be. The first
+   sealing also rewrites the stored change events of the models that hold a secret
+   and removes replaced values from disk (`drop_old_copies`); if that fails the
+   start goes on with a warning and the next one tries again. It never keeps an
+   old key needed.
 
 The state is recorded before any row is written, so a start killed anywhere is
 finished by the next one. A row that does not read is logged by model and id and
@@ -304,19 +304,61 @@ left.
 
 ### Changing the key
 
-Start with the new key, and the old one in `PRIMER_ENCRYPTION_KEY_OLD`; the log
-says when the old one can go. When the new key comes from a variable or a named
-file and primer's own key file still holds a key the database needs, that file
-is the old key by itself (`PRIMER_ENCRYPTION_KEY_OLD` wins when set). The log
-then says the file is not needed any more; primer never deletes it. A second
-change is refused until the first has finished.
+Stop every primer process, then start with the new key, and the old one in
+`PRIMER_ENCRYPTION_KEY_OLD`; the log says when the old one can go. When the new
+key comes from a variable or a named file and primer's own key file holds another
+one, that file is the old key by itself (`PRIMER_ENCRYPTION_KEY_OLD` wins when
+set). The log then says the file is not needed any more; primer never deletes it.
+A second change is refused until the first has finished.
+
+Nothing stops a process that still runs with the old key, or with none when the
+first key is set. It cannot read what is sealed with the new key, and what it
+writes is sealed again only by the next start that has both keys.
+
+A key change does not rewrite the SQLite file, so values sealed under the old key
+can remain in its free pages: after a leaked key, change the secrets themselves
+too.
+
+### The commands
+
+`primer encryption` (`primer/cli_encryption.py`, `--config` as for `primer api`)
+takes `migration_lock` and says first what it found: encrypted or not, and where
+a key comes from with its id, never the key.
+
+- `on` makes the key file and writes no row: the next start encrypts. With a key
+  already set it only says so. With `--print` it prints a new key for
+  `PRIMER_ENCRYPTION_KEY` to standard output and writes no key. It refuses a
+  database that is encrypted with a key it does not find.
+- `forget` is for a lost key; stop every primer process first. It lists every
+  stored secret that no key opens and asks (`--yes` answers; with no terminal and
+  no `--yes` nothing changes). Then it removes named secrets and tool sign-ins,
+  and empties the others: `""`, `https://re-enter.invalid/` where the field is a
+  URL, or `${secret:ENTER_AGAIN_<random>}`, in an older primer too a reference to
+  a secret that is not there, for a channel token (its rule refuses `""`) and a
+  webhook's `hmac_secret` (its requests are refused until it is entered again).
+  No secret can be given a name that starts with `ENTER_AGAIN_`. A session
+  secret that does not open is dropped, so everyone signs in again unless one is
+  configured. Rows first and the key state last, so a run killed halfway can be
+  run again. A row that does not read with the secret emptied is named and left,
+  and the command ends with a non-zero code.
+- `off` is for going back to an older primer; stop every primer process first.
+  It refuses while a row does not open (run `forget`), asks like `forget`, then
+  writes the session secret and every row opened, and clears the key state last.
+  After a run killed halfway this version still opens the database, and its next
+  start encrypts all of it again and removes the plain copies. Named secrets
+  and sign-in tokens are sealed again the way an older primer reads them: with
+  `PRIMER_ENCRYPTION_KEY` when it is set, else with the session secret, so start
+  it with the same two. This version encrypts them again at its next start: with
+  SQLite always, with Postgres if it finds a key.
 
 ### The box and the status
 
 `app.state.secret_box` seals with the key and also opens what the old key or the
 session secret sealed; without a key it is built on the session secret.
 `app.state.stored_secrets` (`EncryptionStatus`: `encrypted`, `source`, `path`,
-`old_key_can_go`) is what an admin is told, and never holds the key.
+`old_key_can_go`) is what an admin is told, and never holds the key:
+`GET /v1/setup/protection` serves it to the console's Protection card and to the
+notice above the System and Platform pages.
 
 ## 8. Public surfaces
 

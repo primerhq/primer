@@ -52,6 +52,7 @@ from pydantic import ValidationError
 
 from primer.api.app import create_app, _build_storage_provider
 from primer.api.config import AppConfig, uvicorn_options
+from primer.cli_encryption import encryption_app
 from primer.common.log import configure_logging
 from primer.diagnostics.restart import install_restart_signal_handler
 from primer.model.scheduler import RuntimeMode
@@ -62,6 +63,7 @@ app = typer.Typer(
     add_completion=False,
     help="Primer microagents framework — API + worker entrypoints.",
 )
+app.add_typer(encryption_app, name="encryption")
 
 
 _LEVEL_MAP = {

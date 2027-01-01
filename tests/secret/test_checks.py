@@ -29,6 +29,13 @@ async def test_a_create_on_a_free_name_passes(fake_storage_provider) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_name_that_stands_for_a_lost_value_is_refused(fake_storage_provider) -> None:
+    with pytest.raises(EntityCheckError) as einfo:
+        await check_secret_name(_secret(name="ENTER_AGAIN_0123456789abcdef"), storage_provider=fake_storage_provider)
+    assert (einfo.value.kind, einfo.value.field) == ("validation", "name")
+
+
+@pytest.mark.asyncio
 async def test_a_create_on_a_taken_name_is_refused_as_a_conflict(fake_storage_provider) -> None:
     storage = fake_storage_provider.get_storage(Secret)
     holder = await storage.create(_secret())
