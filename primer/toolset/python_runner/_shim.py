@@ -1,4 +1,4 @@
-"""The in-sandbox runner, shipped as source so a bare interpreter can run it.
+"""What runs in a tool's process, shipped as source so a bare interpreter can run it.
 
 Executed as ``python -I -S -c SHIM_SOURCE``. It sets its own resource limits as
 its first real work, before the user module is compiled or run: an unprivileged
@@ -10,7 +10,7 @@ hard value.
 RLIMIT_NPROC is deliberately absent. It caps processes per real UID rather than
 per process tree, so a value low enough to stop forking would also be tripped
 by unrelated primer processes running under the same UID. Forking is denied by
-the seccomp filter and by the container backend's process limits instead.
+the seccomp filter instead, where there is one.
 """
 
 from __future__ import annotations

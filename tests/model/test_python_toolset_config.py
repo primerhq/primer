@@ -16,7 +16,6 @@ def test_defaults_are_the_spec_values() -> None:
     cfg = PythonConfig(source="def f(): pass", source_version=1)
     assert cfg.default_timeout_seconds == 30.0
     assert cfg.allow_network is False
-    assert cfg.image is None
     assert cfg.env == {}
 
 
@@ -34,6 +33,15 @@ def test_timeout_must_be_positive() -> None:
 def test_unknown_fields_are_rejected() -> None:
     with pytest.raises(ValidationError):
         PythonConfig(source="x", source_version=1, sandbox="none")
+
+
+@pytest.mark.parametrize("image", [None, "python:3.12"])
+def test_a_row_from_before_still_loads(image: str | None) -> None:
+    """Every row an older primer stored has ``image``."""
+    row = {"source": "x", "source_version": 1, "image": image}
+    assert Toolset.model_validate({"id": "t", "provider": "python", "config": row}).config == PythonConfig(
+        source="x", source_version=1,
+    )
 
 
 def test_python_provider_requires_a_config() -> None:

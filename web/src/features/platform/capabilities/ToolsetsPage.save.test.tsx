@@ -77,7 +77,6 @@ const PYTHON: Row & { config: Full<Schemas["PythonConfig"]> } = {
     source_version: 4,
     default_timeout_seconds: 9,
     env: { KEY: MASK },
-    image: "python:3.12",
     allow_network: true,
   },
 };

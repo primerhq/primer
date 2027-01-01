@@ -2451,16 +2451,10 @@ async def toolset_runtime(
 ) -> dict:
     """What a python toolset actually is at runtime.
 
-    ``isolation_level`` is what a call from a LOCAL workspace ENFORCES
-    (not what the strongest backend could): ``rlimit-only`` bounds CPU and
-    memory but stops neither filesystem reads nor egress, and the console
-    shows that rather than a generic "sandboxed" badge.
-
-    A call from a container/k8s workspace runs in that workspace's own
-    sandbox instead: ``container_isolation`` is true where this deployment
-    wires the per-call sandbox resolver, and ``image`` is the runner image
-    the toolset names (informational: the running workspace's image comes
-    from its template).
+    ``isolation_level`` is what the host of this API ENFORCES, whatever
+    workspace a call comes from (a worker on another host may differ):
+    ``rlimit-only`` bounds CPU and memory but stops neither filesystem reads
+    nor egress.
     """
     # the runtime facts reveal the toolset's derived tools: read level.
     # Reserved ids are not rows, so the gate skips them as before.
@@ -2475,17 +2469,9 @@ async def toolset_runtime(
         entry.update(tool_catalogue_flags(t))
         tools.append(entry)
     error = getattr(provider, "registration_error", None)
-    image = None
-    if row is not None and row.provider == ToolsetProviderType.PYTHON:
-        from primer.model.providers.toolset import PythonConfig
-
-        if isinstance(row.config, PythonConfig):
-            image = row.config.image
     return {
         "toolset_id": toolset_id,
         "isolation_level": getattr(provider, "isolation_level", None),
-        "container_isolation": getattr(provider, "container_isolation", None),
-        "image": image,
         "tools": tools,
         "registration_error": (
             {

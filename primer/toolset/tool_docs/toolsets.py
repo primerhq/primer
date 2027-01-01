@@ -173,7 +173,7 @@ DOCS: dict[str, ToolDoc] = {
         ),
     ),
     "toolset_runtime": ToolDoc(
-        purpose="Runtime facts about a toolset: its isolation level, container isolation, runner image and derived tools.",
+        purpose="Runtime facts about a toolset: its isolation level and derived tools.",
         when=(
             "Use when you need what a toolset actually is at runtime (a "
             "python toolset's isolation level and the tools its source "
@@ -185,14 +185,13 @@ DOCS: dict[str, ToolDoc] = {
             "tool, and tools is whatever the provider lists."
         ),
         returns=(
-            "``{toolset_id, isolation_level, container_isolation, image, "
-            "tools, registration_error}``: the derived tools as listed, "
-            "each with its capability badges."
+            "``{toolset_id, isolation_level, tools, registration_error}``: "
+            "the derived tools as listed, each with its capability badges."
         ),
         examples=(
             ToolExample(
                 args={"toolset_id": "py-tools"},
-                returns="{toolset_id, isolation_level: rlimit-only, container_isolation: false, image, tools: [...], registration_error: null}",
+                returns="{toolset_id, isolation_level: rlimit-only, tools: [...], registration_error: null}",
             ),
         ),
     ),

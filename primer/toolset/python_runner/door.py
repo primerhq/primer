@@ -9,13 +9,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import uuid
 from contextvars import ContextVar
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
-from primer.access.person import direct_actor
 from primer.agent.call_scope import current_call_scope, current_interrupt
 from primer.artifacts.never import never_route, never_tool
 from primer.common.toolset_ids import canonical_toolset_id
@@ -38,10 +36,10 @@ _nested: ContextVar[int] = ContextVar("primer_python_tool_nested", default=0)
 
 
 async def call_primer(
-    registry: Any, ctx: ToolContext | None, via: str, tool: str, arguments: dict[str, Any],
+    registry: Any, ctx: ToolContext, via: str, tool: str, arguments: dict[str, Any],
 ) -> dict[str, Any]:
     """Run ``tool`` for the code of the Python tool ``via``, which was called with ``ctx``."""
-    inner = replace(ctx or _in_no_session(), can_wait=False)
+    inner = replace(ctx, can_wait=False)
     depth = _nested.set(_nested.get() + 1)
     try:
         answer = _out_of_reach(tool) or await _call(registry, inner, tool, arguments)
@@ -56,17 +54,6 @@ async def call_primer(
     if (stop is not None and stop.is_set()) or (scope is not None and scope.abandoned):
         raise asyncio.CancelledError("stopped by user")
     return answer
-
-
-def _in_no_session() -> ToolContext:
-    """The context of a call over MCP, which has none: the person is the one who asked."""
-    from primer.mcp.server import current_actor  # lazy, both: heavy, and only this path needs them
-    from primer.toolset.trigger import _caller
-
-    return ToolContext(
-        tool_call_id=f"code-{uuid.uuid4().hex}", session_id=None, workspace_id=None,
-        initiated_by=_caller(None), actor=direct_actor(current_actor.get()),
-    )
 
 
 def _out_of_reach(tool: str) -> dict[str, Any] | None:

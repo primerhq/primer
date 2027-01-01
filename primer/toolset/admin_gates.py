@@ -98,7 +98,7 @@ _POLICY_PREVIEW = (
 )
 _TOOLSET_PREVIEW = (
     "entity.id", "entity.provider", "entity.config.transport", "entity.config.config.command", "entity.config.default_timeout_seconds",
-    "entity.config.image", "entity.config.allow_network",
+    "entity.config.allow_network",
 )
 PREVIEW_ARGS: Mapping[tuple[str, str], tuple[str, ...]] = MappingProxyType({
     (_SYSTEM, "create_tool_approval_policy"): _POLICY_PREVIEW,

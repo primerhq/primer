@@ -109,10 +109,7 @@ class RemoteWorkspaceBackend(BaseWorkspaceBackend):
             # The root is known only after the connect: the runtime's hello for a local workspace (checked below), else
             # the template's.
             root = _root_after_connect(self._link.machine_name, template, client)
-            sandbox = WSSandbox(
-                runtime_client=client, container_id=workspace_id, workspace_root=root,
-                machine_isolation_level=_level_for(machine, template),
-            )
+            sandbox = WSSandbox(runtime_client=client, container_id=workspace_id, workspace_root=root)
             await self._seed(sandbox, merged, root=root, env=env, resolvers=resolvers)
             ws = await self._handle(workspace_id, template, sandbox, root)
             async with self._lock:
@@ -148,11 +145,7 @@ class RemoteWorkspaceBackend(BaseWorkspaceBackend):
             except NotFoundError:  # the machine says it does not have it
                 return None
             root = _root_after_connect(self._link.machine_name, template, client)
-            machine = await self._link.machine()  # the level the sandbox carries: read once, from the report
-            sandbox = WSSandbox(
-                runtime_client=client, container_id=workspace_id, workspace_root=root,
-                machine_isolation_level=_level_for(machine, template),
-            )
+            sandbox = WSSandbox(runtime_client=client, container_id=workspace_id, workspace_root=root)
             ws = await self._handle(workspace_id, template, sandbox, root)
             async with self._lock:
                 existing = self._workspaces.get(workspace_id)
@@ -284,24 +277,6 @@ class RemoteWorkspaceBackend(BaseWorkspaceBackend):
                 "rollback: workspace %s could not be destroyed on machine %r and stays there: %s",
                 workspace_id, self._link.machine_name, exc,
             )
-
-
-#: Levels a machine's report may name: every ``ExecIsolation`` word but ``privileged``.
-_NAMED_LEVELS = frozenset({"sandbox-exec", "bwrap", "unavailable"})
-
-
-def _level_for(machine: RunnerMachine, template: WorkspaceTemplate) -> str | None:
-    """The confinement this sandbox claims: ``None`` for container and k8s (the sandbox is the boundary).
-
-    A local workspace claims the machine's reported word if primer can name it, else ``unavailable`` (also a privileged
-    template): never more than is true.
-    """
-    if not isinstance(template.backend, LocalTemplateConfig):
-        return None
-    if template.backend.privileged:
-        return "unavailable"
-    level = machine.report.sandbox if machine.report is not None else None
-    return level if level in _NAMED_LEVELS else "unavailable"
 
 
 #: The longest folder path taken from a runtime's hello answer.

@@ -7,16 +7,16 @@ what each deployment actually enforces, and what it does not.
 
 The honesty is the point. Every level below is a real, different guarantee,
 and the weakest of them is one most deployments will land on. A single
-"sandboxed" badge over all five would be a lie in most of them.
+"sandboxed" badge over all four would be a lie in most of them.
 
 ## 2. Visual overview
 
-The level is computed at startup, reported on
-`GET /v1/toolsets/{id}/runtime`, and shown in the console.
+A tool runs in its own process on the host of primer, whatever workspace it is
+called from. `GET /v1/toolsets/{id}/runtime` reports the level of the host that
+answers, which is the API's. A worker on another host may have another level.
 
 | Level | Enforced by | Where |
 | --- | --- | --- |
-| `container` | namespaces and cgroups, via the workspace `Sandbox` | container / k8s backends |
 | `landlock` | Landlock file confinement (read-only on the interpreter, TLS and DNS files; read-write on the call's scratch dir; nothing else), plus the seccomp filter and rlimits where libseccomp exists | Linux 5.13+ with Landlock enabled |
 | `seccomp` | syscall filter via libseccomp, plus rlimits | Linux with libseccomp, no Landlock |
 | `sandbox-exec` | macOS sandbox profile, plus rlimits | macOS with sandbox-exec |
@@ -25,13 +25,11 @@ The level is computed at startup, reported on
 ```mermaid
 graph TD
     Start["tool invocation"] --> Detect{"isolation available?"}
-    Detect -->|"workspace sandbox"| Container["container: namespaces + cgroups"]
     Detect -->|"linux + landlock"| Landlock["landlock: file confinement + seccomp + rlimits"]
     Detect -->|"linux + libseccomp"| Seccomp["seccomp: syscall filter + rlimits"]
     Detect -->|"macos + sandbox-exec"| MacOS["sandbox-exec: profile + rlimits"]
     Detect -->|"none of the above"| Rlimit["rlimit-only: resource limits"]
-    Container --> Shim["python -I -S shim"]
-    Landlock --> Shim
+    Landlock --> Shim["python -I -S shim"]
     Seccomp --> Shim
     MacOS --> Shim
     Rlimit --> Shim
@@ -41,7 +39,7 @@ graph TD
 ## 3. Public surface
 
 `GET /v1/toolsets/{id}/runtime` reports the level this deployment resolved,
-and the console renders it by name. A caller deciding whether to trust a
+by name. A caller deciding whether to trust a
 python toolset reads that field; there is no other supported way to ask.
 
 ## 4. How to add a new implementation
@@ -62,8 +60,8 @@ stop a tool reading the filesystem, and it does **not** stop outbound network.
 Treat a `rlimit-only` deployment as running the tool with the same filesystem
 and network reach as the primer process itself.
 
-The console labels this level explicitly rather than showing a generic
-"sandboxed" badge, because that badge would be untrue here.
+The route names this level instead of saying "sandboxed", because that would be
+untrue here.
 
 ### What `sandbox-exec` does not cover
 
@@ -82,7 +80,7 @@ the network, not reads. Linux with Landlock is stricter.
 
 ### What holds at every level
 
-Primer's own packages are never importable from a tool. The local runner
+Primer's own packages are never importable from a tool. The runner
 executes `python -I -S` with no `PYTHONPATH`, so `sys.path` carries the
 standard library and nothing else. This matters more than the resource limits:
 a tool that could `import primer.storage` would reach the database with
@@ -129,7 +127,7 @@ Under the macOS profile and under Landlock a tool also keeps to its own
 terminal: no other terminal or serial device is read.
 
 Setup failures fail closed. A host without libseccomp runs best effort (the
-tool runs, the local runner logs once that the network deny is best effort
+tool runs, the runner logs once that the network deny is best effort
 there), but on a host that HAS libseccomp a filter that cannot be built or
 loaded refuses the call with `RunnerError` instead of running unconfined
 under a claim of confinement - the same rule as Landlock.
@@ -146,11 +144,11 @@ holds everywhere: a tool cannot import primer's own packages.
 - **`RLIMIT_NPROC` is not used.** Why: it caps processes per real UID rather
   than per process tree, so a value low enough to stop forking would be
   tripped by unrelated primer processes under the same UID. Forking is denied
-  by the syscall filter and by container process limits instead.
+  by the syscall filter instead, where there is one.
 - **The syscall filter is default-allow, not default-deny.** Why: a
   default-deny filter must enumerate everything CPython touches to start, and
   a single omission is a crash rather than a contained tool.
-- **The level is reported rather than assumed.** Why: most of the five levels
+- **The level is reported rather than assumed.** Why: most of the four levels
   enforce materially less than "sandboxed" implies, and an operator choosing
   to run agent-supplied code deserves to know which one they have.
 
@@ -161,7 +159,7 @@ loading libseccomp starts `ldconfig`, which the ruleset would refuse). Read-only
 resolution and TLS trust files, zone data and `/dev/urandom`; read and write: `/dev/null` and a fresh scratch directory per call (the tool's cwd
 and `TMPDIR`, removed after the call); nothing else, and no `execute` anywhere. The API process also marks itself non-dumpable at start
 (`primer.common.hardening.make_non_dumpable`), so a same-user child cannot read `/proc/<ppid>/environ`; a side effect is that a same-user debugger
-cannot attach to it. Where Landlock is missing the tool still runs, the badge says what the host really has, and startup logs a WARNING. If the
+cannot attach to it. Where Landlock is missing the tool still runs, the route says what the host really has, and startup logs a WARNING. If the
 kernel reported Landlock but the shim cannot apply it, the call fails with `RunnerError` instead of running unconfined under a false claim.
 `os.access(path, W_OK)` is not mediated by Landlock, so a tool sees `True` for a path it still cannot write; the write itself is refused.
 

@@ -11,16 +11,17 @@ from typing import Any
 import pytest
 
 from primer.agent.call_scope import current_call_scope, stop_scope
-from primer.agent.invoke import _RUN_ID
-from primer.mcp.server import current_actor
+from primer.artifacts import tool_calls
 from primer.model.chat import Tool, ToolCallResult
 from primer.model.except_ import AuthRequiredError
 from primer.model.mcp_oauth import McpSignInRequiredError
-from primer.model.principal import Principal
+from primer.model.providers.toolset import PythonConfig
 from primer.model.tool_approval import ToolApprovalPolicy
 from primer.model.yield_ import ToolContext, YieldCancelled, Yielded, YieldToWorker
 from primer.toolset.python_runner import door
 from primer.toolset.python_runner.door import MAX_NESTED, call_primer
+from primer.toolset.python_runner.provider import PythonToolsetProvider
+from primer.toolset.python_runner.runners import LocalHardenedRunner
 from primer.toolset.system import build_system_toolset
 from primer.worker import yield_resume_registry
 from tests._support.toolset_rows import seed_public_toolset_rows
@@ -73,6 +74,34 @@ async def test_a_call_runs_as_the_person_the_tool_runs_for(registry, recorder, p
     assert recorder.calls == [("user_x", {"a": 1}, "alice", replace(ctx, can_wait=False))]
 
 
+_FROM_A_PAGE = '''
+@primer_tool()
+def tool(ctx) -> dict:
+    """Ask primer.
+
+    Use when a page needs it.
+    """
+    try:
+        ctx.files.list()
+    except PrimerError as error:
+        return {"files": error.type, "asked": ctx.tools.call("rec__user_x", a=1)}
+'''
+
+
+async def test_a_page_runs_a_python_tool_that_uses_primer(registry, sp, recorder):  # noqa: F811
+    """From the page to the code and back, with the real process, no session and no workspace."""
+    await seed_public_toolset_rows(sp, "mine")
+    registry._extra["mine"] = PythonToolsetProvider(
+        toolset_id="mine", config=PythonConfig(source=_FROM_A_PAGE, source_version=1), runner=LocalHardenedRunner(),
+        registry=lambda: registry,
+    )
+    page = ADMIN.model_copy(update={"artifact_id": "page-1"})
+    result = await tool_calls.call(registry, page, "mine__tool", {})
+    assert not result.is_error, result.output
+    assert json.loads(result.output) == {"files": "no-workspace", "asked": {"ran": "user_x"}}
+    assert [call[3].initiated_by for call in recorder.calls] == [page]
+
+
 @pytest.mark.parametrize(("tool", "person", "kind"), [
     ("rec__admin_x", USER, "forbidden"),
     ("rec__gone", ADMIN, "not-found"),
@@ -106,21 +135,6 @@ async def test_a_call_that_needs_an_approval_does_not_run(registry, sp, recorder
     kind, message = _error(await _ask(registry, "rec__user_x"))
     assert kind == "approval-required" and "cannot wait for it" in message
     assert recorder.calls == []
-
-
-_OVER_MCP = Principal(type="user", id="u-1", display="user", role="admin", source="local", user_id="u-1")
-
-
-@pytest.mark.parametrize(("delegated", "ran"), [(False, ["admin_x"]), (True, [])], ids=["direct", "delegated"])
-async def test_over_mcp_the_person_is_the_one_who_asked(registry, recorder, monkeypatch, delegated, ran):  # noqa: F811
-    """A run started over MCP is nobody's, as everywhere else."""
-    actor, run = current_actor.set(_OVER_MCP), _RUN_ID.set("run-1" if delegated else None)
-    try:
-        await call_primer(registry, None, "mine__tool", "rec__admin_x", {})
-    finally:
-        _RUN_ID.reset(run)
-        current_actor.reset(actor)
-    assert [call[0] for call in recorder.calls] == ran
 
 
 # ---- what the code gets back ---------------------------------------------------------------------

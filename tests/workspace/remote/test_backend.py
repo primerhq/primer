@@ -73,14 +73,6 @@ async def _joined(
             yield api, workspaces, root
 
 
-async def _report_sandbox(storage, level: str | None) -> None:
-    """The machine's row reports its confinement level (what the runner sends as ``report.sandbox``)."""
-    row = await storage.get_storage(RunnerMachine).get("remote-1")
-    assert row is not None
-    report = row.report.model_copy(update={"sandbox": level}) if row.report is not None else None
-    await storage.get_storage(RunnerMachine).update(row.model_copy(update={"report": report}))
-
-
 def _deps(api, *, own_url: str = "http://this-process.invalid", local: str | None = NOWHERE) -> RemoteDeps:
     return RemoteDeps(storage_provider=api.storage, secret=api.hub.secret, owner_url=lambda: own_url, local_url=local)
 
@@ -188,21 +180,6 @@ async def test_a_kind_the_machine_does_not_offer_is_refused_without_a_call(stora
         assert workspaces.created == []
 
 
-async def test_a_container_workspace_stays_container_whatever_the_machine_reports(storage, tmp_path) -> None:
-    """A container or k8s sandbox IS the boundary: the machine's ``report.sandbox`` speaks only about the
-    machine's LOCAL kind, so it never rides onto a container-kind workspace's sandbox. The field stays None (the
-    python toolset then labels it ``container``, the true word) through the create AND the re-attach."""
-    async with _joined(storage, tmp_path) as (api, _workspaces, root), _backend(api) as backend:
-        await _report_sandbox(storage, "bwrap")
-        made = await backend.create(_template(root), workspace_id="ws-1")
-        assert made.sandbox.machine_isolation_level is None
-
-        async with _backend(api) as second:
-            again = await second.get("ws-1", template=_template(root))
-            assert again is not None
-            assert again.sandbox.machine_isolation_level is None
-
-
 _KINDS_LOCAL = [MachineKind(kind="local", available=True), MachineKind(kind="container", available=True)]
 
 
@@ -236,50 +213,6 @@ async def test_a_second_process_reattaches_a_local_workspace_to_the_same_folder(
             assert again is not None
             assert again.sandbox.workspace_root == str(root)
             assert (await again.ping()) is True
-
-
-async def test_a_local_workspace_carries_the_level_its_machine_reported(storage, tmp_path) -> None:
-    """A LOCAL workspace runs on the machine's own confinement, so the backend (the one who knows the template)
-    passes the machine's reported level onto its sandbox. The re-attach carries the SAME word: the level comes
-    from the machine's report, not from the create."""
-    kinds = _KINDS_LOCAL
-    async with _joined(storage, tmp_path, kinds=kinds) as (api, _workspaces, root), _backend(api) as backend:
-        await _report_sandbox(storage, "bwrap")
-        made = await backend.create(_template(root, backend=LocalTemplateConfig()), workspace_id="ws-1")
-        assert made.sandbox.machine_isolation_level == "bwrap"
-        assert (await made.status()).backend == "local"
-
-        async with _backend(api) as second:
-            again = await second.get("ws-1", template=_template(root, backend=LocalTemplateConfig()))
-            assert again is not None
-            assert again.sandbox.machine_isolation_level == "bwrap"
-
-
-@pytest.mark.parametrize("reported", ["firejail", None], ids=["unknown-word", "no-report"])
-async def test_a_local_workspace_on_a_machine_that_never_reported_a_level_carries_unavailable(
-    storage, tmp_path, reported: str | None
-) -> None:
-    """The label must never claim more than is true: a LOCAL workspace on a machine whose report names no level,
-    or a level primer does not know, carries ``unavailable``, never ``container`` -- its commands run under the
-    machine's own confinement, which primer cannot name."""
-    kinds = _KINDS_LOCAL
-    async with _joined(storage, tmp_path, kinds=kinds) as (api, _workspaces, root), _backend(api) as backend:
-        await _report_sandbox(storage, reported)  # the row's report: None when the machine never reported a level
-        made = await backend.create(_template(root, backend=LocalTemplateConfig()), workspace_id="ws-1")
-        assert made.sandbox.machine_isolation_level == "unavailable"
-
-
-async def test_a_privileged_local_workspace_does_not_carry_the_machines_level(storage, tmp_path) -> None:
-    """A privileged local template runs unwrapped: the machine's confinement does not apply to it, so its sandbox
-    never claims the machine's level. The row's exec-isolation answers ``privileged``; the sandbox label names
-    ``unavailable``, the least-false word: primer cannot name an enforced confinement here."""
-    kinds = _KINDS_LOCAL
-    async with _joined(storage, tmp_path, kinds=kinds) as (api, _workspaces, root), _backend(api) as backend:
-        await _report_sandbox(storage, "bwrap")
-        made = await backend.create(
-            _template(root, backend=LocalTemplateConfig(privileged=True)), workspace_id="ws-1"
-        )
-        assert made.sandbox.machine_isolation_level == "unavailable"
 
 
 @pytest.mark.parametrize(

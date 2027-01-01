@@ -16,7 +16,6 @@ import pytest
 from aiohttp import web
 
 from primer.model.except_ import WorkspaceUnreachableError
-from primer.toolset.python_runner.runners import SandboxRunner
 from primer.workspace.local.tools.exec_ import ExecArgs
 from primer.workspace.runtime.protocol import ErrorCode, OpName
 from primer.workspace.runtime.runtime_client import ConnectionLost, RuntimeClient
@@ -109,10 +108,6 @@ async def _exec_tool(sandbox: WSSandbox) -> None:
     await tool.execute(ExecArgs(command="make", description="build"), SimpleNamespace(abort=None))
 
 
-async def _python_tool(sandbox: WSSandbox) -> None:
-    await SandboxRunner(sandbox).run({}, timeout_seconds=5)
-
-
 async def _mkdir(sandbox: WSSandbox) -> None:
     await sandbox.make_dir("/workspace/made-up")
 
@@ -122,7 +117,7 @@ async def _diagnostic(sandbox: WSSandbox) -> None:
     await SandboxWorkspace.diagnostic_exec(workspace, ["whoami"])
 
 
-@pytest.mark.parametrize("caller", [_exec_tool, _python_tool, _mkdir, _diagnostic])
+@pytest.mark.parametrize("caller", [_exec_tool, _mkdir, _diagnostic])
 async def test_each_caller_of_a_cut_command_gets_the_reason(
     world, caller: Callable[[WSSandbox], Awaitable[None]]
 ) -> None:

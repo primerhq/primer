@@ -12,7 +12,7 @@ import pytest
 from primer.toolset.collections import build_collections_toolset
 from primer.toolset.python_runner import runners
 from primer.toolset.python_runner.protocol import ShimResponse, build_request
-from primer.toolset.python_runner.runners import LocalHardenedRunner, SandboxRunner, refusal
+from primer.toolset.python_runner.runners import LocalHardenedRunner, refusal
 from primer.toolset.system import build_system_toolset
 from primer.toolset.workspaces import build_workspaces_toolset
 
@@ -30,14 +30,14 @@ class _Primer:
         return answer if "ok" in answer else {"ok": True, "text": json.dumps(answer)}
 
 
-async def _run(body: str, primer: Any = None, *, seconds: float = 30.0, runner=None, **ctx: Any) -> ShimResponse:
+async def _run(body: str, primer: Any = None, *, seconds: float = 30.0, **ctx: Any) -> ShimResponse:
     """Run ``body`` as the code of a tool that has ``ctx``."""
     request = build_request(
         module="import os, sys\ndef tool(ctx):\n" + "".join(f"    {line}\n" for line in body.splitlines()),
         fn="tool", phase="call", args={}, ctx={"tool_call_id": "call-1", "workspace_id": "ws-1", **ctx},
         cpu_seconds=10, address_space_bytes=512 * 1024 * 1024,
     )
-    return await (runner or LocalHardenedRunner()).run(request, timeout_seconds=seconds, answer=primer)
+    return await LocalHardenedRunner().run(request, timeout_seconds=seconds, answer=primer)
 
 
 def _value(response: ShimResponse) -> Any:
@@ -142,20 +142,6 @@ async def test_the_time_primer_needs_does_not_count():
 async def test_own_work_after_a_call_still_counts():
     out = await _run('ctx.tools.call("a__b")\nimport time\ntime.sleep(60)', _Primer(), seconds=3.0)
     assert not out.ok and out.error["type"] == "TimeoutError"
-
-
-class _Sandbox:
-    """Keeps the request a sandbox would get."""
-
-    async def exec(self, argv, *, stdin: bytes, **rest):
-        self.request = json.loads(stdin)
-        return type("Result", (), {"stdout": b'{"ok": true, "value": 1}'})()
-
-
-async def test_a_sandbox_is_told_that_it_cannot_call():
-    sandbox = _Sandbox()
-    assert _value(await _run("return 1", _Primer(), runner=SandboxRunner(sandbox))) == 1
-    assert "cannot call primer" in sandbox.request["no_calls"]
 
 
 async def test_a_call_that_is_ruled_out_is_never_asked():

@@ -41,8 +41,8 @@ registration never ran it.
 | `schema.py` | Function signature to a self-contained JSON Schema. Pure, AST-based; a parameter default must be a literal (read with `ast.literal_eval`), anything else is a `SchemaError` naming the parameter. `X | None` maps to `{"type": [X, "null"]}` (a wider union to an `anyOf` with `{"type": "null"}`), never OpenAPI's `nullable`, which Draft 2020-12 ignores. |
 | `registration.py` | Collects `@primer_tool` / `@resumes` and builds `Tool` descriptors. |
 | `protocol.py` | The host side of the shim wire format. |
-| `_shim.py` | The in-sandbox runner and `ctx`, shipped as a source string. |
-| `runners.py` | `LocalHardenedRunner`, `SandboxRunner`, isolation detection. |
+| `_shim.py` | What runs in the process: the runner of the code and `ctx`, shipped as a source string. |
+| `runners.py` | `LocalHardenedRunner`, isolation detection. |
 | `yielding.py` | Yield request to `Yielded`, with host-built event keys. |
 | `provider.py` | `PythonToolsetProvider` plus the shared resume hook. |
 | `door.py` | The calls the code makes to primer: what is refused, and the one way in, `system__call_tool`. |
@@ -65,47 +65,15 @@ imports it. Annotations are mapped over the AST rather than evaluated, for the
 same reason. A module that raises at import time still registers cleanly, and
 there is a test asserting that.
 
-### Runner selection (per call)
+### Where the code runs
 
-The runner is chosen PER CALL, keyed on the calling workspace, because the
-provider is built process-wide per toolset row with no workspace context.
-`PythonToolsetProvider` takes an optional `sandbox_runner_for` resolver
-(wired by the app lifespan through `_build_default_toolset_factory`'s
-`workspace_registry`): a call whose `ToolContext.workspace_id` resolves to
-a workspace with a live sandbox (container/k8s backends) runs in that
-sandbox via `SandboxRunner` (isolation `container`); every other call
-runs on the hardened local runner. A workspace that HAS a sandbox never
-falls back to the local one: if its sandbox cannot be resolved the call
-fails with a clear error, because running the tool on the host instead of
-its container would be a downgrade of the isolation the deployment
-configured.
+Every call gets a fresh process next to the one that serves the call: the worker for a session, the API for a page. A
+workspace plays no part in it, so a tool works the same from any workspace and from none. What the code needs from a
+workspace it reaches through primer, with `ctx.files`.
 
-The resolved runner is cached per workspace on the provider; a
-`sandbox.gone` handle (the runtime client's self-eviction) is re-resolved
-on the next call, and a resolution that raised is not cached. The cache is
-a small LRU (`_SANDBOX_RUNNER_CACHE_MAX`, default 64): at the bound the
-least-recently-used entry is dropped, and a GONE (dead) runner is closed
-as it goes - a re-resolution that replaces a GONE entry closes the
-replaced handle at the swap, and the new entry takes the MRU spot - while
-a live one is only dropped - a closed runtime client
-cannot reconnect, and the backend still owns a live workspace - so a
-long-lived process does not keep one dead handle per distinct workspace
-id. The toolset
-env (secrets unwrapped) reaches the sandbox runner the same way it reaches
-the local one.
+`GET /v1/toolsets/{id}/runtime` reports the isolation level of the API's host. A worker on another host may have another.
 
-A resume rides the runner the call parked on: `to_yielded` stamps
-`workspace_id` into every python-tool park's metadata, and
-`resume_tool` resolves the runner from it (a park from before the stamp,
-or one with no workspace, resolves to the local runner, as before).
-
-`PythonConfig.image` is the runner image the toolset REQUESTS. A call from
-a container workspace runs inside that workspace's own runtime container,
-whose image comes from the workspace template, so the field is
-informational: `GET /v1/toolsets/{id}/runtime` reports it beside
-`container_isolation` (whether the per-call sandbox resolver is wired in
-this deployment) and the local `isolation_level`. To pick the runner image
-for real, set it on the workspace template.
+Running a Python tool needs the role `admin`: the provider keeps the default of `ToolsetProvider.required_role`.
 
 ### The source has a size cap
 
@@ -153,8 +121,7 @@ not be able to look like a tool that succeeded. One line may hold `STDOUT_CAP_BY
 reaches the code as the error `too-large`.
 
 `no_calls` is a sentence. When it is set, every call raises `PrimerError` of type `not-available` with that sentence and
-primer is not asked. It is set for the second function of a tool that waits, and for a call that runs in the sandbox of
-a workspace.
+primer is not asked. It is set for the second function of a tool that waits.
 
 ### Calls to primer
 
@@ -182,7 +149,10 @@ a tool can swallow the cancel.
 
 Every inner call writes the event `tool.called` with `via`, the name of the Python tool.
 
-A call over MCP has no session. The person is then the one who asked, and `ctx.files` raises `no-workspace`.
+A call from a page has no session. The person is then the viewer, and `ctx.files` raises `no-workspace`. When a page
+calls `system__invoke_agent` as a tool, the tools of that agent get no context (`ToolExecutionManager.context_for`): a
+Python tool runs there, but its code cannot call primer. An agent started through `/v1/page/runs` has a session and is
+not affected. The MCP endpoint offers no Python tools.
 
 ### Yielding and resume
 
@@ -264,6 +234,11 @@ between the process and primer, `test_door.py` what is allowed.
 
 ## 11. Historical decisions
 
+- **Code runs next to primer, not in the workspace of its caller.** Why: a page
+  has no workspace, and a tool has to work the same wherever it is called.
+- **Code runs in a process of its own, not inside the worker.** Why: Python
+  cannot confine code in its own process, where every object of primer is in
+  reach. The operating system can confine a process.
 - **Code asks primer over its own stdin and stdout, not over the network.**
   Why: the runner may deny the network, and an address with a token in the
   hands of a tool's code could be used from anywhere and after the call.

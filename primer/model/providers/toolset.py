@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr, field_validator, model_validator
@@ -268,19 +268,6 @@ class PythonConfig(BaseModel):
             "reference."
         ),
     )
-    image: str | None = Field(
-        default=None,
-        description=(
-            "Runner image requested for container isolation. A call from a "
-            "container/k8s workspace runs inside that workspace's own "
-            "runtime container (its image comes from the workspace "
-            "template), so this value is informational: it is reported by "
-            "GET /v1/toolsets/{id}/runtime and is not applied to a running "
-            "workspace. To pick the runner image for real, set it on the "
-            "workspace template. Ignored by the local runner, which is "
-            "stdlib-only by construction."
-        ),
-    )
     allow_network: bool = Field(
         default=False,
         description=(
@@ -288,6 +275,12 @@ class PythonConfig(BaseModel):
             "isolation levels above 'rlimit-only'."
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_legacy_image(cls, data: Any) -> Any:
+        """Old rows carry ``image``, which never did anything; extra fields are refused, so it is dropped here."""
+        return {k: v for k, v in data.items() if k != "image"} if isinstance(data, dict) else data
 
 
 class Toolset(Owned, Identifiable):

@@ -1872,16 +1872,10 @@ export interface paths {
          * Runtime facts about a toolset: isolation level and derived tools
          * @description What a python toolset actually is at runtime.
          *
-         *     ``isolation_level`` is what a call from a LOCAL workspace ENFORCES
-         *     (not what the strongest backend could): ``rlimit-only`` bounds CPU and
-         *     memory but stops neither filesystem reads nor egress, and the console
-         *     shows that rather than a generic "sandboxed" badge.
-         *
-         *     A call from a container/k8s workspace runs in that workspace's own
-         *     sandbox instead: ``container_isolation`` is true where this deployment
-         *     wires the per-call sandbox resolver, and ``image`` is the runner image
-         *     the toolset names (informational: the running workspace's image comes
-         *     from its template).
+         *     ``isolation_level`` is what the host of this API ENFORCES, whatever
+         *     workspace a call comes from (a worker on another host may differ):
+         *     ``rlimit-only`` bounds CPU and memory but stops neither filesystem reads
+         *     nor egress.
          */
         get: operations["toolset_runtime_v1_toolsets__toolset_id__runtime_get"];
         put?: never;
@@ -12023,11 +12017,6 @@ export interface components {
             env?: {
                 [key: string]: string;
             };
-            /**
-             * Image
-             * @description Runner image requested for container isolation. A call from a container/k8s workspace runs inside that workspace's own runtime container (its image comes from the workspace template), so this value is informational: it is reported by GET /v1/toolsets/{id}/runtime and is not applied to a running workspace. To pick the runner image for real, set it on the workspace template. Ignored by the local runner, which is stdlib-only by construction.
-             */
-            image?: string | null;
             /**
              * Allow Network
              * @description Permit outbound sockets from the tool. Enforceable only at isolation levels above 'rlimit-only'.
