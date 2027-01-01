@@ -5,17 +5,24 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SessionHeader, type SessionRow } from "./SessionHeader";
 import { TooltipProvider } from "@/components/ui";
-import { apiPatch } from "@/api/client";
+import { apiGet, apiPatch } from "@/api/client";
+import { queryKeys } from "@/api/query-client";
+import { drawn } from "@/test/drawn";
 
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/client")>();
   return {
     ...actual,
     apiPatch: vi.fn(),
+    apiGet: vi.fn(),
   };
 });
 
 const mockedPatch = vi.mocked(apiPatch);
+const mockedGet = vi.mocked(apiGet);
+
+// The browser answer: no browser running unless a test says otherwise.
+let browserRunning = false;
 
 // A minimal session row: the header only reads name/binding/status.
 const session = {
@@ -31,7 +38,7 @@ function renderHeader() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <TooltipProvider>
@@ -47,10 +54,19 @@ function renderHeader() {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 beforeEach(() => {
   mockedPatch.mockReset();
+  mockedGet.mockReset();
+  browserRunning = false;
+  mockedGet.mockImplementation(async (path: string) => {
+    if (path.startsWith("/sessions/") && path.endsWith("/browser")) {
+      return { running: browserRunning, may_control: true };
+    }
+    return {};
+  });
 });
 
 describe("SessionHeader inline rename", () => {
@@ -79,5 +95,21 @@ describe("SessionHeader inline rename", () => {
       expect(screen.queryByTestId("rename-input")).toBeNull(),
     );
     expect(mockedPatch).not.toHaveBeenCalled();
+  });
+});
+
+describe("SessionHeader browser button", () => {
+  it("shows the browser button when the API says a browser is running", async () => {
+    browserRunning = true;
+    renderHeader();
+    await waitFor(() =>
+      expect(screen.getByTestId("open-browser")).toBeInTheDocument(),
+    );
+  });
+
+  it("hides the browser button when no browser is running", async () => {
+    const client = renderHeader();
+    await drawn(client, queryKeys.browser("sess-1"));
+    expect(screen.queryByTestId("open-browser")).toBeNull();
   });
 });

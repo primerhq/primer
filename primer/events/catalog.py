@@ -32,6 +32,7 @@ ACTION_EVENT_TYPES: frozenset[str] = frozenset({
     "workspace.exec_started",
     "workspace.exec_exited",
     "wait.changed",
+    "session.browser_taken",
 })
 
 _CRUD_VERBS = ("created", "updated", "deleted")

@@ -19,6 +19,7 @@ import {
   artifactHref,
   artifactsKey,
 } from "@/features/platform/artifacts/use-artifacts";
+import { BROWSER_PARAM } from "@/features/studio/browser/use-browser";
 import { showSubscriptions } from "@/features/studio/subscriptions";
 import type {
   ArtifactListing,
@@ -75,6 +76,9 @@ const catalogTypes = [
   { key: "secrets", path: "/secrets", slug: "secrets", label: "Secret" },
 ] as const;
 
+// A session path and the session's id in it, for the browser action.
+const SESSION_SID = /^\/studio\/w\/[^/]+\/s\/([^/]+)/;
+
 // The ONE search surface: actions, sessions, files, the platform catalog
 // and the wiki, each from its own cached read. No fetch-all-pages walks;
 // every catalog query is one small page, warm across opens (60s stale).
@@ -83,6 +87,7 @@ export function CommandPalette() {
   const setOpen = usePaletteStore((s) => s.setOpen);
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const openSid = SESSION_SID.exec(pathname)?.[1];
   const { isAdmin } = useAuth();
   const activeWorkspaceId = usePreferences((s) => s.activeWorkspaceId);
 
@@ -212,6 +217,16 @@ export function CommandPalette() {
           if (!pathname.startsWith("/studio")) navigate("/studio");
         },
       },
+      ...(openSid
+        ? [
+            {
+              key: "action-browser",
+              group: "Actions",
+              label: "Open browser",
+              run: () => navigate(`${pathname}?${BROWSER_PARAM}=${openSid}`),
+            },
+          ]
+        : []),
       {
         key: "action-studio",
         group: "Actions",
@@ -343,6 +358,7 @@ export function CommandPalette() {
     isAdmin,
     navigate,
     pathname,
+    openSid,
     catalogQueries,
     wiki.data,
   ]);

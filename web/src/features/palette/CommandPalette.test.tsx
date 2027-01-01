@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandPalette } from "./CommandPalette";
 import { useGlobalShortcuts } from "@/features/shell/useGlobalShortcuts";
@@ -19,6 +19,12 @@ vi.mock("@/api/client", async (importOriginal) => {
 
 import { apiGet, apiPost } from "@/api/client";
 
+// Where the address ends up, read from inside the router.
+function LocationProbe() {
+  const { pathname, search } = useLocation();
+  return <span data-testid="address">{`${pathname}${search}`}</span>;
+}
+
 // A harness that registers the global shortcuts and mounts the palette,
 // mirroring how the shell wires them.
 function Harness() {
@@ -26,13 +32,14 @@ function Harness() {
   return <CommandPalette />;
 }
 
-function renderPalette() {
+function renderPalette(initialEntry = "/") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <LocationProbe />
         <Harness />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -134,6 +141,27 @@ describe("CommandPalette", () => {
       screen.getByRole("option", { name: "Show stored files" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /triggers/ })).toBeNull();
+  });
+
+  it("offers the browser action on a session path and not on another page", async () => {
+    // A session path: the action is there.
+    renderPalette("/studio/w/ws-1/s/sess-1");
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await userEvent.type(await screen.findByLabelText("Search"), "browser");
+    const option = await screen.findByRole("option", { name: "Open browser" });
+    await userEvent.click(option);
+    await waitFor(() =>
+      expect(screen.getByTestId("address")).toHaveTextContent(
+        "/studio/w/ws-1/s/sess-1?browser=sess-1",
+      ),
+    );
+  });
+
+  it("does not offer the browser action off a session path", async () => {
+    renderPalette("/platform");
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await userEvent.type(await screen.findByLabelText("Search"), "browser");
+    expect(screen.queryByRole("option", { name: "Open browser" })).toBeNull();
   });
 
   it("closes cleanly on Escape", async () => {

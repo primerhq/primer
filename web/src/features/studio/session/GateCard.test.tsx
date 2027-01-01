@@ -1,18 +1,49 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { GateCard, type GateInfo } from "./GateCard";
-import { ApiError, apiPost } from "@/api/client";
+import { ApiError, apiGet, apiPost } from "@/api/client";
 
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/client")>();
   return {
     ...actual,
     apiPost: vi.fn(),
+    apiGet: vi.fn(),
   };
 });
 
 const mockedPost = vi.mocked(apiPost);
+const mockedGet = vi.mocked(apiGet);
+
+// The browser answer: no browser running unless a test says otherwise.
+let browserRunning = false;
+
+// GateCard's browser button reads the address and the browser state, so the
+// card needs a router and a query client around it.
+function renderGate(
+  gate: GateInfo,
+  props: Partial<Parameters<typeof GateCard>[0]> = {},
+) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <GateCard
+          gate={gate}
+          sessionId="sess-42"
+          canDecide
+          onResolved={() => undefined}
+          {...props}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
 
 const approvalGate: GateInfo = {
   kind: "approval",
@@ -55,32 +86,26 @@ const singleNoOtherGate: GateInfo = {
 
 beforeEach(() => {
   mockedPost.mockReset();
+  mockedGet.mockReset();
+  browserRunning = false;
+  mockedGet.mockImplementation(async (path: string) => {
+    if (path.startsWith("/sessions/") && path.endsWith("/browser")) {
+      return { running: browserRunning, may_control: true };
+    }
+    return {};
+  });
 });
 
 describe("GateCard approval flow (the stuck-dialog fix)", () => {
   it("opens the feedback box on 'Reject with feedback'", async () => {
-    render(
-      <GateCard
-        gate={approvalGate}
-        sessionId="sess-42"
-        canDecide
-        onResolved={() => undefined}
-      />,
-    );
+    renderGate(approvalGate);
     await userEvent.click(screen.getByTestId("reject-feedback-toggle"));
     expect(screen.getByLabelText("Reason for rejecting")).toBeInTheDocument();
   });
 
   it("clicking Approve while reject-feedback is open cancels feedback mode and approves (never stuck)", async () => {
     mockedPost.mockResolvedValue({});
-    render(
-      <GateCard
-        gate={approvalGate}
-        sessionId="sess-42"
-        canDecide
-        onResolved={() => undefined}
-      />,
-    );
+    renderGate(approvalGate);
     // Open feedback mode...
     await userEvent.click(screen.getByTestId("reject-feedback-toggle"));
     expect(screen.getByLabelText("Reason for rejecting")).toBeInTheDocument();
@@ -104,14 +129,7 @@ describe("GateCard approval flow (the stuck-dialog fix)", () => {
   it("submits once, collapses to 'Approved', and invalidates on resolve", async () => {
     const onResolved = vi.fn();
     mockedPost.mockResolvedValue({});
-    render(
-      <GateCard
-        gate={approvalGate}
-        sessionId="sess-42"
-        canDecide
-        onResolved={onResolved}
-      />,
-    );
+    renderGate(approvalGate, { onResolved });
     await userEvent.click(screen.getByTestId("approve-button"));
     await waitFor(() =>
       expect(screen.getByTestId("gate-resolved")).toBeInTheDocument(),
@@ -128,14 +146,7 @@ describe("GateCard approval flow (the stuck-dialog fix)", () => {
         extensions: { code: "approval_stale" },
       }),
     );
-    render(
-      <GateCard
-        gate={approvalGate}
-        sessionId="sess-42"
-        canDecide
-        onResolved={() => undefined}
-      />,
-    );
+    renderGate(approvalGate);
     await userEvent.click(screen.getByTestId("approve-button"));
     await waitFor(() =>
       expect(screen.getByTestId("gate-resolved")).toBeInTheDocument(),
@@ -145,14 +156,7 @@ describe("GateCard approval flow (the stuck-dialog fix)", () => {
 
   it("a failed rejection from the reason box stays in it with the typed reason", async () => {
     mockedPost.mockRejectedValue(new Error("boom"));
-    render(
-      <GateCard
-        gate={approvalGate}
-        sessionId="sess-42"
-        canDecide
-        onResolved={() => undefined}
-      />,
-    );
+    renderGate(approvalGate);
     await userEvent.click(screen.getByTestId("reject-feedback-toggle"));
     await userEvent.type(
       screen.getByLabelText("Reason for rejecting"),
@@ -170,30 +174,31 @@ describe("GateCard approval flow (the stuck-dialog fix)", () => {
   });
 
   it("explains honestly instead of showing dead buttons without decide permission", () => {
-    render(
-      <GateCard
-        gate={approvalGate}
-        sessionId="sess-42"
-        canDecide={false}
-        onResolved={() => undefined}
-      />,
-    );
+    renderGate(approvalGate, { canDecide: false });
     expect(screen.queryByTestId("approve-button")).toBeNull();
     expect(screen.getByText(/need full access/i)).toBeInTheDocument();
+  });
+
+  it("shows the browser button on a question", async () => {
+    browserRunning = true;
+    renderGate(askGate);
+    await waitFor(() =>
+      expect(screen.getByTestId("open-browser")).toBeInTheDocument(),
+    );
+  });
+
+  it("does not look for a browser on an approval gate", () => {
+    browserRunning = true;
+    renderGate(approvalGate);
+    expect(screen.getByTestId("approve-button")).toBeInTheDocument();
+    expect(mockedGet).not.toHaveBeenCalled();
   });
 });
 
 describe("GateCard question flow", () => {
   it("renders 'Question from agent' (never the raw ask_user) with a labeled textarea and submits", async () => {
     mockedPost.mockResolvedValue({});
-    render(
-      <GateCard
-        gate={askGate}
-        sessionId="sess-42"
-        canDecide
-        onResolved={() => undefined}
-      />,
-    );
+    renderGate(askGate);
     expect(screen.getByText("Question from agent")).toBeInTheDocument();
     expect(screen.queryByText("ask_user")).toBeNull();
     const textarea = screen.getByLabelText("Your answer");
@@ -215,14 +220,7 @@ describe("GateCard question flow", () => {
 
   it("submits a choice-only answer with an EMPTY free-text field", async () => {
     mockedPost.mockResolvedValue({});
-    render(
-      <GateCard
-        gate={choicesGate}
-        sessionId="sess-42"
-        canDecide
-        onResolved={() => undefined}
-      />,
-    );
+    renderGate(choicesGate);
     // Pick a choice WITHOUT typing anything.
     await userEvent.click(screen.getByRole("button", { name: /staging/ }));
     const textarea = screen.getByLabelText("Your answer");
@@ -246,14 +244,7 @@ describe("GateCard question flow", () => {
   });
 
   it("blocks Send answer only when there is neither a choice nor text", () => {
-    render(
-      <GateCard
-        gate={choicesGate}
-        sessionId="sess-42"
-        canDecide
-        onResolved={() => undefined}
-      />,
-    );
+    renderGate(choicesGate);
     expect(screen.getByText("Send answer").closest("button")).toHaveAttribute(
       "aria-disabled",
       "true",
@@ -261,14 +252,7 @@ describe("GateCard question flow", () => {
   });
 
   it("shows each choice's label and its description as a muted line", () => {
-    render(
-      <GateCard
-        gate={choicesGate}
-        sessionId="sess-42"
-        canDecide
-        onResolved={() => undefined}
-      />,
-    );
+    renderGate(choicesGate);
     // The label is what goes back; the description is a second line, not the
     // button's name.
     expect(screen.getByRole("button", { name: /staging/ })).toBeInTheDocument();
@@ -280,14 +264,7 @@ describe("GateCard question flow", () => {
 
   it("sends a single-answer question's labels, never a pick and text together", async () => {
     mockedPost.mockResolvedValue({});
-    render(
-      <GateCard
-        gate={singleNoOtherGate}
-        sessionId="sess-42"
-        canDecide
-        onResolved={() => undefined}
-      />,
-    );
+    renderGate(singleNoOtherGate);
     // allow_other false: no write-your-own text box at all.
     expect(screen.queryByLabelText("Your answer")).toBeNull();
     // Picking one choice replaces the other (a single answer).
@@ -326,14 +303,7 @@ describe("GateCard question flow", () => {
       multiple: false,
       allow_other: true,
     };
-    render(
-      <GateCard
-        gate={gate}
-        sessionId="sess-42"
-        canDecide
-        onResolved={() => undefined}
-      />,
-    );
+    renderGate(gate);
     await userEvent.click(screen.getByRole("button", { name: /^yes$/ }));
     await userEvent.type(screen.getByLabelText("Your answer"), "my own text");
     // Typing cleared the pick (one answer only).
@@ -368,14 +338,7 @@ describe("GateCard question flow", () => {
       multiple: true,
       allow_other: true,
     };
-    render(
-      <GateCard
-        gate={gate}
-        sessionId="sess-42"
-        canDecide
-        onResolved={() => undefined}
-      />,
-    );
+    renderGate(gate);
     await userEvent.click(screen.getByRole("button", { name: /^a$/ }));
     await userEvent.click(screen.getByRole("button", { name: /^b$/ }));
     expect(screen.getByRole("button", { name: /^a$/ })).toHaveAttribute(

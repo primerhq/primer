@@ -19,12 +19,15 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from primer.model.except_ import BadRequestError
 from primer.workspace._locks import WorkspaceLockTable
 from primer.workspace.local.tools.exec_ import Exec, ExecArgs
+
+_CTX = SimpleNamespace(session_id="s")   # all of the context that exec reads
 
 pytestmark = pytest.mark.skipif(
     sys.platform not in ("linux", "darwin") or shutil.which("setsid") is None,
@@ -97,7 +100,7 @@ async def test_a_timeout_returns_at_the_timeout_not_at_the_end_of_the_childs_lif
 
     try:
         with pytest.raises(BadRequestError, match="timed out"):
-            await tool.execute(_args("sleep 8 & echo $! > child.pid; wait", timeout_ms=500), None)
+            await tool.execute(_args("sleep 8 & echo $! > child.pid; wait", timeout_ms=500), _CTX)
 
         assert time.monotonic() - start < 4.0, "the timeout was not a bound: it waited for the child"
         assert await _gone(await _pid(tmp_path / "child.pid")), "the timed-out command's child is still running"
@@ -113,7 +116,7 @@ async def test_a_timeout_returns_at_the_timeout_not_at_the_end_of_the_childs_lif
 )
 async def test_a_cancel_kills_the_children_and_returns_promptly(tmp_path: Path, command: str) -> None:
     tool, locks = _tool(tmp_path)
-    task = asyncio.create_task(tool.execute(_args(command), None))
+    task = asyncio.create_task(tool.execute(_args(command), _CTX))
     child = await _pid(tmp_path / "child.pid")
     try:
         assert _running(child)
@@ -137,7 +140,7 @@ async def test_the_write_lock_is_not_released_while_the_command_still_runs(tmp_p
     that is deferred, or that runs after the lock is released, lets it in while the child lives."""
     tool, locks = _tool(tmp_path)
     run = asyncio.create_task(
-        tool.execute(_args("sleep 60 & echo $! > child.pid; wait", timeout_ms=800 if how == "timeout" else 60_000), None),
+        tool.execute(_args("sleep 60 & echo $! > child.pid; wait", timeout_ms=800 if how == "timeout" else 60_000), _CTX),
     )
     child = await _pid(tmp_path / "child.pid")
     still_running_when_the_writer_got_in: list[bool] = []
@@ -169,7 +172,7 @@ async def test_a_second_cancel_while_the_kill_is_waiting_does_not_leave_the_comm
     """The signal is sent FIRST and synchronously: a caller that is cancelled again while the kill is still waiting for
     the process to go (the outer Cancel after a Stop's own cancel) must still have delivered it."""
     tool, _ = _tool(tmp_path)
-    task = asyncio.create_task(tool.execute(_args("sleep 60 & echo $! > child.pid; wait"), None))
+    task = asyncio.create_task(tool.execute(_args("sleep 60 & echo $! > child.pid; wait"), _CTX))
     child = await _pid(tmp_path / "child.pid")
     try:
         task.cancel()
@@ -197,12 +200,12 @@ async def test_a_process_the_command_detached_with_setsid_survives_the_kill(tmp_
     detached = foreground = None
     try:
         if how == "timeout":
-            run = asyncio.create_task(tool.execute(_args(command, timeout_ms=1500), None))
+            run = asyncio.create_task(tool.execute(_args(command, timeout_ms=1500), _CTX))
             detached, foreground = await _pid(tmp_path / "detached.pid"), await _pid(tmp_path / "foreground.pid")
             with pytest.raises(BadRequestError, match="timed out"):
                 await run
         else:
-            run = asyncio.create_task(tool.execute(_args(command), None))
+            run = asyncio.create_task(tool.execute(_args(command), _CTX))
             detached, foreground = await _pid(tmp_path / "detached.pid"), await _pid(tmp_path / "foreground.pid")
             run.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -228,7 +231,7 @@ async def test_a_detached_process_that_holds_the_pipes_does_not_delay_the_kill(t
     detached = foreground = None
     fds_before = _open_fds()
     try:
-        run = asyncio.create_task(tool.execute(_args(command, timeout_ms=800 if how == "timeout" else 60_000), None))
+        run = asyncio.create_task(tool.execute(_args(command, timeout_ms=800 if how == "timeout" else 60_000), _CTX))
         detached, foreground = await _pid(tmp_path / "detached.pid"), await _pid(tmp_path / "foreground.pid")
         start = time.monotonic()
         if how == "cancel":
@@ -265,7 +268,7 @@ async def test_any_other_way_out_of_the_wait_also_kills_the_group(tmp_path: Path
     monkeypatch.setattr(asyncio.StreamReader, "read", explode)
     try:
         with pytest.raises(RuntimeError, match="the wait failed"):
-            await tool.execute(_args("sleep 60 & echo $! > child.pid; wait"), None)
+            await tool.execute(_args("sleep 60 & echo $! > child.pid; wait"), _CTX)
 
         child = await _pid(tmp_path / "child.pid")
         assert await _gone(child), "a command was left running after the wait failed"
@@ -278,7 +281,7 @@ async def test_any_other_way_out_of_the_wait_also_kills_the_group(tmp_path: Path
 async def test_nohup_alone_does_not_detach_a_job_from_the_group(tmp_path: Path) -> None:
     """``nohup`` only ignores SIGHUP; the job stays in the exec's group and SIGKILL cannot be ignored."""
     tool, _ = _tool(tmp_path)
-    task = asyncio.create_task(tool.execute(_args("nohup sleep 60 > /dev/null 2>&1 & echo $! > job.pid; wait"), None))
+    task = asyncio.create_task(tool.execute(_args("nohup sleep 60 > /dev/null 2>&1 & echo $! > job.pid; wait"), _CTX))
     job = await _pid(tmp_path / "job.pid")
     try:
         task.cancel()
@@ -294,7 +297,7 @@ async def test_a_command_that_finishes_leaves_a_backgrounded_process_alone(tmp_p
     """Nothing is killed on a normal finish: a job the command left running (output redirected so it does not hold the
     pipes) stays, exactly as before this change."""
     tool, _ = _tool(tmp_path)
-    result = await tool.execute(_args("sleep 60 > /dev/null 2>&1 & echo $! > job.pid"), None)
+    result = await tool.execute(_args("sleep 60 > /dev/null 2>&1 & echo $! > job.pid"), _CTX)
 
     job = await _pid(tmp_path / "job.pid")
     try:
@@ -312,7 +315,7 @@ def test_a_program_left_running_does_not_hold_the_command_on_the_servers_event_l
 
     with asyncio.Runner(loop_factory=uvloop.new_event_loop) as runner:
         command = _args("sleep 60 > /dev/null 2>&1 & echo $! > job.pid", timeout_ms=10_000)
-        result = runner.run(tool.execute(command, None))
+        result = runner.run(tool.execute(command, _CTX))
 
     _kill(int((tmp_path / "job.pid").read_text()))
     assert result.metadata["exit_code"] == 0
@@ -321,7 +324,7 @@ def test_a_program_left_running_does_not_hold_the_command_on_the_servers_event_l
 async def test_a_command_that_finishes_is_unchanged(tmp_path: Path) -> None:
     tool, _ = _tool(tmp_path)
 
-    result = await tool.execute(_args("echo hi; echo err >&2; exit 3"), None)
+    result = await tool.execute(_args("echo hi; echo err >&2; exit 3"), _CTX)
 
     assert result.metadata["exit_code"] == 3
     assert result.output.split("\n")[0] == "3" and "hi" in result.output and "err" in result.output

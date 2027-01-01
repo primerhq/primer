@@ -284,6 +284,9 @@ def _mount_routers(
     # Terminal PTY WebSocket: require_user here; the handler also requires admin or an explicit enable.
     from primer.api.routers.terminal import terminal_router
     app.include_router(terminal_router, prefix=prefix, dependencies=user_dep)
+    # A session's browser: watching needs full on the session; driving it follows the terminal's rule.
+    from primer.api.routers.browser import browser_router
+    app.include_router(browser_router, prefix=prefix, dependencies=user_dep)
     # Approval policies are admin; pending, respond and records are user tier, and who may decide a call is judged per
     # park.
     from primer.api.routers.tool_approval import (

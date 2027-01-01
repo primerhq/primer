@@ -125,6 +125,7 @@ class _SocketGoneBeforeAccept:
         self.app = SimpleNamespace(state=SimpleNamespace(
             workspace_registry=_StubRegistry(), terminal_pty_resolver=resolver, storage_provider=None,
         ))
+        self.headers: dict[str, str] = {}
         self.closes: list[tuple[int, str | None]] = []
 
     async def accept(self) -> None:

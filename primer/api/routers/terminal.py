@@ -4,7 +4,7 @@ proxied to the runtime).
 Binary frames are raw pty bytes. Text frames are JSON: ``{"resize": {"cols", "rows"}}`` in, ``{"exit": code}`` once out,
 then close.
 It is a real shell, so admin-only by default: a non-admin needs FULL access, the workspace's ``terminal_user_access``
-toggle and at least the ``user`` role. Closes: 4401 unauthenticated, 4403 role, 1011 no PTY path.
+toggle and at least the ``user`` role. Closes: 4401 unauthenticated, 4403 another origin or role, 1011 no PTY path.
 """
 
 from __future__ import annotations
@@ -16,10 +16,12 @@ from collections.abc import AsyncIterator
 from typing import Any, Protocol
 
 from fastapi import APIRouter, Query, WebSocket
+from fastapi.requests import HTTPConnection
 
 from primer.access.person import person_from_request
 from primer.access.workspaces import WorkspaceAccessWatch, require_workspace
 from primer.api.deps import require_auth_ws, require_role_ws, require_user_ws
+from primer.api.ws_origin import same_origin
 from primer.model.access import AccessLevel
 from primer.model.except_ import AccessDeniedError, NotFoundError
 from primer.workspace.runtime.protocol import ErrorCode
@@ -121,6 +123,19 @@ async def _default_resolve_pty(
     return None
 
 
+async def terminal_allowed(conn: HTTPConnection, workspace_id: str) -> bool:
+    """Who may type into this workspace: an admin, or the ``user`` role where the workspace opens its terminal to users.
+
+    The level on the workspace is checked apart. The row is read only for a non-admin.
+    """
+    if require_role_ws(conn, "admin") is not None:
+        return True
+    if require_user_ws(conn) is None:
+        return False
+    row = await conn.app.state.workspace_registry.get_workspace_row(workspace_id)
+    return bool(row.terminal_user_access)
+
+
 # ---------------------------------------------------------------------------
 # Endpoint
 # ---------------------------------------------------------------------------
@@ -134,6 +149,11 @@ async def workspace_terminal_ws(
     rows: int = Query(24, ge=1, le=1000),
 ) -> None:
     """Bidirectional terminal stream for a workspace."""
+    if not same_origin(websocket):
+        await websocket.accept()
+        await websocket.close(code=4403, reason="forbidden_origin")
+        return
+
     # Auth: middleware populates websocket.state.user from the session
     # cookie. Close 4401 (mirrors the chat WS) when absent.
     if require_auth_ws(websocket) is None:
@@ -171,15 +191,10 @@ async def workspace_terminal_ws(
         await websocket.close(code=4404, reason="workspace_not_found")
         return
 
-    # Admin-only unless the workspace row's ``terminal_user_access`` is on and the caller holds ``user``; the row is
-    # read only for non-admins.
-    if require_role_ws(websocket, "admin") is None:
-        row = await registry.get_workspace_row(workspace_id)
-        toggled = bool(row.terminal_user_access)
-        if not (toggled and require_user_ws(websocket) is not None):
-            await websocket.accept()
-            await websocket.close(code=4403, reason="forbidden_role")
-            return
+    if not await terminal_allowed(websocket, workspace_id):
+        await websocket.accept()
+        await websocket.close(code=4403, reason="forbidden_role")
+        return
 
     resolver = getattr(
         websocket.app.state, "terminal_pty_resolver", _default_resolve_pty,
@@ -292,4 +307,4 @@ async def _send_loop(websocket: WebSocket, session: _TerminalPty) -> None:
         pass
 
 
-__all__ = ["terminal_router"]
+__all__ = ["terminal_allowed", "terminal_router"]

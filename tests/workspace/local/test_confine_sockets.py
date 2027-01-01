@@ -241,4 +241,4 @@ async def test_a_privileged_command_keeps_the_servers_temp_folder(tmp_path, monk
         ExecArgs(command='echo "$TMPDIR"', description="temp folder", timeout_ms=30_000), context,
     )
     assert result.metadata["exit_code"] == 0 and "/the/servers/own" in result.output
-    assert not (tmp_path / ".tmp").exists()
+    assert [made.name for made in (tmp_path / ".tmp").iterdir()] == ["browser"], "no temp folder or home of its own"

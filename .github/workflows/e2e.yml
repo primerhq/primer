@@ -326,6 +326,10 @@ jobs:
           corepack enable
           pnpm install --frozen-lockfile
           pnpm build
+      # The live-browser journey runs it from the server's PATH and points it at
+      # Playwright's Chromium, so no second browser is downloaded.
+      - name: Install agent-browser
+        run: npm install -g agent-browser@0.45.1
       - name: Pull Docker Hub images through mirror.gcr.io
         # Same step as in the e2e job above (see the comment there): the
         # bring-up below pulls pgvector/pgvector from Docker Hub.

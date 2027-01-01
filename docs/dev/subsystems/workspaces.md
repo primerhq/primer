@@ -77,7 +77,7 @@ The session reconcile (`reconcile_sessions_to_workspace_lost`) reads every open 
 
 - `/v1/workspace_providers` (admin) and `/v1/workspace_templates` (CRUD; `local` is reserved, 409). `GET /v1/workspace_providers/_choices` gives every user the providers they may use as id, kind, label, default image (and, for a remote one, its machine kinds and whether it is online), never `config`; the tool is `workspaces__list_workspace_provider_choices`.
 - `/v1/workspaces`: list (`q` over name and purpose, `retention`), get, create, `PATCH` (`name`, `purpose`, `retention`; only the fields sent), delete. `retention` is a label, not cleanup.
-- Per workspace: sessions, files (tree, list, info, read, download, write, delete), `todos`, `log` and `commit/{sha}`, `diagnostic`, `terminal_access` (**admin only**: a non-admin reaches the terminal only when an admin turned it on), events and reply binding.
+- Per workspace: sessions, files (tree, list, info, read, download, write, delete), `todos`, `log` and `commit/{sha}`, `diagnostic`, `terminal_access` (owner or admin; a non-admin reaches the terminal only when it is on), events and reply binding.
 - The `workspaces` toolset mirrors these and asks the call's person for the same levels: read to read, full to write and drive sessions, owner to delete; an unreadable workspace answers as missing. The rule table is in [sessions](sessions.md), section 9; levels in [access control](../architecture/access-control.md); trigger targets in [triggers](triggers.md).
 - A creator needs read on the template and use of its provider (`materialise`).
 
@@ -129,6 +129,16 @@ A timeout or cancel stops the command's whole process group (local: `SIGKILL`; r
 The runtime protocol is 1.8 (`primer/workspace/runtime/protocol.py` and the runtime's copy). New ops are gated on the version the server reported: `exec_cancel` from 1.4 (without it a cancel does not reach the runtime), `state_show_commit` from 1.6, `walk`, `search`, `write_file_cas` and ranged `read_file` from 1.8. `stat` also says where a path leads when nothing is there (`resolved`), so that a link to nothing cannot take a write into a reserved tree; an older runtime leaves that out. Older images work at the old cost, and need rebuilding to gain them. A lost connection raises `ConnectionLost` (503); a change may still have been made. A program starting the runtime may hand the token on stdin (`PRIMER_RUNTIME_PARENT_PIPE`); the runtime then stops when that input ends.
 
 **On Windows** (a joined machine) commands run in Git for Windows' `sh` with the machine user's rights, in job objects; there is no terminal (`terminal_unsupported`) and no grace period on stop; background programs end with the runtime; names Windows treats specially are refused; a junction is a link.
+
+### Live browser
+
+An agent in a privileged local workspace drives a browser with `agent-browser` from `exec`, and the console shows that browser and lets a person take it over (`primer/workspace/browser.py`, `primer/api/routers/browser.py`).
+
+- **Variables.** A command of a privileged local template on a POSIX host gets, after the template's own, `AGENT_BROWSER_SESSION` (the session id, so one browser per session), `AGENT_BROWSER_STATE` (the sign-in file) and `AGENT_BROWSER_SOCKET_DIR` (the template's value, else `/tmp/primer-browser-<uid>`, 0700). A command that names another `--session` is not shown. Confined, container, Kubernetes and remote-machine workspaces get none.
+- **Files.** `<socket dir>/<session id>.stream` holds the port of the tool's connection on 127.0.0.1 and `<session id>.pid` its process; a missing file, a dead process or a refused connection is no browser, and looking starts nothing. `.tmp/browser/sign-ins.json` (0600, a `.gitignore` of `*` beside it) holds cookies and page storage. Primer saves it when a person who did something in the page stops controlling it, a new browser in the workspace starts from it (the last save wins), and Clear sign-ins closes the browser and empties it.
+- **Connection.** `WS /v1/sessions/{id}/browser/live` carries pictures, tabs and the state out and a fixed list of actions in; the rest is dropped. The tool sends the next picture when the viewer has drawn the last one, and only `http` and `https` addresses pass. No picture, key or typed text is stored or logged. `GET .../browser` and `POST .../browser/take_control` are for the console only.
+- **Control and access.** Input passes only while the session is at rest ([sessions](sessions.md), section 8). Who may watch and who may control is in [access control](../architecture/access-control.md).
+- **Not covered.** A running graph can only be watched. System drop-down lists, file windows, passkeys and sound are not shown. Control is not a wall against the agent: its workspace can still reach the browser and the sign-ins.
 
 ### `agents.md`: a workspace is a trust boundary
 

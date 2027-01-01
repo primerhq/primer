@@ -3,6 +3,7 @@
   "modules": {
     "tests/ui_e2e/test_console_smoke.py": {"seconds": 6.0, "tests": 1},
     "tests/ui_e2e/test_console_studio_e2e.py": {"seconds": 6.0, "tests": 1},
-    "tests/ui_e2e/test_console_platform_e2e.py": {"seconds": 6.0, "tests": 1}
+    "tests/ui_e2e/test_console_platform_e2e.py": {"seconds": 6.0, "tests": 1},
+    "tests/ui_e2e/test_live_browser_journey.py": {"seconds": 60.0, "tests": 1}
   }
 }
