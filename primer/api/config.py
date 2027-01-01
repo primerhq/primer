@@ -231,13 +231,10 @@ class AppConfig(BaseSettings):
     home_dir: str = Field(
         default="~/.primer",
         description=(
-            "The primer home: where the bootstrap file root lives "
-            "(workspaces, vector data, seeded-provider paths). "
-            "Resolved through this field by the API and CLI bootstrap "
-            "roots and by the diagnostics data_dir fallback. Default "
-            "~/.primer keeps the long-standing operator behavior; "
-            "point e2e/browser servers elsewhere (PRIMER_HOME_DIR) so "
-            "they never write into the machine owner's real home."
+            "The primer home: where the bootstrap file root lives (workspaces, vector data, seeded-provider paths). "
+            "Resolved through this field by the API and CLI bootstrap roots and by the diagnostics data_dir fallback. "
+            "Default ~/.primer keeps the long-standing operator behavior; point e2e/browser servers elsewhere "
+            "(PRIMER_HOME_DIR) so they never write into the machine owner's real home."
         ),
     )
 
@@ -245,32 +242,26 @@ class AppConfig(BaseSettings):
     db: StorageProviderConfig | None = Field(
         default=None,
         description=(
-            "Entity-storage backend. None (default) means 'use embedded "
-            "SQLite at ~/.primer/db/data.sqlite'. Set to a "
-            "StorageProviderConfig with provider='postgres' (or 'sqlite' "
-            "with a custom path) to override."
+            "Entity-storage backend. None (default) means 'use embedded SQLite at ~/.primer/db/data.sqlite'. Set to a "
+            "StorageProviderConfig with provider='postgres' (or 'sqlite' with a custom path) to override."
         ),
     )
     db_schema: str | None = Field(
         default=None,
         description=(
-            "Override the Postgres schema used by the storage provider. "
-            "Applies only when the backend is Postgres; has no effect on "
-            "SQLite (which has no schema concept). Intended for test "
-            "isolation: set PRIMER_DB_SCHEMA=<name> to place all tables "
-            "in a dedicated schema so concurrent test runs don't collide."
+            "Override the Postgres schema used by the storage provider. Applies only when the backend is Postgres; has "
+            "no effect on SQLite (which has no schema concept). Intended for test isolation: set "
+            "PRIMER_DB_SCHEMA=<name> to place all tables in a dedicated schema so concurrent test runs don't collide."
         ),
     )
     # --- Legacy config migration -----------------------------------------
     legacy_vector_store: dict[str, Any] | None = Field(
         default=None,
         description=(
-            "The legacy top-level 'vector_store' config block, captured by "
-            "the loader (primer.cli._load_config) BEFORE AppConfig would "
-            "silently drop it. NOT a live setting: bootstrap translates it "
-            "into a persisted pgvector semantic-search provider row and "
-            "logs a deprecation warning. Operators should remove the block "
-            "and register providers via POST /v1/ssp instead."
+            "The legacy top-level 'vector_store' config block, captured by the loader (primer.cli._load_config) BEFORE "
+            "AppConfig would silently drop it. NOT a live setting: bootstrap translates it into a persisted pgvector "
+            "semantic-search provider row and logs a deprecation warning. Operators should remove the block and "
+            "register providers via POST /v1/ssp instead."
         ),
     )
 
@@ -278,10 +269,8 @@ class AppConfig(BaseSettings):
     secrets: SecretProviderConfig | None = Field(
         default=None,
         description=(
-            "Secret provider backing secret-sourced workspace file "
-            "mounts. None (default) means 'use the env-backed provider' "
-            "(PRIMER_SECRET_<NAME>). Set to a SecretProviderConfig to "
-            "override."
+            "Secret provider backing secret-sourced workspace file mounts. None (default) means 'use the env-backed "
+            "provider' (PRIMER_SECRET_<NAME>). Set to a SecretProviderConfig to override."
         ),
     )
 
@@ -314,11 +303,9 @@ class AppConfig(BaseSettings):
     host: str = Field(
         default="127.0.0.1",
         description=(
-            "Bind host for uvicorn. Loopback by default (review 7.2): first "
-            "registration mints an admin, so a reachable bind must be a "
-            "deliberate choice. Set 0.0.0.0 (PRIMER_HOST) for a deployment "
-            "that must accept connections from other hosts; the Docker "
-            "entrypoint and compose set it explicitly."
+            "Bind host for uvicorn. Loopback by default (review 7.2): first registration mints an admin, so a "
+            "reachable bind must be a deliberate choice. Set 0.0.0.0 (PRIMER_HOST) for a deployment that must accept "
+            "connections from other hosts; the Docker entrypoint and compose set it explicitly."
         ),
     )
     port: int = Field(default=8000, description="Bind port for uvicorn.")
@@ -359,16 +346,13 @@ class AppConfig(BaseSettings):
         ),
     )
 
-    @field_validator("tls_cert_file", "tls_key_file", "tls_ca_file", mode="before")
+    @field_validator(
+        "tls_cert_file", "tls_key_file", "tls_ca_file", "encryption_key", "encryption_key_file", "encryption_key_old",
+        mode="before",
+    )
     @classmethod
-    def _empty_tls_file_is_unset(cls, value: object) -> object:
+    def _empty_is_unset(cls, value: object) -> object:
         """Compose passes ``${VAR:-}`` on as an empty variable."""
-        return None if value == "" else value
-
-    @field_validator("encryption_key", "encryption_key_file", "encryption_key_old", mode="before")
-    @classmethod
-    def _empty_encryption_setting_is_unset(cls, value: Any) -> Any:
-        """Compose writes ``${VAR:-}`` as an empty variable, which must not count as set."""
         return None if value == "" else value
 
     @field_validator("public_url", "advertise_url")
@@ -392,11 +376,9 @@ class AppConfig(BaseSettings):
     docs_url: str = Field(
         default="https://primerhq.github.io/docs/",
         description=(
-            "Published docs site URL the operator console's 'Docs' link "
-            "points at (opened in a new tab). Defaults to the docs landing "
-            "page. The docs are a standalone static site published to the "
-            "primerhq GitHub Pages org; override with PRIMER_DOCS_URL if "
-            "the site moves."
+            "Published docs site URL the operator console's 'Docs' link points at (opened in a new tab). Defaults to "
+            "the docs landing page. The docs are a standalone static site published to the primerhq GitHub Pages org; "
+            "override with PRIMER_DOCS_URL if the site moves."
         ),
     )
 
@@ -468,14 +450,11 @@ class AppConfig(BaseSettings):
     egress_allow: list[str] = Field(
         default_factory=list,
         description=(
-            "Internal targets the agent web tools (http_request, web_fetch's "
-            "local adapter, download) may reach. Every "
-            "other loopback, private (RFC1918), link-local (incl. cloud "
-            "metadata 169.254.169.254), CGNAT, ULA, multicast or reserved "
-            "address is refused, on every redirect hop. Each entry is a CIDR "
-            "('10.20.0.0/16'), a single IP, or an exact host name "
-            "('registry.internal'). Empty by default. Env: "
-            "PRIMER_EGRESS_ALLOW as a JSON list."
+            "Internal targets the agent web tools (http_request, web_fetch's local adapter, download) may reach. Every "
+            "other loopback, private (RFC1918), link-local (incl. cloud metadata 169.254.169.254), CGNAT, ULA, "
+            "multicast or reserved address is refused, on every redirect hop. Each entry is a CIDR ('10.20.0.0/16'), a "
+            "single IP, or an exact host name ('registry.internal'). Empty by default. Env: PRIMER_EGRESS_ALLOW as a "
+            "JSON list."
         ),
     )
 
@@ -500,13 +479,10 @@ class AppConfig(BaseSettings):
     subprocess_timeout_seconds: float = Field(
         default=120.0,
         description=(
-            "Maximum wall-clock seconds allowed for any git or init_command "
-            "subprocess spawned by the local workspace backend. "
-            "A hung ``git`` (e.g. waiting on index.lock or NFS) or a "
-            "runaway init_command will be killed after this deadline and "
-            "``SubprocessTimeoutError`` is raised, releasing the workspace "
-            "commit lock. Override via ``PRIMER_SUBPROCESS_TIMEOUT_SECONDS`` "
-            "or ``subprocess_timeout_seconds:`` in config.yaml."
+            "Maximum wall-clock seconds allowed for any git or init_command subprocess spawned by the local workspace "
+            "backend. A hung ``git`` (e.g. waiting on index.lock or NFS) or a runaway init_command will be killed "
+            "after this deadline and ``SubprocessTimeoutError`` is raised, releasing the workspace commit lock. "
+            "Override via ``PRIMER_SUBPROCESS_TIMEOUT_SECONDS`` or ``subprocess_timeout_seconds:`` in config.yaml."
         ),
     )
 
@@ -541,13 +517,10 @@ class AppConfig(BaseSettings):
     default_workspace_template: str = Field(
         default="local-default",
         description=(
-            "Workspace template the seed materialises the default workspace "
-            "(prime) from, at boot and on POST /v1/setup/seed. A deployment "
-            "whose pods are ephemeral must "
-            "point this at a template on a durable provider (e.g. "
-            "k3s-default): the reserved local-default template puts the "
-            "workspace on the API pod's own disk, which a k8s install "
-            "loses at the first pod replacement."
+            "Workspace template the seed materialises the default workspace (prime) from, at boot and on POST "
+            "/v1/setup/seed. A deployment whose pods are ephemeral must point this at a template on a durable provider "
+            "(e.g. k3s-default): the reserved local-default template puts the workspace on the API pod's own disk, "
+            "which a k8s install loses at the first pod replacement."
         ),
     )
 
