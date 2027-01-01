@@ -2,7 +2,7 @@
 
 ## 1. Purpose
 
-A python tool runs code an operator, or an agent, supplied. This page states
+A python tool runs code that any user, or an agent, supplied. This page states
 what each deployment actually enforces, and what it does not.
 
 The honesty is the point. Every level below is a real, different guarantee,
@@ -42,6 +42,14 @@ graph TD
 by name. A caller deciding whether to trust a
 python toolset reads that field; there is no other supported way to ask.
 
+A user who is not an admin writes a python toolset only where `confines_tools` (`runners.py`) says yes: at
+`sandbox-exec`, and at `landlock` with libseccomp. On every other host the code could reach primer's own files, network
+or process, so an admin writes it. The image ships `libseccomp2` for this.
+
+The server that runs a tool may be another one than the server that took its source. The toolset therefore keeps
+`needs_confinement`, which the server sets when somebody who is not an admin changes the source, and
+`PythonToolsetProvider` asks `confines_tools` again before each run of such code.
+
 ## 4. How to add a new implementation
 
 A new level is a new enforcement mechanism plus its detection. Detect it at
@@ -75,9 +83,6 @@ Mac; it is stopped only where the timeout or the caller's own judgment ends
 the call. CPU, file size, descriptor and core-dump limits are unaffected and
 still apply.
 
-A tool can read what the server's user can read: the profile limits writes and
-the network, not reads. Linux with Landlock is stricter.
-
 ### What holds at every level
 
 Primer's own packages are never importable from a tool. The runner
@@ -90,11 +95,18 @@ Resource limits are set by the shim itself, before it compiles the user
 module, with soft equal to hard. A soft-only limit is decorative, because the
 tool could raise it straight back to the hard value.
 
-A tool can ask primer over its own stdin and stdout, and this needs no
-network, no address and no password. It can do no more than the person the
-tool runs for.
+A tool asks primer over its own stdin and stdout, without an address and without
+a password. It can do no more than the person the tool runs for.
 
 ## 6. Wiring
+
+### What a tool reads
+
+`_readable_paths` in `runners.py` is the list for both systems: the interpreter and its library, the system's
+libraries, name resolution and TLS files, zone data and `/dev/urandom`. macOS adds what a program needs to start and
+the folders of Homebrew's libraries (`_MACOS_READ`). Everything else is closed, primer's home and the home of the
+server's user included: a folder that holds that home is left out of the list, wherever the interpreter was installed.
+The name of a file and other facts about it (size, times, owner, mode) stay visible on both systems.
 
 ### Notes on the syscall filter
 
@@ -106,38 +118,70 @@ The filter is default-allow with a deny list. A default-deny filter would have
 to enumerate everything CPython touches to start, and one omission is a crash
 rather than a contained tool.
 
-`socket()` with every address family other than AF_UNIX is denied at creation
-when network is denied (round 1 of 2026-11-23 replaced the first version's
-allow-list of AF_INET/AF_INET6, which left AF_NETLINK, AF_PACKET and AF_VSOCK
-creatable): `read()`/`write()` on an existing fd cannot be judged
-by family, so the network fd is closed at the door instead, which also covers
-TCP fast open through `sendmmsg`. `socketpair()` and `socket(AF_UNIX)` stay
-allowed: asyncio builds its event-loop self-pipe from an AF_UNIX pair, and a
-local pair carries no network bytes. `connect`, `bind`, `listen`, `accept`,
-the send/recv family, `sendmmsg` and `recvmmsg` are denied as well (the review
-2026-11-23 named bypasses, 5.10). The `io_uring_*` calls are denied in every
-case.
+`socket()` with every address family other than AF_UNIX is denied at creation,
+and so are connecting, listening and a message to an address. `socketpair()` and
+`socket(AF_UNIX)` stay allowed: asyncio builds its event-loop self-pipe from an
+AF_UNIX pair, and a local pair carries no network bytes. `send()` and `recv()`
+stay allowed too. The `io_uring_*` calls are denied. On macOS the seatbelt
+profile denies every connection of the process itself, local sockets included.
 
-`allow_network` allows the network, not the host's local services. With it on,
-`socket(AF_UNIX)` is refused, and `socketpair()` gives stream and seqpacket
-pairs only. On macOS the seatbelt profile denies all network access, local
-sockets included, whatever `allow_network` says.
+### Connections
 
-Under the macOS profile and under Landlock a tool also keeps to its own
-terminal: no other terminal or serial device is read.
+The process opens no connection itself. It asks primer for one over its stdin
+and stdout, and primer (`network.py`) judges the address with `vet_host`, the
+rule for every address that primer's tools go to: public ones, and the internal
+ones that an admin allowed. It then hands the open socket over. Local sockets
+are out of reach, and so is a loopback or private address that no admin allowed.
+
+The shim puts its own function in place of `socket.create_connection`, which
+`urllib`, `http.client` and the other clients of the standard library use. Code
+that opens a socket in another way, `asyncio.open_connection` among them, is
+refused, and so is a name lookup of its own. A refusal is an `OSError`, for an
+address that is not allowed a `PermissionError` that names the setting.
+
+On a host with neither the sandbox profile nor the syscall filter this is a
+convention and no barrier: the code can open a socket itself there.
+
+Under the macOS profile and under Landlock no terminal or serial device is
+read.
+
+A tool keeps to its own process on both systems. It starts no other process, and
+a signal to another process is refused. On Linux so are a priority or a limit of
+another process, shared memory, semaphores, message queues and the kernel's keys. From
+Landlock ABI 6 on the ruleset is a second barrier for signals. The shim also
+gives up root's capabilities, for a server that runs as root.
+
+The filter leaves a file that the tool may only read as it is, because Landlock
+judges neither its owner nor its mode and attributes, and a kernel before 6.2
+does not judge truncation. A change of mode and a time that is given are
+answered as done and have no effect, because `shutil.copy2` and the archive
+modules make them. Setting a time to "now" is refused, because `Path.touch`
+creates a file only then. An `ioctl` whose number says that it carries data is
+answered as not supported, and a tool cannot watch files or folders.
+
+An older libseccomp has no name for the newest calls. The shim then uses the
+kernel's number, which is the same on every architecture for these calls.
+
+The values of the toolset's `env` are set after the filter and Landlock are in
+force. They come with the request and are never in the environment the process
+starts with.
 
 Setup failures fail closed. A host without libseccomp runs best effort (the
-tool runs, the runner logs once that the network deny is best effort
+tool runs, the runner logs once that the network rule is best effort
 there), but on a host that HAS libseccomp a filter that cannot be built or
 loaded refuses the call with `RunnerError` instead of running unconfined
-under a claim of confinement - the same rule as Landlock.
+under a claim of confinement - the same rule as Landlock. The runner says in the
+request (`filter`) that it found the library, so a shim that does not find it
+refuses too.
 
 ## 7. Testing patterns
 
-The level-detection logic is unit-tested per platform branch; the enforcement
-itself is not, because asserting that a syscall is blocked requires the
-platform that blocks it. What CI can assert, and does, is the invariant that
-holds everywhere: a tool cannot import primer's own packages.
+The level-detection logic is unit-tested per platform branch. The rules are
+tested against a fake libseccomp and a fake C library
+(`test_shim_seccomp_rules.py`), one table for every call the filter judges. The
+enforcement is tested against the real thing where the host has it
+(`test_shim.py`, `test_runner_confinement.py`). CI runs them on Linux and on
+macOS.
 
 ## 8. Historical decisions
 
@@ -152,12 +196,12 @@ holds everywhere: a tool cannot import primer's own packages.
   enforce materially less than "sandboxed" implies, and an operator choosing
   to run agent-supplied code deserves to know which one they have.
 
-### Landlock and the API process (GS-2, ruling D17)
+### Landlock and the API process
 
 The shim applies a Landlock ruleset after the rlimits and the seccomp filter, before the tool loads (`_apply_landlock`; seccomp goes first because
 loading libseccomp starts `ldconfig`, which the ruleset would refuse). Read-only: the interpreter's prefixes, system library directories, name
 resolution and TLS trust files, zone data and `/dev/urandom`; read and write: `/dev/null` and a fresh scratch directory per call (the tool's cwd
-and `TMPDIR`, removed after the call); nothing else, and no `execute` anywhere. The API process also marks itself non-dumpable at start
+and `TMPDIR`, removed after the call); nothing else, no `execute` anywhere and no device files. The API process also marks itself non-dumpable at start
 (`primer.common.hardening.make_non_dumpable`), so a same-user child cannot read `/proc/<ppid>/environ`; a side effect is that a same-user debugger
 cannot attach to it. Where Landlock is missing the tool still runs, the route says what the host really has, and startup logs a WARNING. If the
 kernel reported Landlock but the shim cannot apply it, the call fails with `RunnerError` instead of running unconfined under a false claim.
@@ -171,6 +215,4 @@ sandbox uses: `MACOS_PROCESS_INFO_RULES` in `primer/common/hardening.py`,
 spliced into `_macos_sandbox_profile` right after its own `sysctl-read`
 rule. Without it a tool at this level could read any other program's
 environment and arguments on the Mac, primer's own included, through
-`KERN_PROCARGS2`/`KERN_PROCARGS` and process-info-pidinfo; the same-sandbox
-allow in that constant keeps process introspection working for the tool's
-own children.
+`KERN_PROCARGS2`/`KERN_PROCARGS` and process-info-pidinfo.

@@ -7,7 +7,6 @@ from functools import lru_cache
 
 from fastapi import FastAPI
 
-from primer.api import route_tools
 from primer.api.app import create_app
 from primer.api.config import AppConfig
 from primer.api.route_tools import coverage_projection
@@ -22,7 +21,6 @@ from primer.artifacts.never import (
     never_route,
     never_tool,
 )
-from primer.toolset.python_runner.door import _out_of_reach
 from tests.docs._live_toolsets import built_in_tools
 
 #: What decides about who gets in, or about what a page may do, has one of these words in its address.
@@ -135,14 +133,3 @@ def test_the_old_name_of_a_toolset_opens_nothing() -> None:
     assert never_tool("_system", "set_active_object_store")
     assert never_tool("system", "set_active_object_store")
     assert not never_tool("system", "invoke_agent")
-
-
-def test_the_code_of_a_tool_is_refused_the_tools_made_from_these_routes(monkeypatch) -> None:
-    """``never_tool`` names hand-written tools only; one made from a route is judged by its route."""
-    made = _app().state.generated_route_toolsets
-    monkeypatch.setattr(route_tools, "_LATEST_SNAPSHOT", made)
-    routes = {f"{item.tool.toolset_id}__{item.tool.id}": (item.method, item.path) for item in made.operations}
-    tags = _operations()
-    refused = {tool for tool in routes if _out_of_reach(tool)}
-    assert refused == {tool for tool, route in routes.items() if never_route(*route, tags[route])}
-    assert {"setup__seed_now", "toolsets__put_access", "waits__post_cancel_wait"} <= refused

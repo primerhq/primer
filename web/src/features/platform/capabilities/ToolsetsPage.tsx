@@ -9,7 +9,6 @@ import {
   Input,
   Select,
   Skeleton,
-  Switch,
   Tabs,
   TabsList,
   Tab,
@@ -70,7 +69,6 @@ function toForm(row: ToolsetRow) {
     envRows: rowsFromRecord(inner.env),
     headerRows: rowsFromRecord(inner.headers),
     source: typeof config.source === "string" ? config.source : "",
-    allowNetwork: Boolean(config.allow_network),
   };
 }
 
@@ -80,11 +78,7 @@ function toBody(form: ReturnType<typeof toForm>) {
   const { provider, transport } = form;
   const env = recordFromRows(form.envRows);
   if (provider === "python") {
-    const { source, allowNetwork } = form;
-    return {
-      provider,
-      config: { source, allow_network: allowNetwork, env },
-    };
+    return { provider, config: { source: form.source, env } };
   }
   // An internal toolset takes no configuration at all.
   if (provider !== "mcp") return { provider };
@@ -574,7 +568,6 @@ function ToolsetDetail({ id }: { id: string }) {
   const [envRows, setEnvRows] = useState<KeyValueRow[]>([]);
   const [headerRows, setHeaderRows] = useState<KeyValueRow[]>([]);
   const [source, setSource] = useState("");
-  const [allowNetwork, setAllowNetwork] = useState(false);
   const [newProvider, setNewProvider] = useState("mcp");
 
   useEffect(() => {
@@ -587,7 +580,6 @@ function ToolsetDetail({ id }: { id: string }) {
     setEnvRows(form.envRows);
     setHeaderRows(form.headerRows);
     setSource(form.source);
-    setAllowNetwork(form.allowNetwork);
   }, [existing.row]);
 
   const save = async () => {
@@ -602,7 +594,6 @@ function ToolsetDetail({ id }: { id: string }) {
         envRows,
         headerRows,
         source,
-        allowNetwork,
       });
       if (isNew) {
         const created = await apiPost<ToolsetRow>("/toolsets", body);
@@ -755,21 +746,16 @@ function ToolsetDetail({ id }: { id: string }) {
                     </Suspense>
                   </FormField>
                   <PythonToolHelp />
-                  <FormField label="Environment">
+                  <FormField
+                    label="Environment"
+                    help="A value can name a stored secret as ${secret:NAME}. Whoever a tool runs for needs access to that secret."
+                  >
                     <KeyValueEditor
                       rows={envRows}
                       onChange={setEnvRows}
                       masked
                     />
                   </FormField>
-                  <div className="flex items-center gap-2 text-[13px] text-text">
-                    <Switch
-                      checked={allowNetwork}
-                      onCheckedChange={setAllowNetwork}
-                      aria-label="Allow network"
-                    />
-                    <span aria-hidden="true">Allow network</span>
-                  </div>
                 </>
               ) : null}
 

@@ -91,7 +91,7 @@ def _make_lifespan(config: AppConfig):
         from primer.observability import tracing as _tracing
 
         # Outbound request guard: the operator's internal-target allowlist
-        # (empty by default) for the web tools.
+        # (empty by default) for the web tools and the Python tools.
         from primer.common.netguard import configure_egress_allow
         configure_egress_allow(config.egress_allow)
 

@@ -324,12 +324,13 @@ async def test_crud_update_agent_needs_full_and_a_stranger_reads_nothing(sp, cru
 
 
 @pytest.mark.asyncio
-async def test_crud_create_python_toolset_stamps_the_caller(sp, crud) -> None:
+async def test_crud_create_python_toolset_stamps_the_caller(sp, crud, confined_host) -> None:
     res = await _call(crud, "create_python_toolset", {"toolset_id": "py-b", "source": PYTHON_SOURCE_A}, _user(B))
     assert not res.is_error
     assert json.loads(res.output)["ok"] is True
     row = await sp.get_storage(Toolset).get("py-b")
     assert row.access.owners == [B] and row.access.members == [f"u:{B}"]
+    assert row.config.needs_confinement is True
 
 
 @pytest.mark.asyncio
@@ -341,6 +342,17 @@ async def test_crud_update_python_toolset_source_needs_full_access(sp, crud) -> 
     assert json.loads(stranger.output) == {"ok": False, "error": "not-found"}
     row = await sp.get_storage(Toolset).get("py-a")
     assert row.config.source == PYTHON_SOURCE_A
+
+
+@pytest.mark.asyncio
+async def test_the_crud_python_tools_keep_the_rule_of_the_routes(sp, crud, monkeypatch) -> None:
+    monkeypatch.setattr("primer.toolset.python_runner.runners.confines_tools", lambda: False)
+    await sp.get_storage(Toolset).create(_toolset_row("py-a", A))
+    for tool, toolset_id in (("create_python_toolset", "py-b"), ("update_python_toolset_source", "py-a")):
+        arguments = {"toolset_id": toolset_id, "source": PYTHON_SOURCE_B}
+        assert _type(await _call(crud, tool, arguments, _user(A))) == "forbidden", tool
+        assert not (await _call(crud, tool, arguments, _user(ADMIN, role="admin"))).is_error, tool
+        assert (await sp.get_storage(Toolset).get(toolset_id)).config.needs_confinement is False, tool
 
 
 @pytest.mark.asyncio

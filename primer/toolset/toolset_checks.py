@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import re
 
+from typing import TYPE_CHECKING
+
 from primer.common.entity_checks import EntityCheckError
 from primer.common.netguard import url_resolves_internal, url_targets_internal_literal
 from primer.common.origin import origin_of
 from primer.model.common import preserve_masked_secrets
 from primer.model.except_ import ValidationError as PrimerValidationError
 from primer.model.provider import HttpConfig, Toolset, ToolsetProviderType, TransportType
+
+if TYPE_CHECKING:
+    from primer.access.person import Person
 
 
 def check_python_toolset(entity: Toolset) -> None:
@@ -31,18 +36,20 @@ def check_python_toolset(entity: Toolset) -> None:
         ) from exc
 
 
-def own_python_source_version(entity: Toolset, existing: Toolset | None) -> None:
-    """Make ``source_version`` server-owned (mutates ``entity``): it moves exactly when the source does, so a parked
-    resume can tell which code it runs. A toolset that becomes python starts at 1.
+def own_python_fields(entity: Toolset, existing: Toolset | None, person: Person | None) -> None:
+    """What the server says of a python source, whatever the client sent (mutates ``entity``).
+
+    ``source_version`` moves exactly when the source does, so a parked resume can tell which code it runs, and starts at
+    1 when a toolset becomes python. ``needs_confinement`` says that the source is not an admin's.
     """
-    if existing is not None and existing.provider != ToolsetProviderType.PYTHON:
-        entity.config.source_version = 1
+    config = entity.config
+    prior = existing.config if existing is not None and runs_python(existing) else None
+    if prior is not None and prior.source == config.source:
+        config.source_version, config.needs_confinement = prior.source_version, prior.needs_confinement
         return
-    prior = existing.config if existing is not None else None
-    if prior is not None and getattr(prior, "source", None) == entity.config.source:
-        entity.config.source_version = prior.source_version
-    elif prior is not None:
-        entity.config.source_version = prior.source_version + 1
+    config.needs_confinement = person is None or not person.is_admin
+    if existing is not None:
+        config.source_version = prior.source_version + 1 if prior is not None else 1
 
 
 def launches_a_command(entity: Toolset) -> bool:
@@ -88,7 +95,7 @@ async def check_mcp_url_resolves_public(entity: Toolset, person) -> None:
 
 
 def runs_python(entity: Toolset) -> bool:
-    """True for a python toolset: its source runs on the server host (the local runner is a child of the API / worker process)."""
+    """True for a python toolset: its source runs on the server host, in a confined child of the API / worker process."""
     return entity.provider == ToolsetProviderType.PYTHON
 
 
@@ -105,6 +112,19 @@ def _endpoint(entity: Toolset) -> tuple[str, str | None, str | None] | None:
     return (config.url, oauth.resource_uri, oauth.token_endpoint)
 
 
+def _with_stored_secrets(entity: Toolset, existing: Toolset) -> Toolset | None:
+    """A copy of ``entity`` with every served mask replaced by the stored secret, or ``None`` when one cannot be.
+
+    It differs from ``entity`` exactly when a stored secret is kept: ``SecretStr.__eq__`` compares the plaintext.
+    """
+    restored = entity.model_copy(deep=True)
+    try:
+        preserve_masked_secrets(restored, existing)
+    except PrimerValidationError:
+        return None
+    return restored
+
+
 def repoints_stored_secrets(entity: Toolset, existing: Toolset) -> bool:
     """True when an update moves a toolset's endpoint while a secret sent back masked would be
     restored from ``existing``.
@@ -112,14 +132,9 @@ def repoints_stored_secrets(entity: Toolset, existing: Toolset) -> bool:
     Else a caller who never saw a secret could send it elsewhere by editing only the URL. The mask is restored before
     the endpoints are compared (same origin is not a move); one that cannot be restored counts as a repoint.
     """
-    restored = entity.model_copy(deep=True)
-    try:
-        preserve_masked_secrets(restored, existing)
-    except PrimerValidationError:
-        return True
-    if _endpoint(restored) == _endpoint(existing):
+    restored = _with_stored_secrets(entity, existing)
+    if restored is not None and _endpoint(restored) == _endpoint(existing):
         return False
-    # SecretStr.__eq__ compares the plaintext, so this sees a restored mask; model_dump() masks secrets and would not.
     return restored != entity
 
 
@@ -136,10 +151,8 @@ def oauth_settings_changed(entity: Toolset, existing: Toolset) -> bool:
     ):
         return False
 
-    restored = entity.model_copy(deep=True)
-    try:
-        preserve_masked_secrets(restored, existing)
-    except PrimerValidationError:
+    restored = _with_stored_secrets(entity, existing)
+    if restored is None:
         return True
 
     updated_config = getattr(restored.config, "config", None)
@@ -152,8 +165,12 @@ _STDIO_REASON = (
     "Creating or changing an MCP toolset on the stdio transport requires the admin role: it launches a command on the server host. "
     "Use an http or sse MCP toolset, or ask an admin."
 )
-_PYTHON_REASON = (
-    "Creating or changing a python toolset requires the admin role: its source runs on the server host. Ask an admin."
+_PYTHON_NOBODY_REASON = (
+    "Creating or changing a python toolset needs a signed-in user: this call acts for nobody. Make it as yourself, or ask an admin."
+)
+_PYTHON_HOST_REASON = (
+    "Creating or changing a python toolset requires the admin role on this server, because it cannot confine the code of a tool: that needs "
+    "a Linux kernel with Landlock (5.13 or newer) and the libseccomp library, or macOS. Ask an admin."
 )
 _INTERNAL_URL_REASON = (
     "Pointing an MCP toolset or its OAuth token endpoint at an internal address (a loopback, link-local, private or cloud-metadata address, or "
@@ -169,17 +186,26 @@ _OAUTH_REASON = (
 )
 
 
-def toolset_admin_reason(entity: Toolset, existing: Toolset | None = None) -> str | None:
-    """Why writing ``entity`` over ``existing`` is reserved to an admin, or ``None`` when any caller may.
+def _python_admin_reason(person: Person | None) -> str | None:
+    """Why ``person`` may not write a python toolset, or ``None``: anybody may, as long as the server confines its code."""
+    from primer.toolset.python_runner import runners  # noqa: PLC0415 - only a python toolset needs the runner
 
-    Admin only: a stdio or python toolset on either side (code runs on the server host), an internal-address
-    URL (SSRF), a URL or OAuth endpoint change that would carry stored secrets, and new OAuth sign-in
-    settings. A delete is not gated.
+    if person is None or person.user_id is None or not person.is_full_user:
+        return _PYTHON_NOBODY_REASON
+    return None if runners.confines_tools() else _PYTHON_HOST_REASON
+
+
+def toolset_admin_reason(entity: Toolset, existing: Toolset | None = None, person: Person | None = None) -> str | None:
+    """Why writing ``entity`` over ``existing`` is reserved to an admin, or ``None`` when ``person`` may.
+
+    Admin only: a stdio toolset on either side (a command on the server host), an internal-address URL (SSRF), a URL or
+    OAuth endpoint change that would carry stored secrets, new OAuth sign-in settings, and the python writes of
+    :func:`_python_admin_reason`. A delete is not gated.
     """
     if launches_a_command(entity) or (existing is not None and launches_a_command(existing)):
         return _STDIO_REASON
-    if runs_python(entity) or (existing is not None and runs_python(existing)):
-        return _PYTHON_REASON
+    if runs_python(entity):
+        return _python_admin_reason(person)
     if targets_an_internal_address(entity):
         return _INTERNAL_URL_REASON
     if existing is not None and repoints_stored_secrets(entity, existing):
@@ -233,23 +259,22 @@ def check_new_toolset_id(entity: Toolset) -> None:
         )
 
 
-def check_toolset_on_create(entity: Toolset) -> None:
+def check_toolset_on_create(entity: Toolset, person: Person | None) -> None:
     """The create-time checks a tool can run: id shape, OAuth resource indicator and python source."""
     check_new_toolset_id(entity)
     check_oauth_resource_uri(entity)
     if entity.provider == ToolsetProviderType.PYTHON:
         check_python_toolset(entity)
+        own_python_fields(entity, None, person)
 
 
-def check_toolset_on_update(entity: Toolset, existing: Toolset) -> None:
-    """The update-time checks in the router's order; a python source registers, then the server
-    sets ``source_version``.
-    """
+def check_toolset_on_update(entity: Toolset, existing: Toolset, person: Person | None) -> None:
+    """The update-time checks in the router's order; a python source registers, then the server sets its own fields."""
     check_oauth_resource_uri(entity)
     if entity.provider != ToolsetProviderType.PYTHON:
         return
     check_python_toolset(entity)
-    own_python_source_version(entity, existing)
+    own_python_fields(entity, existing, person)
 
 
 __all__ = [
@@ -264,7 +289,7 @@ __all__ = [
     "launches_a_command",
     "targets_an_internal_address",
     "oauth_settings_changed",
-    "own_python_source_version",
+    "own_python_fields",
     "repoints_stored_secrets",
     "runs_python",
     "toolset_admin_reason",

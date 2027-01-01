@@ -337,14 +337,10 @@ def _build_default_toolset_factory(
             from primer.toolset.python_runner.provider import PythonToolsetProvider
             from primer.toolset.python_runner.runners import LocalHardenedRunner
 
-            env = {
-                k: v.get_secret_value()
-                for k, v in (toolset.config.env or {}).items()
-            }
             return PythonToolsetProvider(
                 toolset_id=toolset.id,
                 config=toolset.config,
-                runner=LocalHardenedRunner(env=env),
+                runner=LocalHardenedRunner(),
                 registry=registry,
             )
         if toolset.provider == ToolsetProviderType.INTERNAL:
@@ -724,7 +720,7 @@ class ProviderRegistry:
                     f"Toolset {toolset_id!r} does not exist"
                 )
             # MCP header, env and OAuth client_secret values may hold ${secret:NAME}, resolved as the row's recorded
-            # referrer; a disabled referrer fails closed.
+            # referrer; a disabled referrer fails closed. A python toolset resolves its own at each call.
             row = await resolve_row(
                 row, self._secret_provider,
                 identity=await referrer_identity(row, self._sp, site=f"toolset {toolset_id!r}"),

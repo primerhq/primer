@@ -42,8 +42,7 @@ async def _call(fn: str, args: dict[str, object]) -> object:
     request = build_request(
         module=_MODULE, fn=fn, phase="call", args=args, ctx={}, cpu_seconds=10, address_space_bytes=512 * 1024 * 1024,
     )
-    request["allow_network"] = False
-    response = await LocalHardenedRunner(env={}).run(request, timeout_seconds=30)
+    response = await LocalHardenedRunner().run(request, timeout_seconds=30)
     assert response.ok, response.error
     return response.value
 

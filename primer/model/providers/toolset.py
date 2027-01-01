@@ -259,28 +259,34 @@ class PythonConfig(BaseModel):
             "300s is the hard server ceiling."
         ),
     )
+    #: :mod:`primer.secret` leaves the references in it alone, at the write and when the provider is built.
+    secrets_read_at_use: ClassVar[bool] = True
+
     env: dict[str, ReferenceAwareSecret] = Field(
         default_factory=dict,
         description=(
-            "Environment variables for the runner process. Secrets: masked on "
-            "every API read path, same as the MCP stdio env; a value that is "
-            "exactly one ${secret:NAME} reference is served as that "
+            "Environment variables of the code. Secrets: masked on "
+            "every API read path, same as the MCP stdio env. A value may "
+            "name a stored secret as ${secret:NAME}: it is read each time a "
+            "tool runs, and the person the tool runs for needs access to it. "
+            "A value that is exactly one reference is served as that "
             "reference."
         ),
     )
-    allow_network: bool = Field(
+    needs_confinement: bool = Field(
         default=False,
         description=(
-            "Permit outbound sockets from the tool. Enforceable only at "
-            "isolation levels above 'rlimit-only'."
+            "Set by the server: true when somebody who is not an admin last "
+            "changed the source. Such code runs only on a server that "
+            "confines it."
         ),
     )
 
     @model_validator(mode="before")
     @classmethod
-    def _drop_legacy_image(cls, data: Any) -> Any:
-        """Old rows carry ``image``, which never did anything; extra fields are refused, so it is dropped here."""
-        return {k: v for k, v in data.items() if k != "image"} if isinstance(data, dict) else data
+    def _drop_old_settings(cls, data: Any) -> Any:
+        """Old rows carry ``image`` and ``allow_network``, which mean nothing any more; extra fields are refused, so they go here."""
+        return {k: v for k, v in data.items() if k not in ("image", "allow_network")} if isinstance(data, dict) else data
 
 
 class Toolset(Owned, Identifiable):

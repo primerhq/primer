@@ -12012,17 +12012,17 @@ export interface components {
             default_timeout_seconds: number;
             /**
              * Env
-             * @description Environment variables for the runner process. Secrets: masked on every API read path, same as the MCP stdio env; a value that is exactly one ${secret:NAME} reference is served as that reference.
+             * @description Environment variables of the code. Secrets: masked on every API read path, same as the MCP stdio env. A value may name a stored secret as ${secret:NAME}: it is read each time a tool runs, and the person the tool runs for needs access to it. A value that is exactly one reference is served as that reference.
              */
             env?: {
                 [key: string]: string;
             };
             /**
-             * Allow Network
-             * @description Permit outbound sockets from the tool. Enforceable only at isolation levels above 'rlimit-only'.
+             * Needs Confinement
+             * @description Set by the server: true when somebody who is not an admin last changed the source. Such code runs only on a server that confines it.
              * @default false
              */
-            allow_network: boolean;
+            needs_confinement: boolean;
         };
         /** ReadyChecks */
         ReadyChecks: {
@@ -15850,7 +15850,7 @@ export interface components {
         _EgressPolicyPutBody: {
             /**
              * Allow
-             * @description The internal targets the agent web tools may reach, beside the env baseline: each entry a CIDR ('10.20.0.0/16'), a single IP ('192.168.1.5') or an exact host name ('registry.internal'). The metadata floor refuses an entry covering 169.254.0.0/16 or fe80::/10 (their IPv4-mapped forms included) or the metadata host names; loopback is not under the floor.
+             * @description The internal targets the agent web tools and the Python tools may reach, beside the env baseline: each entry a CIDR ('10.20.0.0/16'), a single IP ('192.168.1.5') or an exact host name ('registry.internal'). The metadata floor refuses an entry covering 169.254.0.0/16 or fe80::/10 (their IPv4-mapped forms included) or the metadata host names; loopback is not under the floor.
              */
             allow: string[];
         };

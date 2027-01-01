@@ -7,8 +7,8 @@ tools are derived from it by AST; calls execute out of process.
 
 ## 2. Conceptual model
 
-The source is untrusted by construction: agents can reach
-`create_python_toolset`, so an agent can author a tool. Everything here
+The source is untrusted by construction: every user can write a Python
+toolset, and so can an agent through `create_python_toolset`. Everything here
 follows from that. The host reads the module structurally and never
 imports it; the sandbox runs it in a fresh process whose syscalls, resources and (under Landlock, see `docs/dev/architecture/python-tool-isolation.md`) files are bounded to its scratch dir; and
 the two sides talk over one JSON round trip whose shape the host
@@ -22,13 +22,13 @@ registration never ran it.
 
 - **Structural inspection over evaluation.** Annotations are mapped over
   the AST rather than evaluated, so building a tool descriptor cannot run
-  operator code.
+  the code.
 - **The host owns every security-relevant identifier.** The tool names a
   yield kind; the host builds the `event_key` from the real
   `ToolContext`.
 - **Scoped tool names.** Tools park under `{toolset_id}__{tool_id}`
   because the resume registry is keyed process-wide and python tool names
-  are operator-chosen.
+  are the author's choice.
 - **One shared resume hook, not a closure per tool.**
   `register_resume_hook` is idempotent on the (name, hook) pair, so a
   module-level function lets a provider rebuild re-register harmlessly.
@@ -43,6 +43,7 @@ registration never ran it.
 | `protocol.py` | The host side of the shim wire format. |
 | `_shim.py` | What runs in the process: the runner of the code and `ctx`, shipped as a source string. |
 | `runners.py` | `LocalHardenedRunner`, isolation detection. |
+| `network.py` | The connections the code asks for: judged by the egress rule, opened by primer. |
 | `yielding.py` | Yield request to `Yielded`, with host-built event keys. |
 | `provider.py` | `PythonToolsetProvider` plus the shared resume hook. |
 | `door.py` | The calls the code makes to primer: what is refused, and the one way in, `system__call_tool`. |
@@ -73,7 +74,22 @@ workspace it reaches through primer, with `ctx.files`.
 
 `GET /v1/toolsets/{id}/runtime` reports the isolation level of the API's host. A worker on another host may have another.
 
-Running a Python tool needs the role `admin`: the provider keeps the default of `ToolsetProvider.required_role`.
+### Who runs a tool, and who writes one
+
+`PythonToolsetProvider.required_role` is `user`: whoever may use the toolset may run its tools. The person is the one
+the agent, the page or the code acts for. They own the toolset, it is shared with them, or it or the one tool is public
+(`toolset_use` in `primer/access/tools.py`). Approval policies apply as to any tool. What the code asks of primer is
+judged by the same person's access (section "Calls to primer").
+
+Every signed-in user writes a Python toolset and owns what they make, and everybody with full access changes it. Only on a
+host that cannot confine the code (`confines_tools` in `runners.py`, see
+[python-tool-isolation](../architecture/python-tool-isolation.md)) are these writes an admin's: there the code could go
+around the access of the person it runs for. `_python_admin_reason` (`primer/toolset/toolset_checks.py`) says so on the
+routes, the system tools and the `crud` tools alike.
+
+`own_python_fields` in the same file sets what the server says of a source, whatever the client sent: `source_version`,
+and `needs_confinement`, which is true when the one who last changed the source is not an admin. Saving the same source
+again changes neither. Such code is refused at run time by a server that cannot confine it.
 
 ### The source has a size cap
 
@@ -82,14 +98,15 @@ near 2 GB RSS), so the registrar caps source at
 `MAX_PYTHON_TOOLSET_SOURCE_BYTES` (256 KiB of encoded bytes), enforced in
 `_parse_and_collect` -- the one funnel every parse path goes through -- right
 before `ast.parse` runs. Over the cap raises `SourceTooLargeError` (a kind of
-`RegistrationError`): the admin save path answers 422
+`RegistrationError`): the save path answers 422
 `invalid_python_toolset` naming the limit, and the dry-run `/validate` route
 answers 413 `/errors/payload-too-large` with `limit_bytes`.
 
 ### The management tools carry the toolset router's rules
 
-`create_python_toolset` and `update_python_toolset_source` (`primer/toolset/_python_tools.py`, on the `crud` toolset, admin-gated)
-write the Toolset row directly, so they apply the same guards as `/v1/toolsets` themselves, through the shared
+`create_python_toolset` and `update_python_toolset_source` (`primer/toolset/_python_tools.py`, on the `crud` toolset)
+write the Toolset row directly, so they apply the same rules as `/v1/toolsets` themselves: who may write
+(`toolset_admin_reason`) and the guards of the shared
 `toolset_guards()` declaration the system toolset's table also uses: a reserved id (a built-in toolset such as `system` or
 `web`, or a scope id such as `external`, `workspace`, `workspace_ext`, `client`) cannot be created, answered as a typed
 `conflict` error before any source is parsed. An update also evicts the registry's cached adapter
@@ -104,21 +121,38 @@ declared `interruptible=False`. Registration failures and an unknown id keep the
 The process and primer talk over the process's stdin and stdout, one line of JSON at a time:
 
 ```
-host    -> {module, fn, phase: "call"|"resume", args, ctx, payload, meta, limits, allow_network, no_calls}
+host    -> {module, fn, phase: "call"|"resume", args, ctx, payload, meta, limits, env, filter, landlock, no_calls}
 sandbox -> {tool, arguments}                               a call to primer, as often as the code makes one
 host    -> {ok: true, text}                                what the tool behind it answered
          | {ok: false, error: {type, message}}             raised in the code as PrimerError
+sandbox -> {connect: [host, port], timeout}                a connection, as often as the code opens one
+host    -> []                                              with the open socket, which an empty line confirms
+         | [errno, reason] or [reason]                     raised in the code as OSError
 sandbox -> {ok: true, value}                               the end, and the only line without a newline
          | {ok: true, yield: {kind, params, meta}}
          | {ok: false, error: {type, message, traceback}}
 ```
 
+Stdin is one end of a socket pair, because a descriptor cannot go through a pipe. primer keeps its own copy of a
+connection until the process confirms that it has it: macOS loses one that is closed earlier.
+
 The shim keeps private copies of stdin and stdout and gives the code an empty input and stderr in their place, so a
-`print` or a started program cannot get between a call and its answer. Calls go one after the other, also from threads.
+`print` cannot get between a call and its answer. Calls go one after the other, also from threads.
 
 Output that is not exactly one response object at the end is an error, never a value: a runner that died half way must
 not be able to look like a tool that succeeded. One line may hold `STDOUT_CAP_BYTES` (16 MiB). A longer answer of a tool
 reaches the code as the error `too-large`.
+
+`env` holds the toolset's environment values. The process starts without them and sets them once its limits are in
+force, so that a name such as `PATH` cannot steer how it is confined.
+
+A value may name a secret as `${secret:NAME}`. `PythonConfig.secrets_read_at_use` keeps such a reference as it is when
+the toolset is saved and when its provider is built, and `PythonToolsetProvider` reads the secret at each call, as the
+person the tool runs for. Without access to it the tool does not run, and the error names the secret. In a page that
+person is the viewer, and their consent for the tool covers the secrets its toolset names.
+
+The park of a tool that waits keeps the person. Before the second function runs, `PythonToolsetProvider` asks again
+whether that person may use the tool, with the role they hold then.
 
 `no_calls` is a sentence. When it is set, every call raises `PrimerError` of type `not-available` with that sentence and
 primer is not asked. It is set for the second function of a tool that waits.
@@ -126,22 +160,23 @@ primer is not asked. It is set for the second function of a tool that waits.
 ### Calls to primer
 
 `call_primer` in `door.py` sends each call through `system__call_tool` with the context of the Python tool's own call, so
-access, roles, approvals, secrets and the events are decided where they are for an agent. The person is the one the tool
-runs for. The agent's list of tools does not limit the code.
+access, roles, approvals and the events are decided where they are for an agent. The person is the one the tool runs for.
+The agent's list of tools does not limit the code.
 
 The context carries `can_wait=False`. `call_tool` then refuses a tool that is listed as one that waits (`cannot-wait`)
 and a call that needs an approval (`approval-required`), before anything runs.
 
-Out of reach for everybody is what a page may never do (`primer/artifacts/never.py`), and `system__call_tool` itself. A
-tool made from a route is judged by its route, so a new route is refused until it stands in one of the lists there. The
-error type is `forbidden`.
+The code may do what that person may, whoever wrote it: a tool that an admin runs can change the server's settings. Only
+`system__call_tool` itself is out of reach, because the code names the tool behind it. A tool that a page called stays
+held to what a page may do (`primer/artifacts/never.py`), because the person of the call carries the page's id.
 
 An agent the code runs follows that agent's own rules. When it has to wait for a person, its run ends: what it waited for
 is cleared as a cancel would do, and the code gets `needs-a-person` with the question.
 
 At most `MAX_NESTED` calls from code stand inside each other (`too-deep`), because each holds a process.
 
-The time limit of a tool counts its own work. `off_the_clock` stops the clock while primer answers.
+The time limit of a tool counts its own work, and opening a connection is part of it. `off_the_clock` stops the clock
+while primer answers a call.
 
 A Stop ends the process and the inner call together. A write that is not interruptible gets a few seconds to end first
 (`through_a_cancel` in `primer/agent/stoppable_call.py`). After each call `call_primer` looks at the Stop itself, because
@@ -207,9 +242,11 @@ Each tool in the answer carries the line it starts on (`RegisteredTool.lineno`).
 
 ## 9. Internal contracts
 
-- **Code never gets more than the person it runs for.** Each call to primer is
-  allowed or refused by the access of that person, never by the access of the
-  author.
+- **Code never gets more than the person it runs for.** Each call to primer and
+  each secret is allowed or refused by the access of that person, never by the
+  access of the author.
+- **Code reaches no address that primer's own tools may not.** Where the host
+  confines the code, primer opens every connection, by the same rule.
 - **Output that is not exactly one response object is an error, never a
   value.** A runner that died half way must not be able to look like a
   tool that succeeded.
@@ -230,7 +267,8 @@ The pure halves (`docstring.py`, `schema.py`) are unit-tested directly.
 Registration is tested against modules that would fail if they were ever
 imported, which is what pins the never-execute contract. The runner is
 exercised end to end through `tests/toolset/`. `test_calls.py` holds the line
-between the process and primer, `test_door.py` what is allowed.
+between the process and primer, `test_door.py` what is allowed, and
+`test_network.py` the connections.
 
 ## 11. Historical decisions
 
@@ -240,8 +278,8 @@ between the process and primer, `test_door.py` what is allowed.
   cannot confine code in its own process, where every object of primer is in
   reach. The operating system can confine a process.
 - **Code asks primer over its own stdin and stdout, not over the network.**
-  Why: the runner may deny the network, and an address with a token in the
-  hands of a tool's code could be used from anywhere and after the call.
+  Why: an address with a token in the hands of a tool's code could be used from
+  anywhere and after the call.
 - **Code has no way to wait.** Why: its process is held open while primer
   answers, and a question to a person has no end anybody can name.
 

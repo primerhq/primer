@@ -1,7 +1,7 @@
 """The python-toolset tools carry the Toolset guards the REST router carries.
 
-``create_python_toolset`` and ``update_python_toolset_source`` (primer/toolset/_python_tools.py, registered on the ``crud`` toolset,
-admin-gated) write Toolset rows directly and bypassed every guard of the toolset router:
+``create_python_toolset`` and ``update_python_toolset_source`` (primer/toolset/_python_tools.py, registered on the ``crud`` toolset)
+write Toolset rows directly and bypassed every guard of the toolset router:
 
 * a reserved scope id (``external`` / ``workspace`` / ``workspace_ext``, claimed by internal toolsets) could be created (REST 409).
 
@@ -50,6 +50,14 @@ class TestCreatePythonToolset:
 
         assert is_error and answer["type"] == "conflict" and scope in answer["message"]
         assert await fake_storage_provider.get_storage(Toolset).get(scope) is None, "a python toolset took a reserved scope id"
+
+    async def test_an_id_that_makes_no_tool_name_is_refused(self, fake_storage_provider) -> None:
+        toolset = build_crud_toolset(storage_provider=fake_storage_provider)
+
+        is_error, answer = await _call(toolset, "create_python_toolset", toolset_id="my tools", source=SRC_V1)
+
+        assert is_error and answer["type"] == "validation-error" and "my tools" in answer["message"]
+        assert await fake_storage_provider.get_storage(Toolset).get("my tools") is None
 
     async def test_a_reserved_id_is_refused_before_the_source_is_parsed(self, fake_storage_provider) -> None:
         toolset = build_crud_toolset(storage_provider=fake_storage_provider)

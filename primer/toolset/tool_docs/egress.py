@@ -15,7 +15,7 @@ DOCS: dict[str, ToolDoc] = {
     "get_policy": ToolDoc(
         purpose=(
             "Read the egress allowlist setting: the stored list of internal "
-            "targets the agent web tools may reach."
+            "targets the agent web tools and the Python tools may reach."
         ),
         when=(
             "Use when you need the stored half of the egress allowlist, or "
@@ -41,13 +41,13 @@ DOCS: dict[str, ToolDoc] = {
     "put_policy": ToolDoc(
         purpose=(
             "Replace the egress allowlist setting: the stored list of "
-            "internal targets the agent web tools may reach."
+            "internal targets the agent web tools and the Python tools may reach."
         ),
         when=(
             "Use when you are asked to allow (or disallow) internal "
             "addresses for the agent web tools (``http_request``, "
-            "``web_fetch``'s local adapter, ``download``) without a "
-            "restart. Send ``allow`` as the whole new list (each entry a "
+            "``web_fetch``'s local adapter, ``download``) and the code of "
+            "Python tools, without a restart. Send ``allow`` as the whole new list (each entry a "
             "CIDR, a single IP or an exact host name). The env baseline "
             "(``AppConfig.egress_allow``) is the read-only half: the "
             "answer carries it as ``baseline``; the write only replaces "

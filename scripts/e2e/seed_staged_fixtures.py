@@ -629,7 +629,7 @@ async def seed(api: Api) -> dict[str, Any]:
         "provider": "python",
         "config": {
             "source": source, "source_version": 1,
-            "default_timeout_seconds": 30.0, "env": {}, "allow_network": False,
+            "default_timeout_seconds": 30.0, "env": {},
         },
     })
     summary["python_toolset"] = "staged-python-toolset"

@@ -1,14 +1,14 @@
-"""A python toolset is admin-only, and a caller below admin cannot repoint a toolset while its stored secrets ride along (security
-sweep AUTHZ-01, SSRF-01, SSRF-02, SEC-02).
+"""Who may write a toolset through ``POST`` / ``PUT /v1/toolsets``.
 
-A python toolset's source runs on the server host (LocalHardenedRunner), so ``POST`` / ``PUT /v1/toolsets`` of one is refused below
-admin with 403 ``forbidden_role``, on either side of an update, exactly as for a stdio MCP toolset
-(``tests/api/test_toolset_stdio_admin.py``). A ``PUT`` that changes a toolset's URL or OAuth endpoints while sending a secret back as
-the served mask would carry the stored headers / client secret to the new endpoint, so below admin it is refused until the secrets
-are re-entered. The system tools are pinned in ``tests/toolset/test_system_toolset_write_privilege.py``.
+Anybody writes a python one that the server confines. A ``PUT`` that changes a toolset's URL or OAuth endpoints while
+sending a secret back as the served mask would carry the stored headers / client secret to the new endpoint, so below
+admin it is refused until the secrets are re-entered. The rule itself and the system tools are pinned in
+``tests/toolset/test_system_toolset_write_privilege.py``.
 """
 
 from __future__ import annotations
+
+import pytest
 
 from primer.model.provider import Toolset
 from tests.api.test_require_user_admin import _login, _seed
@@ -45,52 +45,26 @@ async def _share_full(raw_client, toolset_id: str) -> None:
     await _login(raw_client, "user")
 
 
-# ---- python toolsets (AUTHZ-01, SSRF-01) ----------------------------------------------------------------------------------------
+# ---- python toolsets ------------------------------------------------------------------------------------------------------------
 
 
-async def test_a_plain_user_cannot_create_a_python_toolset(raw_client, app):
+@pytest.mark.parametrize("anyway", ["", "?allow_unreachable=1"])
+async def test_a_plain_user_writes_a_python_toolset_where_the_server_confines_it(raw_client, app, confined_host, monkeypatch, anyway):
     await _as(raw_client, app, "user")
+    created = await raw_client.post(f"/v1/toolsets{anyway}", json=PYTHON)
+    changed = await raw_client.put("/v1/toolsets/ts-py", json=PYTHON_OTHER)
+    assert (created.status_code, changed.status_code) == (201, 200), (created.text, changed.text)
+    assert [answer.json()["config"]["needs_confinement"] for answer in (created, changed)] == [True, True]
 
-    resp = await raw_client.post("/v1/toolsets", json=PYTHON)
+    monkeypatch.setattr("primer.toolset.python_runner.runners.confines_tools", lambda: False)
+    resp = await raw_client.put("/v1/toolsets/ts-py", json=PYTHON)
 
     assert resp.status_code == 403, resp.text
     assert resp.headers["content-type"].startswith("application/problem+json")
     detail = resp.json()["detail"]
-    assert "python" in detail and "admin" in detail, f"the console shows this text, so it must say why: {detail!r}"
-    assert (await raw_client.get("/v1/toolsets/ts-py")).status_code == 404, "the refused toolset was stored"
-
-
-async def test_a_plain_user_cannot_change_a_python_toolset(raw_client, app):
-    await _admin_creates(raw_client, app, PYTHON)
-    await _as(raw_client, app, "user")
-    await _share_full(raw_client, "ts-py")
-
-    resp = await raw_client.put("/v1/toolsets/ts-py", json=PYTHON_OTHER)
-
-    assert resp.status_code == 403, resp.text
-    assert "hello" in (await raw_client.get("/v1/toolsets/ts-py")).json()["config"]["source"]
-
-
-async def test_a_plain_user_cannot_turn_an_http_toolset_into_a_python_one(raw_client, app):
-    await _admin_creates(raw_client, app, {**HTTP_PLAIN, "id": "ts-x"}, **NO_PROBE)
-    await _as(raw_client, app, "user")
-    await _share_full(raw_client, "ts-x")
-
-    resp = await raw_client.put("/v1/toolsets/ts-x", json={**PYTHON, "id": "ts-x"})
-
-    assert resp.status_code == 403, resp.text
-    assert (await raw_client.get("/v1/toolsets/ts-x")).json()["provider"] == "mcp"
-
-
-async def test_a_plain_user_cannot_turn_a_python_toolset_into_an_http_one(raw_client, app):
-    await _admin_creates(raw_client, app, PYTHON)
-    await _as(raw_client, app, "user")
-    await _share_full(raw_client, "ts-py")
-
-    resp = await raw_client.put("/v1/toolsets/ts-py", json=HTTP_PLAIN, params=NO_PROBE)
-
-    assert resp.status_code == 403, resp.text
-    assert (await raw_client.get("/v1/toolsets/ts-py")).json()["provider"] == "python"
+    assert "Landlock" in detail and "admin" in detail, f"the console shows this text, so it must say why: {detail!r}"
+    assert (await raw_client.post("/v1/toolsets", json={**PYTHON, "id": "ts-2"})).status_code == 403
+    assert "hi" in (await raw_client.get("/v1/toolsets/ts-py")).json()["config"]["source"]
 
 
 async def test_an_admin_can_create_and_change_a_python_toolset(raw_client, app):
@@ -100,6 +74,7 @@ async def test_an_admin_can_create_and_change_a_python_toolset(raw_client, app):
     changed = await raw_client.put("/v1/toolsets/ts-py", json=PYTHON_OTHER)
 
     assert (created.status_code, changed.status_code) == (201, 200), (created.text, changed.text)
+    assert [answer.json()["config"]["needs_confinement"] for answer in (created, changed)] == [False, False]
 
 
 # ---- repointing a toolset that holds secrets (SSRF-02, SEC-02) ------------------------------------------------------------------

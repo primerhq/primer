@@ -77,7 +77,7 @@ const PYTHON: Row & { config: Full<Schemas["PythonConfig"]> } = {
     source_version: 4,
     default_timeout_seconds: 9,
     env: { KEY: MASK },
-    allow_network: true,
+    needs_confinement: true,
   },
 };
 
@@ -174,13 +174,7 @@ describe("saving a toolset keeps every setting", () => {
 
   it("keeps the settings a Python toolset's form does not show", async () => {
     await open(PYTHON);
-    await userEvent.click(
-      screen.getByRole("switch", { name: "Allow network" }),
-    );
     await save();
-    expect(await sentBody("py-tools")).toEqual({
-      ...PYTHON,
-      config: { ...PYTHON.config, allow_network: false },
-    });
+    expect(await sentBody("py-tools")).toEqual(PYTHON);
   });
 });

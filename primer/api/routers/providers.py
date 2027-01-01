@@ -94,7 +94,7 @@ from primer.toolset.toolset_checks import (
     check_oauth_resource_uri,
     check_python_toolset,
     oauth_settings_changed,
-    own_python_source_version,
+    own_python_fields,
     toolset_admin_reason,
 )
 from primer.model.provider import (
@@ -1792,13 +1792,12 @@ def _require_admin_for_toolset(request: Request, reason: str) -> None:
 
 
 async def _toolset_on_pre_create(entity: Toolset, request: Request) -> None:
-    """Admin-only for stdio MCP and python toolsets (they run code on the server), checked first so others learn nothing
-    else.
+    """The role check (``toolset_admin_reason``) runs first, so that a refused caller learns nothing else.
 
     Then refuse reserved ids (409, even with ``allow_unreachable``), then probe http / sse MCP endpoints before anything
     is stored.
     """
-    reason = toolset_admin_reason(entity)
+    reason = toolset_admin_reason(entity, None, person_from_request(request))
     if reason is not None:
         _require_admin_for_toolset(request, reason)
     if entity.id in RESERVED_TOOLSET_ROW_IDS:
@@ -1824,6 +1823,8 @@ async def _toolset_on_pre_create(entity: Toolset, request: Request) -> None:
     stamp_secret_referrer_on_write(entity, None, request)
     _refuse_a_resource_uri_elsewhere(entity)
     await _refuse_a_name_that_resolves_internal(entity, request)
+    if entity.provider == ToolsetProviderType.PYTHON:
+        own_python_fields(entity, None, person_from_request(request))
     if _toolset_probe_bypassed(request):
         return
     if entity.provider == ToolsetProviderType.PYTHON:
@@ -1884,10 +1885,10 @@ async def _toolset_on_pre_update(
 ) -> None:
     """The role check (``toolset_admin_reason``) runs first, before masked secrets are restored.
 
-    Then keep unrotated secrets, validate python source, and bump ``source_version`` server-side (the client's is
-    advisory). An accepted OAuth change forgets every sign-in.
+    Then keep unrotated secrets, validate python source, and set what is the server's to say of it. An accepted OAuth
+    change forgets every sign-in.
     """
-    reason = toolset_admin_reason(entity, existing)
+    reason = toolset_admin_reason(entity, existing, person_from_request(request))
     if reason is not None:
         _require_admin_for_toolset(request, reason)
     preserve_masked_secrets(entity, existing)
@@ -1895,7 +1896,7 @@ async def _toolset_on_pre_update(
     await _refuse_a_name_that_resolves_internal(entity, request)
     if entity.provider == ToolsetProviderType.PYTHON:
         _validate_python_toolset(entity)
-        own_python_source_version(entity, existing)
+        own_python_fields(entity, existing, person_from_request(request))
     if oauth_settings_changed(entity, existing):
         service = getattr(request.app.state, "mcp_oauth", None)
         if service is not None:

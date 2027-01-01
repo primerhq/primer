@@ -450,11 +450,11 @@ class AppConfig(BaseSettings):
     egress_allow: list[str] = Field(
         default_factory=list,
         description=(
-            "Internal targets the agent web tools (http_request, web_fetch's local adapter, download) may reach. Every "
-            "other loopback, private (RFC1918), link-local (incl. cloud metadata 169.254.169.254), CGNAT, ULA, "
-            "multicast or reserved address is refused, on every redirect hop. Each entry is a CIDR ('10.20.0.0/16'), a "
-            "single IP, or an exact host name ('registry.internal'). Empty by default. Env: PRIMER_EGRESS_ALLOW as a "
-            "JSON list."
+            "Internal targets the agent web tools (http_request, web_fetch's local adapter, download) and the code of "
+            "Python tools may reach. Every other loopback, private (RFC1918), link-local (incl. cloud metadata "
+            "169.254.169.254), CGNAT, ULA, multicast or reserved address is refused, on every redirect hop. Each entry "
+            "is a CIDR ('10.20.0.0/16'), a single IP, or an exact host name ('registry.internal'). Empty by default. "
+            "Env: PRIMER_EGRESS_ALLOW as a JSON list."
         ),
     )
 

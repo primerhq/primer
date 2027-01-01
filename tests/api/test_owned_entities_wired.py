@@ -2,8 +2,8 @@
 
 Two real users (created over the admin user route, each logged in with their
 own session cookie) drive the real app: user A owns one row per plural
-(a plain user; the toolset row is owned by a second admin because python
-toolset creation is admin-only) and user B sees nothing of it in list or get
+(a plain user; the toolset row is owned by a second admin, because a plain
+user writes a python one only where the host confines its code) and user B sees nothing of it in list or get
 until A shares read through the access sub-resource. The two routes that
 read an owned row outside the CRUD factory (/agents/{id}/status,
 /toolsets/{id}/tools) answer the missing-row 404 for B before the share.
@@ -139,10 +139,8 @@ async def test_collection_row_and_its_documents_hidden_from_b_until_shared(actor
 
 
 async def _admin_owner_and_toolset(client, app) -> tuple[AsyncClient, str, str]:
-    # Python toolset source runs on the host, so creating one is admin-only
-    # (403 forbidden_role): the owner here is a second admin, and
-    # admin-owned rows are exactly what the spec describes (admin with a
-    # user id owns what they create).
+    # A plain user writes a python toolset only where the host confines its code, so the owner here is a second admin,
+    # who owns what they create like anybody.
     a, a_uid = await _second_user(client, app, "ada", role="admin")
     r = await a.post("/v1/toolsets", json=_py_toolset_body("ts-a"))
     assert r.status_code == 201, r.text

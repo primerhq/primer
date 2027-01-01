@@ -1,7 +1,8 @@
 """The calls that the code of a Python tool makes to primer.
 
 Each goes through ``system__call_tool`` as the person the tool runs for, so access, approvals and secrets are decided
-where they are for an agent. Nothing here can wait: a process holds its place meanwhile.
+where they are for an agent: the code may do what that person may. Nothing here can wait: a process holds its place
+meanwhile.
 """
 
 from __future__ import annotations
@@ -15,7 +16,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from primer.agent.call_scope import current_call_scope, current_interrupt
-from primer.artifacts.never import never_route, never_tool
 from primer.common.toolset_ids import canonical_toolset_id
 from primer.events.recorder import recorder_for
 from primer.model.chat import ToolCallResult
@@ -57,16 +57,10 @@ async def call_primer(
 
 
 def _out_of_reach(tool: str) -> dict[str, Any] | None:
-    """The refusal of what code never does, whoever it runs for: the list of what a page never does."""
-    from primer.api.route_tools import generated_route_tool  # lazy: the API imports the toolsets
-
+    """The refusal of what code never does, whoever it runs for."""
     head, _, name = tool.rpartition("__")
-    toolset_id = canonical_toolset_id(head)
-    if (toolset_id, name) == ("system", "call_tool"):
+    if (canonical_toolset_id(head), name) == ("system", "call_tool"):
         return refusal("forbidden", "name the tool itself instead of system__call_tool")
-    route = generated_route_tool(toolset_id, name)
-    if never_tool(toolset_id, name) or (route is not None and never_route(route.method, route.path, route.tags)):
-        return refusal("forbidden", f"{tool} is never used by the code of a tool")
     if _nested.get() > MAX_NESTED:
         return refusal("too-deep", f"{MAX_NESTED} calls from the code of tools already wait for each other")
     return None

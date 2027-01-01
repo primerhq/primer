@@ -234,7 +234,7 @@ def _crud_tools_for(
     pre_create: _PreCreate = None,
     pre_update: _PreUpdate = None,
     durable_refresh: bool = False,
-    admin_when: Callable[[Any, Any | None], str | None] | None = None,
+    admin_when: Callable[[Any, Any | None, Person], str | None] | None = None,
     base_predicate: Predicate | None = None,
     access_of: Callable[[Any, ToolContext | None, AccessLevel], Awaitable[Any]] | None = None,
     pre_delete: _PreDelete = None,
@@ -258,8 +258,8 @@ def _crud_tools_for(
 
     With ``durable_refresh`` the post-write hook only publishes a hint: polling repairs a lost one.
 
-    ``admin_when(entity, existing)`` answers why only an admin CALLER may make this write (``existing`` is ``None`` on a
-    create), or ``None``. The handler checks the run's identity itself, because the tool manager compares only the
+    ``admin_when(entity, existing, person)`` answers why only an admin CALLER may make this write (``existing`` is
+    ``None`` on a create), or ``None``. The handler checks the run's identity itself, because the tool manager compares only the
     static role.
 
     ``row_guard(row, ctx, write)`` / ``list_filter(ctx)`` serve a kind that inherits its access from a parent row (a
@@ -376,7 +376,7 @@ def _crud_tools_for(
             entity.access = Access.owned_by(person.user_id) if person.user_id is not None else Access()  # type: ignore[attr-defined]
         elif grantable:
             entity.access = Access()  # type: ignore[attr-defined]  # a new profile or provider is private; the body's access is ignored
-        reason = admin_when(entity, None) if admin_when is not None else None
+        reason = admin_when(entity, None, _owned_person(ctx)) if admin_when is not None else None
         if reason:
             denied = _refuse_unless_admin(ctx, reason)
             if denied is not None:
@@ -466,7 +466,7 @@ def _crud_tools_for(
             if denied is not None:
                 return denied
         try:
-            reason = admin_when(entity, existing) if admin_when is not None else None
+            reason = admin_when(entity, existing, _owned_person(ctx)) if admin_when is not None else None
         except PrimerValidationError as exc:          # a check that restores a served mask to decide who may write (update_toolset) answers a refusal too
             return _err(exc.message, error_type="validation-error")
         if reason:

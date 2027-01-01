@@ -383,7 +383,7 @@ def build_system_toolset(
 
     async def _toolset_pre_create(entity: Toolset, *, person: Any = None) -> None:
         # Not the router's reachability probe (an 8 s outbound call for http / sse MCP toolsets): a tool runs inside an agent turn.
-        check_toolset_on_create(entity)
+        check_toolset_on_create(entity, person)
         if person is not None:
             await check_mcp_url_resolves_public(entity, person)  # a name that resolves internal, below admin (the REST route does the same)
             # A credential field may only name a secret the saver can use (the REST create door checks the same).
@@ -392,7 +392,7 @@ def build_system_toolset(
             entity.secret_referrer = secret_referrer_after_write(entity, None, person.user_id)
 
     async def _toolset_pre_update(entity: Toolset, existing: Toolset, *, person: Any = None) -> None:
-        check_toolset_on_update(entity, existing)
+        check_toolset_on_update(entity, existing, person)
         if person is not None:
             await check_mcp_url_resolves_public(entity, person)
             # The served masks are already restored, so this and the referrer stamp judge the value that will be stored.
@@ -621,9 +621,9 @@ def build_system_toolset(
         # REST route tools (masked).
         ("secret", "secrets", Secret, None, _secret_updated, _secret_deleted, "user", True),
     ]
-    # Writes that need an admin CALLER though the static role is lower: a stdio MCP or python toolset runs code on the
-    # server host, and repointing a toolset while sending masked secrets back would carry them to the new endpoint. The
-    # handler checks the run's identity (no identity, as on the MCP endpoint, is refused); REST applies the same rule.
+    # Writes that need an admin CALLER though the static role is lower: a stdio MCP toolset runs a command on the server
+    # host, and repointing a toolset while sending masked secrets back would carry them to the new endpoint. The handler
+    # checks the run's identity (no identity, as on the MCP endpoint, is refused); REST applies the same rule.
     admin_writes_by_label: dict[str, Any] = {"toolset": toolset_admin_reason}
 
     # As REST's collection pre-delete: documents, content and the vector namespace go before the row, via the same

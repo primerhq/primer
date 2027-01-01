@@ -6,6 +6,7 @@ import pytest
 
 from primer.api.registries import ProviderRegistry
 from primer.model.providers.toolset import ToolsetProviderType
+from tests._support.fake_secrets import OneReader
 
 
 @pytest.fixture
@@ -101,6 +102,15 @@ async def test_env_values_are_masked_on_read(client) -> None:
 
 
 @pytest.mark.asyncio
+async def test_env_may_name_a_secret_that_its_writer_has_not(app, client) -> None:
+    """It is read when a tool runs, for the person it runs for."""
+    app.state.secret_provider = OneReader("somebody-else", NOPE="made-up-value")
+    r = await _create(client, "toolset-ref", env={"KEY": "${secret:NOPE}"})
+    assert r.status_code == 201, r.text
+    assert [t["id"] for t in (await client.get("/v1/toolsets/toolset-ref/runtime")).json()["tools"]] == ["greet"]
+
+
+@pytest.mark.asyncio
 async def test_editing_source_bumps_the_version_server_side(client) -> None:
     await _create(client, "toolset-v")
     r = await client.put("/v1/toolsets/toolset-v", json={
@@ -118,7 +128,7 @@ async def test_an_unchanged_source_does_not_bump_the_version(client) -> None:
     await _create(client, "toolset-v2")
     r = await client.put("/v1/toolsets/toolset-v2", json={
         "id": "toolset-v2", "provider": "python",
-        "config": {"source": GOOD, "source_version": 1, "allow_network": True},
+        "config": {"source": GOOD, "source_version": 1, "default_timeout_seconds": 5},
     })
     assert r.status_code == 200, r.text
     assert r.json()["config"]["source_version"] == 1

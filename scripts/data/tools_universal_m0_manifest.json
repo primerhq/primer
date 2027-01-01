@@ -9420,7 +9420,7 @@
       "bare_id": "create_python_toolset",
       "exposable": true,
       "exposure_reason": null,
-      "required_role": "admin",
+      "required_role": "user",
       "scoped_id": "crud__create_python_toolset",
       "toolset_id": "crud"
     },
@@ -9460,7 +9460,7 @@
       "bare_id": "update_python_toolset_source",
       "exposable": true,
       "exposure_reason": null,
-      "required_role": "admin",
+      "required_role": "user",
       "scoped_id": "crud__update_python_toolset_source",
       "toolset_id": "crud"
     },

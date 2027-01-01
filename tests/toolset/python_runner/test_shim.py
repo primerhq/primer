@@ -156,9 +156,13 @@ def test_the_resume_phase_passes_payload_and_meta() -> None:
     assert out["value"] == "yes/7"
 
 
+ASYNC = "import asyncio\nasync def slow(a: str) -> str:\n    return await asyncio.to_thread('async '.__add__, a)\n"
+
+
 def test_an_async_tool_is_awaited() -> None:
-    mod = "async def slow(a: str) -> str:\n    return 'async ' + a\n"
-    assert _run(_req("slow", {"a": "x"}) | {"module": mod})["value"] == "async x"
+    """A thread wakes the event loop over a pair of sockets, which the filter must leave usable."""
+    out = _run(_req("slow", {"a": "x"}) | {"module": ASYNC})
+    assert out == {"ok": True, "value": "async x"}
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +182,7 @@ SECCOMP_ONLY = pytest.mark.skipif(
 
 
 @SECCOMP_ONLY
-def test_outbound_connections_are_blocked_by_default() -> None:
+def test_the_code_opens_no_connection_itself() -> None:
     # socket() with a network family is refused at creation, so the tool
     # cannot even hold an fd to connect with.
     mod = (
@@ -260,38 +264,33 @@ def test_a_network_socket_cannot_be_created_or_written() -> None:
 
 
 @SECCOMP_ONLY
-def test_an_async_tool_still_runs_under_the_filter() -> None:
-    # Regression: denying socket() blocked asyncio's self-pipe and broke every
-    # async tool, which is the shape a yielding tool is written in.
-    mod = "async def slow(a: str) -> str:\n    return 'async ' + a\n"
-    out = _run(_req("slow", {"a": "x"}) | {"module": mod})
-    assert out["ok"] is True, out.get("error")
-    assert out["value"] == "async x"
-
-
-@SECCOMP_ONLY
-def test_allow_network_permits_connect() -> None:
+def test_a_tool_sends_to_its_own_pair_and_to_no_address() -> None:
     mod = (
         "import socket\n"
         "def probe(x: str) -> str:\n"
-        "    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n"
+        "    a, b = socket.socketpair()\n"
+        "    a.send(b'own')\n"
+        "    out = [b.recv(3).decode()]\n"
         "    try:\n"
-        "        s.settimeout(2)\n"
-        "        s.connect(('192.0.2.1', 80))\n"
-        "        return 'connected'\n"
+        "        socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM).sendto(b'x', x)\n"
+        "        out.append('sent')\n"
         "    except PermissionError:\n"
-        "        return 'blocked'\n"
-        "    except OSError:\n"
-        "        return 'reached-network'\n"
+        "        out.append('blocked')\n"
+        "    return '/'.join(out)\n"
     )
-    out = _run(_req("probe", {"x": "1"}) | {"module": mod, "allow_network": True})
-    # 192.0.2.0/24 is TEST-NET-1 and never routes, so the call times out or is
-    # refused. Either proves the syscall was permitted; only EPERM would not.
-    assert out["value"] == "reached-network"
+    # Control first: the address takes a message from this process. The path is short enough for AF_UNIX.
+    with tempfile.TemporaryDirectory(prefix="psk-") as folder, socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as server:
+        path = os.path.join(folder, "s")
+        server.bind(path)
+        control_ns: dict = {}
+        exec(compile(mod, "<control>", "exec"), control_ns)
+        assert control_ns["probe"](path) == "own/sent"
+        out = _run(_req("probe", {"x": path}) | {"module": mod})
+    assert out["value"] == "own/blocked", out
 
 
 @SECCOMP_ONLY
-def test_allow_network_still_refuses_a_local_socket(tmp_path) -> None:
+def test_a_tool_reaches_no_local_socket() -> None:
     # Control first: the socket answers this process. The path is short enough for AF_UNIX.
     with tempfile.TemporaryDirectory(prefix="psk-") as folder:
         path = os.path.join(folder, "s")
@@ -309,34 +308,8 @@ def test_allow_network_still_refuses_a_local_socket(tmp_path) -> None:
                 "    except PermissionError:\n"
                 "        return 'blocked'\n"
             )
-            out = _run(_req("probe", {"x": path}) | {"module": mod, "allow_network": True})
+            out = _run(_req("probe", {"x": path}) | {"module": mod})
     assert out["value"] == "blocked", out
-
-
-@SECCOMP_ONLY
-def test_with_the_network_a_tool_makes_stream_pairs_only() -> None:
-    mod = (
-        "import socket\n"
-        "def probe(x: str) -> str:\n"
-        "    out = []\n"
-        "    for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):\n"
-        "        try:\n"
-        "            for end in socket.socketpair(socket.AF_UNIX, kind):\n"
-        "                end.close()\n"
-        "            out.append('made')\n"
-        "        except PermissionError:\n"
-        "            out.append('refused')\n"
-        "    return '/'.join(out)\n"
-    )
-    out = _run(_req("probe", {"x": "1"}) | {"module": mod, "allow_network": True})
-    assert out["value"] == "made/refused", out
-
-
-@SECCOMP_ONLY
-def test_an_async_tool_still_runs_with_network_allowed() -> None:
-    mod = "async def slow(a: str) -> str:\n    return 'async ' + a\n"
-    out = _run(_req("slow", {"a": "x"}) | {"module": mod, "allow_network": True})
-    assert out["ok"] is True, out.get("error")
 
 
 @SECCOMP_ONLY
@@ -361,6 +334,101 @@ def test_a_process_clone_is_refused_and_a_thread_still_starts() -> None:
     )
     out = _run(_req("probe", {"x": "1"}) | {"module": mod})
     assert out["value"] == "thread-ok-fork-refused", out
+
+
+@SECCOMP_ONLY
+def test_a_tool_signals_and_limits_itself_and_no_other_process() -> None:
+    control = "import os, resource, sys; pid = os.getppid(); os.kill(pid, 0); resource.prlimit(pid, resource.RLIMIT_CORE)"
+    subprocess.run([sys.executable, "-c", control], check=True, timeout=60)
+    mod = (
+        "import os, resource, signal, threading\n"
+        "def probe(x: str) -> str:\n"
+        "    out = []\n"
+        "    for act in (lambda: os.kill(os.getpid(), 0),\n"
+        "                lambda: signal.pthread_kill(threading.get_ident(), 0),\n"
+        "                lambda: resource.prlimit(0, resource.RLIMIT_CORE),\n"
+        "                lambda: os.kill(int(x), 0),\n"
+        "                lambda: os.kill(-1, 0),\n"
+        "                lambda: resource.prlimit(int(x), resource.RLIMIT_CORE)):\n"
+        "        try:\n"
+        "            act()\n"
+        "            out.append('done')\n"
+        "        except PermissionError:\n"
+        "            out.append('refused')\n"
+        "    return '/'.join(out)\n"
+    )
+    out = _run(_req("probe", {"x": str(os.getpid())}) | {"module": mod})
+    assert out["value"] == "done/done/done/refused/refused/refused", out
+
+
+@SECCOMP_ONLY
+def test_the_kernel_signals_nobody_for_a_tool() -> None:
+    """Who hears about a pipe or a socket is a setting of it. The flags of the same pipe stay the tool's to set."""
+    mod = (
+        "import fcntl, os, socket, struct\n"
+        "def probe(x: str) -> str:\n"
+        "    r, w = os.pipe()\n"
+        "    a, b = socket.socketpair()\n"
+        "    me = os.getpid()\n"
+        "    out = []\n"
+        "    for act in (lambda: fcntl.fcntl(r, fcntl.F_SETFL, os.O_NONBLOCK), lambda: fcntl.fcntl(r, fcntl.F_SETOWN, me),\n"
+        "                lambda: fcntl.fcntl(r, fcntl.F_SETSIG, 0), lambda: fcntl.fcntl(r, 15, struct.pack('ii', 1, me)),\n"
+        "                lambda: fcntl.ioctl(a, 0x8901, struct.pack('i', me)), lambda: fcntl.ioctl(a, 0x8902, struct.pack('i', me))):\n"
+        "        try:\n"
+        "            act()\n"
+        "            out.append('done')\n"
+        "        except PermissionError:\n"
+        "            out.append('refused')\n"
+        "    return '/'.join(out)\n"
+    )
+    control_ns: dict = {}
+    exec(compile(mod, "<control>", "exec"), control_ns)
+    assert control_ns["probe"]("") == "/".join(["done"] * 6)
+    out = _run(_req("probe", {"x": ""}) | {"module": mod})
+    assert out["value"] == "/".join(["done", *["refused"] * 5]), out
+
+
+@SECCOMP_ONLY
+def test_a_tool_changes_no_file_that_it_may_only_read(tmp_path) -> None:
+    """Without Landlock here, so that the filter alone is judged. A copy, which sets a mode and a time, still works, and so
+    does a new empty file, which starts with a time of "now"."""
+    kept = tmp_path / "kept"
+    kept.write_text("kept")
+    kept.chmod(0o640)
+    os.setxattr(kept, "user.a", b"a")
+    os.utime(kept, (1, 1))
+    mod = (
+        "import os, pathlib, shutil\n"
+        "def probe(x: str) -> str:\n"
+        "    fd = os.open(x, os.O_RDONLY)\n"
+        "    for act in (os.chmod, os.utime):\n"
+        "        act(x, 0o600 if act is os.chmod else (2, 2))\n"
+        "        act(fd, 0o600 if act is os.chmod else (2, 2))\n"
+        "    shutil.copy2(x, x + '-copy')\n"
+        "    pathlib.Path(x + '-new').touch()\n"
+        "    out = []\n"
+        "    for act in (lambda: os.chown(x, -1, -1), lambda: os.chown(fd, -1, -1), lambda: os.truncate(x, 4),\n"
+        "                lambda: os.setxattr(x, 'user.a', b'b'), lambda: os.setxattr(fd, 'user.a', b'b'),\n"
+        "                lambda: os.removexattr(x, 'user.a'), lambda: os.setxattr(fd, 'user.b', b'b'),\n"
+        "                lambda: os.removexattr(fd, 'user.b'), lambda: os.utime(x), lambda: os.utime(fd),\n"
+        "                lambda: os.open(x, os.O_RDONLY | os.O_TRUNC), lambda: os.open(x, 3 | os.O_TRUNC)):\n"
+        "        try:\n"
+        "            act()\n"
+        "            out.append('done')\n"
+        "        except PermissionError:\n"
+        "            out.append('refused')\n"
+        "    return '/'.join(out)\n"
+    )
+    out = _run(_req("probe", {"x": str(kept)}) | {"module": mod})
+    assert out["value"] == "/".join(["refused"] * 12), out
+    assert kept.read_text() == "kept" and os.getxattr(kept, "user.a") == b"a"
+    assert (kept.stat().st_mode & 0o777, kept.stat().st_mtime) == (0o640, 1)
+    assert (tmp_path / "kept-copy").read_text() == "kept" and (tmp_path / "kept-new").read_text() == ""
+
+    control_ns: dict = {}                          # the same calls from here do change it
+    exec(compile(mod, "<control>", "exec"), control_ns)
+    assert control_ns["probe"](str(kept)) == "/".join(["done"] * 12)
+    assert kept.read_text() == "" and kept.stat().st_mode & 0o777 == 0o600
 
 
 @SECCOMP_ONLY

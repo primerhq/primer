@@ -41,6 +41,7 @@ from primer.model.provider import (
 from primer.model.providers.toolset import (
     HttpConfig,
     McpConfig,
+    PythonConfig,
     ToolsetProviderType,
     TransportType,
 )
@@ -318,6 +319,22 @@ class TestTheBuildSites:
         assert (await sp.get_storage(Toolset).get("ts1")).config.config.headers[
             "Authorization"
         ].get_secret_value() == MINE_REF
+
+    @pytest.mark.asyncio
+    async def test_a_python_toolset_keeps_its_reference_for_each_call(self, fake_storage_provider) -> None:
+        """Its code runs for whoever calls it, who must not get what its writer may read."""
+        sp = fake_storage_provider
+        await _seed_users(sp)
+        await _seed_secret(sp, "MINE_KEY", "u1")
+        config = PythonConfig(source="", source_version=1, env={"KEY": SecretStr(MINE_REF)})
+        sp.get_storage(Toolset)._data["ts1"] = Toolset(
+            id="ts1", provider=ToolsetProviderType.PYTHON, config=config, secret_referrer="u1",
+        )
+        built = await ProviderRegistry(
+            sp, toolset_factory=lambda row: row, secret_provider=StoreSecretProvider(sp, BOX),
+        ).get_toolset("ts1")
+
+        assert built.config.env["KEY"].get_secret_value() == MINE_REF
 
     @pytest.mark.asyncio
     async def test_a_provider_resolves_its_reference_as_its_referrer(self, fake_storage_provider) -> None:

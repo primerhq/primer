@@ -75,6 +75,8 @@ export function PythonToolHelp() {
         <p className="text-[13px] leading-relaxed text-text-secondary">
           The time limit counts the tool's own work, not the time primer needs.
           A tool that waits, or needs an approval, cannot be called from here.
+          The code can open connections with urllib or http.client, to public
+          addresses and to the internal ones an admin allowed.
         </p>
         <div className="overflow-x-auto">
           <pre className="rounded-md border border-border-subtle bg-bg-1 p-3 font-mono text-[13px] text-text-secondary">
