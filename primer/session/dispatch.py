@@ -261,18 +261,26 @@ async def run_one_session_turn(
     # If pause_requested is set, the operator paused the session while it was running or parked. Honour it BEFORE
     # building the executor or resuming: transition to PAUSED and drop the lease without running a turn. parked_*
     # columns are left untouched so a parked session keeps its 'resumable' marker and a later /resume can replay the
-    # hook.
-    if session.pause_requested:
+    # hook. Not over a park this turn stashed and never committed: that one is applied first (below).
+    if session.pause_requested and _stashed_park(session) is None:
         # Serialize the status transition + interrupt-flag clear against a concurrent resume/pause/cancel/interrupt API
         # call (lost update; see primer.session.mutation_lock). A stale interrupt_requested carried into the PAUSED row
         # must not leak into the turn that eventually resumes it, else it could downgrade a later genuine Cancel to a
         # Stop.
         async with session_lifecycle_lock().acquire(session_id):
-            await _transition_session_status(
-                session_storage,
-                session,
-                new_status=SessionStatus.PAUSED,
-            )
+            # Fenced on both flags: a Resume that took the pause back meanwhile, or a Cancel, wins, and the claim comes round again.
+            try:
+                paused = await session_storage.patch_if(
+                    session_id, to_jsonable_python({"status": SessionStatus.PAUSED}),
+                    where={"status": NON_ENDED_STATUSES(), "pause_requested": [True], "cancel_requested": [False]},
+                )
+            except NotFoundError:
+                return _drop_vanished_row(session_id, "at the pause exit")
+            if paused is None:
+                return ReleaseOutcome(
+                    success=False, requeue_after=timedelta(seconds=1), entity_noop=True,
+                    last_error="the pause was taken back, or the session was cancelled or ended, under the claim",
+                )
             await _clear_interrupt_requested(session_storage, session_id)
             await _clear_turn_running(session_storage, session_id)
         # Drop the lease but preserve the park columns: a paused session that
@@ -2509,66 +2517,39 @@ def _park_from_stash(stash: dict) -> ParkRequest:
     )
 
 
+def _stashed_park(row: WorkspaceSession) -> ParkRequest | None:
+    """The park stashed for the row's own turn; None for none, another turn's or an unreadable one."""
+    stash = row.pending_park
+    if stash is None or stash.get("turn_no") != row.turn_no:
+        return None
+    try:
+        return _park_from_stash(stash)
+    except Exception:  # noqa: BLE001 - an unreadable stash is no stash: run the turn, as before the stash existed
+        logger.warning("session %s: its stashed park is unreadable", row.id, exc_info=True)
+        return None
+
+
 async def _apply_pending_park_if_stashed(
     deps: "SessionDispatchDeps", session_storage, session_id: str,
 ) -> ReleaseOutcome | None:
     """The outcome of a claim whose previous attempt parked but whose release never committed; None means run the turn.
 
-    From a fresh row under the lifecycle lock: a stash for its ``turn_no`` with no current Cancel or pause returns the
-    stashed park. A Cancel takes the claim-time cancel exit; a pause writes PAUSED (never RUNNING with a park and
-    ``pause_requested``, which could not be resumed). A stale stash is ignored; a settled row takes its settled outcome,
-    and a gone row or unreadable stash returns None.
+    From a fresh row under the lifecycle lock: a stash for its ``turn_no`` returns the stashed park, also under a pause
+    (the park commits first and its wake pauses the session). A Cancel takes the claim-time cancel exit. A stale or
+    unreadable stash is ignored; a settled row takes its settled outcome, and a gone row returns None.
     """
-    cancel_requested = False
-    park: ParkRequest | None = None
     async with session_lifecycle_lock().acquire(session_id):
-        # A conditional pause write can be refused by a writer in another process. Re-read and decide that row instead
-        # of applying a park chosen from an older snapshot.
-        # Two refused pause CAS writes get one final fresh decision. That last read never falls through to the running
-        # flip while a pause is still current: it hands the lease back entity-neutral instead.
-        for attempt in range(3):
-            fresh = await session_storage.get(session_id)
-            if fresh is None or fresh.pending_park is None:
-                return None
-            stash = fresh.pending_park
-            if stash.get("turn_no") != fresh.turn_no:
-                return None
-            if fresh.status in _SETTLED_STATUSES:
-                return await _settled_release(session_storage, fresh)
-            if fresh.cancel_requested:
-                cancel_requested = True
-                break
-            if fresh.pause_requested:
-                if attempt == 2:
-                    return ReleaseOutcome(
-                        success=False,
-                        requeue_after=timedelta(seconds=1),
-                        last_error="the pending-park pause transition was refused twice",
-                        entity_noop=True,
-                    )
-                paused = await session_storage.patch_if(
-                    session_id,
-                    to_jsonable_python({"status": SessionStatus.PAUSED}),
-                    where={
-                        "status": [raw_generation(fresh, "status")],
-                        "pause_requested": [True],
-                        "cancel_requested": [False],
-                    },
-                )
-                if paused is None:
-                    continue
-                await _clear_interrupt_requested(session_storage, session_id)
-                await _clear_turn_running(session_storage, session_id)
-                return ReleaseOutcome(success=True, drop_lease=True, preserve_park=True)
-            try:
-                park = _park_from_stash(stash)
-            except Exception:  # noqa: BLE001 - an unreadable stash is no stash: run the turn, as before the stash existed
-                logger.warning("session %s: its stashed park is unreadable; running the turn", session_id, exc_info=True)
-                return None
-            break
+        fresh = await session_storage.get(session_id)
+        if fresh is None or fresh.pending_park is None or fresh.pending_park.get("turn_no") != fresh.turn_no:
+            return None
+        if fresh.status in _SETTLED_STATUSES:
+            return await _settled_release(session_storage, fresh)
+        cancel_requested = fresh.cancel_requested
+        park = None if cancel_requested else _stashed_park(fresh)
     if cancel_requested:
         return await _end_cancelled_at_claim(deps, session_storage, session_id)
-    assert park is not None
+    if park is None:
+        return None
     _metrics.session_park_stash_applied_total.inc()
     logger.warning(
         "session %s: turn %d already parked but its release never committed; applying the park without running the "

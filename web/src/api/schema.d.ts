@@ -4970,8 +4970,9 @@ export interface paths {
          * Idempotent start-or-resume
          * @description Idempotent start-or-resume.
          *
-         *     * No-op (200) when the session is already RUNNING, except that a turn that
-         *       waits to retry (``agent_phase`` ``retrying``) makes its next try now.
+         *     * A session already RUNNING keeps running: a pause it has not taken yet is
+         *       taken back, and a turn that waits to retry (``agent_phase``
+         *       ``retrying``) makes its next try now. Otherwise nothing changes.
          *     * Transitions CREATED (never started) / PAUSED / WAITING to RUNNING, stamps
          *       ``started_at`` if unset, clears the pause flag, and enqueues with
          *       the scheduler.

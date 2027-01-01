@@ -27,6 +27,7 @@ from primer.int.claim import ClaimKind
 from primer.model.chat import Done, TextDelta
 from primer.model.storage import OffsetPage
 from primer.model.workspace_session import PendingSessionMessage, SessionStatus, WorkspaceSession
+from primer.session import enqueue as session_enqueue
 from primer.session.dispatch import run_one_session_turn
 from primer.session.pending_messages import realize_next_pending, store_pending_steer
 from primer.session.steer_delivery import deliver_steer
@@ -369,3 +370,27 @@ async def test_a_pause_that_wins_over_a_machine_wake_on_a_running_row_pauses_it_
         assert world.engine.upserts == [(ClaimKind.SESSION, "ses-b")] and world.scheduler.enqueued == ["ses-b"]
         lines = [json.loads(line) for blob in world.registry.workspace("ws-1").lines["ses-b"] for line in blob.decode().splitlines() if line]
         assert [r["payload"]["text"] for r in lines if r["kind"] == "user_input"] == ["from a trigger"], "the turn /resume runs answers it"
+
+
+async def test_a_resume_that_takes_the_pause_back_before_the_wake_settles_still_runs_the_message(new_world, monkeypatch):
+    async with asyncio.timeout(BOUND_S):
+        world = await _world(new_world, monkeypatch)
+        await seed_session(world, sid="ses-b", status=SessionStatus.RUNNING, turn_status="idle", turn_no=1, last_seq=4, next_unprocessed_seq=5)
+
+        async def pause_on_another_process() -> None:
+            await pause_session(REQ, workspace_id="ws-1", session_id="ses-b", sessions=world.sessions, storage_provider=world.sp)
+
+        settle = session_enqueue._settle_the_arm
+
+        async def resume_then_settle(sessions, deps, session_id, **kwargs) -> None:
+            # what a Resume of a RUNNING row writes, after the pause refused the wake and before it gives the turn back
+            await world.sessions.patch_if(session_id, {"pause_requested": False}, where={"status": ["running"]})
+            await settle(sessions, deps, session_id, **kwargs)
+
+        _at_user_input_write(world, pause_on_another_process)
+        monkeypatch.setattr(session_enqueue, "_settle_the_arm", resume_then_settle)
+        await deliver_steer(session_id="ses-b", text="from a trigger", parallelism="queue", human_intent=False, **world.deliver_kwargs())
+
+        row = await _row(world)
+        assert (row.status, row.turn_status, row.pause_requested) == (SessionStatus.RUNNING, "claimable", False)
+        assert world.engine.upserts == [(ClaimKind.SESSION, "ses-b")]

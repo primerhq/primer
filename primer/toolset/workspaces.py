@@ -2363,7 +2363,7 @@ def build_workspaces_toolset(
 
     async def _resume_workspace_session(arguments: dict[str, Any], ctx: ToolContext | None = None) -> ToolCallResult:
         # The REST route's resume, through its one helper: it starts a session never started (``auto_start: false``),
-        # resumes a paused or waiting one, is a no-op on a running one and a conflict on an ended one, and arms the claim the worker takes.
+        # resumes a paused or waiting one, takes back a pause a running one has not taken yet, and is a conflict on an ended one.
         if scheduler is None or claim_engine is None:
             return _err(
                 "session tools unavailable: scheduler/claim_engine not wired",
