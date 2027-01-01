@@ -85,6 +85,7 @@ const AUTH_STATUS = {
 };
 
 const PROTECTION = {
+  stored_secrets: { encrypted: true, source: "variable", path: null, old_key_can_go: true },
   links: [
     { name: "database", kind: "postgres", encrypted: true, verified: true },
     { name: "semantic-search-of-the-second-region", kind: "postgres", encrypted: null, verified: false },

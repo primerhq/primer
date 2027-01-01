@@ -153,6 +153,21 @@ describe("DashboardPage", () => {
     expect(screen.getByText("Not known")).toBeInTheDocument();
   });
 
+  it.each([
+    [{ encrypted: true, old_key_can_go: false }, "Encrypted", false],
+    [{ encrypted: true, old_key_can_go: true }, "Encrypted", true],
+    [{ encrypted: false, old_key_can_go: false }, "Not encrypted", false],
+  ])(
+    "says how the stored secrets are kept: %j",
+    async (kept, badge, oldKey) => {
+      protection = { links: [], stored_secrets: kept };
+      renderPage();
+      const row = (await screen.findByText("Stored secrets")).closest("li");
+      expect(row).toHaveTextContent(badge);
+      expect(row?.textContent?.includes("old encryption key")).toBe(oldKey);
+    },
+  );
+
   it("never draws the card, nor asks the endpoint, for a person who is no admin", async () => {
     mockedGet.mockImplementation(async (path: string) => {
       if (path.startsWith("/auth/status")) {
@@ -173,7 +188,7 @@ describe("DashboardPage", () => {
     expect(screen.queryByText("Protection")).not.toBeInTheDocument();
   });
 
-  it("draws no card when the answer carries no links", async () => {
+  it("draws no card when the answer carries nothing", async () => {
     protection = {};
     renderPage();
     expect(await screen.findByText("Server status")).toBeInTheDocument();
