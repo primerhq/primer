@@ -124,6 +124,8 @@ export function invalidateQueriesForEvent(
 
   if (t.startsWith("session.")) {
     qc.invalidateQueries({ queryKey: queryKeys.allSessions });
+    // A question opens as its session parks and goes as it resumes or ends.
+    qc.invalidateQueries({ queryKey: queryKeys.pendingYields });
     // The sessions an open agent or toolset sheet lists.
     qc.invalidateQueries({
       predicate: (q) =>

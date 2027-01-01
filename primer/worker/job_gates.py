@@ -76,7 +76,8 @@ async def resume_job(
     gate = dict(task.gate or {})
     event_key = unused_reply_key(gate, task.wakes)
     if event_key is None:
-        await _release_on_gate(pool, engine_lease, token, gate)  # queued without a reply: it waits on as it was
+        # Queued without a reply: it waits on as it was.
+        await _release_on_gate(pool, engine_lease, token, gate, session=session)
         return
     reply = task.wakes[leaf_key_for(event_key)].get("payload") or {}
     blob = {**gate, "resume_event_payload": reply, "resume_event_key": event_key}
@@ -120,14 +121,25 @@ async def resume_job(
         "deadline": park.parked_until.isoformat() if park.parked_until else None,
         "answered_keys": [*(gate.get("answered_keys") or []), event_key],
     }
+    opened = None
     if park.parked_event_key not in gate_event_keys(gate):
         yielded = new_gate.get("yielded") or {}
-        await _record_the_wait(pool, task, session, workspace, park.parked_event_key, yielded.get("tool_name") or "")
-    await _release_on_gate(pool, engine_lease, token, new_gate)
+        opened = await _record_the_wait(
+            pool, task, session, workspace, park.parked_event_key, yielded.get("tool_name") or "",
+        )
+    await _release_on_gate(pool, engine_lease, token, new_gate, opened=opened, session=session)
 
 
-async def _release_on_gate(pool: "WorkerPool", engine_lease: Lease, token: str, gate: dict[str, Any]) -> None:
-    """Hand the lease back and keep ``gate`` on the row: the job is claimed again once a reply makes it queued."""
+async def _release_on_gate(
+    pool: "WorkerPool", engine_lease: Lease, token: str, gate: dict[str, Any], *, session: WorkspaceSession,
+    opened: dict[str, Any] | None = None,
+) -> None:
+    """Hand the lease back and keep ``gate`` on the row: the job is claimed again once a reply makes it queued.
+
+    ``opened`` describes a new gate. It is announced after the release: whoever hears of it reads the stored gate.
+    """
+    from primer.events.recorder import recorder_for
+
     parked_until = datetime.fromisoformat(gate["deadline"]) if gate["deadline"] else None
     await pool._release_lease(
         engine_lease,
@@ -143,6 +155,10 @@ async def _release_on_gate(pool: "WorkerPool", engine_lease: Lease, token: str, 
             ),
         ),
     )
+    if opened is not None:
+        await recorder_for(pool._storage, pool._event_bus).emit(
+            "session.gate_opened", workspace_id=session.workspace_id, session_id=session.id, payload=opened,
+        )
 
 
 async def park_job_on_gate(
@@ -188,24 +204,22 @@ async def park_job_on_gate(
         workspace_name=workspace_name,
         session_label=session_label,
     )
-    await _record_the_wait(pool, task, session, workspace, yielded.event_key, yielded.tool_name)
+    opened = await _record_the_wait(pool, task, session, workspace, yielded.event_key, yielded.tool_name)
 
     logger.info("tool-call task %s waits on %r (event_key=%r)", task.id, yielded.tool_name, yielded.event_key)
-    await _release_on_gate(pool, engine_lease, token, job_gate_blob(parked, parked_at=now, deadline=deadline))
+    await _release_on_gate(
+        pool, engine_lease, token, job_gate_blob(parked, parked_at=now, deadline=deadline), opened=opened, session=session,
+    )
 
 
 async def _record_the_wait(
     pool: "WorkerPool", task: ToolCallTask, session: WorkspaceSession, workspace: Any, event_key: str, tool_name: str,
-) -> None:
-    """The ``yielded`` record and the ``session.gate_opened`` event of a new gate. Best effort: the gate is what wakes the job."""
-    from primer.events.recorder import recorder_for
+) -> dict[str, Any]:
+    """Write the ``yielded`` record of a new gate and return what it says. Best effort: the gate is what wakes the job."""
     from primer.session.persistence import publish_tick
     from primer.worker.engine_handlers import _job_log
 
     payload = {"event_key": event_key, "tool_name": tool_name, "tool_call_id": task.scoped_call_id}
-    await recorder_for(pool._storage, pool._event_bus).emit(
-        "session.gate_opened", workspace_id=session.workspace_id, session_id=session.id, payload=payload,
-    )
     try:
         log, _recorder = _job_log(pool, session, workspace, None)
         seq = await log.append(SessionMessageRecord(
@@ -217,6 +231,7 @@ async def _record_the_wait(
         await publish_tick(pool._event_bus, session.id, seq)
     except Exception:  # noqa: BLE001 - a lost record must not lose the gate
         logger.warning("tool-call task %s: the record of its wait was not written", task.id, exc_info=True)
+    return payload
 
 
 __all__ = ["job_scope", "park_job_on_gate", "resume_job"]

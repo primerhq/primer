@@ -24,6 +24,7 @@ import pytest
 from primer.model.access import Access
 from primer.claim.adapters.tool_calls import ToolCallClaimAdapter
 from primer.claim.in_memory import InMemoryClaimEngine
+from primer.events.recorder import EventRecorder
 from primer.graph._node_identity import current_graph_node_id
 from primer.int.claim import CLAIM_PRIORITY_RESUME, ClaimAdapter, ClaimKind
 from primer.int.toolset import ToolsetProvider
@@ -966,21 +967,29 @@ async def test_a_job_goes_on_with_the_answer_to_its_gate(decision, runs, output,
 
 
 @pytest.mark.asyncio
-async def test_an_approved_call_that_asks_a_question_gates_the_job_again_under_a_new_key():
+async def test_an_approved_call_that_asks_a_question_gates_the_job_again_under_a_new_key(monkeypatch):
+    """Both gates are announced once, and only when the session lists them: the console reads the list right then."""
     import primer.toolset.system  # noqa: F401 - registers the ask_user resume hook
 
     tool_manager = _ApprovalToolManager(then_ask=True)
     pool, engine, provider, _toolset, _sessions, _tasks, scheduler, _wake = await _job_pool(tool_manager)
+    heard: list[tuple[str, bool]] = []
+
+    async def _emit(self, event_type, *, payload=None, **_kwargs):
+        if event_type == "session.gate_opened":
+            key = payload["event_key"]
+            heard.append((key, key in [gate["event_key"] for gate in _open_gates(provider)]))
+
+    monkeypatch.setattr(EventRecorder, "emit", _emit)
     try:
         await pool.start()
-        await _until(lambda: bool(_open_gates(provider)), "the job never gated")
+        await _until(lambda: len(heard) == 1, "the job never gated")
         first_key = await _answer_the_open_gate(provider, engine, {"decision": "approved"})
-        await _until(
-            lambda: [entry["kind"] for entry in _open_gates(provider)] == ["ask_user"],
-            "the job never asked its question",
-        )
+        await _until(lambda: len(heard) == 2, "the job never asked its question")
         assert _job(provider).state is ToolCallTaskState.GATED
         (asked,) = _open_gates(provider)
+        assert asked["kind"] == "ask_user"
+        assert heard == [(first_key, True), (asked["event_key"], True)]
         assert asked["event_key"].startswith(f"ask_user:{SESSION_ID}:{SCOPED}:")
         assert asked["event_key"].split(":")[-2] != first_key.split(":")[-2], "the new claim has a new scope"
 
