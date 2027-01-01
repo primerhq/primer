@@ -557,14 +557,21 @@ jobs:
       - name: Sync (runner extra)
         run: uv sync --extra runner
       - name: Runner and remote-workspace tests
-        # shell: bash so the same step works on Windows (PowerShell is the
-        # default there); the command has no backslash line breaks or bash-only
-        # syntax, so it also runs under PowerShell unchanged.
-        # A job stopped by its own limit leaves no log. With a limit per test and -v, the last name in the log is the one that hung.
+        # On the Intel Mac a test process sometimes stays and cannot be killed, and a job stopped by its own limit leaves no log.
+        # So the tests write to a file and the step does not wait for them for ever: the last name in the log is the one that hung.
         shell: bash
-        run: >-
-          uv run pytest -o addopts= -n 0 -p no:cacheprovider -v --timeout=300 --timeout-method=thread
-          tests/runner ${{ matrix.remote }}
+        run: |
+          uv run pytest -o addopts= -n 0 -p no:cacheprovider -v --timeout=300 --timeout-method=thread \
+            tests/runner ${{ matrix.remote }} > tests.log 2>&1 &
+          tests=$!
+          for _ in $(seq 120); do kill -0 "$tests" 2>/dev/null || break; sleep 10; done
+          cat tests.log
+          if kill -0 "$tests" 2>/dev/null; then
+            echo "::error::The tests were still running after 20 minutes. The last name above is the one that hung."
+            ps -axo pid,ppid,stat,etime,comm || ps -ef
+            exit 1
+          fi
+          wait "$tests"
       # What the runtime does on Windows is checked nowhere else. Only the tests
       # named in runtime/tests/conftest.py may be skipped there.
       - name: Runtime tests on Windows
