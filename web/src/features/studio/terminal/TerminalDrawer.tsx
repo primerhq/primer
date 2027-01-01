@@ -18,6 +18,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui";
+import { WRONG_ADDRESS } from "@/lib/ws-close";
 import { usePreferences } from "@/stores/preferences";
 import { useWorkspaces } from "../use-workspaces";
 
@@ -111,7 +112,9 @@ export function TerminalDrawer({ workspaceId }: TerminalDrawerProps) {
     sock.onclose = (ev: CloseEvent) => {
       if (cancelled) return;
       setConn("disconnected");
-      if (ev.code === 4403) {
+      if (ev.code === 4403 && ev.reason === "forbidden_origin") {
+        setDenial(WRONG_ADDRESS);
+      } else if (ev.code === 4403) {
         setDenial(
           "The terminal is disabled for this workspace. An admin can enable per-workspace user access on the workspace settings.",
         );

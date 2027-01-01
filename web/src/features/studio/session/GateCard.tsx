@@ -15,6 +15,7 @@ import { Button, Textarea } from "@/components/ui";
 import { ApiError, apiPost } from "@/api/client";
 import { cn } from "@/lib/cn";
 import { linkText } from "./links";
+import { OpenBrowserButton } from "../browser/OpenBrowserButton";
 
 export interface ApprovalGateInfo {
   kind: "approval";
@@ -296,7 +297,8 @@ export function GateCard({
         {error != null ? (
           <p className="mt-1 text-[13px] text-danger">{error}</p>
         ) : null}
-        <div className="mt-2 flex justify-end">
+        <div className="mt-2 flex items-center justify-end gap-2">
+          <OpenBrowserButton sid={sessionId} enabled={canDecide} />
           <Button
             variant="primary"
             size="sm"

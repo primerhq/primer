@@ -46,6 +46,7 @@ export const queryKeys = {
   sessionGates: (wid: string, sid: string) =>
     ["workspaces", wid, "sessions", sid, "gates"] as const,
   sessionWaits: (sid: string) => ["session", sid, "waits"] as const,
+  browser: (sid: string) => ["browser", sid] as const,
   artifactsAsking: (sid: string) =>
     ["session", sid, "artifacts-asking"] as const,
   pendingYields: ["pending-yields"] as const,

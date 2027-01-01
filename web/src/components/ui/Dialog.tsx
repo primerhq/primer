@@ -10,6 +10,7 @@ export interface DialogProps {
   description?: ReactNode;
   children?: ReactNode;
   className?: string;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
 }
 
 // Radix Dialog: backdrop scrim, centered elevated panel, explicit Close,
@@ -21,6 +22,7 @@ export function Dialog({
   description,
   children,
   className,
+  onEscapeKeyDown,
 }: DialogProps) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -30,6 +32,7 @@ export function Dialog({
           style={{ zIndex: "var(--z-modal)" }}
         />
         <DialogPrimitive.Content
+          onEscapeKeyDown={onEscapeKeyDown}
           className={cn(
             "primer-dialog fixed left-1/2 top-1/2 w-[min(92vw,480px)] -translate-x-1/2 -translate-y-1/2",
             "max-h-[92dvh] overflow-y-auto",

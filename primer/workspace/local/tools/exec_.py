@@ -13,6 +13,7 @@ from primer.common.process_group import command_session, kill_process_group, sta
 from primer.model.except_ import BadRequestError, NotFoundError
 from primer.model.workspace import WorkspaceTemplate
 from primer.workspace._locks import WorkspaceLockTable
+from primer.workspace.browser import command_env
 from primer.workspace.local.confine import (
     ExecUnavailable,
     confine,
@@ -142,7 +143,6 @@ class Exec(WorkspaceTool):
         return self._locks.hold_scope(scope)
 
     async def execute(self, args: BaseModel, ctx: ToolCallContext) -> ToolResult:
-        del ctx
         assert isinstance(args, ExecArgs)
         if args.background:
             raise BadRequestError(
@@ -160,6 +160,8 @@ class Exec(WorkspaceTool):
         proc_env: dict[str, str] = _curated_subprocess_env()
         if self._env is not None:
             proc_env.update(self._env)
+        # After the template's own, so the console always knows whose browser it shows.
+        proc_env |= await asyncio.to_thread(command_env, self._template, self._env, self._root, ctx.session_id)
         # A non-privileged template's command is sandboxed with HOME moved, the flag read from the stored template at
         # spawn.
         confined = confinement_applies(self._template)

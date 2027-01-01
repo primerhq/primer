@@ -69,7 +69,7 @@ Routes: `make_crud_router(..., owned=True)` (or `row_guard` and `list_filter` fo
 | Toolset | `providers.py` | The only kind with `public_tools` |
 | Workspace template | `workspaces.py` | Creating from it needs read; a save refuses a `document` file source in a collection the saver cannot read |
 | Channel | `channels.py` | |
-| Workspace | `workspaces.py`, `tap.py`, `terminal.py` | No `public_tools` |
+| Workspace | `workspaces.py`, `tap.py`, `terminal.py`, `browser.py` | No `public_tools` |
 | Inside a workspace | sessions, yields, approvals, external tools, events, graph-run logs, `workspaces` toolset, trigger targets (`primer/trigger/reach.py`) | Table below |
 | Collection, document | `knowledge.py`, `collections` toolset, wiki tools | Below |
 | Trigger, subscription | `triggers.py`, `trigger` toolset, channel-binding tools | Below |
@@ -94,6 +94,7 @@ A stranger gets the missing-row answer (a session route in the session's words),
 | Sessions | get, list, turn log, messages, timeline | create, steer, restart, resume, pause, cancel, interrupt, delete, rename, compact, rewind, binding switch, response format, dismiss queued message | |
 | `ask_user`, yields, approvals, external calls | pending | respond, cancel (the approver spec still applies; approval policies stay admin) | |
 | Terminal | | connect, plus `terminal_user_access` for a non-admin | |
+| [Live browser](../subsystems/workspaces.md#live-browser) | | watch; take control, type, go to an address and clear sign-ins need what Terminal needs | |
 
 The `workspaces` toolset applies the same levels for the turn's person; sending messages or steering another session needs full on the target's workspace; a subscription owner needs full on its target workspace, checked on save and on every fire (`target_out_of_reach`). A run anywhere reaches only what its person can.
 
@@ -126,7 +127,7 @@ The role welcome (`welcome_acked_roles`, `POST /v1/auth/welcome/acknowledge` and
 
 ### Live connections
 
-A tap or terminal connection is checked when it opens and again while it lives (`WorkspaceAccessWatch`): the tap before it sends, the terminal before it takes input. Losing the needed level ends it with the refusal a new connect would get. Separately, every long-lived connection is re-checked every `auth.revalidate_interval_s` (5 s; 0 off) for the account and token: gone, disabled, revoked, expired or weakened ends it (WebSocket 4401). A storage error is tolerated briefly, then fails closed for open-ended connections.
+A tap, terminal or browser connection is checked when it opens and again while it lives (`WorkspaceAccessWatch`): the tap before it sends, the terminal before it takes input, the browser every second. Losing the needed level ends it with the refusal a new connect would get. The terminal and browser WebSockets also refuse a page of another origin (4403, `primer/api/ws_origin.py`); behind a proxy that rewrites `Host` and sends no `X-Forwarded-Host`, `PRIMER_PUBLIC_URL` has to be set. Separately, every long-lived connection is re-checked every `auth.revalidate_interval_s` (5 s; 0 off) for the account and token: gone, disabled, revoked, expired or weakened ends it (WebSocket 4401). A storage error is tolerated briefly, then fails closed for open-ended connections.
 
 Cross-workspace lists (sessions, pending yields, external calls, approval records) are filtered to readable workspaces, so totals count only those. Records whose session was gone at the 1.0 upgrade are visible to admins only.
 

@@ -182,16 +182,16 @@ describe("TerminalDrawer", () => {
     );
   });
 
-  it("a 4403 close reads as an access denial, not a blip", async () => {
+  it.each([
+    ["", "disabled for this workspace"],
+    ["forbidden_origin", "not the one primer knows itself by"],
+  ])("a 4403 close with reason '%s' says why", async (reason, words) => {
     renderDrawer();
     const sock = wsInstances[0];
     if (sock == null) throw new Error("no socket");
-    sock.onclose?.({ code: 4403, reason: "" });
+    sock.onclose?.({ code: 4403, reason });
     await waitFor(() =>
-      expect(screen.getByTestId("terminal-denied")).toBeInTheDocument(),
-    );
-    expect(screen.getByTestId("terminal-denied")).toHaveTextContent(
-      "disabled for this workspace",
+      expect(screen.getByTestId("terminal-denied")).toHaveTextContent(words),
     );
   });
 

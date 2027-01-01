@@ -11,18 +11,21 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TranscriptList, gateIdentity, rowKey } from "./TranscriptList";
 import type { GateInfo } from "./GateCard";
-import { apiPost } from "@/api/client";
+import { apiGet, apiPost } from "@/api/client";
 import { getSessionStore, SessionContext } from "./session-store";
 import type { TranscriptItem } from "./session-store";
 
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/client")>();
-  return { ...actual, apiPost: vi.fn() };
+  return { ...actual, apiPost: vi.fn(), apiGet: vi.fn() };
 });
 
 const mockedPost = vi.mocked(apiPost);
+const mockedGet = vi.mocked(apiGet);
 
 // A fresh (wid, sid) per test so the module-level store registry never leaks.
 let n = 0;
@@ -94,7 +97,17 @@ function ListHarness({
 
 function renderList(wid: string, sid: string, gates: GateInfo[]) {
   seedStore(wid, sid);
-  return render(<ListHarness wid={wid} sid={sid} gates={gates} />);
+  // A gate card's browser button reads the address and the browser state.
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <ListHarness wid={wid} sid={sid} gates={gates} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
 }
 
 describe("gate identity and row keys", () => {
@@ -123,6 +136,9 @@ describe("gate identity and row keys", () => {
 describe("TranscriptList gate rows", () => {
   beforeEach(() => {
     mockedPost.mockReset();
+    mockedGet.mockReset();
+    // No browser running: the cards carry no browser button.
+    mockedGet.mockResolvedValue({ running: false, may_control: false });
   });
 
   it("shows BOTH cards when two gates repeat one tool_call_id", () => {

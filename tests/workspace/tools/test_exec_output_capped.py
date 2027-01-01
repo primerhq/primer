@@ -16,6 +16,7 @@ import subprocess
 import time
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,6 +24,8 @@ import primer.workspace  # noqa: F401  (ToolCallContext model_rebuild)
 from primer.model.except_ import BadRequestError
 from primer.workspace.local.tools import Exec, ExecArgs
 from primer.workspace.local.tools._common import TOOL_RESULT_CAP_BYTES
+
+_CTX = SimpleNamespace(session_id="s")
 
 
 async def test_a_printing_command_beyond_the_cap_returns_bounded(
@@ -36,7 +39,7 @@ async def test_a_printing_command_beyond_the_cap_returns_bounded(
             description="print 1MiB",
             timeout_ms=30000,
         ),
-        None,
+        _CTX,
     )
     out = result.output
     # The head of the output survived...
@@ -61,7 +64,7 @@ async def test_a_stream_keeps_its_tail(tmp_path: Path) -> None:
             description="20000 build steps",
             timeout_ms=30000,
         ),
-        None,
+        _CTX,
     )
     out = result.output
     assert "build step 1" in out  # the head survived
@@ -78,7 +81,7 @@ async def test_a_huge_stdout_does_not_starve_stderr(tmp_path: Path) -> None:
             description="1MiB stdout plus one stderr line",
             timeout_ms=30000,
         ),
-        None,
+        _CTX,
     )
     out = result.output
     assert "ERR-SENTINEL" in out  # the stderr line survived intact
@@ -105,7 +108,7 @@ async def test_check_true_failure_carries_the_stderr_tail(tmp_path: Path) -> Non
                 check=True,
                 timeout_ms=30000,
             ),
-            None,
+            _CTX,
         )
     msg = str(excinfo.value)
     assert "command exited 3" in msg
@@ -118,7 +121,7 @@ async def test_small_output_is_unchanged_and_untagged(tmp_path: Path) -> None:
     result = await Exec(tmp_path).execute(
         ExecArgs(command="echo hello; echo err 1>&2", description="small",
                  timeout_ms=10000),
-        None,
+        _CTX,
     )
     assert result.output == "0\nhello\n\nerr\n"
     assert "truncated" not in result.output
@@ -134,7 +137,7 @@ async def test_stderr_is_drained_and_counted_too(tmp_path: Path) -> None:
             description="512KiB on stderr",
             timeout_ms=30000,
         ),
-        None,
+        _CTX,
     )
     out = result.output
     assert out.startswith("0\n")
@@ -153,13 +156,13 @@ async def test_truncated_flag_set_only_when_bytes_omitted(tmp_path: Path) -> Non
             description="big",
             timeout_ms=30000,
         ),
-        None,
+        _CTX,
     )
     assert big.truncated is True
 
     small = await Exec(tmp_path).execute(
         ExecArgs(command="echo hello", description="small", timeout_ms=10000),
-        None,
+        _CTX,
     )
     assert small.truncated is False
 
@@ -169,7 +172,7 @@ async def test_a_timeout_command_is_still_killed_and_reported(tmp_path: Path) ->
     with pytest.raises(BadRequestError, match="timed out"):
         await Exec(tmp_path).execute(
             ExecArgs(command="sleep 30", description="long", timeout_ms=500),
-            None,
+            _CTX,
         )
 
 
@@ -185,7 +188,7 @@ async def test_a_printing_command_is_reaped_on_timeout(tmp_path: Path) -> None:
                 description="spin forever",
                 timeout_ms=500,
             ),
-            None,
+            _CTX,
         )
     elapsed_ms = (time.monotonic() - t0) * 1000
     assert elapsed_ms < 500 + 3000, f"timed-out exec took {elapsed_ms:.0f}ms"
@@ -214,7 +217,7 @@ async def test_a_head_plus_tail_sized_stream_is_returned_whole_untagged(
             description="print exactly head+tail bytes",
             timeout_ms=30000,
         ),
-        None,
+        _CTX,
     )
     # The WHOLE stream, byte for byte: head + tail, no marker between.
     assert result.output == "0\n" + blob + "\n"
@@ -237,7 +240,7 @@ async def test_the_omitted_count_is_exactly_the_discarded_middle(
             description="print 1MiB",
             timeout_ms=30000,
         ),
-        None,
+        _CTX,
     )
     out = result.output
     assert f"[... {total - head - tail} bytes omitted ...]" in out

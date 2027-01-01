@@ -5,6 +5,7 @@ import {
   Routes,
   useLocation,
   useNavigate,
+  useSearchParams,
 } from "react-router-dom";
 import { MessageSquare, Rocket } from "lucide-react";
 import { Sheet, Skeleton } from "@/components/ui";
@@ -16,6 +17,7 @@ import {
   MachineOfflineBanner,
   useOfflineMachine,
 } from "./MachineOfflineBanner";
+import { BROWSER_PARAM } from "./browser/use-browser";
 import { useWorkspaces } from "./use-workspaces";
 
 // The collapsible panels load on demand: they are off by default on
@@ -41,6 +43,13 @@ const TerminalDrawer = lazy(() =>
     default: m.TerminalDrawer,
   })),
 );
+// The browser pop-up loads ONLY when the address asks for it: cold boot
+// carries zero bytes of the viewer.
+const BrowserDialog = lazy(() =>
+  import("./browser/BrowserDialog").then((m) => ({
+    default: m.BrowserDialog,
+  })),
+);
 
 // The studio's three-column shell: left rail, center pane, right panel,
 // plus the optional bottom terminal drawer. Sidebars collapse in focus
@@ -48,6 +57,7 @@ const TerminalDrawer = lazy(() =>
 export function StudioLayout() {
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const activeWorkspaceId = usePreferences((s) => s.activeWorkspaceId);
   const { data: workspacePage } = useWorkspaces();
 
@@ -197,6 +207,11 @@ export function StudioLayout() {
             ) : null}
           </Sheet>
         </>
+      ) : null}
+      {searchParams.has(BROWSER_PARAM) ? (
+        <Suspense fallback={null}>
+          <BrowserDialog />
+        </Suspense>
       ) : null}
     </div>
   );

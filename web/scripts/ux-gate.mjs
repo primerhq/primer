@@ -322,6 +322,7 @@ const API_ROUTES = {
   "GET /v1/sessions/sess-1": SESSION_ROW,
   "GET /v1/sessions/sess-1/messages": MESSAGES,
   "GET /v1/sessions/sess-1/descendants": DESCENDANTS,
+  "GET /v1/sessions/sess-1/browser": { running: true, may_control: true },
   "GET /v1/workspaces/ws-1/sessions/sess-1/yields/pending": SESSION_OPEN_REQUESTS,
   "GET /v1/sessions/sess-1/waits": { items: [], total: 0 },
   "GET /v1/artifacts": { items: [], total: 0 },

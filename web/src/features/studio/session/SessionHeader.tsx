@@ -17,6 +17,7 @@ import { apiPatch, apiPost, ApiError, readRefusal } from "@/api/client";
 import { queryKeys } from "@/api/query-client";
 import type { WorkspaceSession } from "@/api/types";
 import { DeleteSessionDialog } from "./DeleteSessionDialog";
+import { OpenBrowserButton } from "../browser/OpenBrowserButton";
 
 // The session-detail row shape the view reads: the extras ride on SessionDetail.
 export interface SessionRow extends WorkspaceSession {
@@ -177,6 +178,11 @@ export function SessionHeader({
           <Workflow aria-hidden="true" size={16} />
         </Button>
       ) : null}
+      <OpenBrowserButton
+        icon
+        sid={sid}
+        enabled={canWrite && session.status !== "ended"}
+      />
       <Button
         variant={traceOpen ? "primary" : "ghost"}
         size="icon"
