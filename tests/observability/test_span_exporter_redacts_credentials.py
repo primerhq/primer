@@ -444,13 +444,13 @@ def test_a_rebuilt_span_keeps_its_dropped_counts_for_events_and_links_too() -> N
     first = tracer.start_span("first").get_span_context()
     second = tracer.start_span("second").get_span_context()
 
-    # The limits keep the LAST event / link / attribute, so the ones that must be examined are added last.
-    with tracer.start_as_current_span("leaky", links=[Link(second, {}), Link(first, {"a": "1", "b": "2", "key": f"https://h/?key={KEY}"})]) as span:
+    # The limits keep the LAST event and link but the FIRST attribute, so the ones that must be examined stand there.
+    with tracer.start_as_current_span("leaky", links=[Link(second, {}), Link(first, {"key": f"https://h/?key={KEY}", "a": "1", "b": "2"})]) as span:
+        span.set_attribute("http.url", f"https://h/?key={KEY}")
         span.set_attribute("dropped1", "x")
         span.set_attribute("dropped2", "y")
-        span.set_attribute("http.url", f"https://h/?key={KEY}")                    # the limit keeps the LAST attribute set
         span.add_event("dropped-event", {})
-        span.add_event("kept", {"v": "2", "w": "3", "u": f"https://h/?key={KEY}"})
+        span.add_event("kept", {"u": f"https://h/?key={KEY}", "v": "2", "w": "3"})
 
     [rebuilt] = [s for s in capture.spans if s.name == "leaky"]
     assert rebuilt.attributes["http.url"] == "https://h/?key=[REDACTED]", "the span was rebuilt"

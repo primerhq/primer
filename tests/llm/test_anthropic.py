@@ -79,6 +79,10 @@ class TestConstructor:
         llm = AnthropicLLM(provider)
         assert llm._client is None
 
+    def test_a_silent_stream_has_ten_minutes_and_no_call_waits_forever(self) -> None:
+        timeout = AnthropicLLM(_make_provider())._get_client().timeout
+        assert (timeout.read, timeout.connect) == (600.0, 5.0)
+
     def test_rejects_wrong_provider_type(self) -> None:
         provider = _make_provider()
         object.__setattr__(provider, "provider", "openresponses")  # type: ignore[arg-type]

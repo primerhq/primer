@@ -47,13 +47,7 @@ _ROWS = [
     _row("options-files-info", "OPTIONS", "/v1/workspaces/any-wid/files/info", "GET"),
     _row("options-files-download", "OPTIONS", "/v1/workspaces/any-wid/files/download", "GET"),
     _row("delete-files-info", "DELETE", "/v1/workspaces/any-wid/files/info", "GET"),
-    _row("head-workers", "HEAD", "/v1/workers", "GET"),
-    _row("head-agents", "HEAD", "/v1/agents", "GET", "POST"),
-    _row("head-graphs", "HEAD", "/v1/graphs", "GET", "POST"),
-    _row("head-collections", "HEAD", "/v1/collections", "GET", "POST"),
-    _row("head-workspace-files", "HEAD", "/v1/workspaces/any-wid/files", "GET", "PUT", "DELETE"),
-    _row("head-workspace-log", "HEAD", "/v1/workspaces/any-wid/log", "GET"),
-    _row("head-workspace-download", "HEAD", "/v1/workspaces/any-wid/files/download", "GET"),
+    _row("head-steer", "HEAD", f"{_SESSION}/steer", "POST"),
 ]
 
 
@@ -70,3 +64,14 @@ async def test_the_route_refuses_the_method(
         secured(resp)
     else:
         problem(resp, 405, "/errors/method-not-allowed")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", [
+    "/v1/workers", "/v1/agents", "/v1/graphs", "/v1/collections",
+    "/v1/workspaces/any-wid/files", "/v1/workspaces/any-wid/log", "/v1/workspaces/any-wid/files/download",
+])
+async def test_head_answers_like_the_get_without_its_body(client: httpx.AsyncClient, path: str) -> None:
+    head, get = await client.head(path), await client.get(path)
+    assert (head.status_code, head.content) == (get.status_code, b"")
+    secured(head)

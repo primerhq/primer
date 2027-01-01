@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -753,6 +756,14 @@ class TestProcessWideModelCache:
         assert hf._model_refs.get(("m1", "tok-gc"), 0) == 0
         assert ("m1", "tok-gc") not in hf._model_cache
 
+
+
+@pytest.mark.parametrize(("set_to", "enabled"), [(None, False), ("YES", True)])
+def test_compiled_kernels_from_the_model_hub_are_off_unless_asked_for(set_to: str | None, enabled: bool) -> None:
+    env = {k: v for k, v in os.environ.items() if k != "USE_HUB_KERNELS"} | ({"USE_HUB_KERNELS": set_to} if set_to else {})
+    code = "import primer; from transformers.integrations.hub_kernels import _kernels_enabled; print(_kernels_enabled())"
+    done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True, timeout=120)
+    assert done.stdout.strip() == str(enabled)
 
 
 class TestPackageReexport:

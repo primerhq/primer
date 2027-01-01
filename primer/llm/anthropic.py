@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
-from anthropic import AsyncAnthropic
+from anthropic import AsyncAnthropic, Timeout
 from pydantic import BaseModel as PydanticBaseModel
 
 from primer.common.anthropic_errors import classify_anthropic_exception
@@ -777,8 +777,9 @@ class AnthropicLLM(ClosesSdkClient, DetailedCountLLM):
                 if self._config.api_key is not None
                 else ""
             )
-            # No SDK retries: RetryingLLM owns the policy (AG-H5).
-            self._client = AsyncAnthropic(api_key=key, max_retries=0)
+            # No SDK retries: RetryingLLM owns the policy (AG-H5). The timeout is named because without one the SDK ends a
+            # stream that is silent for five minutes; ten bound a call that is never answered, whatever the provider's limits.
+            self._client = AsyncAnthropic(api_key=key, max_retries=0, timeout=Timeout(600.0, connect=5.0))
         return self._client
 
     async def _model_max_tokens(self, model: str) -> int:
