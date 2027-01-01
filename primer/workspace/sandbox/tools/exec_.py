@@ -22,9 +22,10 @@ class SandboxExec(WorkspaceTool):
 
     id: ClassVar[str] = "exec"
 
-    def __init__(self, sandbox: Sandbox, *, workspace_root: str) -> None:
+    def __init__(self, sandbox: Sandbox, *, workspace_root: str, browser_state: str | None = None) -> None:
         self._sandbox = sandbox
         self._root = workspace_root
+        self._browser_state = browser_state     # the sign-in file; None where no browser can be shown
 
     def parameters(self) -> type[BaseModel]:
         return ExecArgs
@@ -38,6 +39,9 @@ class SandboxExec(WorkspaceTool):
                 "background=true is not yet supported"
             )
         cwd_abs = resolve_sandbox_path(self._root, args.workdir)
+        browser: dict[str, str] = {}
+        if self._browser_state is not None and getattr(self._sandbox, "speaks_browser", False):
+            browser = {"browser_session": ctx.session_id, "browser_state": self._browser_state}
         try:
             result = await self._sandbox.exec(
                 args.command,
@@ -46,6 +50,7 @@ class SandboxExec(WorkspaceTool):
                 abort=ctx.abort,
                 access=args.access,
                 writes=args.writes,
+                **browser,
             )
         except TimeoutError as exc:
             raise BadRequestError(

@@ -686,11 +686,11 @@ async def list_workspace_provider_choices(
     storage=Depends(get_workspace_provider_storage),
     storage_provider=Depends(get_storage_provider),
 ) -> WorkspaceProviderChoices:
-    """The workspace providers the caller may use (a use grant, or public; an admin all of them) as ``{id, kind, label, default_image}``, sorted by id.
+    """The workspace providers the caller may use (a use grant, or public; an admin all of them) as ``{id, kind, label, default_image, browser_image}``, sorted by id.
 
     ``kind`` is ``local``, ``container``, ``kubernetes`` or ``remote``. ``label`` is what a person calls it (``Local``, ``Docker``, ``Podman``,
     ``containerd``, ``Kubernetes`` or ``Remote machine``). ``default_image`` is the image a container provider runs when a template names none, and ``null``
-    for the other kinds. A remote provider's choice also carries the machine's ``online`` state and ``machine_kinds`` (read from its
+    for the other kinds; ``browser_image`` is the image that also holds a browser, ``null`` for ``local``. A remote provider's choice also carries the machine's ``online`` state and ``machine_kinds`` (read from its
     ``RunnerMachine`` row), so a non-admin can tell whether the machine they were granted is up before picking it. The provider's
     configuration is never part of the answer.
     """

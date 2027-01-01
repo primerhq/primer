@@ -22,11 +22,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import os
 import pathlib
 from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import nullcontext
 from typing import Any
 
+from primer_runtime.browser_files import command_env
 from primer_runtime.locks import WorkspaceLockTable
 from primer_runtime.ops import OpError, _resolve_safe, _strict_write_locking, _subprocess_timeout
 from primer_runtime.process_group import (
@@ -43,6 +45,18 @@ log = logging.getLogger(__name__)
 _CHUNK_SIZE: int = 4096
 # Most output events one exec holds while its client is slow (the PTY path caps the same queue at 256).
 _QUEUE_MAX: int = 256
+
+
+async def _browser_env(args: dict[str, Any], workspace_root: str) -> dict[str, str]:
+    """The variables that give a command its session's browser, when primer asks. It costs the live view at most."""
+    session, state = args.get("browser_session"), args.get("browser_state")
+    if os.name != "posix" or not (isinstance(session, str) and session and isinstance(state, str) and state):
+        return {}
+    try:
+        path = _resolve_safe(state, workspace_root)
+    except (OpError, OSError, RuntimeError, ValueError):   # RuntimeError: a loop of links, before Python 3.13
+        return {}
+    return await asyncio.to_thread(command_env, os.environ, path, session)
 
 
 # ---------------------------------------------------------------------------
@@ -92,6 +106,9 @@ async def run_exec(
 
     if not cmd:
         raise OpError(ErrorCode.EPROTOCOL, "exec: 'cmd' must be a non-empty list")
+
+    if browser := await _browser_env(args, workspace_root):
+        env_extra = {**browser, **(env_extra or {})}
 
     # Resolve workdir with path-safety check
     if workdir_raw is not None:

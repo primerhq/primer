@@ -133,6 +133,8 @@ async def test_exec_routes_to_client() -> None:
         abort=None,
         access="write",
         writes=None,
+        browser_session=None,
+        browser_state=None,
     )
     assert result.exit_code == 0
     assert result.stdout == "out"
@@ -157,6 +159,8 @@ async def test_exec_passes_env_and_stdin() -> None:
         abort=abort,
         access="write",
         writes=None,
+        browser_session=None,
+        browser_state=None,
     )
 
 

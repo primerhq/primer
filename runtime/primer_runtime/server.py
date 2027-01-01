@@ -30,6 +30,7 @@ from aiohttp import web
 from aiohttp import WSMsgType
 from aiohttp.web_runner import GracefulExit
 
+from primer_runtime.browser_op import BROWSER_OPS, BrowserRegistry, handle_browser
 from primer_runtime.exec import ExecRegistry, start_exec
 from primer_runtime.locks import WorkspaceLockTable
 from primer_runtime.process_group import keep_command_groups, keep_forgetting_dead_groups, stop_command_groups
@@ -198,6 +199,8 @@ async def _ws_handler(request: web.Request) -> web.WebSocketResponse:
     # state op task so none of them (a writer parked on a busy lock, a long git
     # op, a big read) blocks the message loop below.
     op_registry = MutatingOpRegistry()
+    # Per-connection browser registry: the streams this connection watches and its browser requests.
+    browser_registry = BrowserRegistry()
 
     # The teardown runs however the loop ends: a reply that cannot be sent because the client left, or any
     # other raise, would otherwise leave this connection's shells, execs and watches running for ever.
@@ -326,6 +329,10 @@ async def _ws_handler(request: web.Request) -> web.WebSocketResponse:
                         )))
                     continue
 
+                if op_name in BROWSER_OPS:
+                    await handle_browser(op_name, frame_req_id, args, ws.send_str, browser_registry)
+                    continue
+
                 # --- Streaming exec op ----------------------------------------
                 # Spawn the exec stream as a tracked task (mirrors PTY_OPEN) so a
                 # long-running exec does NOT block this single message loop - while
@@ -416,6 +423,7 @@ async def _ws_handler(request: web.Request) -> web.WebSocketResponse:
             pty_registry.cancel_all()
         exec_registry.cancel_all()
         op_registry.cancel_all()
+        browser_registry.cancel_all()
         for handle in events_handles:
             broadcaster.unsubscribe(handle)
 

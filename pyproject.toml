@@ -297,6 +297,7 @@ version_toml = [
 # the console's generated API types that repeat it as a default.
 version_variables = [
     "primer/model/workspace.py:ghcr.io/primerhq/primer-runtime",
+    "primer/model/workspace.py:ghcr.io/primerhq/primer-runtime-browser",
     "web/src/api/schema.d.ts:ghcr.io/primerhq/primer-runtime",
 ]
 build_command = ""

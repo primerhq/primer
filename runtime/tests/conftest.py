@@ -10,6 +10,14 @@ import pytest
 # Each of these needs something only Unix has.
 NEEDS_UNIX = frozenset(
     {
+        # the runtime shows no browser off POSIX
+        "test_browser_op.py::test_a_picture_is_passed_on_and_the_viewer_confirms_it",
+        "test_browser_op.py::test_a_command_answers_with_the_tools_data_or_its_words",
+        "test_browser_op.py::test_each_watcher_has_a_stream_of_its_own",
+        "test_browser_op.py::test_the_stream_says_closed_when_the_tool_goes",
+        "test_browser_op.py::test_a_dropped_connection_leaves_no_task_and_no_open_socket",
+        "test_browser_op.py::test_what_is_too_large_is_left_out_and_the_connection_stays",
+        "test_browser_op.py::test_a_command_gets_its_sessions_browser_and_its_own_env_wins",
         "test_ops.py::test_write_file_sets_mode",  # permission bits
         "test_ops.py::test_write_file_preserves_mode",  # permission bits
         "test_ops_protocol_1_8.py::test_search_skips_a_fifo_instead_of_blocking",  # FIFOs

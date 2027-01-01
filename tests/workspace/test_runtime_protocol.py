@@ -11,7 +11,8 @@ def test_op_names_complete():
                 "events_subscribe",
                 "state_commit", "state_read", "state_history", "state_show_commit",
                 "pty_open", "pty_stdin", "pty_resize", "pty_close",
-                "walk", "search", "write_file_cas"}
+                "walk", "search", "write_file_cas",
+                "browser_answers", "browser_open", "browser_send", "browser_command", "browser_close"}
     actual = {op.value for op in OpName}
     assert actual == expected
 

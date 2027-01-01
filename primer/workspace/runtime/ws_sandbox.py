@@ -83,6 +83,8 @@ class WSSandbox(Sandbox):
         abort: asyncio.Event | None = None,
         access: str = "write",
         writes: list[str] | None = None,
+        browser_session: str | None = None,
+        browser_state: str | None = None,
     ) -> ExecResult:
         return await self._client.exec(
             command,
@@ -93,7 +95,20 @@ class WSSandbox(Sandbox):
             abort=abort,
             access=access,
             writes=writes,
+            browser_session=browser_session,
+            browser_state=browser_state,
         )
+
+    @property
+    def speaks_browser(self) -> bool:
+        """Whether the runtime passes a browser on (protocol 1.9); known after the first hello."""
+        return self._client._runtime_has((1, 9))
+
+    async def browser_answers(self, session_id: str) -> bool:
+        return await self._client.browser_answers(session_id)
+
+    async def open_browser(self, session_id: str):
+        return await self._client.open_browser(session_id)
 
     async def open_pty(
         self,

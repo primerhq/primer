@@ -3533,11 +3533,11 @@ export interface paths {
         };
         /**
          * List workspace providers by id, kind and label (any signed-in user)
-         * @description The workspace providers the caller may use (a use grant, or public; an admin all of them) as ``{id, kind, label, default_image}``, sorted by id.
+         * @description The workspace providers the caller may use (a use grant, or public; an admin all of them) as ``{id, kind, label, default_image, browser_image}``, sorted by id.
          *
          *     ``kind`` is ``local``, ``container``, ``kubernetes`` or ``remote``. ``label`` is what a person calls it (``Local``, ``Docker``, ``Podman``,
          *     ``containerd``, ``Kubernetes`` or ``Remote machine``). ``default_image`` is the image a container provider runs when a template names none, and ``null``
-         *     for the other kinds. A remote provider's choice also carries the machine's ``online`` state and ``machine_kinds`` (read from its
+         *     for the other kinds; ``browser_image`` is the image that also holds a browser, ``null`` for ``local``. A remote provider's choice also carries the machine's ``online`` state and ``machine_kinds`` (read from its
          *     ``RunnerMachine`` row), so a non-admin can tell whether the machine they were granted is up before picking it. The provider's
          *     configuration is never part of the answer.
          */
@@ -14945,6 +14945,11 @@ export interface components {
              * @description The image a container provider's template runs when it names none (the primer workspace runtime image); ``null`` for a provider kind that has no image to pre-fill.
              */
             default_image?: string | null;
+            /**
+             * Browser Image
+             * @description The runtime image that also holds a browser, for a template whose agents open web pages; ``null`` for a provider kind that runs no image.
+             */
+            browser_image?: string | null;
             /**
              * Machine Kinds
              * @description Remote provider only: the kinds its runner currently offers, from its latest report, each with its reason when unavailable. ``null`` for every other kind, and for a remote machine that has never joined.

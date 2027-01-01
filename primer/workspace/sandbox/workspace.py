@@ -34,11 +34,11 @@ from primer.session.write_clock import locked_for_write
 from primer.storage._locking import drain_cleanup
 from primer.workspace.runtime.runtime_client import ConnectionLost
 from primer.workspace.runtime.runtime_client import RuntimeError as RuntimeOpError
+from primer.workspace.sandbox.browser import SandboxBrowser, exec_tool
 from primer.workspace.sandbox.cache import SandboxTruncationStore
 from primer.workspace.sandbox.state import SandboxStateRepo
 from primer.workspace.sandbox.tools import (
     SandboxEdit,
-    SandboxExec,
     SandboxGlob,
     SandboxGrep,
     SandboxLs,
@@ -101,7 +101,7 @@ def _said_by_the_runtime(doing: str) -> Iterator[None]:
         raise BadRequestError(f"cannot {doing}: {exc.message}") from exc
 
 
-class SandboxWorkspace(Workspace):
+class SandboxWorkspace(SandboxBrowser, Workspace):
     """Workspace backed by a :class:`Sandbox`. Shared by Container + K8s."""
 
     def __init__(
@@ -165,7 +165,7 @@ class SandboxWorkspace(Workspace):
                 sandbox, workspace_root=workspace_root,
                 reserved_trees=(template.state_path, template.tmp_path),
             ),
-            SandboxExec(sandbox, workspace_root=workspace_root),
+            exec_tool(sandbox, workspace_root, template, backend_kind),
         ]
         return cls(
             workspace_id=workspace_id,

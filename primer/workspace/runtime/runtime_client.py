@@ -8,6 +8,7 @@ import asyncio
 import base64
 import contextlib
 import hashlib
+import json
 import logging
 import stat
 import time
@@ -20,6 +21,7 @@ import aiohttp
 
 from primer.int.sandbox import ExecResult, FileStat
 from primer.model.except_ import NotFoundError, WorkspaceUnreachableError
+from primer.workspace.browser_link import BrowserCommandError
 from primer.workspace.local.tools.exec_ import (
     _HEAD_BYTES,
     _TAIL_BYTES,
@@ -105,6 +107,8 @@ _STREAM_CLOSED = object()  # signals that the stream has ended normally
 
 # Large file reads arrive as one message (aiohttp's 4 MiB default would drop the socket); keep a bound, never unlimited.
 _MAX_WS_MSG_SIZE = 256 * 1024 * 1024  # 256 MiB
+
+_BROWSER_S = 5.0    # a look at the browser must not hang on a runtime that says nothing
 
 
 class _CappedStream:
@@ -549,6 +553,8 @@ class RuntimeClient:
         abort: asyncio.Event | None = None,
         access: str = "write",
         writes: list[str] | None = None,
+        browser_session: str | None = None,
+        browser_state: str | None = None,
     ) -> ExecResult:
         """Run *cmd* in the container; stdout and stderr are kept capped per stream while every chunk still drains.
 
@@ -573,6 +579,9 @@ class RuntimeClient:
             args["access"] = access
         if writes:
             args["writes"] = list(writes)
+        if browser_session is not None:
+            args["browser_session"] = browser_session
+            args["browser_state"] = browser_state
 
         req_id = self._alloc_req_id()
         q: asyncio.Queue[Any] = asyncio.Queue()
@@ -765,6 +774,52 @@ class RuntimeClient:
             self._streams.pop(req_id, None)     # nobody will read this stream: the open never went out
             raise
         return RuntimePtyHandle(self, req_id, q)
+
+    async def browser_answers(self, session_id: str) -> bool:
+        """Whether the session's browser serves there (1.9). No connection, or an older runtime, is "no": nothing is
+        sent or logged for it.
+        """
+        if not self.connected or not self._runtime_has((1, 9)):
+            return False
+        try:
+            result = await self._send_request(OpName.BROWSER_ANSWERS, {"session": session_id}, timeout=_BROWSER_S)
+        except (RuntimeError, TimeoutError):
+            return False
+        return result.get("running") is True
+
+    async def open_browser(self, session_id: str) -> "RuntimeBrowserLink | None":
+        """A live link to the session's browser (1.9), ``None`` where none is open."""
+        if not self.connected or not self._runtime_has((1, 9)):
+            return None
+        req_id = self._alloc_req_id()
+        # shortcut: unbounded. The tool sends a picture only once the last is acked, so only a program posing as the
+        # browser can pile messages up here; give it a bound if that is seen.
+        q: asyncio.Queue[Any] = asyncio.Queue()
+        self._streams[req_id] = q
+        link = RuntimeBrowserLink(self, req_id, q)
+        opened = False
+        try:
+            async with asyncio.timeout(_BROWSER_S):
+                await self._send_raw(Request(req_id=req_id, op=OpName.BROWSER_OPEN, args={"session": session_id}))
+                first = await q.get()
+            opened = isinstance(first, dict) and first.get("event") == "browser_open"
+            if not opened:
+                self._streams.pop(req_id, None)     # refused, or the connection went: nothing is there to close
+        except (RuntimeError, TimeoutError):
+            pass
+        finally:
+            if not opened:
+                await link.close()      # also stops one the runtime is still opening
+        return link if opened else None
+
+    async def _post(self, op: OpName, args: dict[str, Any]) -> None:
+        """A request whose answer nobody reads, so that input does not wait a round trip for each; dropped without a
+        connection.
+        """
+        if not self.connected:
+            return
+        with contextlib.suppress(RuntimeError):
+            await self._send_raw(Request(req_id=self._alloc_req_id(), op=op, args=args))
 
 
     def _alloc_req_id(self) -> int:
@@ -1282,10 +1337,61 @@ class RuntimePtyHandle:
             self._client._streams.pop(self._req_id, None)
 
 
+class RuntimeBrowserLink:
+    """The browser inside a workspace, passed on by the runtime: a :class:`~primer.workspace.browser_link.BrowserLink`.
+
+    It ends with the connection it was opened on.
+    """
+
+    def __init__(self, client: RuntimeClient, req_id: int, queue: "asyncio.Queue[Any]") -> None:
+        self._client = client
+        self._req_id = req_id
+        self._queue = queue
+
+    async def command(self, action: str, *, timeout: float = 30, **args: Any) -> dict[str, Any]:
+        lost = "The connection to the browser was lost."
+        if not self._client.connected:
+            raise BrowserCommandError(lost)
+        params = {"target_req_id": self._req_id, "action": action, "args": args, "timeout_s": timeout}
+        try:
+            # The runtime times the command itself; ours is for a runtime that says nothing.
+            result = await self._client._send_request(OpName.BROWSER_COMMAND, params, timeout=timeout + _BROWSER_S)
+        except TimeoutError as exc:
+            raise BrowserCommandError(f"The browser did not answer within {timeout:g} seconds.") from exc
+        except ConnectionLost as exc:
+            raise BrowserCommandError(lost) from exc
+        except RuntimeError as exc:
+            raise BrowserCommandError(exc.message) from exc
+        data = result.get("data")
+        return data if isinstance(data, dict) else {}
+
+    async def send(self, message: dict[str, Any]) -> None:
+        await self._client._post(OpName.BROWSER_SEND, {"target_req_id": self._req_id, "text": json.dumps(message)})
+
+    async def messages(self) -> AsyncIterator[dict[str, Any]]:
+        async for item in self._client._iter_stream(self._req_id, self._queue):
+            if not isinstance(item, dict):
+                continue
+            if item.get("ok") is False or item.get("event") == "closed":
+                return
+            if item.get("event") == "message":
+                with contextlib.suppress(ValueError):
+                    said = json.loads((item.get("data") or {}).get("text") or "")
+                    if isinstance(said, dict):
+                        yield said
+
+    async def close(self) -> None:
+        if self._client._streams.pop(self._req_id, None) is None:
+            return      # closed already, or gone with its connection
+        self._queue.put_nowait(_STREAM_CLOSED)
+        await self._client._post(OpName.BROWSER_CLOSE, {"target_req_id": self._req_id})
+
+
 __all__ = [
     "RuntimeClient",
     "ChangeEvent",
     "PtyOutput",
+    "RuntimeBrowserLink",
     "RuntimePtyHandle",
     "RuntimeError",
 ]

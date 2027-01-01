@@ -351,6 +351,11 @@ jobs:
             sleep 1
           done
           docker info --format '{{.RegistryConfig.Mirrors}}'
+      # For the live-browser journey, which runs in one of the three shards.
+      - name: Build the workspace image with a browser
+        run: |
+          image="$(uv run --no-sync python -c 'from primer.model.workspace import BROWSER_RUNTIME_IMAGE as name; print(name)')"
+          docker build --target browser -t "$image" runtime/
       - name: Bring up Postgres + server (auth disabled)
         # The UI journeys seed fixtures over plain httpx with no login, so the
         # server runs with auth.enabled=false (see scripts/e2e/bringup.sh).

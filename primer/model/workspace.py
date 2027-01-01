@@ -65,6 +65,8 @@ WORKSPACE_ID_PATTERN = r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
 
 # The release tool moves this tag (``version_variables`` in pyproject.toml).
 DOCKER_RUNTIME_IMAGE = "ghcr.io/primerhq/primer-runtime:1.0.4"
+# The same runtime with Chromium and agent-browser (the ``browser`` target of runtime/Dockerfile); its tag moves the same way.
+BROWSER_RUNTIME_IMAGE = "ghcr.io/primerhq/primer-runtime-browser:1.0.4"
 # The default of earlier releases, a name for an image built by hand: it runs only where the host or the cluster's node already
 # has it, and is never pulled.
 OLD_DOCKER_RUNTIME_IMAGE = "primer/workspace-runtime:1.1"
@@ -1680,6 +1682,13 @@ class WorkspaceProviderChoice(BaseModel):
             "``null`` for a provider kind that has no image to pre-fill."
         ),
     )
+    browser_image: str | None = Field(
+        default=None,
+        description=(
+            "The runtime image that also holds a browser, for a template whose agents open web pages; ``null`` for a "
+            "provider kind that runs no image."
+        ),
+    )
     machine_kinds: list[MachineKind] | None = Field(
         default=None,
         description=(
@@ -1948,6 +1957,7 @@ __all__ = [
     "ContainerNetworkConfig",
     "ContainerReachabilityBridge",
     "ContainerReachabilityConfig",
+    "BROWSER_RUNTIME_IMAGE",
     "ContainerReachabilityHostPort",
     "ContainerRuntimeConfig",
     "ContainerTemplateConfig",

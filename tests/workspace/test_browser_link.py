@@ -7,13 +7,13 @@ import asyncio
 import pytest
 from aiohttp import web
 
-from primer.workspace.browser_link import BrowserCommandError, BrowserLink
+from primer.workspace.browser_link import BrowserCommandError, LocalBrowserLink
 from tests._support.agent_browser import FakeBrowser
 
 
 async def test_commands_and_input_reach_the_tool_and_its_messages_come_back():
     async with asyncio.timeout(30), FakeBrowser() as tool:
-        link = await BrowserLink.open(tool.port)
+        link = await LocalBrowserLink.open(tool.port)
         assert link is not None
         try:
             messages = link.messages()
@@ -40,7 +40,7 @@ async def test_nothing_listening_is_no_browser():
         async with FakeBrowser() as tool:
             port = tool.port
 
-        assert await BrowserLink.open(port) is None
+        assert await LocalBrowserLink.open(port) is None
 
 
 @pytest.mark.parametrize(("listening", "answers"), [("the tool", True), ("nothing", False), ("something else", False)])
@@ -59,7 +59,7 @@ async def test_only_the_tool_answers_as_one(listening, answers):
             if listening == "nothing":
                 await tool.stop()
 
-            assert await BrowserLink.answers(port) is answers
+            assert await LocalBrowserLink.answers(port) is answers
     finally:
         await runner.cleanup()
 
@@ -68,7 +68,7 @@ async def test_a_refused_command_carries_the_tools_words_and_a_silent_one_times_
     async with asyncio.timeout(30), FakeBrowser() as tool:
         tool.failures["navigate"] = "Navigation failed: net::ERR_UNSAFE_PORT"
         tool.holds["reload"] = asyncio.Event()
-        link = await BrowserLink.open(tool.port)
+        link = await LocalBrowserLink.open(tool.port)
         try:
             with pytest.raises(BrowserCommandError, match="ERR_UNSAFE_PORT"):
                 await link.command("navigate", url="http://127.0.0.1:1/")

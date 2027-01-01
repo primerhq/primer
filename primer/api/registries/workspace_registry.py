@@ -32,6 +32,7 @@ from primer.model.workspace import (
     KubernetesTemplateConfig,
     WorkspaceChannelLink,
     WorkspaceProvider,
+    WorkspaceProviderType,
     WorkspaceTemplate,
     WorkspaceTemplateOverrides,
     validate_kubernetes_workspace_volume_identity,
@@ -40,6 +41,7 @@ from primer.model.workspace import (
 from primer.secret.placeholders import resolve_row
 from primer.secret.references import referrer_identity, secret_referrer_after_write
 from primer.storage import raw_generation
+from primer.workspace.browser import may_have_a_browser
 from primer.workspace.env_names import refuse_bad_env_names
 from primer.workspace.files import FileResolvers
 from primer.workspace.local_policy import LocalWorkspacePolicy
@@ -342,6 +344,20 @@ class WorkspaceRegistry(BusInvalidated):
                 "out-of-band."
             )
         return ws
+
+    async def attached(self, workspace_id: str) -> "Workspace | None":
+        """The handle this process holds whose runtime is connected, for a look that must start and attach nothing.
+
+        A local workspace that may have a browser has nothing to start, so it is attached as usual.
+        """
+        row = await self.get_workspace_row(workspace_id)
+        provider = await self._sp.get_storage(WorkspaceProvider).get(row.provider_id)
+        if provider is not None and provider.provider == WorkspaceProviderType.LOCAL:
+            # A sandboxed one shows no browser: not worth attaching for a look that comes every few seconds.
+            return await self.get_workspace(workspace_id) if may_have_a_browser(row.template_snapshot) else None
+        backend = self._cache.get(row.provider_id)
+        handle = None if backend is None else backend.held(workspace_id)
+        return handle if handle is not None and handle.connected else None
 
     async def _backfill_template_snapshot(self, row: WorkspaceRow) -> WorkspaceTemplate | None:
         """The template a row without a snapshot re-attaches with, written back as its snapshot (older processes still

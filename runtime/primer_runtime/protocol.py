@@ -17,7 +17,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-PROTOCOL_VERSION: str = "1.8"
+PROTOCOL_VERSION: str = "1.9"
 
 
 class OpName(StrEnum):
@@ -68,6 +68,15 @@ class OpName(StrEnum):
     # bytes, goes on the wire); a mismatch is applied=false, not an error.
     # Makes the sandbox ``edit`` tool's read-modify-write atomic.
     WRITE_FILE_CAS = "write_file_cas"
+    # A session's browser (protocol 1.9). BROWSER_OPEN streams it (browser_open / message / closed) and answers ENOENT
+    # where none is. BROWSER_SEND, BROWSER_COMMAND and BROWSER_CLOSE name that stream in target_req_id.
+    # BROWSER_ANSWERS {session} -> {running}. EXEC takes browser_session and browser_state: the command's browser is
+    # then that session's.
+    BROWSER_ANSWERS = "browser_answers"
+    BROWSER_OPEN = "browser_open"
+    BROWSER_SEND = "browser_send"
+    BROWSER_COMMAND = "browser_command"
+    BROWSER_CLOSE = "browser_close"
 
 
 class ErrorCode(StrEnum):

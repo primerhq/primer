@@ -378,6 +378,7 @@ describe("a kubernetes template", () => {
     id: "wp-3",
     kind: "remote",
     label: "Kubernetes machine",
+    browser_image: "registry/ws-browser:1",
     machine_kinds: [{ kind: "kubernetes", available: true, reason: null }],
     online: true,
   };
@@ -405,7 +406,11 @@ describe("a kubernetes template", () => {
     await openCreate();
     await pick("Workspace provider", "wp-3 (Kubernetes machine)");
     await pick("Backend", "kubernetes");
-    await userEvent.type(screen.getByLabelText(/^Image/), "registry/ws:1");
+    const field = screen.getByLabelText<HTMLInputElement>(/^Image/);
+    expect(
+      [...(field.list?.options ?? [])].map((o) => [o.value, o.textContent]),
+    ).toEqual([["registry/ws-browser:1", "With a browser"]]);
+    await userEvent.type(field, "registry/ws:1");
     await userEvent.click(create());
 
     await waitFor(() => expect(mockedPost).toHaveBeenCalled());

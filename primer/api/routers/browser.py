@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from collections.abc import Coroutine
 from contextlib import suppress
 from time import monotonic
@@ -26,12 +25,12 @@ from primer.api.route_tools import route_tool
 from primer.api.routers.terminal import terminal_allowed
 from primer.api.ws_origin import same_origin
 from primer.events.recorder import actor_of, recorder_for
+from primer.int.workspace import Workspace
 from primer.model.access import AccessLevel
 from primer.model.except_ import AccessDeniedError, NotFoundError, PrimerError
 from primer.model.tool_call_task import ToolCallTask
 from primer.model.workspace_session import WorkspaceSession
 from primer.session.browser_control import BrowserControl, browser_control, take_control
-from primer.workspace.browser import clear_sign_ins, may_have_a_browser, port_of, sign_in_file
 from primer.workspace.browser_link import BrowserCommandError, BrowserLink
 from primer.workspace.session_factory import SessionInterruptDeps
 
@@ -151,20 +150,13 @@ def _command_for(said: _Go | _Tab | _Plain) -> tuple[str, dict[str, Any]]:
     return said.type, {}
 
 
-async def _workspace_and_port(app: Any, row: WorkspaceSession) -> tuple[Any, int | None]:
-    """The live workspace and the port its browser was last served on; neither where none can be there.
-
-    The stored row says that first: asking for the live workspace starts a stopped container.
-    """
-    registry = app.state.workspace_registry
+async def _workspace(app: Any, row: WorkspaceSession) -> Workspace | None:
+    """The workspace to look for the browser in. A look starts nothing, so a stopped container is none."""
     try:
-        if not may_have_a_browser((await registry.get_workspace_row(row.workspace_id)).template_snapshot):
-            return None, None
-        workspace = await registry.get_workspace(row.workspace_id)
+        return await app.state.workspace_registry.attached(row.workspace_id)
     except PrimerError:
         logger.debug("no workspace to look for the browser of session %s in", row.id, exc_info=True)
-        return None, None
-    return workspace, await asyncio.to_thread(port_of, workspace, row.id)
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -184,7 +176,7 @@ class _LiveView:
         self._access = WorkspaceAccessWatch(storage, person_from_request(websocket), row.workspace_id, AccessLevel.FULL)
         self._sending = asyncio.Lock()
         self._commands: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue(maxsize=1)
-        self._workspace: Any = None
+        self._workspace: Workspace | None = None
         self._link: BrowserLink | None = None
         # The tool's word for whether a browser runs, None until it says. Most commands start one where none does,
         # so nothing but ``close`` is sent until it says one runs.
@@ -195,6 +187,7 @@ class _LiveView:
         self._touched = False              # something the person did may have changed the sign-ins
         self._clearing = False             # the browser is closing: whatever follows ``close`` would start one again
         self._pressed_at = float("-inf")
+        self._copies_asked = 0             # answers to "copy" still due: any other "clipboard" message is dropped
         self._frame_seq: int | None = None
         self._known_tabs: set[str] | None = None
         self._told_state: dict[str, Any] | None = None
@@ -306,6 +299,7 @@ class _LiveView:
 
     def _shut_input(self) -> None:
         self._input_open = False
+        self._copies_asked = 0
         if self._probe is not None:
             self._probe.cancel()
 
@@ -322,8 +316,8 @@ class _LiveView:
 
     async def _connect(self) -> None:
         self._next_connect = monotonic() + _RECONNECT_S
-        self._workspace, port = await _workspace_and_port(self._websocket.app, self._row)
-        link = None if port is None else await BrowserLink.open(port)
+        self._workspace = await _workspace(self._websocket.app, self._row)
+        link = None if self._workspace is None else await self._workspace.open_browser(self._row.id)
         if link is None:
             return
         self._link, self._connected = link, None
@@ -355,11 +349,14 @@ class _LiveView:
                 self._shut_input()
                 self._told_tabs = None      # the console forgets them with the browser
             await self._tell_state()
-        elif kind == "clipboard":
+        elif kind == "clipboard" and self._copies_asked:      # unasked, it would replace what the person copied
+            self._copies_asked -= 1
             if "text" in message:
                 await self._tell({"type": "copied", "text": message["text"]})
             else:
                 await self._problem(str(message.get("error") or "The selection could not be copied."))
+        elif kind == "problem":      # a workspace program left something out
+            await self._problem(str(message.get("message") or "Something from the browser could not be shown."))
 
     def _poll_tabs(self) -> None:
         if self._link is None or not self._connected or self._clearing or monotonic() < self._next_tabs:
@@ -434,6 +431,8 @@ class _LiveView:
             return
         if isinstance(said, _Mouse | _Key) and said.kind == "down":
             self._pressed_at = monotonic()
+        if said.type == "copy":
+            self._copies_asked += 1
         for message in _for_browser(said):
             await link.send(message)
 
@@ -462,37 +461,42 @@ class _LiveView:
 
     async def _clear_sign_ins(self) -> None:
         """Close the browser first: a running one still holds what is being cleared, and would save it again."""
-        link, refused = self._link, ""
+        workspace, link, refused = self._workspace, self._link, ""
         self._touched = False      # before ``close``: a hand back meanwhile must not save what is being cleared
-        if link is not None:
-            try:
-                await link.command("close")
-            except BrowserCommandError as exc:
-                refused = str(exc)
         try:
-            await asyncio.to_thread(clear_sign_ins, self._workspace.real_root, self._workspace.template)
-        except (AttributeError, OSError):      # a workspace that is gone, or not on this machine, has no such file
-            logger.warning("the sign-ins of the browser of session %s could not be cleared", self._row.id)
-            await self._problem("The sign-ins could not be cleared.")
-        if link is not None:
-            # The tool ends as it answers, so a lost answer is usual: only a browser still there is worth a word.
-            await asyncio.sleep(_LOOK_S)
-            if refused and self._link is link and self._connected:
-                await self._problem(refused)
-        self._clearing = False
+            if link is not None:
+                try:
+                    await link.command("close")
+                except BrowserCommandError as exc:
+                    refused = str(exc)
+            cleared = workspace is not None      # a stopped one cannot be reached
+            try:
+                if workspace is not None:
+                    await workspace.clear_sign_ins()
+            except (OSError, PrimerError):
+                cleared = False
+            if not cleared:
+                logger.warning("the sign-ins of the browser of session %s could not be cleared", self._row.id)
+                await self._problem("The sign-ins could not be cleared.")
+            if link is not None:
+                # The tool ends as it answers, so a lost answer is usual: only a browser still there is worth a word.
+                await asyncio.sleep(_LOOK_S)
+                if refused and self._link is link and self._connected:
+                    await self._problem(refused)
+        finally:
+            self._clearing = False      # left set, no input and no look at the tabs would ever open again
 
     def _save_sign_ins(self) -> None:
         if not self._touched or self._link is None or not self._connected:
             return
         self._touched = False
-        self._keep(self._save(self._link))
+        self._keep(self._save(self._workspace, self._link))
 
-    async def _save(self, link: BrowserLink) -> None:
-        target = sign_in_file(self._workspace.real_root, self._workspace.template).absolute()
+    async def _save(self, workspace: Workspace, link: BrowserLink) -> None:
         try:
-            await link.command("state_save", path=str(target), timeout=_SAVE_S)
-            await asyncio.to_thread(os.chmod, target, 0o600)
-        except (BrowserCommandError, OSError):
+            await link.command("state_save", path=workspace.sign_in_path(), timeout=_SAVE_S)
+            await workspace.protect_sign_ins()
+        except (BrowserCommandError, OSError, PrimerError):
             logger.warning("the sign-ins of the browser of session %s were not saved", self._row.id)
 
 
@@ -514,9 +518,9 @@ async def session_browser(
 ) -> SessionBrowserResponse:
     """Whether the agent's browser of a session answers, and whether you may take it over. Needs full access."""
     row = await require_session(storage_provider, person_from_request(request), session_id, AccessLevel.FULL)
-    _, port = await _workspace_and_port(request.app, row)
+    workspace = await _workspace(request.app, row)
     return SessionBrowserResponse(
-        running=port is not None and await BrowserLink.answers(port),
+        running=workspace is not None and await workspace.browser_answers(row.id),
         may_control=await terminal_allowed(request, row.workspace_id),
     )
 
