@@ -15,15 +15,16 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from dataclasses import dataclass
-from datetime import datetime, timezone
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from primer.access.person import Person
 from primer.access.workspaces import require_session
-from primer.common.shielded import run_in_background
+from primer.agent.call_scope import stop_scope
+from primer.common.shielded import run_in_background, start_in_background
 from primer.events.recorder import recorder_for
 from primer.events.redaction import redact_payload
 from primer.model.access import AccessLevel
@@ -39,6 +40,11 @@ logger = logging.getLogger(__name__)
 
 #: How long a cancel waits for a user's hook before it goes on without it (the hook runs on to its end).
 _USER_HOOK_WAIT_S = 2.0
+#: How often the server that runs a user's hook says so on the wait, and after how long without a word the retry takes over.
+_USER_HOOK_BEAT_S = 5.0
+USER_HOOK_LOST_AFTER = timedelta(seconds=30)
+#: How many of them one server runs at once. Each is a process; the others wait their turn.
+_USER_HOOKS_AT_ONCE = 16
 
 
 @dataclass
@@ -54,6 +60,7 @@ class WaitDeps:
     workspace_registry: Any
     event_bus: Any
     resolve_provider: Callable[[str], Awaitable[Any]] | None = None
+    user_hooks: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(_USER_HOOKS_AT_ONCE))
 
 
 def _waits(sp: Any) -> Any:
@@ -186,7 +193,8 @@ async def run_resume_hook(
         )
         if asyncio.iscoroutine(result):
             result = await result
-        return result.output
+        # What a tool returns can hold characters a database refuses, and a result that is not stored would run it again.
+        return result.output.encode("utf-8", "replace").decode().replace("\x00", "")
     except Exception:  # noqa: BLE001 - see the docstring
         logger.exception("waits: the resume hook of %r on wait %s raised", wait.tool_name, wait.id)
         return f"the wait's resume hook failed: {wait.tool_name}"
@@ -194,12 +202,7 @@ async def run_resume_hook(
 
 async def fire_wait(deps: WaitDeps, wait: SessionWait, payload: Any, *, timed_out: bool) -> bool:
     """Fire one wait: the conditional write ``waiting -> fired|timed_out`` storing the raw payload (None for a timeout
-    fire) - False when another firing won, the only single-winner gate, so the resume hook runs exactly once - then the
-    hook, then the hook's result stored in a second write, then the delivery.
-
-    The hook runs the way the park resume builds it (``primer/worker/session_resume_coordinator``), with
-    ``resolve_provider`` from ``WaitDeps``. The result is a second write after the hook: a crash between the two writes
-    loses only the result, and the retry re-runs the hook with the stored payload rather than guessing.
+    fire) - False when another firing won, the only single-winner gate - then :func:`finish_fired_wait`.
     """
     # What the wait was for is gone (a deleted session): no event will follow, so a repeating wait ends like any other.
     gone = isinstance(payload, dict) and payload.get("gone")
@@ -227,16 +230,50 @@ async def fire_wait(deps: WaitDeps, wait: SessionWait, payload: Any, *, timed_ou
     hook_payload: Any = YieldTimeout(
         elapsed_seconds=max(0.0, (fired_at - wait.created_at).total_seconds()),
     ) if timed_out else payload
-    result = await run_resume_hook(wait, hook_payload, deps.resolve_provider)
-
-    # The result rides a second write, after the hook: the row already
-    # carries state and payload, so a crash here only costs the result
-    # (the retry re-runs the hook with the stored payload).
-    await _waits(deps.storage_provider).patch_if(
-        wait.id, set_paths={("result",): result}, where={"state": [state]},
-    )
-    await deliver_wait(deps, wait, result, timed_out=timed_out)
+    await finish_fired_wait(deps, wait, hook_payload, timed_out=timed_out)
     return True
+
+
+async def finish_fired_wait(deps: WaitDeps, wait: SessionWait, payload: Any, *, timed_out: bool) -> None:
+    """The rest of a wait that fired: its hook, the hook's result in a write of its own, the delivery. A crash in between
+    costs the result only: the retry runs the hook again with the stored payload.
+
+    Whoever fires a wait fires them for every session, and a user's hook takes as long as it takes: that one goes on in
+    the background, and the wait says meanwhile that it is being worked on.
+    """
+    async def finish() -> None:
+        result = await run_resume_hook(wait, payload, deps.resolve_provider)
+        await _waits(deps.storage_provider).patch_if(
+            wait.id, set_paths={("result",): result}, where={"state": ["fired", "timed_out"]},
+        )
+        await deliver_wait(deps, wait, result, timed_out=timed_out)
+
+    async def say_alive() -> None:
+        await _waits(deps.storage_provider).patch_if(
+            wait.id, set_paths={("hook_alive_at",): datetime.now(timezone.utc).isoformat()}, where={"delivered": [False]},
+        )
+
+    async def beat() -> None:
+        while True:
+            await asyncio.sleep(_USER_HOOK_BEAT_S)
+            try:
+                await say_alive()
+            except Exception:  # noqa: BLE001 - the next beat may land
+                logger.warning("waits: wait %s could not say that its hook runs", wait.id, exc_info=True)
+
+    async def finish_alive() -> None:
+        beating = asyncio.create_task(beat())
+        try:
+            async with deps.user_hooks:
+                await finish()
+        finally:
+            beating.cancel()
+
+    if not hook_is_user_code(wait.tool_name):
+        await finish()
+        return
+    await say_alive()
+    start_in_background(finish_alive(), what=f"wait {wait.id}", verb="resume hook")
 
 
 async def _fire_repeating(deps: WaitDeps, standing: SessionWait, event: dict) -> bool:
@@ -259,9 +296,7 @@ async def _fire_repeating(deps: WaitDeps, standing: SessionWait, event: dict) ->
         set_paths={("fired_count",): standing.fired_count + 1, ("last_fired_at",): now.isoformat()},
         where={"fired_count": [standing.fired_count]},
     )
-    result = await run_resume_hook(row, event, deps.resolve_provider)
-    await waits.patch_if(row.id, set_paths={("result",): result}, where={"state": ["fired"]})
-    await deliver_wait(deps, row, result, timed_out=False)
+    await finish_fired_wait(deps, row, event, timed_out=False)
     return True
 
 
@@ -400,14 +435,15 @@ async def cancel_wait(
     waited = max(0.0, (now - cancelled.created_at).total_seconds())
     # The hook's result is dropped: a cancelled wait delivers nothing.
     hook = run_resume_hook(cancelled, YieldCancelled(reason=reason, cancelled_at=now, elapsed_seconds=waited), resolve_provider)
-    if _hook_is_user_code(cancelled.tool_name):
-        await run_in_background(hook, what=f"cancel of wait {wait_id}", verb="resume hook", wait_s=_USER_HOOK_WAIT_S)
+    if hook_is_user_code(cancelled.tool_name):
+        with stop_scope(asyncio.Event()):  # a Stop of the turn that cancels is not for the hook
+            await run_in_background(hook, what=f"cancel of wait {wait_id}", verb="resume hook", wait_s=_USER_HOOK_WAIT_S)
     else:
         await hook
     return cancelled
 
 
-def _hook_is_user_code(tool_name: str) -> bool:
+def hook_is_user_code(tool_name: str) -> bool:
     """A python toolset's resume hook runs the user's code, for as long as it takes."""
     from primer.toolset.python_runner.provider import python_tool_resume  # lazy: the toolsets import this module
     from primer.worker.yield_resume_registry import get_resume_hook, has_resume_hook

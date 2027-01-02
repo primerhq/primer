@@ -430,7 +430,7 @@ class WaitSweeper(_BackgroundTask):
         from primer.model.session_wait import SessionWait
         from primer.model.workspace_session import WorkspaceSession
         from primer.model.yield_ import YieldTimeout
-        from primer.session.waits import deliver_wait, run_resume_hook
+        from primer.session.waits import USER_HOOK_LOST_AFTER, deliver_wait, finish_fired_wait
 
         waits_storage = self._deps.storage_provider.get_storage(SessionWait)
         # The grace bound keeps a fresh fire out of the page (the text compare
@@ -471,6 +471,8 @@ class WaitSweeper(_BackgroundTask):
         for wait in matched:
             if wait.fired_at is None or (now - wait.fired_at) < timedelta(seconds=self._retry_grace):
                 continue  # still inside the grace: the delivery is not failed yet
+            if wait.hook_alive_at is not None and now - wait.hook_alive_at < USER_HOOK_LOST_AFTER:
+                continue  # a server runs its hook, or delivers what that returned
             row = await sessions.get(wait.session_id)
             if row is None:
                 # The session is gone: end the wait with the note rather
@@ -504,8 +506,7 @@ class WaitSweeper(_BackgroundTask):
                 )
             elif wait.payload is not None:
                 payload = wait.payload
-            result = await run_resume_hook(wait, payload, self._deps.resolve_provider)
-            await deliver_wait(self._deps, wait, result, timed_out=timed_out)
+            await finish_fired_wait(self._deps, wait, payload, timed_out=timed_out)
 
 
 #: A session's first turn is claimed moments after the row is created. One that is still at

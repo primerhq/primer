@@ -11,7 +11,7 @@ import pytest
 
 from primer.toolset.collections import build_collections_toolset
 from primer.toolset.python_runner import runners
-from primer.toolset.python_runner.protocol import ShimResponse, build_request
+from primer.toolset.python_runner.protocol import ShimResponse, build_request, parse_response
 from primer.toolset.python_runner.runners import LocalHardenedRunner, refusal
 from primer.toolset.system import build_system_toolset
 from primer.toolset.workspaces import build_workspaces_toolset
@@ -109,6 +109,12 @@ async def test_an_answer_over_the_limit_is_an_error_and_the_line_goes_on(monkeyp
 async def test_a_process_that_dies_after_a_call_is_an_error():
     out = await _run('ctx.tools.call("a__b")\nos._exit(3)', _Primer())
     assert not out.ok and out.error["type"] == "RunnerError" and "code 3" in out.error["message"]
+
+
+def test_a_line_that_is_nested_too_deeply_does_not_break_the_host():
+    """json.loads raises RecursionError for one, which is no ValueError."""
+    assert runners._read(b"[" * 100_000) == {}
+    assert parse_response("[" * 100_000).ok is False
 
 
 async def test_a_stop_ends_the_call_that_runs():

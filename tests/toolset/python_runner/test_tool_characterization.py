@@ -36,7 +36,7 @@ SRC = (
     "def nap(a: str) -> str:\n" + _DOC + "    time.sleep(30)\n    return 'woke'\n"
     "\n"
     "@primer_tool()\n"
-    "def hog(a: str) -> str:\n" + _DOC + "    data = bytearray(1024 * 1024 * 1024)\n    return str(len(data))\n"
+    "def hog(a: str) -> str:\n" + _DOC + '    data = bytearray(b"x" * (1024 * 1024 * 1024))\n    time.sleep(1)\n    return str(len(data))\n'
     "\n"
     "@primer_tool()\n"
     "async def later(a: str) -> str:\n" + _DOC + "    return 'async ' + a\n"
@@ -87,16 +87,15 @@ async def test_a_timeout_answers_the_fixed_text() -> None:
     assert res.extended == {"traceback": ""}
 
 
-@pytest.mark.skipif(
-    sys.platform == "darwin",
-    reason="macOS's resource module cannot lower RLIMIT_AS to a finite value; "
-    "the shim's setrlimit call raises ValueError and is silently swallowed, "
-    "so the allocation below succeeds instead of raising MemoryError",
-)
 async def test_a_memory_limit_failure_answers_memory_error() -> None:
+    """macOS has no address-space limit, so the host kills the process; Linux raises MemoryError in the tool."""
     res = await _provider().call(tool_name="hog", arguments={"a": "x"})
-    assert (res.is_error, res.output) == (True, "MemoryError: ")
-    assert "MemoryError" in res.extended["traceback"]
+    assert res.is_error is True
+    if sys.platform == "darwin":
+        assert res.output == "MemoryError: the tool used more than 512 MiB of memory and was killed"
+    else:
+        assert res.output == "MemoryError: "
+        assert "MemoryError" in res.extended["traceback"]
 
 
 async def test_an_async_tool_is_awaited() -> None:

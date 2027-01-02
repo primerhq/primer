@@ -350,8 +350,8 @@ class ToolContext:
         The innermost entity acting in the run (an agent, a sub-agent, a graph). With ``initiated_by`` it is the run's
         composite identity (:func:`primer.access.person.identity_doc`) in the approval input. It never adds access.
     can_wait
-        False when whoever made the call holds something open meanwhile (the process of a Python tool): a tool that
-        waits is refused then, and one that needs an approval too.
+        False when nothing can wait for the call: the process of a Python tool made it, or an agent without a session or
+        a chat. A tool that waits is refused then, and one that needs an approval too.
     """
 
     tool_call_id: str

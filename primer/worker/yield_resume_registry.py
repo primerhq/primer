@@ -1,7 +1,7 @@
 """Registry mapping yielding tool names to their resume hooks.
 
 A tool registers its hook at import time with :func:`register_resume_hook`; the worker's resume path looks it up by tool
-name. Tools that don't yield don't appear here.
+name. Tools that don't yield don't appear here, and a Python toolset's tools, which share one hook, are known by their name.
 """
 
 from __future__ import annotations
@@ -77,13 +77,25 @@ def register_resume_hook(tool_name: str, hook: ResumeHook) -> None:
     _registry[tool_name] = hook
 
 
+def _hook_of(tool_name: str) -> ResumeHook | None:
+    """Only the tools of a Python toolset wait under a scoped name (``toolset__tool``). They are not registered: a server
+    that has not built the toolset since it started must still go on with what waited before.
+    """
+    hook = _registry.get(tool_name)
+    if hook is None and "__" in tool_name.strip("_"):
+        from primer.toolset.python_runner.provider import python_tool_resume  # lazy: it imports this module
+
+        return python_tool_resume
+    return hook
+
+
 def get_resume_hook(tool_name: str) -> ResumeHook:
     """Look up the resume hook for a yielding tool.
 
     Raises :class:`ConfigError` if none is registered: the parked-state blob names a tool whose registration was lost,
     which the worker should treat as a fatal resume failure.
     """
-    hook = _registry.get(tool_name)
+    hook = _hook_of(tool_name)
     if hook is None:
         raise ConfigError(
             f"no resume hook registered for yielding tool "
@@ -95,7 +107,7 @@ def get_resume_hook(tool_name: str) -> ResumeHook:
 
 def has_resume_hook(tool_name: str) -> bool:
     """Cheap presence check without raising."""
-    return tool_name in _registry
+    return _hook_of(tool_name) is not None
 
 
 def _reset_for_tests() -> None:

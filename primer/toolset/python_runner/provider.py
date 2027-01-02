@@ -16,14 +16,16 @@ import json
 import logging
 from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
+from datetime import datetime
 from functools import partial
 from typing import Any, ClassVar
 
 from primer.access.person import Person, person_for_tool, person_from_ref
 from primer.access.tools import toolset_use
+from primer.agent.stoppable_call import run_under_stop
 from primer.int.toolset import ToolsetProvider
 from primer.model.chat import Tool, ToolCallResult
-from primer.model.principal import PrincipalRef
+from primer.model.principal import ActorRef, PrincipalRef
 from primer.model.providers.toolset import PythonConfig
 from primer.model.yield_ import ToolContext, YieldToWorker
 from primer.secret.placeholders import SecretNotAvailableError, mask_values, redact_result, resolve
@@ -42,7 +44,7 @@ from primer.toolset.python_runner.registration import (
 )
 from primer.toolset.python_runner.runners import LocalHardenedRunner
 from primer.toolset.python_runner.yielding import YieldKindError, to_yielded
-from primer.worker.yield_resume_registry import ResumeContext, register_resume_hook
+from primer.worker.yield_resume_registry import ResumeContext
 
 logger = logging.getLogger(__name__)
 
@@ -66,9 +68,7 @@ async def python_tool_resume(
 ) -> ToolCallResult:
     """Resume hook shared by every python tool.
 
-    One module-level function rather than a closure per tool, so re-registering
-    after a provider rebuild is idempotent. Everything it needs to find the
-    right toolset comes from the metadata the park stamped.
+    Everything it needs to find the right toolset comes from the metadata the park stamped.
     """
     toolset_id = (yield_metadata or {}).get("toolset_id")
     tool_id = (yield_metadata or {}).get("tool_id")
@@ -97,11 +97,15 @@ async def python_tool_resume(
             output=f"toolset {toolset_id!r} is no longer a python toolset",
             is_error=True,
         )
-    return await provider.resume_tool(
-        tool_id=tool_id,
-        payload=event_payload,
-        resume_metadata=yield_metadata,
+    # The one door of every resume path, so a Stop reaches the second function here.
+    result = await run_under_stop(
+        lambda: provider.resume_tool(tool_id=tool_id, payload=event_payload, resume_metadata=yield_metadata), name=ctx.tool_name,
     )
+    if result is None:
+        from primer.agent.loop import _PARK_STOPPED_REFUSAL  # lazy: the loop imports the toolsets
+
+        return ToolCallResult(output=_PARK_STOPPED_REFUSAL, is_error=True)
+    return result
 
 
 class PythonToolsetProvider(ToolsetProvider):
@@ -141,17 +145,14 @@ class PythonToolsetProvider(ToolsetProvider):
             logger.warning(
                 "python toolset %s failed to register: %s", toolset_id, exc
             )
-            return
-
-        for reg in self._registered.values():
-            if reg.resume_fn_name is not None:
-                register_resume_hook(
-                    scoped_tool_name(toolset_id, reg.tool.id), python_tool_resume
-                )
 
     @property
     def isolation_level(self) -> str:
         return self._runner.isolation_level.value
+
+    @property
+    def confines_code(self) -> bool:
+        return runners.confines_tools()
 
     def required_role(self, tool_name: str) -> str:
         """No floor of its own: whoever may use the toolset may run its tools."""
@@ -221,7 +222,7 @@ class PythonToolsetProvider(ToolsetProvider):
             reg,
             phase=PHASE_RESUME,
             arguments=None,
-            ctx=None,
+            ctx=_ctx_of_the_park(resume_metadata, person),
             person=person,
             payload=_jsonable(payload),
             meta=resume_metadata.get("tool_meta"),
@@ -303,23 +304,16 @@ class PythonToolsetProvider(ToolsetProvider):
             address_space_bytes=_DEFAULT_ADDRESS_SPACE_BYTES,
         )
         answer = None
-        if phase == PHASE_RESUME:
-            request["no_calls"] = "the second function of a tool that waits cannot call primer yet"
-        elif self._registry is None or ctx is None:
+        if self._registry is None or ctx is None:
             request["no_calls"] = "this call was made without a way to use primer"
         else:
             answer = partial(call_primer, self._registry(), ctx, scoped_tool_name(self._toolset_id, reg.tool.id))
         response = await self._runner.run(request, timeout_seconds=reg.timeout_seconds, answer=answer)
 
         if response.yield_request is not None:
-            if ctx is None:
-                return ToolCallResult(
-                    output=(
-                        f"{reg.tool.id!r} tried to yield outside a session; "
-                        f"yielding tools need a session context"
-                    ),
-                    is_error=True,
-                )
+            if phase == PHASE_RESUME or ctx is None or not ctx.can_wait:
+                why = "a tool waits once, in its first function" if phase == PHASE_RESUME else "nothing here can wait for it; call it from a session"
+                return ToolCallResult(output=f"{reg.tool.id!r} tried to wait: {why}", is_error=True)
             try:
                 yielded = to_yielded(
                     response.yield_request,
@@ -333,6 +327,10 @@ class PythonToolsetProvider(ToolsetProvider):
             # attribution has to travel in the metadata, and so does the person.
             yielded.resume_metadata["toolset_id"] = self._toolset_id
             yielded.resume_metadata["tool_id"] = reg.tool.id
+            yielded.resume_metadata["ctx"] = {
+                **_ctx_to_json(ctx), "turn_no": ctx.turn_no, "agent_id": ctx.agent_id,
+                "actor": ctx.actor.model_dump(mode="json") if ctx.actor is not None else None,
+            }
             if ctx.initiated_by is not None:
                 yielded.resume_metadata["initiated_by"] = ctx.initiated_by.model_dump(mode="json")
             params = yielded.resume_metadata["params"]
@@ -369,6 +367,21 @@ def _jsonable(payload: Any) -> Any:
             value = getattr(payload, attr)
             out[attr] = value.isoformat() if hasattr(value, "isoformat") else value
     return out
+
+
+def _ctx_of_the_park(meta: dict[str, Any], person: Person) -> ToolContext | None:
+    """The context the second function runs with: the first one's, and the run's person with the role they hold now.
+    ``None`` for a wait that was stored before waits kept it."""
+    kept, ref, parked_at = meta.get("ctx"), meta.get("initiated_by"), meta.get("parked_at_iso")
+    if not kept:
+        return None
+    return ToolContext(
+        tool_call_id=kept["tool_call_id"], session_id=kept["session_id"], workspace_id=kept["workspace_id"], chat_id=kept["chat_id"],
+        parked_at=datetime.fromisoformat(parked_at) if parked_at else None,
+        initiated_by=PrincipalRef.model_validate({**ref, "role": person.role}) if ref else None,
+        turn_no=kept["turn_no"], agent_id=kept["agent_id"],
+        actor=ActorRef.model_validate(kept["actor"]) if kept["actor"] else None,
+    )
 
 
 def _ctx_to_json(ctx: ToolContext | None) -> dict[str, Any]:

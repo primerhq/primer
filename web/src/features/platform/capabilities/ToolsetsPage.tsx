@@ -31,6 +31,7 @@ import {
   useEntityPage,
 } from "../shared";
 import type { KeyValueRow } from "../shared";
+import { PythonSandboxNote } from "./PythonSandboxNote";
 import { PythonToolHelp } from "./PythonToolHelp";
 
 interface ToolsetRow {
@@ -746,6 +747,7 @@ function ToolsetDetail({ id }: { id: string }) {
                     </Suspense>
                   </FormField>
                   <PythonToolHelp />
+                  {isNew ? null : <PythonSandboxNote toolsetId={id} />}
                   <FormField
                     label="Environment"
                     help="A value can name a stored secret as ${secret:NAME}. Whoever a tool runs for needs access to that secret."

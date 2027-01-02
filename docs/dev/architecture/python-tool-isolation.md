@@ -73,15 +73,10 @@ untrue here.
 
 ### What `sandbox-exec` does not cover
 
-The memory rlimit is not enforced on macOS. The shim's `_apply_limits` calls
-`resource.setrlimit(RLIMIT_AS, ...)` the same way on every platform, but on
-macOS that call itself raises `ValueError` (the current limit cannot be
-lowered to any finite value there), and the shim swallows that error the same
-way it swallows any other rlimit it cannot set. A tool that allocates past
-the configured `address_space_bytes` is not stopped by this mechanism on a
-Mac; it is stopped only where the timeout or the caller's own judgment ends
-the call. CPU, file size, descriptor and core-dump limits are unaffected and
-still apply.
+macOS has no memory rlimit that holds: `setrlimit(RLIMIT_AS, ...)` raises there, and the shim goes on without it. The
+runner looks at the memory of the process ten times a second instead (`_hold_its_memory` in `runners.py`) and kills it
+over `address_space_bytes`. A tool can go past the limit for a moment, and it gets no `MemoryError` that its code could
+catch. CPU, file size, descriptor and core-dump limits apply as on Linux.
 
 ### What holds at every level
 

@@ -185,13 +185,13 @@ DOCS: dict[str, ToolDoc] = {
             "tool, and tools is whatever the provider lists."
         ),
         returns=(
-            "``{toolset_id, isolation_level, tools, registration_error}``: "
+            "``{toolset_id, isolation_level, confines_code, tools, registration_error}``: "
             "the derived tools as listed, each with its capability badges."
         ),
         examples=(
             ToolExample(
                 args={"toolset_id": "py-tools"},
-                returns="{toolset_id, isolation_level: rlimit-only, tools: [...], registration_error: null}",
+                returns="{toolset_id, isolation_level: landlock, confines_code: true, tools: [...], registration_error: null}",
             ),
         ),
     ),

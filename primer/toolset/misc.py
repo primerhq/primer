@@ -162,6 +162,8 @@ async def _sleep_handler(
 
     # mode wake: the Yielded below; the engine detaches it, so the call answers at once and the
     # result arrives as a message.
+    if not ctx.can_wait:
+        return _err('there is no session that a message could go to: use mode "hold"', error_type="cannot-wait")
 
     # In a graph node the key carries the node (siblings can share a raw provider id). Lazy import: primer.graph imports
     # the toolsets at package init.

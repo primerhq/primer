@@ -29,9 +29,9 @@ registration never ran it.
 - **Scoped tool names.** Tools park under `{toolset_id}__{tool_id}`
   because the resume registry is keyed process-wide and python tool names
   are the author's choice.
-- **One shared resume hook, not a closure per tool.**
-  `register_resume_hook` is idempotent on the (name, hook) pair, so a
-  module-level function lets a provider rebuild re-register harmlessly.
+- **One shared resume hook, found by the scoped name.** No other tool parks
+  under one, so nothing is registered: a server that has not built the
+  toolset since it started still goes on with a tool that waited before.
 
 ## 4. Code layout
 
@@ -152,11 +152,9 @@ person the tool runs for. Without access to it the tool does not run, and the er
 person is the viewer, and their consent for the tool, or for an agent or a graph that uses it, covers the secrets its
 toolset names.
 
-The park of a tool that waits keeps the person. Before the second function runs, `PythonToolsetProvider` asks again
-whether that person may use the tool, with the role they hold then.
-
 `no_calls` is a sentence. When it is set, every call raises `PrimerError` of type `not-available` with that sentence and
-primer is not asked. It is set for the second function of a tool that waits.
+primer is not asked. It is set for a call without a context: nobody can be named for an agent that was started over MCP,
+and a wait that an older release stored does not say.
 
 ### Calls to primer
 
@@ -185,10 +183,11 @@ a tool can swallow the cancel.
 
 Every inner call writes the event `tool.called` with `via`, the name of the Python tool.
 
-A call from a page has no session. The person is then the viewer, and `ctx.files` raises `no-workspace`. When a page
-calls `system__invoke_agent` as a tool, the tools of that agent get no context (`ToolExecutionManager.context_for`): a
-Python tool runs there, but its code cannot call primer. An agent started through `/v1/page/runs` has a session and is
-not affected. The MCP endpoint offers no Python tools.
+A call from a page has no session. The person is then the viewer, and `ctx.files` raises `no-workspace`. An agent that
+the page starts with `system__invoke_agent`, itself or in the code of a tool, has no session either.
+`ToolExecutionManager.context_for` gives its calls the viewer and `can_wait=False`, so its Python tools use primer and a
+tool that waits is refused. An agent started through `/v1/page/runs` has a session. The MCP endpoint offers no Python
+tools.
 
 ### Yielding and resume
 
@@ -196,19 +195,26 @@ The tool names a *kind*; the host builds the `event_key` from the real
 `ToolContext`. A function that could supply its own key could name
 `ask_user:{another_session}:{their_tcid}` and resume a park it does not own.
 
-Tools park under a **scoped** name, `{toolset_id}__{tool_id}`. The resume
-registry is keyed by tool name process-wide and python tool names are
-operator-chosen, so two toolsets both defining `ask` would otherwise collide.
+Tools park under a **scoped** name, `{toolset_id}__{tool_id}`, so two toolsets
+that both define `ask` do not collide.
 
-One module-level `python_tool_resume` serves every python tool rather than a
-closure per tool: `register_resume_hook` is idempotent on the (name, hook)
-pair, so a shared function lets a provider rebuild re-register harmlessly
-where a closure would trip the overwrite guard every time.
+One module-level `python_tool_resume` serves every python tool. Nothing is
+registered: `get_resume_hook` answers it for any scoped name that has no hook of
+its own.
 
 Resume hooks receive a `ResumeContext` (see
 `primer/worker/yield_resume_registry.py`) carrying the tool name, call id,
 session and an async `resolve_provider`. That is how the shared hook finds
 which toolset's source to run.
+
+The park keeps the person and the ids of the first call (`resume_metadata["initiated_by"]` and `["ctx"]`). Before the
+second function runs, `PythonToolsetProvider` asks again whether that person may use the tool, with the role they hold
+then. It calls primer as the first function does, but it cannot wait again, and it cannot run a graph, which needs the
+services of a live turn.
+
+The second function is the author's code and takes as long as it takes. The shared hook runs it under the Stop of the
+turn around it. That of a stored wait has no turn: it runs in the background of the server that fired the wait
+([sessions](sessions.md), section 12). A job marks its call as started before it, so a lost worker does not run it twice.
 
 ## 7. Persistence
 
@@ -226,7 +232,8 @@ concurrent editors cannot land on the same number.
 
 `PythonSourceEditor.tsx` in `web/src/features/platform/capabilities/` is the editor of the Source field, a small
 CodeMirror that loads only when a Python toolset is open. `PythonToolHelp.tsx` below it lists what the code can call,
-with an example, because these names stand in no Python documentation.
+with an example, because these names stand in no Python documentation. `PythonSandboxNote.tsx` says whether the server
+confines the code, from `confines_code` of the runtime route.
 
 ### Validation
 
