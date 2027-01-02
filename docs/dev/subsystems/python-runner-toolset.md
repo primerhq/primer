@@ -149,7 +149,8 @@ force, so that a name such as `PATH` cannot steer how it is confined.
 A value may name a secret as `${secret:NAME}`. `PythonConfig.secrets_read_at_use` keeps such a reference as it is when
 the toolset is saved and when its provider is built, and `PythonToolsetProvider` reads the secret at each call, as the
 person the tool runs for. Without access to it the tool does not run, and the error names the secret. In a page that
-person is the viewer, and their consent for the tool covers the secrets its toolset names.
+person is the viewer, and their consent for the tool, or for an agent or a graph that uses it, covers the secrets its
+toolset names.
 
 The park of a tool that waits keeps the person. Before the second function runs, `PythonToolsetProvider` asks again
 whether that person may use the tool, with the role they hold then.
