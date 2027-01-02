@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ApiError, apiGet, apiPost } from "@/api/client";
 import { messageBoxId, useDrafts } from "../../drafts";
 import {
   MarkdownRenderer,
@@ -8,6 +10,11 @@ import {
   splitBlocks,
 } from "../MarkdownRenderer";
 import { AnswerBoxContext, LiveAnswerContext } from "./contexts";
+
+vi.mock("@/api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/client")>();
+  return { ...actual, apiGet: vi.fn(), apiPost: vi.fn() };
+});
 
 const answer = (source: string, live = false) => (
   <AnswerBoxContext.Provider value="s1">
@@ -290,4 +297,80 @@ it("a line chart dots a point that stands between gaps", () => {
     ),
   );
   expect(container.querySelectorAll("span.ring-2")).toHaveLength(2);
+});
+
+describe("Connect", () => {
+  const signIn = (source: string) => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    return render(
+      <QueryClientProvider client={client}>
+        {answer(source)}
+      </QueryClientProvider>,
+    );
+  };
+
+  it("shows the toolset's name and a Connect button once its state is known", async () => {
+    vi.mocked(apiGet).mockResolvedValue({ state: "needs_sign_in" });
+    signIn('<Connect toolset="kb" />');
+    expect(
+      await screen.findByRole("button", { name: "Connect" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("kb")).toBeInTheDocument();
+  });
+
+  it("opens the provider's page and keeps its link when Connect is pressed", async () => {
+    vi.mocked(apiGet).mockResolvedValue({ state: "needs_sign_in" });
+    vi.mocked(apiPost).mockResolvedValue({
+      authorize_url: "https://auth.example/authorize?x=1",
+    });
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      signIn('<Connect toolset="kb" />');
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Connect" }),
+      );
+      // The link stands once the start answer arrived, so the press and the
+      // tab it opened happened by then.
+      const link = await screen.findByRole("link", { name: "Open it again" });
+      expect(apiPost).toHaveBeenCalledWith("/toolsets/kb/oauth/start");
+      expect(open).toHaveBeenCalledWith(
+        "https://auth.example/authorize?x=1",
+        "_blank",
+        "noopener",
+      );
+      expect(link).toHaveAttribute(
+        "href",
+        "https://auth.example/authorize?x=1",
+      );
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it("shows Connected and no button when the sign-in is already done", async () => {
+    vi.mocked(apiGet).mockResolvedValue({ state: "connected" });
+    signIn('<Connect toolset="kb" />');
+    expect(await screen.findByText("Connected")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
+  });
+
+  it("shows a refused status as its refusal in an alert", async () => {
+    vi.mocked(apiGet).mockRejectedValue(
+      new ApiError({
+        status: 404,
+        title: "Not found",
+        detail: "Toolset 'kb' does not exist",
+      }),
+    );
+    signIn('<Connect toolset="kb" />');
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Toolset 'kb' does not exist");
+  });
+
+  it("leaves a tag without a toolset as the text it was written as", () => {
+    const { container } = render(answer("<Connect />"));
+    expect(container.textContent).toBe("<Connect />");
+  });
 });

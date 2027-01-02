@@ -60,7 +60,7 @@ __all__ = [
 ]
 
 #: The longest error text a failed OAuth call produces.
-ERROR_TEXT_LIMIT = 200
+ERROR_TEXT_LIMIT = 500
 #: Cap on a discovery, token or registration answer: the MCP server's metadata names these hosts,
 #: which could send any size.
 MAX_BODY_BYTES = 1024 * 1024
@@ -549,7 +549,7 @@ def _masked(text: str, secrets_sent: Iterable[str | None]) -> str:
 
 def _clean_field(value: object, secrets_sent: tuple[str | None, ...]) -> str | None:
     """An ``error`` field as an error text may carry it: printable ASCII on one line, secrets and bearer-shaped text
-    masked, cut to 200 characters; ``None`` if missing or not text.
+    masked, cut; ``None`` if missing or not text.
     """
     if not isinstance(value, str):
         return None

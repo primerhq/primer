@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { apiDelete, apiGet, apiPost, readRefusal } from "@/api/client";
+import { useToolsetSignIn } from "@/api/use-toolset-sign-in";
+import { SignInPage } from "@/components/SignInPage";
 import {
   Badge,
   Button,
@@ -41,15 +43,6 @@ interface ToolsetRow {
   builtin?: boolean;
   label?: string;
   tagline?: string;
-}
-
-interface AuthStatus {
-  toolset_id?: string;
-  mode?: string;
-  state?: string;
-  reason?: string | null;
-  expires_at?: string | null;
-  per_user?: boolean;
 }
 
 const TRANSPORTS = ["stdio", "http", "sse"] as const;
@@ -439,56 +432,28 @@ function BuiltInToolsets({
 
 // ---- MCP OAuth panel ----------------------------------------------------
 
+const SIGN_IN_ERRORS = new Map([
+  ["access_denied", "The sign-in was declined on the provider's page."],
+  [
+    "settings_changed",
+    "The toolset's settings changed during the sign-in. Connect again.",
+  ],
+  [
+    "invalid_state",
+    "The sign-in ran out or came back to another browser. Connect again.",
+  ],
+]);
+
 function McpOAuthPanel({ toolsetId }: { toolsetId: string }) {
-  const queryClient = useQueryClient();
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const status = useQuery({
-    queryKey: ["platform", "/toolsets", toolsetId, "oauth"],
-    queryFn: ({ signal }) =>
-      apiGet<AuthStatus>(
-        `/toolsets/${encodeURIComponent(toolsetId)}/oauth/status`,
-        { signal },
-      ),
-  });
-
-  const connect = async () => {
-    setError(null);
-    setBusy(true);
-    try {
-      const answer = await apiPost<{ authorize_url?: string | null }>(
-        `/toolsets/${encodeURIComponent(toolsetId)}/oauth/start`,
-      );
-      if (answer.authorize_url) {
-        window.open(answer.authorize_url, "_blank", "noopener");
-      }
-      await queryClient.invalidateQueries({
-        queryKey: ["platform", "/toolsets", toolsetId, "oauth"],
-      });
-    } catch (err) {
-      setError(readRefusal(err).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const disconnect = async () => {
-    setError(null);
-    setBusy(true);
-    try {
-      await apiPost(
-        `/toolsets/${encodeURIComponent(toolsetId)}/oauth/disconnect`,
-      );
-      await queryClient.invalidateQueries({
-        queryKey: ["platform", "/toolsets", toolsetId, "oauth"],
-      });
-    } catch (err) {
-      setError(readRefusal(err).message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { status, error, busy, page, connect, disconnect } =
+    useToolsetSignIn(toolsetId);
+  // Why the last sign-in did not work, until the next one starts.
+  const code = new URLSearchParams(useLocation().search).get("sign_in_error");
+  const failed =
+    code === null || busy || page !== null
+      ? null
+      : (SIGN_IN_ERRORS.get(code) ??
+        "The sign-in did not work. Connect again.");
 
   const state = status.data?.state;
   if (!status.data || state === "not_applicable") return null;
@@ -521,11 +486,12 @@ function McpOAuthPanel({ toolsetId }: { toolsetId: string }) {
       {status.data?.reason ? (
         <p className="text-[13px] text-text-secondary">{status.data.reason}</p>
       ) : null}
-      {error ? (
+      {error || (failed && state !== "connected") ? (
         <p role="alert" className="text-[13px] text-danger">
-          {error}
+          {error ?? failed}
         </p>
       ) : null}
+      <SignInPage page={page} />
       <div className="flex gap-2">
         {state === "connected" ? (
           <Button
@@ -638,22 +604,39 @@ function ToolsetDetail({ id }: { id: string }) {
   const isBuiltin = Boolean(existing.row?.builtin);
   const activeProvider = isNew ? newProvider : provider;
 
+  const header = (
+    <div className="flex items-center gap-3">
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => navigate("/platform/toolsets")}
+      >
+        <ArrowLeft aria-hidden="true" size={15} />
+        Toolsets
+      </Button>
+      <h1 className="text-[18px] font-semibold text-text">
+        {isNew ? "New toolset" : existing.row?.label || id}
+      </h1>
+      {isBuiltin ? <Badge tone="neutral">built in</Badge> : null}
+    </div>
+  );
+
+  // A person who may use one tool of it signs in here, and reads no settings.
+  if (!isNew && !existing.row) {
+    return (
+      <div className="flex max-w-[70ch] flex-col gap-4">
+        {header}
+        <p className="text-[13px] text-text-secondary">
+          This toolset does not exist, or its settings are not shared with you.
+        </p>
+        <McpOAuthPanel toolsetId={id} />
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="flex items-center gap-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => navigate("/platform/toolsets")}
-        >
-          <ArrowLeft aria-hidden="true" size={15} />
-          Toolsets
-        </Button>
-        <h1 className="text-[18px] font-semibold text-text">
-          {isNew ? "New toolset" : existing.row?.label || id}
-        </h1>
-        {isBuiltin ? <Badge tone="neutral">built in</Badge> : null}
-      </div>
+      {header}
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>

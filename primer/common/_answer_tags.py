@@ -15,6 +15,7 @@ BLOCK_PARTS = frozenset(
         "Card",
         "Chart",
         "Columns",
+        "Connect",
         "Details",
         "Progress",
         "Stat",

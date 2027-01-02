@@ -146,6 +146,9 @@ def _form(part: Part, depth: int, budget: Budget) -> str | None:
         return _table(part, depth, budget)
     if part.name == "Progress":
         return _progress(part)
+    if part.name == "Connect":
+        toolset = _one_line(_first_text(part, "toolset", "id"))
+        return f"Sign in to {toolset} in the console: Toolsets > {toolset} > Connect" if toolset else None
     body = (
         _render(_dedent(part.inner), depth + 1, budget, numbered=part.name == "Steps")
         .strip("\n")

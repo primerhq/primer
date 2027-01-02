@@ -117,7 +117,7 @@ def test_the_fingerprint_covers_the_sign_in_settings_and_not_the_secret(mock_oau
 
 
 async def test_start_returns_an_authorize_url_and_stores_a_pending_sign_in(svc, target, store, mock_oauth_mcp):
-    start = await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     q = parse_qs(urlsplit(start.authorize_url).query)
     assert start.authorize_url.startswith(mock_oauth_mcp.issuer + "/authorize")
     assert q["code_challenge_method"] == ["S256"] and q["resource"] == [mock_oauth_mcp.mcp_url] and q["redirect_uri"] == [REDIRECT]
@@ -135,16 +135,16 @@ async def test_start_returns_an_authorize_url_and_stores_a_pending_sign_in(svc, 
 
 
 async def test_start_reuses_the_registration(svc, target, store, mock_oauth_mcp):
-    first = await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
-    second = await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    first = await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
+    second = await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     assert len(mock_oauth_mcp.state.registrations) == 1
     client_ids = {parse_qs(urlsplit(start.authorize_url).query)["client_id"][0] for start in (first, second)}
     assert client_ids == {(await store.get_client("kb")).client_id}
 
 
 async def test_start_reregisters_when_the_redirect_uri_changes(svc, target, store, mock_oauth_mcp):
-    await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
-    await svc.start_sign_in(target, redirect_uri=OTHER_REDIRECT, started_by="admin", browser_binding=BINDING, may_reregister=True)
+    await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
+    await svc.start_sign_in(target, redirect_uri=OTHER_REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     assert [r["redirect_uris"] for r in mock_oauth_mcp.state.registrations] == [[REDIRECT], [OTHER_REDIRECT]]
     assert (await store.get_client("kb")).redirect_uri == OTHER_REDIRECT
 
@@ -156,7 +156,7 @@ async def test_start_reregisters_when_the_stored_registration_cannot_be_read(svc
     other = McpOAuthStore(fake_storage_provider, SecretBox.from_key_material(OTHER_KEY))
     await other.put_client(McpOAuthClient(id="kb", issuer=mock_oauth_mcp.issuer, redirect_uri=REDIRECT, client_id="old-client",
                                           client_secret_enc=other.seal("old-secret"), registered_at=NOW))
-    start = await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_reregister=True)
+    start = await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     assert len(mock_oauth_mcp.state.registrations) == 1 and parse_qs(urlsplit(start.authorize_url).query)["client_id"] != ["old-client"]
 
 
@@ -176,7 +176,7 @@ async def test_start_with_a_static_client_does_not_register(svc, store, mock_oau
 async def test_start_uses_the_configured_scopes_and_resource(svc, mock_oauth_mcp):
     resource = mock_oauth_mcp.base_url
     toolset = make_toolset(mock_oauth_mcp.mcp_url, oauth={"scopes": ["mcp", "extra"], "resource_uri": resource})
-    start = await svc.start_sign_in(target_of(toolset), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(toolset), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     q = parse_qs(urlsplit(start.authorize_url).query)
     assert q["scope"] == ["mcp extra"] and q["resource"] == [resource]
 
@@ -187,7 +187,7 @@ async def test_a_resource_uri_on_another_origin_starts_nothing(svc, mock_oauth_m
     for resource in ("https://r.example/x", mock_oauth_mcp.base_url + "/x"):              # another origin; a sibling path of this one
         browser = make_toolset(mock_oauth_mcp.mcp_url, oauth={"resource_uri": resource})
         with pytest.raises(BadRequestError, match=r"oauth\.resource_uri .*own"):
-            await svc.start_sign_in(target_of(browser), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+            await svc.start_sign_in(target_of(browser), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
         with pytest.raises(BadRequestError, match=r"oauth\.resource_uri .*own"):
             await svc.connect_client_credentials(target_of(_cc_toolset(mock_oauth_mcp, resource_uri=resource)), connected_by="admin")
     assert mock_oauth_mcp.state.token_requests == [] and mock_oauth_mcp.state.registrations == []
@@ -199,7 +199,7 @@ async def test_start_purges_expired_pending_sign_ins(svc, target, store, fake_st
             id=state, toolset_id="kb", code_verifier_enc=store.seal("v"), redirect_uri=REDIRECT, issuer="https://as.example", token_endpoint="https://as.example/t",
             client_id="c", client_source="registered", config_fingerprint="f" * 64, created_at=NOW - timedelta(minutes=9), expires_at=expires,
         ))
-    await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     pending = fake_storage_provider.get_storage(McpOAuthPendingSignIn)
     assert await pending.get(pending_key("old")) is None and await pending.get(pending_key("live")) is not None
 
@@ -214,7 +214,7 @@ async def test_start_refuses_an_authorization_server_without_s256(svc, store):
         router.get("https://m.example/.well-known/oauth-authorization-server").mock(return_value=httpx.Response(200, json=as_doc))
         register = router.post("https://m.example/register").mock(return_value=httpx.Response(201, json={"client_id": "x"}))
         with pytest.raises(BadRequestError, match="does not advertise PKCE S256"):
-            await svc.start_sign_in(target_of(toolset), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+            await svc.start_sign_in(target_of(toolset), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     assert not register.called
     assert await store.purge_pending("kb", now=NOW + timedelta(days=1)) == 0, "no pending sign-in was stored"
 
@@ -222,7 +222,7 @@ async def test_start_refuses_an_authorization_server_without_s256(svc, store):
 async def test_start_for_a_client_credentials_toolset_is_refused(svc, mock_oauth_mcp):
     toolset = make_toolset(mock_oauth_mcp.mcp_url, oauth={"grant": "client_credentials", "static_client": {"client_id": "cc-client", "client_secret": "cc-secret"}})
     with pytest.raises(BadRequestError, match="client credentials"):
-        await svc.start_sign_in(target_of(toolset), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+        await svc.start_sign_in(target_of(toolset), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
 
 
 # ---- finishing it --------------------------------------------------------------------------------
@@ -244,7 +244,7 @@ async def test_complete_stores_encrypted_tokens_and_reports_connected(svc, kb, s
 
 
 async def test_complete_with_a_used_state_is_invalid_state(svc, kb, store, mock_oauth_mcp):
-    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     back = authorize(start.authorize_url)
     await svc.complete_sign_in(kb, toolset_id="kb", state=back["state"], code=back["code"], error=None, browser_binding=BINDING)
     exchanges = len(mock_oauth_mcp.state.token_requests)
@@ -255,7 +255,7 @@ async def test_complete_with_a_used_state_is_invalid_state(svc, kb, store, mock_
 
 
 async def test_complete_after_ten_minutes_is_invalid_state(svc, kb, store, clock):
-    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     back = authorize(start.authorize_url)
     clock.advance(seconds=601)
     with pytest.raises(SignInError) as caught:
@@ -266,7 +266,7 @@ async def test_complete_after_ten_minutes_is_invalid_state(svc, kb, store, clock
 async def test_only_the_browser_that_started_the_sign_in_can_finish_it(svc, kb, store, mock_oauth_mcp):
     """The state alone is not enough. A callback without the starting browser's nonce, or with another one, is invalid_state, writes
     nothing and does NOT spend the sign-in: the browser that started it still finishes it."""
-    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     back = authorize(start.authorize_url)
     exchanges = len(mock_oauth_mcp.state.token_requests)
     for other in (None, "", "another-browser-0123456789"):
@@ -279,7 +279,7 @@ async def test_only_the_browser_that_started_the_sign_in_can_finish_it(svc, kb, 
 
 
 async def test_the_pending_sign_in_keeps_only_a_digest_of_the_binding(svc, kb, fake_storage_provider):
-    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     state = parse_qs(urlsplit(start.authorize_url).query)["state"][0]
     row = await fake_storage_provider.get_storage(McpOAuthPendingSignIn).get(pending_key(state))
     assert row.browser_binding == hashlib.sha256(BINDING.encode()).hexdigest()
@@ -301,7 +301,7 @@ async def test_a_pending_sign_in_without_a_binding_cannot_be_finished(svc, kb, s
 
 async def test_a_sign_in_cannot_start_unbound(svc, target):
     with pytest.raises(ValueError, match="browser_binding"):
-        await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding="")
+        await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding="", may_register=True)
 
 
 async def test_complete_with_an_unknown_or_empty_state_is_invalid_state(svc, kb, store):
@@ -313,7 +313,7 @@ async def test_complete_with_an_unknown_or_empty_state_is_invalid_state(svc, kb,
 
 
 async def test_complete_for_another_toolset_is_invalid_state(svc, kb, store, mock_oauth_mcp):
-    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     back = authorize(start.authorize_url)
     other = make_toolset(mock_oauth_mcp.mcp_url, oauth={}, toolset_id="other")
     with pytest.raises(SignInError) as caught:
@@ -327,7 +327,7 @@ async def test_complete_for_another_toolset_is_invalid_state(svc, kb, store, moc
 
 async def test_a_declined_sign_in_is_access_denied(svc, kb, store, mock_oauth_mcp):
     mock_oauth_mcp.state.deny_next_authorize = True
-    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     back = authorize(start.authorize_url)
     assert back["error"] == "access_denied" and "code" not in back
     with pytest.raises(SignInError) as caught:
@@ -339,7 +339,7 @@ async def test_a_declined_sign_in_is_access_denied(svc, kb, store, mock_oauth_mc
 
 
 async def test_another_provider_error_is_exchange_failed(svc, kb, store):
-    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     state = parse_qs(urlsplit(start.authorize_url).query)["state"][0]
     with pytest.raises(SignInError) as caught:
         await svc.complete_sign_in(kb, toolset_id="kb", state=state, code=None, error="server_error\nInjected: line", browser_binding=BINDING)
@@ -347,7 +347,7 @@ async def test_another_provider_error_is_exchange_failed(svc, kb, store):
 
 
 async def test_a_callback_without_a_code_is_exchange_failed(svc, kb, store):
-    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     state = parse_qs(urlsplit(start.authorize_url).query)["state"][0]
     with pytest.raises(SignInError) as caught:
         await svc.complete_sign_in(kb, toolset_id="kb", state=state, code=None, error=None, browser_binding=BINDING)
@@ -356,7 +356,7 @@ async def test_a_callback_without_a_code_is_exchange_failed(svc, kb, store):
 
 @pytest.mark.parametrize("edit", ["scopes", "url", "oauth_removed", "toolset_deleted"])
 async def test_settings_changed_during_sign_in(svc, kb, store, mock_oauth_mcp, edit):
-    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     back = authorize(start.authorize_url)
     edited = {
         "scopes": make_toolset(mock_oauth_mcp.mcp_url, oauth={"scopes": ["other"]}),
@@ -372,7 +372,7 @@ async def test_settings_changed_during_sign_in(svc, kb, store, mock_oauth_mcp, e
 
 
 async def test_a_refused_code_exchange_is_exchange_failed(svc, kb, store, mock_oauth_mcp):
-    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     back = authorize(start.authorize_url)
     mock_oauth_mcp.state.token_status_override = 400
     with pytest.raises(SignInError) as caught:
@@ -381,7 +381,7 @@ async def test_a_refused_code_exchange_is_exchange_failed(svc, kb, store, mock_o
 
 
 async def test_an_unreachable_token_endpoint_is_exchange_failed(svc, kb, store, mock_oauth_mcp):
-    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     back = authorize(start.authorize_url)
     mock_oauth_mcp.state.token_status_override = 503
     with pytest.raises(SignInError) as caught:
@@ -492,7 +492,7 @@ async def test_a_sign_in_started_before_a_disconnect_cannot_reconnect_after_it(s
     completed within its ten minutes (by anyone holding the authorize URL), must not connect the toolset again: Disconnect ends the pending
     sign-ins too."""
     assert (await connect(svc, kb)).state == "connected"
-    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     back = authorize(start.authorize_url)
     assert (await svc.disconnect(kb, SYSTEM)).state == "needs_sign_in"
     pending = fake_storage_provider.get_storage(McpOAuthPendingSignIn)
@@ -506,14 +506,14 @@ async def test_a_sign_in_started_before_a_disconnect_cannot_reconnect_after_it(s
 
 async def test_disconnect_keeps_the_pending_sign_ins_of_other_toolsets(svc, kb, store, mock_oauth_mcp):
     other = make_toolset(mock_oauth_mcp.mcp_url, oauth={}, toolset_id="other")
-    await svc.start_sign_in(target_of(other), redirect_uri=REDIRECT.replace("/kb/", "/other/"), started_by="admin", browser_binding=BINDING)
+    await svc.start_sign_in(target_of(other), redirect_uri=REDIRECT.replace("/kb/", "/other/"), started_by="admin", browser_binding=BINDING, may_register=True)
     await svc.disconnect(kb, SYSTEM)
     assert await store.purge_pending("other", now=NOW + timedelta(days=1)) == 1
 
 
 async def test_forget_removes_everything_of_one_toolset(svc, kb, store):
     await connect(svc, kb)
-    await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     await svc.forget("kb")
     assert await store.get_tokens("kb") is None and await store.get_client("kb") is None
     assert await store.purge_pending("kb", now=NOW + timedelta(days=1)) == 0
@@ -526,7 +526,7 @@ async def test_a_legacy_server_signs_in_and_refreshes_without_a_resource(svc, kb
     """A server of the 2025-03-26 shape publishes no protected-resource metadata: its authorization server is its own origin and the authorize, code
     and refresh requests carry no ``resource`` (the mock refuses any that does)."""
     mock_oauth_mcp.state.legacy_metadata = True
-    start = await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target, redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     assert "resource" not in parse_qs(urlsplit(start.authorize_url).query)
     back = authorize(start.authorize_url)
     status = await svc.complete_sign_in(kb, toolset_id="kb", state=back["state"], code=back["code"], error=None, browser_binding=BINDING)
@@ -636,7 +636,7 @@ async def test_no_token_code_or_verifier_reaches_the_log(caplog, svc, kb, store,
     # DEBUG traces, where a token or a code would show, out of the checked log.
     for name in ("httpcore", "httpx"):
         caplog.set_level(logging.DEBUG, logger=name)
-    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     back = authorize(start.authorize_url)
     pending = await fake_storage_provider.get_storage(McpOAuthPendingSignIn).get(pending_key(back["state"]))
     verifier = store.unseal(pending.code_verifier_enc)
@@ -644,7 +644,7 @@ async def test_no_token_code_or_verifier_reaches_the_log(caplog, svc, kb, store,
     row = await store.get_tokens("kb")
     secrets_seen = [back["state"], back["code"], verifier, store.unseal(row.access_token_enc), store.unseal(row.refresh_token_enc)]
 
-    refused = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING)
+    refused = await svc.start_sign_in(target_of(kb), redirect_uri=REDIRECT, started_by="admin", browser_binding=BINDING, may_register=True)
     refused_back = authorize(refused.authorize_url)
     mock_oauth_mcp.state.token_status_override = 400
     with pytest.raises(SignInError):

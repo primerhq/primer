@@ -313,7 +313,7 @@ class AppConfig(BaseSettings):
         default=None,
         description=(
             "Public base URL for callbacks, such as https://primer.example.com. "
-            "When unset, request-derived URLs are used where safe. Env: PRIMER_PUBLIC_URL."
+            "When unset, the address a person's browser has primer open at is used. Env: PRIMER_PUBLIC_URL."
         ),
     )
 

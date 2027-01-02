@@ -39,6 +39,7 @@ describe("readPart", () => {
       '<Stat\n  label="Passed"\n  value="4"\n/>',
       { label: "Passed", value: "4" },
     ],
+    ["a connect tag", '<Connect toolset="kb" />', { toolset: "kb" }],
   ])("reads %s", (_name, source, expected) => {
     expect(propsOf(source)).toEqual(expected);
   });

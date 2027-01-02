@@ -28,6 +28,11 @@ TURN_TOOLSET_LIST_TIMEOUT_S: float = 60.0
 
 #: The first line of the notice the model reads.
 NOTICE_HEADER = "Toolsets unavailable this turn, so their tools are not offered:"
+#: Said once when any of them needs a sign-in: no tool can make one.
+NOTICE_CONNECT = (
+    'For one that needs sign-in, write <Connect toolset="its id" /> on a line of your answer: the console draws a button '
+    "the person signs in with."
+)
 
 #: What the notice says of a toolset left out of the turn: one of these words, never text from the server.
 NEEDS_SIGN_IN = "needs sign-in"
@@ -191,6 +196,7 @@ def unavailable_toolsets_notice(unavailable: Mapping[str, str]) -> str | None:
     return "\n".join([
         NOTICE_HEADER,
         *(f"- {toolset_id}: {state if state in NOTICE_STATES else FAILED}" for toolset_id, state in unavailable.items()),
+        *([NOTICE_CONNECT] if NEEDS_SIGN_IN in unavailable.values() else []),
     ])
 
 

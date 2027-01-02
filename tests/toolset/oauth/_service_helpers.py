@@ -121,7 +121,7 @@ async def connect(
         if await users.get(person.user_id) is None:
             await users.create(User(id=person.user_id, username=person.user_id, created_at=NOW, role="admin" if person.is_admin else "user"))
     started_by = started_by or person.user_id or "admin"
-    start = await svc.start_sign_in(target_of(toolset, person), redirect_uri=redirect_uri, started_by=started_by, browser_binding=BINDING)
+    start = await svc.start_sign_in(target_of(toolset, person), redirect_uri=redirect_uri, started_by=started_by, browser_binding=BINDING, may_register=True)
     back = authorize(start.authorize_url)
     return await svc.complete_sign_in(toolset, toolset_id=toolset.id, state=back["state"], code=back["code"], error=None, browser_binding=BINDING)
 

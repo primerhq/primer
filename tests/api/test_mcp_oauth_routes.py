@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
+from primer.access.acting import acting_as
 from primer.api.registries.provider_registry import _build_default_toolset_factory
 from primer.access.person import Person
 from primer.common.secret_box import SecretBox
 from primer.model.access import Access
+from primer.model.mcp_oauth import McpOAuthPendingSignIn
 from primer.model.provider import Toolset
 from primer.toolset.oauth.service import ToolsetOAuthService
 from tests._support.mock_oauth_mcp_fixtures import mock_oauth_mcp  # noqa: F401
@@ -53,18 +57,18 @@ async def test_start_is_for_whoever_may_use_the_toolset_not_admin_only(raw_clien
     """A browser sign-in is the caller's own, so any full user who may use the toolset starts one; a user who may not
     use it is answered as for a missing toolset. The admin role is no longer the rule (and an admin still may)."""
     await _store(oauth_app, make_toolset(mock_oauth_mcp.mcp_url, oauth={}))
+    await _login_as(raw_client, oauth_app, "admin")
+    started = await raw_client.post("/v1/toolsets/kb/oauth/start")
+    assert started.status_code == 200, started.text
+    assert started.json()["authorize_url"]
+
+    raw_client.cookies.clear()
     await _login_as(raw_client, oauth_app, "user")
     refused = await raw_client.post("/v1/toolsets/kb/oauth/start")
     assert refused.status_code == 404 and refused.json()["detail"] == "Toolset 'kb' does not exist", refused.text
 
     storage = oauth_app.state.storage_provider.get_storage(Toolset)
     await storage.update((await storage.get("kb")).model_copy(update={"access": Access(grants={"u-user": "read"})}))
-    started = await raw_client.post("/v1/toolsets/kb/oauth/start")
-    assert started.status_code == 200, started.text
-    assert started.json()["authorize_url"]
-
-    raw_client.cookies.clear()
-    await _login_as(raw_client, oauth_app, "admin")
     started = await raw_client.post("/v1/toolsets/kb/oauth/start")
     assert started.status_code == 200, started.text
     assert started.json()["authorize_url"]
@@ -90,11 +94,21 @@ async def test_start_for_a_missing_toolset_is_404(raw_client, oauth_app) -> None
     assert (await raw_client.post("/v1/toolsets/missing/oauth/start")).status_code == 404
 
 
-async def test_start_without_a_public_url_uses_the_request(raw_client, oauth_app, mock_oauth_mcp) -> None:
+@pytest.mark.parametrize(("headers", "address"), [
+    pytest.param({}, "http://test", id="no-browser"),
+    pytest.param({"Origin": "http://test"}, "http://test", id="opened-directly"),
+    pytest.param({"Origin": "https://test"}, "https://test", id="a-proxy-ends-https"),
+    pytest.param({"Origin": "https://p.example:8443", "X-Forwarded-Host": "p.example:8443"}, "https://p.example:8443", id="a-proxy-says-the-host"),
+    pytest.param({"Origin": "https://p.example", "Sec-Fetch-Site": "same-origin"}, "https://p.example", id="a-proxy-says-nothing"),
+    pytest.param({"Origin": "https://other.example", "Sec-Fetch-Site": "cross-site"}, "http://test", id="another-sites-page"),
+    pytest.param({"Origin": "https://test", "Sec-Fetch-Site": "same-site"}, "http://test", id="a-page-beside-ours"),
+    pytest.param({"Origin": "null", "Sec-Fetch-Site": "same-origin"}, "http://test", id="no-address"),
+])
+async def test_start_without_a_public_url_uses_the_browsers_address(raw_client, oauth_app, mock_oauth_mcp, headers, address) -> None:
     await _store(oauth_app, make_toolset(mock_oauth_mcp.mcp_url, oauth={}))
     await _login_as(raw_client, oauth_app, "admin")
-    response = await raw_client.post("/v1/toolsets/kb/oauth/start")
-    assert response.json()["redirect_uri"] == "http://test/v1/toolsets/kb/oauth/callback"
+    response = await raw_client.post("/v1/toolsets/kb/oauth/start", headers=headers)
+    assert response.json()["redirect_uri"] == f"{address}/v1/toolsets/kb/oauth/callback"
 
 
 async def test_start_uses_the_public_url(raw_client, oauth_app, mock_oauth_mcp) -> None:
@@ -105,7 +119,7 @@ async def test_start_uses_the_public_url(raw_client, oauth_app, mock_oauth_mcp) 
     assert response.json()["redirect_uri"] == "https://primer.example/v1/toolsets/kb/oauth/callback"
 
 
-async def test_a_browser_callback_redirects_to_the_toolset_overlay(raw_client, oauth_app, mock_oauth_mcp) -> None:
+async def test_a_browser_callback_redirects_to_the_toolsets_page(raw_client, oauth_app, mock_oauth_mcp) -> None:
     await _store(oauth_app, make_toolset(mock_oauth_mcp.mcp_url, oauth={}))
     await _login_as(raw_client, oauth_app, "admin")
     started = (await raw_client.post("/v1/toolsets/kb/oauth/start")).json()
@@ -118,7 +132,7 @@ async def test_a_browser_callback_redirects_to_the_toolset_overlay(raw_client, o
         follow_redirects=False,
     )
     assert response.status_code == 303
-    assert response.headers["location"] == "/console/?mcp_oauth=connected&mcp_oauth_toolset=kb#/?view=platform:toolsets&overlay=toolsets::kb"
+    assert response.headers["location"] == "/console/platform/toolsets/kb"
 
 
 async def test_an_api_callback_answers_json(raw_client, oauth_app, mock_oauth_mcp) -> None:
@@ -193,7 +207,7 @@ async def test_a_callback_without_the_binding_cookie_is_invalid_state_and_spends
         if headers:
             assert refused.status_code == 303
             assert refused.headers["location"] == (
-                "/console/?mcp_oauth=error&mcp_oauth_toolset=kb&mcp_oauth_error=invalid_state#/?view=platform:toolsets&overlay=toolsets::kb"
+                "/console/platform/toolsets/kb?sign_in_error=invalid_state"
             )
         else:
             assert refused.status_code == 400 and refused.json()["extensions"]["code"] == "invalid_state"
@@ -281,6 +295,7 @@ async def test_status_is_user_tier_and_never_serves_a_token(raw_client, oauth_ap
     response = await raw_client.get("/v1/toolsets/kb/oauth/status")
     assert response.status_code == 200
     assert response.json()["state"] == "needs_sign_in"
+    assert response.json()["redirect_uri"] is None, "without PRIMER_PUBLIC_URL only a start knows the address"
     assert "access_token" not in response.text and "refresh_token" not in response.text
 
 
@@ -383,3 +398,51 @@ async def test_a_rest_listing_sends_the_signed_in_users_token(raw_client, oauth_
 async def test_the_post_callback_is_gone(raw_client, oauth_app) -> None:
     response = await raw_client.post("/v1/toolsets/kb/oauth/callback", params={"code": "x", "state": "y"})
     assert response.status_code == 405
+
+
+async def test_a_tool_cannot_start_a_browser_sign_in(oauth_app, mock_oauth_mcp) -> None:
+    """A generated tool's browser-sign-in start is refused with the tag the person needs; no pending sign-in is stored."""
+    await _seed(oauth_app, uid="u-admin", username="admin", role="admin")
+    await _store(oauth_app, make_toolset(mock_oauth_mcp.mcp_url, oauth={}))
+    provider = oauth_app.state.generated_route_toolsets.providers["toolset_oauth"]
+
+    with acting_as(Person("u-admin", "admin")):
+        refused = await provider.call(tool_name="start_toolset_sign_in", arguments={"toolset_id": "kb"})
+    assert refused.is_error
+    payload = json.loads(refused.output)
+    assert payload["status"] == 400
+    assert "<Connect toolset=\"kb\" />" in payload["detail"]
+    assert "authorize_url" not in payload
+    pending = oauth_app.state.storage_provider.get_storage(McpOAuthPendingSignIn)
+    assert not any(row.toolset_id == "kb" for row in pending._data.values()), (
+        "a refused browser sign-in stored a pending sign-in"
+    )
+
+    with acting_as(Person("u-admin", "admin")):
+        status = await provider.call(tool_name="toolset_sign_in_status", arguments={"toolset_id": "kb"})
+    assert not status.is_error
+    body = json.loads(status.output)
+    assert body["state"] == "needs_sign_in"
+    assert body["redirect_uri"] is None
+
+    oauth_app.state.mcp_oauth._public_url = "https://primer.example"  # noqa: SLF001
+    with acting_as(Person("u-admin", "admin")):
+        status = await provider.call(tool_name="toolset_sign_in_status", arguments={"toolset_id": "kb"})
+    assert json.loads(status.output)["redirect_uri"] == "https://primer.example/v1/toolsets/kb/oauth/callback"
+
+
+async def test_a_client_credentials_toolset_connects_through_the_same_tool(oauth_app, mock_oauth_mcp) -> None:
+    """A client-credentials toolset connects through the same tool door: no authorize URL, and it is connected at once."""
+    await _seed(oauth_app, uid="u-admin", username="admin", role="admin")
+    await _store(oauth_app, make_toolset(
+        mock_oauth_mcp.mcp_url,
+        oauth={"grant": "client_credentials", "static_client": {"client_id": "cc-client", "client_secret": "cc-secret"}},
+    ))
+    provider = oauth_app.state.generated_route_toolsets.providers["toolset_oauth"]
+
+    with acting_as(Person("u-admin", "admin")):
+        started = await provider.call(tool_name="start_toolset_sign_in", arguments={"toolset_id": "kb"})
+    assert not started.is_error, started.output
+    payload = json.loads(started.output)
+    assert payload["authorize_url"] is None
+    assert payload["status"]["state"] == "connected"

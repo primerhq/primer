@@ -27,43 +27,36 @@ _STATUS = (
 DOCS: dict[str, ToolDoc] = {
     "start_toolset_sign_in": ToolDoc(
         purpose=(
-            "Start the caller's own browser sign-in of an MCP toolset, or "
-            "connect its shared client-credentials sign-in at once."
+            "Connect an MCP toolset's shared client-credentials sign-in. A "
+            "person's own browser sign-in cannot be started with this tool."
         ),
         when=(
             "Use when the toolset's sign-in state is needs_sign_in (check it "
             "with toolset_sign_in_status); not for ending it (use "
             "disconnect_toolset_sign_in) or for reading it (use "
-            "toolset_sign_in_status). A browser sign-in answers the "
-            "authorize URL to open and binds the sign-in to the browser that "
-            "started it (the callback refuses another browser); a "
-            "client-credentials sign-in connects at once and answers the "
-            "status instead. A toolset the caller may not use answers "
-            "type=not-found, as a missing id does; connecting the shared "
-            "client-credentials sign-in needs full access on the toolset "
-            "(below it, type=forbidden), and replacing a registered client "
-            "from another address below full is type=conflict (the answer "
-            "names the registered one)."
+            "toolset_sign_in_status). Client credentials connect at once, "
+            "which needs full access on the toolset (below it, "
+            "type=forbidden). A browser sign-in (per_user true in the status) "
+            "only finishes in the browser that starts it, so this answers "
+            "type=bad-request: write <Connect toolset=\"its id\" /> on a line "
+            "of your answer instead, and the console draws a button the person "
+            "signs in with. A toolset the caller may not use answers "
+            "type=not-found, as a missing id does."
         ),
         returns=(
-            "the SignInStart: authorize_url (null when it connected at "
-            "once), redirect_uri, expires_at (the pending sign-in lasts ten "
-            "minutes) and the current status: " + _STATUS + "."
+            "the SignInStart: authorize_url, redirect_uri and expires_at "
+            "(null, as it connected at once) and the current status: " + _STATUS + "."
         ),
         errors=(
             ToolErrorDoc(
                 type="bad-request",
-                meaning="the toolset has no OAuth settings (its Authentication is none or a header)",
-            ),
-            ToolErrorDoc(
-                type="conflict",
-                meaning="a below-full start would replace the registered client from another address (the answer names it)",
+                meaning="a person's browser sign-in, or a toolset without OAuth settings (its Authentication is none or a header)",
             ),
         ),
         examples=(
             ToolExample(
-                args={"toolset_id": "github-mcp"},
-                returns="the authorize URL, the redirect URI, the expiry and the status",
+                args={"toolset_id": "internal-kb"},
+                returns="the status, now connected",
             ),
         ),
     ),

@@ -1,6 +1,7 @@
 // Draws one part of an answer with the console's own components.
 import type { ReactNode } from "react";
 import { Chart } from "./Chart";
+import { Connect } from "./Connect";
 import { DataTable } from "./DataTable";
 import { isBlockPart, readPart, type BlockPart } from "./read";
 import {
@@ -20,6 +21,7 @@ const DRAWN: Record<BlockPart, (props: PartProps) => ReactNode> = {
   Card,
   Chart,
   Columns,
+  Connect,
   Details,
   Progress,
   Stat,

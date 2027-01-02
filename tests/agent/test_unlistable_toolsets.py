@@ -31,6 +31,7 @@ from primer.agent import tool_listing
 from primer.agent.interrupt import Interrupted, interruptible
 from primer.agent.loop import run_agent_turn
 from primer.agent.tool_listing import (
+    NOTICE_CONNECT,
     NOTICE_HEADER,
     TURN_TOOLSET_LIST_TIMEOUT_S,
     ToolListing,
@@ -513,7 +514,7 @@ async def test_the_notice_never_carries_the_servers_text():
 
 def test_the_notice_names_each_toolset_and_its_state():
     assert unavailable_toolsets_notice({}) is None
-    assert unavailable_toolsets_notice({"kb": "needs sign-in"}) == NOTICE_HEADER + "\n- kb: needs sign-in"
+    assert unavailable_toolsets_notice({"kb": "needs sign-in"}) == NOTICE_HEADER + "\n- kb: needs sign-in\n" + NOTICE_CONNECT
     assert unavailable_toolsets_notice({"kb": "unreachable", "wiki": "timed out"}) == NOTICE_HEADER + "\n- kb: unreachable\n- wiki: timed out"
 
 
@@ -607,7 +608,7 @@ async def test_the_notice_reaches_the_model_and_is_not_persisted():
     llm, messages_out, _ = await _run(_NoticeManager({"kb": "needs sign-in"}), prompt)
     assert len(llm.sent) == 2, "a tool round and an answer: two model calls"
     for call in llm.sent:
-        assert call["messages"][0].parts[0].text == "You are X.\n\n" + NOTICE_HEADER + "\n- kb: needs sign-in"
+        assert call["messages"][0].parts[0].text == "You are X.\n\n" + NOTICE_HEADER + "\n- kb: needs sign-in\n" + NOTICE_CONNECT
     assert not any(NOTICE_HEADER in getattr(p, "text", "") for m in messages_out for p in m.parts)
     assert prompt[0].parts[0].text == "You are X.", "the caller's prompt is not changed either"
 
@@ -615,7 +616,7 @@ async def test_the_notice_reaches_the_model_and_is_not_persisted():
 async def test_without_a_system_prompt_the_notice_is_its_own_system_message():
     prompt = _prompt(system=False)
     llm, messages_out, _ = await _run(_NoticeManager({"kb": "needs sign-in"}), prompt)
-    assert llm.sent[0]["messages"][0] == Message(role="system", parts=[TextPart(text=NOTICE_HEADER + "\n- kb: needs sign-in")])
+    assert llm.sent[0]["messages"][0] == Message(role="system", parts=[TextPart(text=NOTICE_HEADER + "\n- kb: needs sign-in\n" + NOTICE_CONNECT)])
     assert llm.sent[0]["messages"][1:] == prompt
     assert all(m.role != "system" for m in messages_out)
 

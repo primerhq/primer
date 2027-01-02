@@ -336,7 +336,7 @@ async def test_a_start_that_may_not_reregister_signs_nobody_out(svc, kb, clock, 
     a_again = await svc.start_sign_in(target_of(kb, A), redirect_uri=REDIRECT, started_by="u-a", browser_binding=BINDING)
 
     with pytest.raises(ConflictError, match="sign in through http://127.0.0.1:9"):
-        await svc.start_sign_in(target_of(kb, B), redirect_uri=ELSEWHERE, started_by="u-b", browser_binding="b-binding-0123456789", may_reregister=False)
+        await svc.start_sign_in(target_of(kb, B), redirect_uri=ELSEWHERE, started_by="u-b", browser_binding="b-binding-0123456789", may_register=False)
 
     assert (await svc.store.get_client("kb")).client_id == registered.client_id and len(mock_oauth_mcp.state.registrations) == 1
     back = authorize(a_again.authorize_url)
@@ -351,14 +351,14 @@ async def test_full_access_or_a_public_url_may_reregister(svc, kb, fake_storage_
     behaves as it always did."""
     from tests.toolset.oauth._service_helpers import KEY
 
-    await svc.start_sign_in(target_of(kb, A), redirect_uri=REDIRECT, started_by="u-a", browser_binding=BINDING)
-    await svc.start_sign_in(target_of(kb, A), redirect_uri=ELSEWHERE, started_by="u-a", browser_binding=BINDING, may_reregister=True)
+    await svc.start_sign_in(target_of(kb, A), redirect_uri=REDIRECT, started_by="u-a", browser_binding=BINDING, may_register=True)
+    await svc.start_sign_in(target_of(kb, A), redirect_uri=ELSEWHERE, started_by="u-a", browser_binding=BINDING, may_register=True)
     assert (await svc.store.get_client("kb")).redirect_uri == ELSEWHERE
 
     public = ToolsetOAuthService(storage_provider=fake_storage_provider, secret_box=SecretBox.from_key_material(KEY), public_url="https://primer.example")
     try:
         moved = public.redirect_uri("kb", request_base_url=None)
-        await public.start_sign_in(target_of(kb, B), redirect_uri=moved, started_by="u-b", browser_binding=BINDING, may_reregister=False)
+        await public.start_sign_in(target_of(kb, B), redirect_uri=moved, started_by="u-b", browser_binding=BINDING, may_register=False)
     finally:
         await public.aclose()
     assert (await svc.store.get_client("kb")).redirect_uri == moved and len(mock_oauth_mcp.state.registrations) == 3
@@ -374,7 +374,7 @@ async def test_an_unreadable_registration_is_renewed_only_by_full_access(svc, kb
                                           client_secret_enc=other.seal("old-secret"), registered_at=NOW))
 
     with pytest.raises(ConflictError, match="full access"):
-        await svc.start_sign_in(target_of(kb, B), redirect_uri=REDIRECT, started_by="u-b", browser_binding=BINDING, may_reregister=False)
+        await svc.start_sign_in(target_of(kb, B), redirect_uri=REDIRECT, started_by="u-b", browser_binding=BINDING, may_register=False)
     assert mock_oauth_mcp.state.registrations == []
 
 
@@ -398,10 +398,10 @@ async def test_with_a_public_url_an_unreadable_or_moved_issuer_registration_is_r
                                                client_secret_enc=sealer.seal("old-secret"), registered_at=NOW))
 
         with pytest.raises(ConflictError, match="full access"):
-            await public.start_sign_in(target_of(kb, B), redirect_uri=redirect, started_by="u-b", browser_binding=BINDING, may_reregister=False)
+            await public.start_sign_in(target_of(kb, B), redirect_uri=redirect, started_by="u-b", browser_binding=BINDING, may_register=False)
         assert mock_oauth_mcp.state.registrations == [] and (await public.store.get_client("kb")).client_id == "old-client"
 
-        await public.start_sign_in(target_of(kb, A), redirect_uri=redirect, started_by="u-a", browser_binding=BINDING, may_reregister=True)
+        await public.start_sign_in(target_of(kb, A), redirect_uri=redirect, started_by="u-a", browser_binding=BINDING, may_register=True)
         assert (await public.store.get_client("kb")).client_id != "old-client"
     finally:
         await public.aclose()
@@ -427,7 +427,7 @@ async def test_with_auth_enabled_the_system_person_gets_no_browser_token(fake_st
         from primer.toolset.oauth.service import SignInError
         from tests.toolset.oauth._service_helpers import authorize
 
-        start = await off.start_sign_in(target_of(kb, SYSTEM), redirect_uri=REDIRECT, started_by=None, browser_binding=BINDING)
+        start = await off.start_sign_in(target_of(kb, SYSTEM), redirect_uri=REDIRECT, started_by=None, browser_binding=BINDING, may_register=True)
         back = authorize(start.authorize_url)
         with pytest.raises(SignInError):
             await on.complete_sign_in(kb, toolset_id="kb", state=back["state"], code=back["code"], error=None, browser_binding=BINDING)
