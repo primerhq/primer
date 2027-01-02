@@ -21,7 +21,7 @@ from primer.toolset.oauth.store import token_key
 from tests._support.mock_oauth_mcp_fixtures import mock_oauth_mcp  # noqa: F401
 from tests.api.test_mcp_oauth_routes import BINDING_COOKIE, oauth_app  # noqa: F401
 from tests.api.test_require_user_admin import _login, _seed
-from tests.toolset.oauth._service_helpers import authorize, connect, make_toolset
+from tests.toolset.oauth._service_helpers import BINDING, authorize, connect, make_toolset, target_of
 
 CC = {"grant": "client_credentials", "static_client": {"client_id": "cc-client", "client_secret": "cc-secret"}}
 MISSING = "Toolset 'kb' does not exist"
@@ -67,13 +67,21 @@ async def _callback(raw_client, back: dict[str, str]):
     return await raw_client.get("/v1/toolsets/kb/oauth/callback", params={"state": back["state"], "code": back["code"]})
 
 
+async def _registered(app, toolset: Toolset) -> None:
+    """The owner has started a sign-in, which registered primer at the provider."""
+    await app.state.mcp_oauth.start_sign_in(
+        target_of(toolset, Person("u-owner", "user")), redirect_uri="http://test/v1/toolsets/kb/oauth/callback", started_by="u-owner",
+        browser_binding=BINDING, may_register=True,
+    )
+
+
 def _binding(raw_client):
     [cookie] = [c for c in raw_client.cookies.jar if c.name == BINDING_COOKIE]
     return cookie
 
 
 async def test_grantee_may_start_a_browser_sign_in(raw_client, oauth_app, store_toolset):
-    await store_toolset(access=Access(owners=["u-owner"], grants={"u-bob": "read"}))
+    await _registered(oauth_app, await store_toolset(access=Access(owners=["u-owner"], grants={"u-bob": "read"})))
     await _as(raw_client, oauth_app, "bob")
 
     back = await _start_and_authorize(raw_client)
@@ -89,7 +97,7 @@ async def test_grantee_may_start_a_browser_sign_in(raw_client, oauth_app, store_
 
 async def test_public_tool_user_may_sign_in(raw_client, oauth_app, store_toolset):
     """Using the public tool needs the user's own token, so a user whose only access is that tool may sign in (Lead answer 5)."""
-    await store_toolset(access=Access(owners=["u-owner"], public_tools=["echo"]))
+    await _registered(oauth_app, await store_toolset(access=Access(owners=["u-owner"], public_tools=["echo"])))
     await _as(raw_client, oauth_app, "carol")
 
     done = await _callback(raw_client, await _start_and_authorize(raw_client))
@@ -196,7 +204,7 @@ async def _delete_bob(app):
 
 @pytest.mark.parametrize("lose", [_revoke_bob, _disable_bob, _restrict_bob, _delete_bob], ids=["revoked", "disabled", "restricted", "deleted"])
 async def test_callback_after_access_lost_writes_nothing(raw_client, oauth_app, store_toolset, lose):
-    await store_toolset(access=Access(owners=["u-owner"], grants={"u-bob": "read"}))
+    await _registered(oauth_app, await store_toolset(access=Access(owners=["u-owner"], grants={"u-bob": "read"})))
     await _as(raw_client, oauth_app, "bob")
     back = await _start_and_authorize(raw_client)
     binding = _binding(raw_client)
@@ -214,7 +222,7 @@ async def test_callback_after_access_lost_writes_nothing(raw_client, oauth_app, 
 async def test_callback_by_another_signed_in_person_writes_nothing(raw_client, oauth_app, store_toolset):
     """Bob started the sign-in; the callback arrives in that browser while Carol is the one signed in to primer there: nothing is connected for
     either of them."""
-    await store_toolset(access=Access(owners=["u-owner"], grants={"u-bob": "read", "u-carol": "read"}))
+    await _registered(oauth_app, await store_toolset(access=Access(owners=["u-owner"], grants={"u-bob": "read", "u-carol": "read"})))
     await _as(raw_client, oauth_app, "bob")
     back = await _start_and_authorize(raw_client)
     binding = _binding(raw_client)
@@ -245,13 +253,18 @@ async def _client_id(app) -> str:
     return (await app.state.mcp_oauth.store.get_client("kb")).client_id
 
 
-async def test_a_user_below_full_never_replaces_the_registration(raw_client, oauth_app, store_toolset, mock_oauth_mcp):
-    """Without PRIMER_PUBLIC_URL the redirect URI comes from the request's Host. A start from another Host by someone below FULL
+async def test_a_user_below_full_never_makes_or_replaces_the_registration(raw_client, oauth_app, store_toolset, mock_oauth_mcp):
+    """Without PRIMER_PUBLIC_URL the redirect URI is what the request says, and a script says what it likes: the first registration, which
+    fixes where everyone's codes are sent, is refused below FULL. A start from another Host by someone below FULL
     would register the toolset's client again, replacing the one every other person's tokens name, so their next refresh fails and signs them out:
     it is refused with a 409 that names the registered origin, and the registration stays."""
     mock_oauth_mcp.state.register_confidential = True
-    await store_toolset(access=Access(owners=["u-owner"], public_tools=["echo"]))
+    toolset = await store_toolset(access=Access(owners=["u-owner"], public_tools=["echo"]))
     await _as(raw_client, oauth_app, "carol")
+    first = await raw_client.post("/v1/toolsets/kb/oauth/start")
+    assert first.status_code == 409 and "full access" in first.json()["detail"], first.text
+    assert mock_oauth_mcp.state.registrations == []
+    await _registered(oauth_app, toolset)
     assert (await raw_client.post("/v1/toolsets/kb/oauth/start")).status_code == 200
     registered = await _client_id(oauth_app)
 
@@ -262,10 +275,17 @@ async def test_a_user_below_full_never_replaces_the_registration(raw_client, oau
     assert await _client_id(oauth_app) == registered and len(mock_oauth_mcp.state.registrations) == 1
 
 
+async def test_with_a_public_url_whoever_may_use_the_toolset_connects_first(raw_client, oauth_app, store_toolset):
+    oauth_app.state.mcp_oauth._public_url = "https://primer.example"  # noqa: SLF001
+    await store_toolset(access=Access(owners=["u-owner"], grants={"u-bob": "read"}))
+    await _as(raw_client, oauth_app, "bob")
+    started = await raw_client.post("/v1/toolsets/kb/oauth/start")
+    assert started.status_code == 200, started.text
+    assert started.json()["redirect_uri"] == "https://primer.example/v1/toolsets/kb/oauth/callback"
+
+
 async def test_full_access_may_move_the_registration(raw_client, oauth_app, store_toolset, mock_oauth_mcp):
-    await store_toolset(access=Access(owners=["u-owner"], public_tools=["echo"]))
-    await _as(raw_client, oauth_app, "carol")
-    assert (await raw_client.post("/v1/toolsets/kb/oauth/start")).status_code == 200
+    await _registered(oauth_app, await store_toolset())
     registered = await _client_id(oauth_app)
     await _as(raw_client, oauth_app, "owner")
 

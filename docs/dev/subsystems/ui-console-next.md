@@ -86,6 +86,8 @@ route, so a stale bookmark lands on the console instead of a 404.
   Parts are drawn only under `AnswerBoxContext`, so files and documents show the
   tag as it was written. A suggested reply fills the message box and never
   sends: what an agent was talked into writing must not speak for the person.
+  `Connect` is the one part with a request of its own: it reads the person's
+  sign-in to an MCP toolset, and only their press starts one.
   An empty `AnswerBoxContext` is an answer the box does not send to (a child's
   in `Multiplexed Chat`, any for a person who may only read): its reply is only
   words.

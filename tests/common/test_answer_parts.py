@@ -40,6 +40,12 @@ _ROWS = [
         "- Passed: 412\n- Failed: 0",
     ),
     ("progress", '<Progress label="Tests" value={3} max={4} />', "Tests: 75%"),
+    (
+        "a connect tag",
+        '<Connect toolset="kb" />',
+        "Sign in to kb in the console: Toolsets > kb > Connect",
+    ),
+    ("a connect tag without a toolset", "<Connect />", None),
     ("badge", 'It is <Badge tone="ok">live</Badge> now.', "It is live now."),
     (
         "replies",

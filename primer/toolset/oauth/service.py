@@ -232,7 +232,7 @@ class ToolsetAuthStatus(BaseModel):
     connected_at: datetime | None = Field(default=None, description="When it was connected; None when it was never connected.")
     refreshed_at: datetime | None = Field(default=None, description="When its access token was last refreshed.")
     scope: str | None = Field(default=None, description="The scope the authorization server granted.")
-    redirect_uri: str | None = Field(default=None, description="The redirect URI a browser sign-in of this toolset uses, for registering a client by hand.")
+    redirect_uri: str | None = Field(default=None, description="The redirect URI of every browser sign-in of this toolset, where PRIMER_PUBLIC_URL sets it. Without it the start answer names the one used.")
     per_user: bool = Field(
         default=False,
         description=(
@@ -317,6 +317,10 @@ class ToolsetOAuthService:
         if self._owns_http:
             await self._http.aclose()
 
+    @property
+    def has_public_url(self) -> bool:
+        return self._public_url is not None
+
     def redirect_uri(self, toolset_id: str, *, request_base_url: str | None) -> str:
         """The callback URL on the public URL, else the request base URL; ``ConfigError`` when neither is known."""
         base = self._public_url or (request_base_url or "").rstrip("/")
@@ -326,13 +330,13 @@ class ToolsetOAuthService:
 
     @_for_its_target
     async def start_sign_in(
-        self, target: OAuthTarget, *, redirect_uri: str, started_by: str | None, browser_binding: str, may_reregister: bool = False,
+        self, target: OAuthTarget, *, redirect_uri: str, started_by: str | None, browser_binding: str, may_register: bool = False,
     ) -> SignInStart:
         """Start a browser sign-in: the authorize URL, valid for :data:`PENDING_TTL`.
 
-        Without ``may_reregister`` (FULL or admin), replacing an existing client registration, which signs everyone out,
-        raises ``ConflictError``; the first one is anyone's. With ``PRIMER_PUBLIC_URL`` a moved URL re-registers for
-        anyone, but an unreadable registration or a changed issuer is still refused. ``browser_binding`` is a nonce only
+        ``may_register`` (FULL or admin): a caller without it registers a client only at the configured
+        ``PRIMER_PUBLIC_URL``, as a script can invent any other address, and never renews an unreadable registration or
+        one of another issuer, which signs everyone out; else ``ConflictError``. ``browser_binding`` is a nonce only
         this browser holds (a cookie): the ``state`` alone cannot finish the sign-in, so a leaked authorize URL connects
         nothing. Raises ``BadRequestError`` (client credentials, undiscoverable, no PKCE S256, no endpoint, refused
         registration) or ``NetworkError``.
@@ -351,7 +355,7 @@ class ToolsetOAuthService:
         protocol.require_s256(metadata)
         if not metadata.authorization_endpoint:
             raise BadRequestError(f"the authorization server {metadata.issuer} has no authorization endpoint, so a browser sign-in cannot start")
-        client, source = await self._sign_in_client(target, found, redirect_uri=redirect_uri, now=now, may_reregister=may_reregister)
+        client, source = await self._sign_in_client(target, found, redirect_uri=redirect_uri, now=now, may_register=may_register)
         resource = self._resource(target, found)
         verifier, challenge = protocol.pkce_pair()
         state = secrets.token_urlsafe(32)
@@ -912,7 +916,7 @@ class ToolsetOAuthService:
         return target.oauth.resource_uri or protocol.canonical_resource(target.server_url)
 
     async def _sign_in_client(
-        self, target: OAuthTarget, found: Discovery, *, redirect_uri: str, now: datetime, may_reregister: bool,
+        self, target: OAuthTarget, found: Discovery, *, redirect_uri: str, now: datetime, may_register: bool,
     ) -> tuple[ClientAuth, ClientSource]:
         """The browser client: the static one, else the registration (same issuer and redirect URI, readable), else a
         new dynamic one that replaces it (refused to a caller who may not, see :meth:`start_sign_in`).
@@ -929,9 +933,13 @@ class ToolsetOAuthService:
                 logger.warning("MCP toolset %s: its client registration cannot be read with the current encryption key; registering again", target.toolset_id)
             else:
                 return protocol.client_auth_for(metadata, registered.client_id, secret), "registered"
-        # A moved PRIMER_PUBLIC_URL is the operator's and re-registers; an unreadable client or a changed issuer needs
-        # someone who may sign everyone out.
-        if registered is not None and not may_reregister and (self._public_url is None or registered.redirect_uri == redirect_uri):
+        # A configured address is the operator's and registers for anyone. Any other is the caller's word, and the codes of
+        # everyone's sign-ins go there. An unreadable client or a changed issuer needs someone who may sign everyone out.
+        if not may_register and (self._public_url is None or (registered is not None and registered.redirect_uri == redirect_uri)):
+            if registered is None:
+                raise ConflictError(
+                    f"nobody has connected the MCP toolset {target.toolset_id} yet: someone with full access on the toolset must sign in first"
+                )
             if registered.redirect_uri != redirect_uri:
                 parts = urlsplit(registered.redirect_uri)
                 raise ConflictError(

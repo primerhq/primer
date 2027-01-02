@@ -20,6 +20,7 @@ import respx
 
 from primer.model.except_ import BadRequestError, NetworkError, RateLimitError, ServerError
 from primer.toolset.oauth.protocol import (
+    ERROR_TEXT_LIMIT,
     AuthServerMetadata,
     ClientAuth,
     RegisteredClient,
@@ -382,14 +383,14 @@ async def test_token_errors_never_echo_the_body(http):
 
 
 async def test_an_error_text_never_carries_a_secret_the_request_sent(http):
-    echo = "refresh token rt-secret-123 of client conf client with secret s3cr/t+x (form: s3cr%2Ft%2Bx) is unknown\n" + "x" * 300
+    echo = "refresh token rt-secret-123 of client conf client with secret s3cr/t+x (form: s3cr%2Ft%2Bx) is unknown\n" + "x" * ERROR_TEXT_LIMIT
     with respx.mock() as router:
         router.post(TOKEN).mock(return_value=httpx.Response(400, json={"error": "invalid_grant", "error_description": echo}))
         with pytest.raises(TokenEndpointRejected) as caught:
             await _refresh(http, client=BASIC, refresh_token="rt-secret-123")
     text = str(caught.value)
     assert "rt-secret-123" not in text and "s3cr/t+x" not in text and "s3cr%2Ft%2Bx" not in text and "[REDACTED]" in text
-    assert len(text) <= 200 and text.endswith("...") and "\n" not in text
+    assert len(text) == ERROR_TEXT_LIMIT and text.endswith("...") and "\n" not in text
 
 
 async def test_token_endpoint_outages_are_transient(http):

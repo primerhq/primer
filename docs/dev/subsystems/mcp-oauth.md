@@ -86,8 +86,9 @@ toolset never wait on or write each other's row.
 - `primer/api/routers/mcp_oauth.py` exposes the sign-in routes; who may act on
   them is `primer.access.tools.may_use_toolset` (browser) or FULL on the toolset
   (client credentials).
-- `ui/components/toolsets/mcp-auth.jsx` is the console panel (`TS_McpAuthPanel`)
-  and the catalogue card's sign-in pill (`TS_cardAuthStatus`).
+- `web/src/api/use-toolset-sign-in.ts` is what the console signs in with: the
+  panel of the toolset's page (`McpOAuthPanel` in `ToolsetsPage.tsx`) and the
+  `Connect` part of an answer (`answer-parts/Connect.tsx`).
 - `primer/model/mcp_oauth.py` defines the stored rows and the typed
   sign-in-required error.
 
@@ -116,17 +117,21 @@ is primer's registration, not a person's. The public
 For a browser grant, a person starts their own sign-in (a browser sign-in for
 nobody is refused), Primer discovers the upstream metadata, creates or reuses the
 toolset's client, records one short-lived state and PKCE verifier naming that
-person, and returns the authorization URL. `PRIMER_PUBLIC_URL` supplies the
-stable callback origin in deployments where request-derived URLs are not safe.
-Without it the redirect URI comes from the request's `Host`, and a new
-registration replaces the one every person's tokens name, so their next refresh
+person, and returns the authorization URL. The callback is on the address the
+person's browser has primer open at: the `Origin` of the start request, which a
+proxy in between does not change, when the request comes from a page of primer
+(`Sec-Fetch-Site: same-origin`; where the browser leaves that header out, the host
+is the one asked for). Without an
+`Origin` it is the request's own address. `PRIMER_PUBLIC_URL` overrides both with
+one address for everyone. A script can send any of these headers, and the codes of
+everyone's sign-ins go to the registered address, so without a configured one the
+first registration of a toolset needs full access on it. A new registration replaces the one every person's tokens name, so their next refresh
 fails and signs them out. Only a caller with full access on the toolset (or an
 admin) may therefore replace an existing registration: below that, a start whose
 redirect URI differs from the registered one is a 409 `sign in through <registered
 origin>`, and one whose registration must be renewed (another issuer, a client
 secret the current key cannot open) is a 409 asking someone with full access to
-sign in first (`start_sign_in(may_reregister=...)`, review finding 1). The first
-registration of a toolset is made by whoever starts first. With
+sign in first (`start_sign_in(may_register=...)`). With
 `PRIMER_PUBLIC_URL` set the redirect URI is the deployment's, not the caller's,
 so a moved public URL re-registers for anyone; a registration that must be
 renewed (another issuer, a client secret the current key cannot open, as on a
@@ -218,8 +223,11 @@ The REST surface is:
 - `POST /v1/toolsets/{id}/oauth/start` starts or restarts the caller's own
   browser sign-in (any full user who may use the toolset), or connects the shared
   client-credentials one (full access on the toolset). A 409 means the start
-  would replace the toolset's client registration, which only full access may do
-  (section 6).
+  would make or replace the toolset's client registration, which only full access
+  may do (section 6).
+  Called as a tool it refuses a browser sign-in: the binding cookie would go to
+  no browser, and the address of a tool's call is primer's own. The answer names
+  the `<Connect toolset="<id>" />` part instead.
 - `GET /v1/toolsets/{id}/oauth/callback`, public, consumes an authorization-code
   callback without requiring the browser to hold a Primer session; it requires the
   `primer_mcp_oauth` cookie the start answer set in the same browser. It writes the
@@ -229,7 +237,7 @@ The REST surface is:
   written.
 - `GET /v1/toolsets/{id}/oauth/status`, for anyone who may use the toolset,
   returns the caller's `ToolsetAuthStatus` (`per_user` is true for a browser
-  sign-in: the caller's own).
+  sign-in: the caller's own; `redirect_uri` only where `PRIMER_PUBLIC_URL` sets it).
 - `POST /v1/toolsets/{id}/oauth/disconnect` ends the caller's pending sign-ins,
   revokes when possible and deletes the caller's own browser sign-in (other
   people's stay), or the shared client-credentials one (full access on the
@@ -240,8 +248,10 @@ route; a restricted user gets the user tier's 403. There is no route that ends
 every person's sign-in: changing the toolset's OAuth settings, or deleting it,
 forgets them all.
 
-The callback returns a 303 to the console for a browser request whose `Accept`
-header includes `text/html`; other clients receive JSON or an RFC 7807 problem.
+The callback returns a 303 to the toolset's page in the console for a browser
+request whose `Accept` header includes `text/html` (with `?sign_in_error=<code>`,
+which the panel puts in words, when it did not complete); other clients receive
+JSON or an RFC 7807 problem.
 `system::get_toolset_auth_status` is a user-tier, read-only system tool that returns
 the run's person's status without credentials, and the missing-toolset answer to a
 run whose person may not use the toolset. A direct MCP call that needs a sign-in maps to
@@ -250,17 +260,12 @@ run whose person may not use the toolset. A direct MCP call that needs a sign-in
 `GET /v1/tools` carries, per toolset the caller may use a tool of, an `auth` entry
 with the caller's own status (`mode`, `state`, `reason`, `expires_at`, `per_user`).
 
-The console panel (`TS_McpAuthPanel`, mounted on the toolset overview, its Tools
-tab when a listing needs a sign-in, and the post-save result) reads the status
-route. A browser sign-in is labelled "Your sign-in" and its Connect, Reconnect and
-Disconnect work for whoever the route answered; the Disconnect confirm says "Your
-runs lose access to this toolset until you connect again." A client-credentials
-sign-in is labelled "Shared sign-in"; the panel reads `your_level` from
-`GET /v1/toolsets/{id}/access` and enables its buttons for `full` or `owner`, else
-says "Only people with full access can connect this toolset." The catalogue card
-pill and the shared tool picker read the `auth` entry of `/v1/tools`: a browser
-sign-in the caller has not made reads "Needs your sign-in". The phone shows a
-toolset as a read-only fact sheet and never mounts the panel.
+The console panel reads the status route and has Connect or Disconnect. The
+`Connect` part draws the state and the Connect button for a toolset an answer
+names: the press is the person's, in the browser that finishes the sign-in, so
+the callback address is the one they have the console open at (or
+`PRIMER_PUBLIC_URL`). Both read the
+status again when the tab is shown.
 
 ## 9. Internal contracts
 
@@ -274,7 +279,8 @@ list is omitted from the current turn. The model receives the heading
 `Toolsets unavailable this turn, so their tools are not offered:` followed by a
 bullet naming the toolset and its state in a fixed word (`needs sign-in`,
 `unreachable`, `timed out` or `failed`): never the server's text, which a
-`tools/list` error can be. A call into the toolset answers the
+`tools/list` error can be. When one needs a sign-in, a last line tells the model
+to write the `Connect` part. A call into the toolset answers the
 fuller reason as a tool error. The next turn tries to list it again.
 
 OAuth callbacks reveal no toolset-existence oracle: an unknown toolset is handled

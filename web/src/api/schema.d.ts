@@ -1651,8 +1651,8 @@ export interface paths {
          * Start Toolset Sign In
          * @description Start the caller's own browser sign-in (any full user who may use the toolset), or connect the shared client-credentials one (FULL on
          *     the toolset), which connects at once. A browser sign-in answers the authorize URL and sets the ``primer_mcp_oauth`` cookie, which binds the
-         *     sign-in to this browser: the callback refuses one that does not carry it. Only FULL on the toolset may replace its client registration:
-         *     below it, a start from another address than the registered one is a 409 that names it.
+         *     sign-in to this browser: the callback refuses one that does not carry it. Without PRIMER_PUBLIC_URL only FULL on the toolset may make or
+         *     replace its client registration: below it, the first start is a 409, and so is one from another address than the registered one.
          */
         post: operations["start_toolset_sign_in_v1_toolsets__toolset_id__oauth_start_post"];
         delete?: never;
@@ -14315,7 +14315,7 @@ export interface components {
             scope?: string | null;
             /**
              * Redirect Uri
-             * @description The redirect URI a browser sign-in of this toolset uses, for registering a client by hand.
+             * @description The redirect URI of every browser sign-in of this toolset, where PRIMER_PUBLIC_URL sets it. Without it the start answer names the one used.
              */
             redirect_uri?: string | null;
             /**

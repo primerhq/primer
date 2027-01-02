@@ -7,7 +7,7 @@ the provider's top-level redirect); only its digest is kept and a wrong cookie i
 
 from __future__ import annotations
 
-from primer.api.route_tools import route_tool
+from primer.api.route_tools import is_trusted_route_tool_scope, route_tool
 
 import secrets
 from urllib.parse import quote, urlsplit
@@ -17,6 +17,8 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from primer.api.deps import get_mcp_oauth, get_storage_provider
 from primer.api.errors import _problem_response, common_responses
+from primer.api.ws_origin import same_origin
+from primer.artifacts.content import own_hosts
 from primer.access.person import Person, person_from_request
 from primer.access.policy import level_of, require
 from primer.access.tools import may_use_toolset
@@ -64,8 +66,21 @@ async def _require_sign_in_rights(storage_provider, person: Person, toolset: Too
         await _require_use(storage_provider, person, toolset)
 
 
+def _browser_address(request: Request) -> str:
+    """Where the person has primer open: what their browser says (``Origin``), which a proxy in between does not change,
+    when the request comes from a page of ours. Else the address the request was sent to."""
+    page = urlsplit(request.headers.get("origin", ""))
+    # No page can write Sec-Fetch-Site (a script can: see start_sign_in), and it beats a Host that a proxy rewrote. A browser
+    # leaves it out over plain HTTP, where the host is compared.
+    site = request.headers.get("sec-fetch-site")
+    ours = site == "same-origin" if site else same_origin(request)
+    if ours and page.scheme in ("http", "https") and own_hosts(page.netloc, None):
+        return f"{page.scheme}://{page.netloc}"
+    return str(request.base_url)
+
+
 def _redirect_uri(service: ToolsetOAuthService, request: Request, toolset_id: str) -> str:
-    return service.redirect_uri(toolset_id, request_base_url=str(request.base_url))
+    return service.redirect_uri(toolset_id, request_base_url=_browser_address(request))
 
 
 #: The cookie that binds a browser sign-in to the browser that started it (see the module docstring).
@@ -84,13 +99,10 @@ def _cookie_options(request: Request, redirect_uri: str) -> dict:
     }
 
 
-def console_return_url(toolset_id: str, outcome: str, code: str | None = None) -> str:
-    query_id = quote(toolset_id, safe="")
-    overlay_id = quote(toolset_id, safe="/")
-    query = f"mcp_oauth={outcome}&mcp_oauth_toolset={query_id}"
-    if code is not None:
-        query += f"&mcp_oauth_error={quote(code, safe='')}"
-    return f"/console/?{query}#/?view=platform:toolsets&overlay=toolsets::{overlay_id}"
+def console_return_url(toolset_id: str, code: str | None = None) -> str:
+    """The toolset's page in the console, which shows the state; ``code`` is why a sign-in did not complete."""
+    page = f"/console/platform/toolsets/{quote(toolset_id, safe='')}"
+    return page if code is None else f"{page}?sign_in_error={quote(code, safe='')}"
 
 
 @mcp_oauth_router.post(
@@ -108,8 +120,9 @@ async def start_toolset_sign_in(
 ) -> SignInStart:
     """Start the caller's own browser sign-in (any full user who may use the toolset), or connect the shared client-credentials one (FULL on
     the toolset), which connects at once. A browser sign-in answers the authorize URL and sets the ``primer_mcp_oauth`` cookie, which binds the
-    sign-in to this browser: the callback refuses one that does not carry it. Only FULL on the toolset may replace its client registration:
-    below it, a start from another address than the registered one is a 409 that names it."""
+    sign-in to this browser: the callback refuses one that does not carry it. Without PRIMER_PUBLIC_URL only FULL on the toolset may make or
+    replace its client registration: below it, the first start is a 409, and so is one from another address than the registered one (a static
+    client registers nothing)."""
     person = person_from_request(request)
     if toolset_id in RESERVED_TOOLSET_IDS:
         toolset = Toolset(id=toolset_id, provider=ToolsetProviderType.INTERNAL)
@@ -123,12 +136,18 @@ async def start_toolset_sign_in(
     if target.oauth.grant == "client_credentials":
         status = await service.connect_client_credentials(target, connected_by=person.user_id)
         return SignInStart(authorize_url=None, redirect_uri=None, expires_at=None, status=status)
+    if is_trusted_route_tool_scope(request.scope):
+        # Only the browser that starts a sign-in can finish it, and a tool's call comes from none.
+        raise BadRequestError(
+            f"a browser sign-in starts in the person's own browser, not with a tool: write <Connect toolset=\"{toolset_id}\" /> on a "
+            f"line of your answer, which the console draws as a Connect button, or send them to Toolsets > {toolset_id} > Connect"
+        )
     redirect_uri = _redirect_uri(service, request, toolset_id)
     binding = secrets.token_urlsafe(32)
     level = level_of(person, toolset.access)
-    may_reregister = level is not None and LEVEL_RANK[level] >= LEVEL_RANK[AccessLevel.FULL]
+    may_register = level is not None and LEVEL_RANK[level] >= LEVEL_RANK[AccessLevel.FULL]
     started = await service.start_sign_in(
-        target, redirect_uri=redirect_uri, started_by=person.user_id, browser_binding=binding, may_reregister=may_reregister,
+        target, redirect_uri=redirect_uri, started_by=person.user_id, browser_binding=binding, may_register=may_register,
     )
     response.set_cookie(SIGN_IN_COOKIE, binding, max_age=int(PENDING_TTL.total_seconds()), **_cookie_options(request, redirect_uri))
     return started
@@ -173,7 +192,7 @@ async def complete_toolset_sign_in(
             exc = SignInError("invalid_state", toolset_id)
         answer: Response
         if wants_html:
-            answer = RedirectResponse(console_return_url(toolset_id, "error", exc.code), status_code=303)
+            answer = RedirectResponse(console_return_url(toolset_id, exc.code), status_code=303)
         else:
             answer = _problem_response(
                 request=request,
@@ -187,7 +206,7 @@ async def complete_toolset_sign_in(
             answer.delete_cookie(SIGN_IN_COOKIE, **cookie)
         return answer
     if wants_html:
-        answer = RedirectResponse(console_return_url(toolset_id, "connected"), status_code=303)
+        answer = RedirectResponse(console_return_url(toolset_id), status_code=303)
     else:
         answer = JSONResponse({"ok": True, "toolset_id": toolset_id, "status": status.model_dump(mode="json")})
     answer.delete_cookie(SIGN_IN_COOKIE, **cookie)
@@ -214,11 +233,9 @@ async def toolset_sign_in_status(
     else:
         toolset = await _stored_toolset(toolset_id, storage_provider)
         await _require_use(storage_provider, person, toolset)
-    return await service.status(
-        toolset,
-        person,
-        redirect_uri=_redirect_uri(service, request, toolset_id),
-    )
+    # Any other address is known only at the start: a browser's GET does not say which one it has open.
+    shown = _redirect_uri(service, request, toolset_id) if service.has_public_url else None
+    return await service.status(toolset, person, redirect_uri=shown)
 
 
 @mcp_oauth_router.post(

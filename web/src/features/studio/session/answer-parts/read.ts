@@ -7,6 +7,7 @@ export const BLOCK_PARTS = [
   "Card",
   "Chart",
   "Columns",
+  "Connect",
   "Details",
   "Progress",
   "Stat",

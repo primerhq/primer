@@ -50,7 +50,7 @@ async def _browser_connect(client, toolset_id: str) -> dict:
         follow_redirects=False,
     )
     assert callback.status_code == 303, callback.text
-    assert callback.headers["location"].startswith("/console/?mcp_oauth=connected")
+    assert callback.headers["location"] == f"/console/platform/toolsets/{toolset_id}"
 
     status = await client.get(f"/v1/toolsets/{toolset_id}/oauth/status")
     assert status.status_code == 200, status.text
@@ -293,8 +293,8 @@ async def test_client_credentials_connect(
 
 
 async def test_a_user_connects_only_a_toolset_they_may_use(client, base_url, mock_oauth_mcp, unique_suffix) -> None:
-    """A browser sign-in is the caller's own: an unshared toolset is answered as missing; once shared, the user starts
-    their own sign-in (no admin role needed)."""
+    """A browser sign-in is the caller's own: an unshared toolset is answered as missing; once shared and connected
+    by its owner, the user starts their own sign-in (no admin role needed)."""
     toolset_id = f"oauth-user-{unique_suffix}"
     username = f"oauth-user-{unique_suffix}"
     password = "oauth-user-password-123"
@@ -327,6 +327,8 @@ async def test_a_user_connects_only_a_toolset_they_may_use(client, base_url, moc
                 json={"owners": [o["id"] for o in shared["owners"]], "grants": {user_id: "read"}, "rev": shared["rev"]},
             )
             assert put.status_code == 200, put.text
+            first = await client.post(f"/v1/toolsets/{toolset_id}/oauth/start")
+            assert first.status_code == 200, first.text
             started = await user_client.post(f"/v1/toolsets/{toolset_id}/oauth/start")
             assert started.status_code == 200, started.text
             assert started.json()["authorize_url"]

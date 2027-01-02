@@ -144,7 +144,7 @@ async def test_headless_oauth_flow_against_simple_auth(fake_storage_provider) ->
             http=http,
         )
         binding = "integration-browser-binding-0123456789"
-        start = await service.start_sign_in(target, redirect_uri=redirect_uri, started_by="integration-user", browser_binding=binding)
+        start = await service.start_sign_in(target, redirect_uri=redirect_uri, started_by="integration-user", browser_binding=binding, may_register=True)
         assert start.authorize_url is not None
         auth_url = start.authorize_url
 
