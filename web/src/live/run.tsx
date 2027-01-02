@@ -1,9 +1,9 @@
 // The frame's side of the channel: draws the block it is sent, and says when it
 // stands, how tall it is, and what went wrong.
-import * as React from "react";
 import { type ReactNode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { compile } from "./compile";
+import { MODULES } from "./mdx";
 import { CONNECT, type FromFrame, type ToFrame } from "./protocol";
 import { SCOPE } from "./scope";
 
@@ -15,6 +15,20 @@ function Drawn({ children, done }: { children: ReactNode; done: () => void }) {
     return () => clearTimeout(timer);
   }, [done]);
   return children;
+}
+
+// The console lets the frame go nowhere else: a link would only replace what it
+// shows by the browser's refusal.
+function stay(): void {
+  document.addEventListener(
+    "click",
+    (event) => {
+      const link = (event.target as Element).closest("a[href]");
+      if (link && !link.getAttribute("href")?.startsWith("#"))
+        event.preventDefault();
+    },
+    true,
+  );
 }
 
 function serve(port: MessagePort, root: HTMLElement): void {
@@ -31,7 +45,7 @@ function serve(port: MessagePort, root: HTMLElement): void {
   window.addEventListener("unhandledrejection", (e) => failed(e.reason));
   const draw = (source: string): void => {
     try {
-      const Block = compile(source, SCOPE, { react: React });
+      const Block = compile(source, SCOPE, MODULES);
       new ResizeObserver(() =>
         say({ type: "size", height: root.getBoundingClientRect().height }),
       ).observe(root);
@@ -44,10 +58,21 @@ function serve(port: MessagePort, root: HTMLElement): void {
       failed(error);
     }
   };
+  // The page takes the place of this document, and keeps the policy it came with.
+  const show = (source: string): void => {
+    document.open();
+    document.write(source);
+    document.close();
+    stay();
+    setTimeout(() => say({ type: "ready" }));
+  };
   port.onmessage = ({ data }: MessageEvent<ToFrame>) => {
     document.documentElement.dataset.theme = data.theme;
-    if (data.type === "source") draw(data.source);
+    if (data.type !== "source") return;
+    if (data.html) show(data.source);
+    else draw(data.source);
   };
+  stay();
 }
 
 /** Waits for the console to hand over the port, once. */

@@ -7,7 +7,13 @@ export const CONNECT = "primer.live.connect";
 export type Theme = "dark" | "light";
 
 export type ToFrame =
-  | { type: "source"; source: string; theme: Theme }
+  | {
+      type: "source";
+      source: string;
+      theme: Theme;
+      /** The source is a web page, not a component. */
+      html?: boolean;
+    }
   | { type: "theme"; theme: Theme };
 
 export type FromFrame =

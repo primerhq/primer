@@ -1,12 +1,14 @@
 // The file viewer: a lazy CodeMirror 6 editor for text files, an image
 // preview for images, and a calm binary info card for everything else.
 // Read-only workspaces get a strictly read-only editor (EditorState.readOnly,
-// Save hidden, a quiet "Read-only" badge). Markdown files get a Code |
-// Preview toggle, .todo files a List | Code one that opens on the list and
-// follows the agents. Saves carry the read's etag (a 412 means the file changed
-// on disk); dirty state syncs into the tabs store (which also promotes the
-// tab: an edit is never ephemeral). The buffer lives in ../drafts, so it
-// outlives the editor, which is gone whenever another tab is shown.
+// Save hidden, a quiet "Read-only" badge). Markdown and HTML files get a Code |
+// Preview toggle, .mdx files one that opens on the preview, .todo files a
+// List | Code one that opens on the list and follows the agents. What an .mdx
+// or HTML file holds runs in the sealed frame only. Saves carry the read's etag
+// (a 412 means the file changed on disk); dirty state syncs into the tabs store
+// (which also promotes the tab: an edit is never ephemeral). The buffer lives in
+// ../drafts, so it outlives the editor, which is gone whenever another tab is
+// shown.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditorState, Transaction, type Extension } from "@codemirror/state";
@@ -35,6 +37,8 @@ import { ApiError, apiGet, apiPut, readRefusal } from "@/api/client";
 import { UNANNOUNCED_POLL_MS } from "@/api/event-stream";
 import { formatSize } from "@/lib/format-size";
 import { useCanWrite } from "../use-can-write";
+import { SealedPage } from "../session/LiveBlock";
+import { MdxPreview } from "./MdxPreview";
 import { MarkdownRenderer } from "../session/MarkdownRenderer";
 import { useTabsStore, tabIdFor } from "../tabs/tabs-store";
 import { fileKey, isUnsaved, useDrafts } from "../drafts";
@@ -67,7 +71,16 @@ const IMAGE_MIME: Record<string, string> = {
   gif: "image/gif",
   webp: "image/webp",
 };
-const MD_EXTS = new Set(["md", "markdown"]);
+
+// The files with a preview, by what their preview is.
+type Drawn = "Markdown" | "MDX" | "HTML";
+const DRAWN: Record<string, Drawn | undefined> = {
+  md: "Markdown",
+  markdown: "Markdown",
+  mdx: "MDX",
+  html: "HTML",
+  htm: "HTML",
+};
 
 function extOf(path: string): string {
   const dot = path.lastIndexOf(".");
@@ -92,10 +105,12 @@ function languageExtension(ext: string): Extension | null {
       return json();
     case "md":
     case "markdown":
+    case "mdx":
       return markdown();
     case "css":
       return css();
     case "html":
+    case "htm":
       return html();
     case "sql":
       return sql();
@@ -286,7 +301,7 @@ export function FileViewer({ wid, path }: FileViewerProps) {
       path={path}
       initial={data}
       canWrite={canWrite}
-      isMd={MD_EXTS.has(ext)}
+      drawn={DRAWN[ext]}
       downloadUrl={downloadUrl}
       onReload={async () => {
         const read = await contentQuery.refetch();
@@ -303,7 +318,7 @@ function TextEditor({
   path,
   initial,
   canWrite,
-  isMd,
+  drawn,
   downloadUrl,
   onReload,
 }: {
@@ -311,7 +326,8 @@ function TextEditor({
   path: string;
   initial: FileContent;
   canWrite: boolean;
-  isMd: boolean;
+  /** What its preview is; none for a file that is only code. */
+  drawn: Drawn | undefined;
   downloadUrl: string;
   /** A fresh read of the file, or null when it could not be read. */
   onReload: () => Promise<FileContent | null>;
@@ -328,9 +344,9 @@ function TextEditor({
   const [dirty, setDirty] = useState(false);
   const isTodo = isTodoPath(path);
   const [shown, setShown] = useState<"code" | "preview">(
-    isTodo ? "preview" : "code",
+    isTodo || drawn === "MDX" ? "preview" : "code",
   );
-  const previewing = (isMd || isTodo) && shown === "preview";
+  const previewing = (drawn != null || isTodo) && shown === "preview";
   const [docText, setDocText] = useState(initial.content);
   const [conflict, setConflict] = useState(false);
   const queryClient = useQueryClient();
@@ -547,12 +563,12 @@ function TextEditor({
           {path}
         </span>
         {!canWrite ? <Badge tone="neutral">Read-only</Badge> : null}
-        {isMd || isTodo ? (
+        {drawn != null || isTodo ? (
           <fieldset
-            aria-label={isTodo ? "To-do list view" : "Markdown view"}
+            aria-label={isTodo ? "To-do list view" : `${drawn} view`}
             className="m-0 flex min-w-0 overflow-hidden rounded-md border border-border-control p-0"
           >
-            {(isTodo
+            {(isTodo || drawn === "MDX"
               ? (["preview", "code"] as const)
               : (["code", "preview"] as const)
             ).map((mode) => (
@@ -628,9 +644,20 @@ function TextEditor({
         {previewing && isTodo ? (
           <TodoFileView wid={wid} path={path} text={docText} />
         ) : null}
-        {previewing && !isTodo ? (
+        {previewing && drawn === "Markdown" ? (
           <div className="h-full overflow-auto p-4" data-testid="md-preview">
             <MarkdownRenderer source={docText} />
+          </div>
+        ) : null}
+        {previewing && drawn === "MDX" ? <MdxPreview source={docText} /> : null}
+        {previewing && drawn === "HTML" ? (
+          <div className="flex h-full flex-col">
+            <p className="shrink-0 px-3 py-1 text-[12px] text-text-muted">
+              Shown on its own: nothing it loads from other files or addresses.
+            </p>
+            <div className="min-h-0 flex-1">
+              <SealedPage source={docText} html />
+            </div>
           </div>
         ) : null}
       </div>

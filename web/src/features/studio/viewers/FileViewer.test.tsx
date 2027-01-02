@@ -1,13 +1,59 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { ApiError, apiGet, apiPost, apiPut } from "@/api/client";
+import { CONNECT } from "@/live/protocol";
 import { FakeEventSource } from "@/test/stream";
 import { isUnsaved, useDrafts } from "../drafts";
 import { FileViewer } from "./FileViewer";
+import { MdxPreview } from "./MdxPreview";
+import { read } from "./mdx";
+
+// The sealed frame is the test: the port the console hands over lands here.
+const handed: { data: unknown; port: MessagePort }[] = [];
+const real = Object.getOwnPropertyDescriptor(
+  HTMLIFrameElement.prototype,
+  "contentWindow",
+);
+
+beforeAll(() => {
+  const happy = window as unknown as {
+    happyDOM?: { settings: { disableIframePageLoading: boolean } };
+  };
+  if (happy.happyDOM) happy.happyDOM.settings.disableIframePageLoading = true;
+  Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", {
+    configurable: true,
+    get: () => ({
+      postMessage: (data: unknown, _: string, ports: MessagePort[]) => {
+        handed.push({ data, port: ports[0] as MessagePort });
+      },
+    }),
+  });
+});
+
+afterAll(() => {
+  if (real) {
+    Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", real);
+  }
+});
 
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/client")>();
@@ -22,17 +68,29 @@ vi.mock("@/features/auth/useAuth", () => ({
 const mockedGet = vi.mocked(apiGet);
 const mockedPut = vi.mocked(apiPut);
 
+// happy-dom has no workers: this one does what mdx.worker.ts does.
+class FakeWorker {
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  terminate(): void {}
+  postMessage(source: string): void {
+    queueMicrotask(() => this.onmessage?.({ data: read(source) }));
+  }
+}
+
 // What the file holds on the server; its etag is its content.
 let disk = "disk";
 
 beforeEach(() => {
   useDrafts.setState({ owner: null, files: {}, messages: {} });
+  localStorage.clear();
+  sessionStorage.clear();
   disk = "disk";
   mockedPut.mockReset();
   vi.mocked(apiPost).mockResolvedValue({
     items: [{ id: "sess-1", name: "Invoices" }],
   });
   vi.stubGlobal("EventSource", FakeEventSource);
+  vi.stubGlobal("Worker", FakeWorker);
   FakeEventSource.opened = [];
   mockedGet.mockImplementation(async () => ({
     path: "a.txt",
@@ -46,6 +104,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  for (const { port } of handed.splice(0)) port.close();
 });
 
 function renderViewers(client: QueryClient, panes = 1, path = "a.txt") {
@@ -57,6 +116,30 @@ function renderViewers(client: QueryClient, panes = 1, path = "a.txt") {
       ))}
     </QueryClientProvider>,
   );
+}
+
+// A client with the console config seeded, so the frame's address is there at
+// the first render, as LiveBlock.test.tsx does.
+function framedClient(): QueryClient {
+  const client = new QueryClient();
+  client.setQueryData(["console-config"], {
+    docs_url: "",
+    version: "",
+    live_frame: "/live-answer/frame?v=1",
+  });
+  return client;
+}
+
+// The frame, loaded, and what the console has said to it.
+async function loadedFrame() {
+  const frame = await screen.findByTitle("Preview");
+  fireEvent.load(frame);
+  await waitFor(() => expect(handed).not.toHaveLength(0));
+  const { data, port } = handed.at(-1) as (typeof handed)[number];
+  expect(data).toBe(CONNECT);
+  const said: unknown[] = [];
+  port.onmessage = (event) => said.push(event.data);
+  return { frame, port, said };
 }
 
 async function editors(count = 1): Promise<EditorView[]> {
@@ -263,5 +346,71 @@ describe("FileViewer on a .todo file", () => {
     const reads = mockedGet.mock.calls.length;
     await toolResult();
     expect(mockedGet.mock.calls.length).toBe(reads);
+  });
+});
+
+describe("FileViewer on a preview file", () => {
+  it("opens an .mdx file on the preview, and Code shows the editor", async () => {
+    disk = "# Title\n";
+    renderViewers(framedClient(), 1, "report.mdx");
+    const { frame, said } = await loadedFrame();
+    expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-forms");
+    expect(frame).toHaveAttribute("src", "/live-answer/frame?v=1");
+    await waitFor(() =>
+      expect(said).toContainEqual(expect.objectContaining({ type: "source" })),
+    );
+    expect(screen.getByTestId("cm-host")).not.toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Code" }));
+    expect(screen.getByTestId("cm-host")).toBeVisible();
+    expect(screen.queryByTitle("Preview")).toBeNull();
+  });
+
+  it("says the line of a broken .mdx file and has no frame", async () => {
+    disk = "{1 +}\n";
+    renderViewers(framedClient(), 1, "broken.mdx");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Line 1");
+    expect(screen.queryByTitle("Preview")).toBeNull();
+  });
+
+  // A worker that never answers, and how often one was ended.
+  function silentWorker() {
+    const ended = vi.fn();
+    vi.stubGlobal(
+      "Worker",
+      class extends FakeWorker {
+        override postMessage(): void {}
+        override terminate = ended;
+      },
+    );
+    return ended;
+  }
+
+  it("ends a translation that takes too long, and says so", () => {
+    vi.useFakeTimers();
+    const ended = silentWorker();
+    render(<MdxPreview source="# Title" />);
+    act(() => void vi.advanceTimersByTime(15_000));
+    expect(screen.getByRole("alert")).toHaveTextContent("takes too long");
+    expect(ended).toHaveBeenCalled();
+  });
+
+  it("ends a translation whose text changed, or whose preview closed", () => {
+    const ended = silentWorker();
+    const { rerender, unmount } = render(<MdxPreview source="# Old" />);
+    rerender(<MdxPreview source="# New" />);
+    expect(ended).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(ended).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens an .html file on the editor, and Preview shows the frame", async () => {
+    disk = "<p>hi</p>\n";
+    renderViewers(framedClient(), 1, "page.html");
+    await editor();
+    expect(screen.getByTestId("cm-host")).toBeVisible();
+    expect(screen.queryByTitle("Preview")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const { frame } = await loadedFrame();
+    expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-forms");
   });
 });

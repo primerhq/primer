@@ -92,6 +92,13 @@ route, so a stale bookmark lands on the console instead of a 404.
 - Live blocks (`session/LiveBlock.tsx`, `web/src/live/`): a closed `jsx live`
   fence in an answer runs in a sealed frame once the answer is complete; until
   then, and anywhere else, it is a code block.
+  The same frame draws two kinds of workspace files (`SealedPage`): an `.mdx`
+  file, which opens on its preview, and an `.html` one behind a Preview button.
+  MDX is turned into JSX in a worker of the console (`viewers/mdx.ts` with
+  `@mdx-js/mdx`; ended after 15 seconds, because data inside a tag costs the
+  compiler the square of its length) and run by the frame (`live/mdx.tsx` gives
+  it the parts). An HTML file is written over the frame's page. Code of a file
+  never runs in the console's own page.
   The page is `GET /live-answer/frame?v=<version>`
   (`primer/api/routers/live_answer.py`): one page made of `web/dist/live` (built by
   `vite.live.config.ts` with React, the parts and the compiler `sucrase`, which
@@ -130,7 +137,7 @@ web/
     ux-gate.mjs          the quality gate (bundle budget + browser matrix)
   src/
     main.tsx             the mount
-    live/                the sealed frame of a live block: its own build
+    live/                the sealed frame of live blocks and file previews: its own build
     App.tsx              the router; AuthGate, routes, dialogs, palette
     api/                 the HTTP client, the SSE event stream, query keys,
                          the generated schema + types
@@ -199,7 +206,7 @@ the document.
 - `GET /console/config.json` - the server-side flags (`docs_url`, running
   version, `live_frame`), `no-cache`; the SPA reads it instead of needing an
   inline script.
-- `GET /live-answer/frame` - the sealed page of a live block, outside `/v1` and
+- `GET /live-answer/frame` - the sealed page of live blocks and file previews, outside `/v1` and
   without auth: it is the same for everyone.
 - `GET /console-next` and `GET /console-next/<path>` - 307 redirects to the
   matching `/console` route, kept alive for old bookmarks.

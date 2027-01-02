@@ -1,4 +1,4 @@
-"""The sealed frame of a live block in an answer (a ``jsx live`` fence): one page of ``web/dist/live`` that loads nothing.
+"""The sealed frame of a live block in an answer and of an MDX or HTML file's preview: one page of ``web/dist/live`` that loads nothing.
 
 **The response headers are the lock**, since the frame runs code nobody checked. The CSP gives it an opaque origin and no
 load by address; the console page's ``frame-src 'self'`` keeps it from navigating elsewhere. ``Connection-Allowlist``
