@@ -1,8 +1,10 @@
-// A `jsx live` block of an answer: the sealed frame that runs it and what stands
-// around it. The console never compiles or evaluates the source itself.
+// A `jsx live` block of an answer, or the preview of a file: the sealed frame
+// that runs it and what stands around it. The console never runs the source
+// itself.
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { fetchConsoleConfig } from "@/api/client";
+import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import {
@@ -96,13 +98,18 @@ function Frame({
   url,
   source,
   hash,
-  hidden,
+  hidden = false,
+  fill = false,
+  html = false,
   onError,
 }: {
   url: string;
   source: string;
   hash: string;
-  hidden: boolean;
+  hidden?: boolean;
+  /** As tall as its place, not as what it shows. */
+  fill?: boolean;
+  html?: boolean;
   onError: (message: string) => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -149,19 +156,29 @@ function Frame({
     note(hash, "starting");
     // The frame's origin is opaque, so no other target can be named.
     target.postMessage(CONNECT, "*", [channel.port2]);
-    const message: ToFrame = { type: "source", source, theme: themeNow() };
+    const message: ToFrame = {
+      type: "source",
+      source,
+      theme: themeNow(),
+      ...(html ? { html } : undefined),
+    };
     channel.port1.postMessage(message);
   };
 
   return (
     <iframe
       ref={frame}
-      title="Live block"
+      title={fill ? "Preview" : "Live block"}
       sandbox="allow-scripts allow-forms"
       src={url}
       onLoad={connect}
-      style={{ height }}
-      className={cn("block w-full border-0", hidden && "hidden")}
+      style={{ height: fill ? "100%" : height }}
+      className={cn(
+        "block w-full border-0",
+        hidden && "hidden",
+        // What a page without a background of its own expects.
+        html && "bg-white",
+      )}
     />
   );
 }
@@ -240,13 +257,84 @@ function Live({
   );
 }
 
-/** Runs the block where the server has a frame for it; else shows its code. */
-export function LiveBlock({ source }: { source: string }) {
-  const config = useQuery({
+const useConfig = () =>
+  useQuery({
     queryKey: ["console-config"],
     queryFn: () => fetchConsoleConfig(),
     staleTime: Number.POSITIVE_INFINITY,
   });
+
+function Sealed({
+  url,
+  source,
+  hash,
+  html,
+}: {
+  url: string;
+  source: string;
+  hash: string;
+  html: boolean;
+}) {
+  const [held, setHeld] = useState(() => unfinished(hash));
+  const [error, setError] = useState<string | null>(null);
+  if (!held && error === null) {
+    return (
+      <Frame
+        url={url}
+        source={source}
+        hash={hash}
+        html={html}
+        fill
+        onError={setError}
+      />
+    );
+  }
+  return (
+    <Banner
+      tone={held ? "warn" : "danger"}
+      title={held ? "This did not finish the last time" : "The preview failed"}
+      retryLabel={held ? "Run" : "Run again"}
+      onRetry={() => {
+        setHeld(false);
+        setError(null);
+      }}
+      className="m-4"
+    >
+      {error}
+    </Banner>
+  );
+}
+
+/**
+ * A whole file in the sealed frame: a web page (`html`), or a module that
+ * exports a component.
+ */
+export function SealedPage({
+  source,
+  html = false,
+}: {
+  source: string;
+  html?: boolean;
+}) {
+  const config = useConfig();
+  if (config.isPending) return null;
+  const url = config.data?.live_frame;
+  if (!url) {
+    return (
+      <p className="p-4 text-[13px] text-text-muted">
+        This install has no preview for this kind of file.
+      </p>
+    );
+  }
+  const hash = hashOf(source);
+  return (
+    <Sealed key={hash} url={url} source={source} hash={hash} html={html} />
+  );
+}
+
+/** Runs the block where the server has a frame for it; else shows its code. */
+export function LiveBlock({ source }: { source: string }) {
+  const config = useConfig();
   const url = config.data?.live_frame;
   if (!url) return <CodeBlock code={source} lang="jsx" />;
   const hash = hashOf(source);

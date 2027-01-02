@@ -1,7 +1,7 @@
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defaultClientConditions, defineConfig } from "vite";
 
 export default defineConfig({
   base: "/console/",
@@ -10,6 +10,9 @@ export default defineConfig({
     alias: {
       "@": path.resolve(__dirname, "src"),
     },
+    // The markdown parser has a build that works in a worker, where there is no
+    // document. It takes that one on the page too.
+    conditions: ["worker", ...defaultClientConditions],
   },
   server: {
     proxy: {

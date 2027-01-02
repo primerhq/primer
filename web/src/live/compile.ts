@@ -41,7 +41,7 @@ export function compile(
   ) => (exports: object, require: (name: string) => unknown) => unknown;
   const made = outer(...Object.values(scope))({}, (name) => {
     if (Object.hasOwn(modules, name)) return modules[name];
-    throw new Error(`A live block can import "react" only, not "${name}".`);
+    throw new Error(`Code here can import "react" only, not "${name}".`);
   });
   if (isValidElement(made)) return () => made;
   if (isComponent(made)) return made;

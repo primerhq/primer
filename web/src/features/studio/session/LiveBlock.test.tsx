@@ -14,7 +14,7 @@ import {
 import type { ConsoleConfig } from "@/api/client";
 import { CONNECT } from "@/live/protocol";
 import { AnswerBoxContext, LiveAnswerContext } from "./answer-parts/contexts";
-import { DRAWN, hashOf, MAX_SOURCE, NOTES } from "./LiveBlock";
+import { DRAWN, hashOf, MAX_SOURCE, NOTES, SealedPage } from "./LiveBlock";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 
 // The frame is the test: the port the console hands over lands here.
@@ -268,5 +268,30 @@ describe("a live block in an answer", () => {
       screen.getByRole("button", { name: "Copy code" }),
     ).toBeInTheDocument();
     expect(screen.queryByTitle("Live block")).toBeNull();
+  });
+});
+
+describe("a whole file in the sealed frame", () => {
+  it("hands an html file to the frame as a page, as tall as its place", async () => {
+    const client = new QueryClient();
+    client.setQueryData(["console-config"], FRAMED);
+    render(
+      <QueryClientProvider client={client}>
+        <SealedPage source="<p>hi</p>" html />
+      </QueryClientProvider>,
+    );
+    const frame = await screen.findByTitle("Preview");
+    fireEvent.load(frame);
+    await waitFor(() => expect(handed).not.toHaveLength(0));
+    const { data, port } = handed.at(-1) as (typeof handed)[number];
+    expect(data).toBe(CONNECT);
+    const said: unknown[] = [];
+    port.onmessage = (event) => said.push(event.data);
+    await waitFor(() =>
+      expect(said).toEqual([
+        { type: "source", source: "<p>hi</p>", theme: "dark", html: true },
+      ]),
+    );
+    expect(frame).toHaveStyle({ height: "100%" });
   });
 });
