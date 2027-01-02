@@ -140,6 +140,13 @@ async def test_a_long_reason_fits_into_one_read_of_the_process(monkeypatch):
     assert len(answer) < 8192       # what macOS holds for a socket pair
 
 
+async def test_a_time_no_clock_can_count_is_cut(port):
+    netguard.configure_egress_allow([HOST])
+    connection = await network.connect_for({"connect": [HOST, port], "timeout": 10**400})
+    with connection:
+        assert connection.getpeername() == (HOST, port)
+
+
 @pytest.mark.parametrize("silent", [False, True], ids=["refused", "silent"])
 async def test_the_next_address_of_a_host_is_tried(port, monkeypatch, silent):
     async def both(host, port):
