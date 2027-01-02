@@ -56,6 +56,9 @@ class SessionWait(BaseModel):
     #: The raw payload the wait fired with (None for timer or timeout): a retry re-runs the hook with it after a crash
     #: between flip and result write.
     payload: Any | None = None
+    #: Of a wait whose hook is the code of a Python tool: when the server that runs it last said so. The retry leaves the
+    #: wait to that server while this is recent.
+    hook_alive_at: datetime | None = None
     #: It stays after it fires: each event makes a ``fired`` row of its own, and this one stays ``waiting``.
     repeat: bool = False
     #: The agent's own line, shown to people.

@@ -111,6 +111,26 @@ def _conc_hook(resume_metadata: dict, payload: Any, context: Any) -> ToolCallRes
 
 register_resume_hook(CONC_TOOL, _conc_hook)
 
+# A python toolset's tool, known by its scoped name alone: nothing here registers it, as on a server that just started.
+PYTHON_TOOL = "test_route_userland__slow"
+_PY_CALLS: list[Any] = []
+
+
+def _counting_resolve(released: asyncio.Event) -> Any:
+    """The resolver a python tool's hook reaches through: counts its calls, waits for ``released``, then fails."""
+    async def resolve(_toolset_id: str) -> Any:
+        _PY_CALLS.append(_toolset_id)
+        await released.wait()
+        raise RuntimeError("no such toolset")
+    return resolve
+
+
+def _userland_deps(world: World, released: asyncio.Event) -> WaitDeps:
+    """The wait deps a python tool's wait fires under, with the counting resolver set on them."""
+    deps = _deps(world)
+    deps.resolve_provider = _counting_resolve(released)
+    return deps
+
 
     # The Postgres parameter runs against the one shared test database, and the sweeper scans every row of it: two
     # xdist workers ticking at once would race each other. Hold this lock for the test's duration so the workers take
@@ -855,3 +875,117 @@ async def test_deleting_or_cancelling_a_session_drops_its_waits(world: World) ->
     assert after[waiting.id].end_note == "session cancelled"
     assert after[fired2.id].state == "fired", "the fired wait keeps its record"
     assert await world.sessions.get(sid2) is not None, "a cancel does not delete the session"
+
+
+# --- a python tool's wait: the fire answers, the hook runs in the background -----------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_slow_python_tool_holds_up_no_other_wait(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A python tool's wait fires and its hook runs in the background; the sweeper's retry leaves the row alone while
+    the server says it is working on it, and the wait is delivered once the hook finishes."""
+    monkeypatch.setattr("primer.session.waits._USER_HOOK_BEAT_S", 0.02)
+    released = asyncio.Event()
+    _PY_CALLS.clear()
+    sid = await _seed(world)
+    past = datetime.now(UTC) - timedelta(seconds=2)
+    a = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(tool_name=PYTHON_TOOL, event_keys=["timer:route:slow:a"], timeout=1.0,
+                         resume_metadata={"toolset_id": "userland", "tool_id": "slow"}),
+        tool_call_id="call-slow-a", now=past - timedelta(seconds=1),
+    )
+    b = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(event_keys=["timer:route:slow:b"], timeout=1.0),
+        tool_call_id="call-slow-b", now=past,
+    )
+    sweeper = WaitSweeper(wait_deps=_userland_deps(world, released), retry_grace_seconds=0.0)
+    await asyncio.wait_for(sweeper._tick(), timeout=5)
+    assert not released.is_set()
+
+    row_b = await _wait_row(world, b.id)
+    assert row_b.state == "fired" and row_b.delivered is True, "the plain wait fired and delivered"
+    row_a = await _wait_row(world, a.id)
+    assert row_a.state == "fired" and row_a.result is None
+    assert row_a.delivered is False and row_a.hook_alive_at is not None, "the slow wait says it is being worked on"
+
+    # The hook runs on its own task; give it a bounded moment to reach the resolver before the retry.
+    for _ in range(250):
+        if _PY_CALLS:
+            break
+        await asyncio.sleep(0.02)
+    assert len(_PY_CALLS) == 1, "the hook did not reach the resolver"
+
+    for _ in range(250):
+        if (await _wait_row(world, a.id)).hook_alive_at > row_a.hook_alive_at:
+            break
+        await asyncio.sleep(0.02)
+    else:
+        raise AssertionError("the server did not go on saying that the hook runs")
+
+    # The retry runs inside the tick and must not start the hook a second time while the first still runs.
+    await sweeper._tick()
+    assert not released.is_set()
+    assert len(_PY_CALLS) == 1, "the retry started the hook a second time"
+
+    released.set()
+    for _ in range(250):
+        row = await _wait_row(world, a.id)
+        if row.delivered:
+            break
+        await asyncio.sleep(0.02)
+    else:
+        raise AssertionError("the slow wait was not delivered")
+    assert len(_PY_CALLS) == 1, "the hook ran once in all"
+    messages = _instructions(world, sid) + [p.parts[0]["text"] for p in await _pending(world, sid)]
+    assert sum(1 for m in messages if "could not reach toolset" in m) == 1, messages
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("silent_for", "taken"),
+    [(timedelta(seconds=5), False), (timedelta(seconds=60), True)],
+    ids=["hook still alive", "hook lost"],
+)
+async def test_a_python_tools_wait_is_taken_over_from_a_server_that_is_gone(
+    world: World, silent_for: timedelta, taken: bool,
+) -> None:
+    """A fired row of a dead server: the sweeper takes it over once its last word is older than the grace, and leaves it
+    alone while the server still says it is working on it."""
+    released = asyncio.Event()
+    released.set()
+    _PY_CALLS.clear()
+    sid = await _seed(world)
+    wait = await create_wait(
+        world.sp, session_id=sid, workspace_id="ws-1",
+        yielded=_yielded(tool_name=PYTHON_TOOL, event_keys=["timer:route:gone:a"], timeout=1.0,
+                         resume_metadata={"toolset_id": "userland", "tool_id": "slow"}),
+        tool_call_id="call-gone-a", now=datetime.now(UTC) - timedelta(seconds=2),
+    )
+    now = datetime.now(UTC)
+    await world.sp.get_storage(SessionWait).patch_if(
+        wait.id,
+        set_paths={
+            ("state",): "fired",
+            ("fired_at",): (now - timedelta(minutes=2)).isoformat(),
+            ("hook_alive_at",): (now - silent_for).isoformat(),
+            ("payload",): {},
+        },
+        where={"state": ["waiting"]},
+    )
+    sweeper = WaitSweeper(wait_deps=_userland_deps(world, released))
+    await sweeper._tick()
+    if taken:
+        for _ in range(250):
+            row = await _wait_row(world, wait.id)
+            if row.delivered:
+                break
+            await asyncio.sleep(0.02)
+        else:
+            raise AssertionError("the lost hook was never taken over")
+        assert len(_PY_CALLS) == 1, "the take-over ran the hook once"
+    else:
+        assert _PY_CALLS == [], "the sweeper started the hook of a live server"
+        assert (await _wait_row(world, wait.id)).delivered is False
+    # The not-taken branch has returned without starting anything, so no waiting is needed.

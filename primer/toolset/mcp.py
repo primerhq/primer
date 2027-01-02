@@ -346,10 +346,10 @@ class McpToolsetProvider(ToolsetProvider):
         # AND the worker passed a ToolContext (so we can form a unique
         # event_key), invoke task mode and return Yielded. The provider
         # base class catches the Yielded sentinel and raises
-        # YieldToWorker. Without ctx (legacy callers), fall through to
+        # YieldToWorker. Without ctx, or where nothing can wait, fall through to
         # the synchronous path — a task-required tool will then fail
         # at the server, which is the right behaviour for the caller.
-        if ctx is not None and tool_name in self._task_tools:
+        if ctx is not None and ctx.can_wait and tool_name in self._task_tools:
             from primer.model.yield_ import YieldToWorker  # local: cycle
 
             yielded = await self._call_task_mode(

@@ -59,6 +59,7 @@ async def resume_job(
     from primer.graph._node_identity import as_graph_node
     from primer.session.delegation import delegation_sink
     from primer.session.task_gates import gate_event_keys, unused_reply_key
+    from primer.session.waits import hook_is_user_code
     from primer.worker.engine_handlers import (
         _fail_claimed_tool_call_task,
         _hand_back_moved_row,
@@ -89,9 +90,10 @@ async def resume_job(
     except Exception as exc:  # noqa: BLE001 - nothing was called: try the build again
         await _transient_tool_call_failure(pool, engine_lease, token, task.attempts, exc)
         return
-    # An approval and a nested run go on to make calls: from here a lost worker means the call is not made again. A
-    # reply to anything else only formats the result, so it is applied again.
-    if (parked.yielded.tool_name == "_approval" or parked.frames) and not await _mark_call_started(
+    # An approval, a nested run and the code of a Python tool go on to make calls: from here a lost worker means the call
+    # is not made again. A reply to anything else only formats the result, so it is applied again.
+    waited_on = parked.yielded.tool_name
+    if (waited_on == "_approval" or parked.frames or hook_is_user_code(waited_on)) and not await _mark_call_started(
         pool._storage.get_storage(ToolCallTask), task.id, token,
     ):
         await _hand_back_moved_row(pool, engine_lease, pool._storage.get_storage(ToolCallTask), task.id)

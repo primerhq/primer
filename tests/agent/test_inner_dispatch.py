@@ -415,8 +415,11 @@ def test_context_for_matches_the_dispatch_context():
     assert (ctx.tool_call_id, ctx.session_id, ctx.workspace_id, ctx.initiated_by, ctx.turn_no, ctx.principal) == (
         "call-1", "s-1", "ws-1", USER, 4, "bob",
     )
-    assert ToolExecutionManager(chat_id="chat-1", initiated_by=USER).context_for("c").chat_id == "chat-1"
-    assert ToolExecutionManager(initiated_by=USER).context_for("c") is None
+    chat_ctx = ToolExecutionManager(chat_id="chat-1", initiated_by=USER).context_for("c")
+    assert chat_ctx.chat_id == "chat-1" and chat_ctx.can_wait is True
+    named = ToolExecutionManager(initiated_by=USER).context_for("c")
+    assert (named.session_id, named.initiated_by, named.can_wait) == (None, USER, False)
+    assert ToolExecutionManager(initiated_by=PrincipalRef.unattributed()).context_for("c") is None
 
 
 def test_context_for_carries_the_inform_sink_the_graph_services_and_the_chat_branch():

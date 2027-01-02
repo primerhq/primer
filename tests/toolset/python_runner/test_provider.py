@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -142,6 +143,7 @@ async def test_a_yielding_tool_raises_yield_to_worker() -> None:
     assert y.resume_metadata["toolset_id"] == "ts-1"
     assert y.resume_metadata["tool_id"] == "ask"
     assert PrincipalRef.model_validate(y.resume_metadata["initiated_by"]) == USER
+    assert y.resume_metadata["ctx"]["session_id"] == "s-1" and y.resume_metadata["ctx"]["turn_no"] is None
 
 
 @pytest.mark.asyncio
@@ -275,8 +277,8 @@ class _Recording:
 
 
 @pytest.mark.asyncio
-async def test_only_the_first_function_of_a_wired_toolset_can_call_primer() -> None:
-    """The code is told why it cannot, and who answers is not wired then."""
+async def test_the_code_of_a_wired_toolset_can_call_primer() -> None:
+    """The first function's code gets a way to call primer; a wait kept before waits kept their context still has none."""
     runner = _Recording()
     config = PythonConfig(source=SRC, source_version=2)
     wired = PythonToolsetProvider(
@@ -285,12 +287,19 @@ async def test_only_the_first_function_of_a_wired_toolset_can_call_primer() -> N
     ctx = ToolContext(tool_call_id="tc-1", session_id="s-1", workspace_id=None)
     await wired.call(tool_name="ask", arguments={"question": "?"}, ctx=ctx)
     await wired.resume_tool(tool_id="ask", payload={}, resume_metadata={"source_version": 2})
+    await wired.resume_tool(
+        tool_id="ask", payload={},
+        resume_metadata={"source_version": 2, "ctx": {"tool_call_id": "tc-1", "session_id": "s-1", "workspace_id": "ws-1",
+                                                       "chat_id": None, "parked_at": None, "turn_no": 3, "agent_id": "a-1",
+                                                       "actor": {"kind": "agent", "id": "a-1"}}},
+    )
     await _provider(runner=runner).call(tool_name="ask", arguments={"question": "?"}, ctx=ctx)
     await wired.call(tool_name="ask", arguments={"question": "?"}, ctx=None)
 
-    first, second, *without = runner.calls
+    first, second, kept, *without = runner.calls
     assert first["answer"] is not None and "no_calls" not in first
-    assert second["answer"] is None and "second function" in second["no_calls"]
+    assert second["answer"] is None and "without a way" in second["no_calls"]
+    assert kept["answer"] is not None and "no_calls" not in kept and kept["ctx"]["session_id"] == "s-1"
     assert [(call["answer"], "without a way" in call["no_calls"]) for call in without] == [(None, True)] * 2
 
 
@@ -338,7 +347,9 @@ async def test_a_secret_that_env_names_is_read_for_the_person_the_tool_runs_for(
     (USER, {"disabled": True}, Access(public=True), False),
     (ADMIN, {}, Access(), True),
     (ADMIN, {"role": "user"}, Access(), False),
-], ids=["shared", "the-tool-is-public", "another-tool-is-public", "shared-no-more", "disabled", "an-admin", "an-admin-no-more"])
+    (ADMIN, {"role": "user"}, Access(grants={ADMIN.id: "read"}), True),
+], ids=["shared", "the-tool-is-public", "another-tool-is-public", "shared-no-more", "disabled", "an-admin", "an-admin-no-more",
+        "an-admin-no-more-but-shared"])
 async def test_the_rest_of_a_tool_that_waited_runs_only_for_who_may_still_use_it(fake_storage_provider, who, now, access, runs) -> None:
     await _stored(fake_storage_provider, access, **{who.display: now})
     runner = _Recording()
@@ -347,9 +358,44 @@ async def test_the_rest_of_a_tool_that_waited_runs_only_for_who_may_still_use_it
         registry=lambda: SimpleNamespace(secret_provider=None, storage_provider=fake_storage_provider),
     )
     res = await provider.resume_tool(
-        tool_id="ask", payload={"response": "yes"}, resume_metadata={"source_version": 2, "initiated_by": who.model_dump(mode="json")},
+        tool_id="ask", payload={"response": "yes"},
+        resume_metadata={
+            "source_version": 2, "initiated_by": who.model_dump(mode="json"),
+            "ctx": {"tool_call_id": "tc-1", "session_id": "s-1", "workspace_id": None, "chat_id": None, "turn_no": 1, "agent_id": None, "actor": None},
+        },
     )
     assert (not res.is_error, len(runner.calls), "may not use it any more" in res.output) == (runs, int(runs), not runs)
+    if runs:
+        answer = runner.calls[0]["answer"]
+        assert isinstance(answer, functools.partial)
+        assert answer.args[1].initiated_by.id == who.id
+        assert answer.args[1].initiated_by.role == (now.get("role") or who.role)
+
+
+async def test_a_tool_waits_only_once_and_only_where_something_can_wait() -> None:
+    """A tool waits once, in its first function, and only where something can wait: a resume or a call that cannot wait is refused."""
+    src = (
+        "@primer_tool()\n"
+        "def ask(question: str, ctx) -> str:\n"
+        '    """Ask.\n\n    Use when you must.\n\n    Args:\n        question: What.\n    """\n'
+        "    return ask_user(question)\n\n\n"
+        "@resumes(ask)\n"
+        "def _ask_resume(payload: dict, meta: dict) -> str:\n"
+        '    """Ask again.\n\n    Use when resuming.\n\n    Args:\n        payload: P.\n        meta: M.\n    """\n'
+        "    return ask_user('again?')\n"
+    )
+    runner = LocalHardenedRunner()
+    provider = PythonToolsetProvider(toolset_id="ts-1", config=PythonConfig(source=src, source_version=1), runner=runner)
+    ctx = ToolContext(tool_call_id="tc-1", session_id="s-1", workspace_id=None, initiated_by=USER)
+    again = await provider.resume_tool(
+        tool_id="ask", payload={},
+        resume_metadata={"source_version": 1, "initiated_by": USER.model_dump(mode="json"), "ctx": {
+            "tool_call_id": "tc-1", "session_id": "s-1", "workspace_id": None, "chat_id": None,
+            "parked_at": None, "turn_no": 3, "agent_id": "a-1", "actor": None}},
+    )
+    assert again.is_error and "waits once" in again.output
+    cannot = await provider.call(tool_name="ask", arguments={"question": "?"}, ctx=replace(ctx, can_wait=False))
+    assert cannot.is_error and "nothing here can wait" in cannot.output
 
 
 async def test_a_question_does_not_show_a_secret() -> None:

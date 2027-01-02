@@ -1875,7 +1875,9 @@ export interface paths {
          *     ``isolation_level`` is what the host of this API ENFORCES, whatever
          *     workspace a call comes from (a worker on another host may differ):
          *     ``rlimit-only`` bounds CPU and memory but stops neither filesystem reads
-         *     nor egress.
+         *     nor egress. ``confines_code`` says whether that is enough for anybody to
+         *     write the code; where it is false only an admin may. It is null for a
+         *     toolset that is not a python one.
          */
         get: operations["toolset_runtime_v1_toolsets__toolset_id__runtime_get"];
         put?: never;

@@ -301,10 +301,12 @@ async def test_a_context_without_an_initiator_ranks_as_an_ordinary_user(system_t
     assert json.loads(r.output) == _forbidden("admin_x", "rec") and recorder.calls == []
 
 
-async def test_a_bare_manager_has_no_context_to_give_so_its_call_tool_ranks_as_a_user(system_toolset, recorder):
-    """A manager with no session and no park scope (``invoke_agent`` over MCP builds one) dispatches with no context: even an admin
-    invoker is ranked as an ordinary user for the inner tool, the fail-closed side of "no context, no identity"."""
-    mgr = ToolExecutionManager(toolset_providers={"system": system_toolset}, tools=["system__call_tool"], initiated_by=ADMIN)
+async def test_a_manager_that_names_nobody_has_no_context_so_its_call_tool_ranks_as_a_user(system_toolset, recorder):
+    """A manager with no session, no park scope and no person dispatches with no context: the inner tool is ranked as for an
+    ordinary user, the fail-closed side of "no context, no identity"."""
+    mgr = ToolExecutionManager(
+        toolset_providers={"system": system_toolset}, tools=["system__call_tool"], initiated_by=PrincipalRef.unattributed(),
+    )
     assert mgr.context_for("c1") is None
     part = await mgr.execute(ToolCallPart(id="c1", name="system__call_tool", arguments={
         "tool": "rec__admin_x", "arguments": {}}))
@@ -340,6 +342,17 @@ async def test_the_inner_tool_receives_the_callers_context(system_toolset, recor
     ctx = _ctx(USER)
     await system_toolset.call(tool_name="call_tool", ctx=ctx, arguments={"tool": "rec__user_x", "arguments": {}})
     assert recorder.calls[-1][3] is ctx
+
+
+async def test_an_agent_without_a_session_runs_as_its_person_and_cannot_wait(system_toolset, recorder):
+    """An agent a page or the code of a tool runs has no session: its call carries the person it runs for and cannot wait."""
+    mgr = ToolExecutionManager(toolset_providers={"system": system_toolset, "rec": recorder}, tools=["system__call_tool"], initiated_by=ADMIN)
+    part = await mgr.execute(ToolCallPart(id="c1", name="system__call_tool", arguments={"tool": "rec__admin_x", "arguments": {}}))
+    assert part.error is False, part.output
+    assert recorder.calls[-1][3].initiated_by is ADMIN
+    refused = await mgr.execute(ToolCallPart(id="c2", name="system__call_tool", arguments={
+        "tool": "system__ask_user", "arguments": {"prompt": "?"}}))
+    assert refused.error is True and json.loads(refused.output)["type"] == "cannot-wait"
 
 
 async def test_the_approval_park_names_the_inner_toolset_and_tool(system_toolset, sp):
@@ -415,7 +428,10 @@ def test_the_context_carries_the_bound_sessions_agent():
     mgr = ToolExecutionManager.for_workspace(toolset_providers={}, session=_Session("s-1", "ws-1", agent_id="agent-builder"), initiated_by=USER)
     ctx = mgr.context_for("c1")
     assert ctx is not None and ctx.agent_id == "agent-builder"
-    bare = ToolExecutionManager(toolset_providers={}, initiated_by=USER)
+    named = ToolExecutionManager(toolset_providers={}, initiated_by=USER)
+    ctx = named.context_for("c1")
+    assert (ctx.session_id, ctx.initiated_by, ctx.can_wait) == (None, USER, False)
+    bare = ToolExecutionManager(toolset_providers={}, initiated_by=PrincipalRef.unattributed())
     assert bare.context_for("c1") is None
 
 

@@ -713,14 +713,15 @@ class ToolExecutionManager:
 
     def context_for(self, call_id: str, *, principal: str | None = None) -> ToolContext | None:
         """The :class:`ToolContext` a toolset call ``call_id`` of this run is dispatched with, or ``None`` with no
-        session and no chat.
+        session, no chat and nobody it runs for.
 
         Yielding tools declare a ``ctx`` parameter to build session-scoped event keys and raise YieldToWorker, and
         owner-dependent tools read ``initiated_by`` off it; without one a yielding handler fails on the missing argument
         before the session can park. ``principal`` is the outer dispatch's string, and a tool that runs another for this
         run (``system__call_tool``) passes this context on, so the inner tool never sees ids or an identity a model
-        chose. A bare manager (``invoke_agent`` over MCP) has none, and the inner role check ranks such a call as an
-        ordinary user (:func:`primer.agent.inner_dispatch.run_principal`); a ``run_scope`` manager still names its
+        chose. An agent that a page or the code of a tool runs has no session: its calls carry the person, and cannot
+        wait. ``invoke_agent`` over MCP names nobody, so its calls have no context, and the inner role check ranks them as
+        an ordinary user's (:func:`primer.agent.inner_dispatch.run_principal`). A ``run_scope`` manager still names its
         session and workspace.
         """
         if self._workspace_session is not None or self._run_scope is not None:
@@ -739,19 +740,20 @@ class ToolExecutionManager:
                 agent_id=agent_id,
                 actor=self._actor(),
             )
-        if self._chat_id is not None:
-            return ToolContext(
-                tool_call_id=call_id,
-                session_id=None,
-                workspace_id=None,
-                chat_id=self._chat_id,
-                inform=self._inform_sink,
-                initiated_by=self._initiated_by,
-                turn_no=self._turn_no,
-                principal=principal,
-                actor=self._actor(),
-            )
-        return None
+        if self._chat_id is None and self._initiated_by in (None, PrincipalRef.unattributed()):
+            return None
+        return ToolContext(
+            tool_call_id=call_id,
+            session_id=None,
+            workspace_id=None,
+            chat_id=self._chat_id,
+            inform=self._inform_sink,
+            initiated_by=self._initiated_by,
+            turn_no=self._turn_no,
+            principal=principal,
+            actor=self._actor(),
+            can_wait=self._chat_id is not None,
+        )
 
     async def execute(
         self,

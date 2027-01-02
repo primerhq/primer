@@ -19,14 +19,20 @@ def _finished(task: "asyncio.Future", what: str, verb: str) -> None:
         logger.warning("%s: %s failed: %s", what, verb, task.exception())
 
 
+def start_in_background(work: "Awaitable[None]", *, what: str, verb: str) -> "asyncio.Future":
+    """Run ``work`` on its own task; what it raises is logged, never raised."""
+    task = asyncio.ensure_future(work)
+    PENDING.add(task)
+    task.add_done_callback(lambda finished: _finished(finished, what, verb))
+    return task
+
+
 async def run_in_background(work: "Awaitable[None]", *, what: str, verb: str, wait_s: float) -> None:
     """Run ``work`` on its own task and wait at most ``wait_s``; what it raises is logged, never raised.
 
     ``asyncio.wait`` does not cancel it, so a cancel of the caller leaves it running to the end.
     """
-    task = asyncio.ensure_future(work)
-    PENDING.add(task)
-    task.add_done_callback(lambda finished: _finished(finished, what, verb))
+    task = start_in_background(work, what=what, verb=verb)
     done, _ = await asyncio.wait({task}, timeout=wait_s)
     if not done:
         logger.warning(

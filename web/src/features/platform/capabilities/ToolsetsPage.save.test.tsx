@@ -86,6 +86,7 @@ beforeEach(() => vi.clearAllMocks());
 async function open(row: { id: string }) {
   vi.mocked(apiGet).mockImplementation(async (path: string) => {
     if (path === `/toolsets/${row.id}`) return row;
+    if (path === `/toolsets/${row.id}/runtime`) return { confines_code: true };
     return { items: [], tools: [], state: "disconnected" };
   });
   vi.mocked(apiPost).mockResolvedValue({ items: [] });

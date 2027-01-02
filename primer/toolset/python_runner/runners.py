@@ -42,6 +42,9 @@ _BASE_ENV = {"PATH": "/usr/bin:/bin"}
 STDOUT_CAP_BYTES = 16 * 1024 * 1024
 STDERR_TAIL_BYTES = 64 * 1024
 
+# macOS gives a process no limit for its memory, so the host looks at what it uses this often.
+_MEMORY_LOOK_S = 0.1
+
 #: What primer says to a call from the code: ``(tool, arguments)`` in, ``{"ok": True, "text"}`` or ``{"ok": False,
 #: "error": {"type", "message"}}`` out. It raises nothing but a cancel.
 Answer = Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
@@ -207,6 +210,31 @@ def _timeout_error() -> ShimResponse:
     )
 
 
+def _memory_error(limit: int) -> ShimResponse:
+    return ShimResponse(
+        ok=False,
+        error={
+            "type": "MemoryError",
+            "message": f"the tool used more than {limit >> 20} MiB of memory and was killed",
+            "traceback": "",
+        },
+    )
+
+
+async def _hold_its_memory(proc: asyncio.subprocess.Process, limit: int, over: asyncio.Event) -> None:
+    """Set ``over`` and kill the group of ``proc`` once its memory is over ``limit`` bytes.
+
+    macOS only. One process is enough to look at: the sandbox lets the code start no other.
+    """
+    libc, usage = ctypes.CDLL(None), (ctypes.c_uint64 * 12)()      # struct rusage_info_v0; [9] is ri_phys_footprint
+    while proc.returncode is None:              # a pid that ended can be another process's
+        if libc.proc_pid_rusage(proc.pid, 0, usage) == 0 and usage[9] > limit:
+            over.set()
+            await kill_process_group(proc)
+            return
+        await asyncio.sleep(_MEMORY_LOOK_S)
+
+
 def _output_too_large_error() -> ShimResponse:
     return ShimResponse(
         ok=False,
@@ -227,7 +255,7 @@ def _read(line: bytes) -> dict[str, Any]:
     """What a line of the tool's process asks for; nothing when it is none of ours."""
     try:
         asked = json.loads(line)
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     return asked if isinstance(asked, dict) else {}
 
@@ -374,10 +402,13 @@ class LocalHardenedRunner:
     async def _finish(
         self, proc: asyncio.subprocess.Process, ours: socket.socket, request: dict[str, Any], timeout_seconds: float, answer: Answer | None,
     ) -> ShimResponse:
-        finished = False
+        finished, limit, over = False, request["limits"]["address_space_bytes"], asyncio.Event()
+        memory = asyncio.ensure_future(_hold_its_memory(proc, limit, over)) if sys.platform == "darwin" else None
         try:
             async with asyncio.timeout(timeout_seconds) as clock:
                 stdout, stderr = await _converse(proc, ours, request, answer, clock)
+            if over.is_set():
+                return _memory_error(limit)
             if stdout is None:
                 # Past the cap: the finally below kills the group.
                 return _output_too_large_error()
@@ -386,6 +417,8 @@ class LocalHardenedRunner:
             # RLIMIT_CPU catches only CPU-bound work: a sleeping tool needs this wall-clock kill (the finally below).
             return _timeout_error()
         finally:
+            if memory is not None:
+                memory.cancel()
             # Any exit but the shim finishing (timeout, cancel, error): nothing enforces the wall clock any more.
             if not finished:
                 await kill_process_group(proc)

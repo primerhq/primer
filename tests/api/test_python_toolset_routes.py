@@ -6,6 +6,7 @@ import pytest
 
 from primer.api.registries import ProviderRegistry
 from primer.model.providers.toolset import ToolsetProviderType
+from primer.toolset.python_runner import runners
 from tests._support.fake_secrets import OneReader
 
 
@@ -48,13 +49,13 @@ GOOD = (
 )
 
 
-async def _create(client, tid: str, source: str = GOOD, **cfg):
+async def _create(client, tid: str, source: str = GOOD, params: str = "", **cfg):
     body = {
         "id": tid,
         "provider": "python",
         "config": {"source": source, "source_version": 1, **cfg},
     }
-    return await client.post("/v1/toolsets", json=body)
+    return await client.post(f"/v1/toolsets{params}", json=body)
 
 
 @pytest.mark.asyncio
@@ -80,15 +81,17 @@ async def test_a_syntax_error_is_a_422_with_a_line_number(client) -> None:
     assert "1" in r.text
 
 
-@pytest.mark.asyncio
-async def test_an_undocumented_parameter_is_rejected(client) -> None:
+@pytest.mark.parametrize("params", ["", "?allow_unreachable=true"], ids=["plain", "create-anyway"])
+async def test_an_undocumented_parameter_is_rejected(client, params) -> None:
+    """A source that does not register is refused with or without ``?allow_unreachable``: the flag skips the endpoint probe,
+    never the registration check."""
     src = (
         "@primer_tool()\n"
         "def f(a: str, b: int) -> str:\n"
         '    """Do it.\n\n    Use when you must.\n\n    Args:\n        a: A.\n    """\n'
         "    return a\n"
     )
-    r = await _create(client, "toolset-bad3", source=src)
+    r = await _create(client, "toolset-bad3", source=src, params=params)
     assert r.status_code == 422
     assert "b" in r.text
 
@@ -150,8 +153,9 @@ async def test_the_runtime_route_reports_isolation_and_tools(client) -> None:
     r = await client.get("/v1/toolsets/toolset-rt/runtime")
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == {"toolset_id", "isolation_level", "tools", "registration_error"}
+    assert set(body) == {"toolset_id", "isolation_level", "confines_code", "tools", "registration_error"}
     assert body["isolation_level"] in {"landlock", "seccomp", "sandbox-exec", "rlimit-only"}
+    assert body["confines_code"] == runners.confines_tools()
     assert [t["id"] for t in body["tools"]] == ["greet"]
     assert body["registration_error"] is None
 

@@ -1030,7 +1030,10 @@ def _call_tool_tool(
             return refusal
         can_wait = ctx is None or ctx.can_wait
         if listed.yields and not can_wait:
-            return _err(f"tool {tool_name!r} in toolset {toolset_id!r} can wait, and the code of a tool cannot", error_type="cannot-wait")
+            return _err(
+                f"tool {tool_name!r} in toolset {toolset_id!r} can wait, and neither the code of a tool nor an agent without a session can",
+                error_type="cannot-wait",
+            )
 
         # Approval gate, BEFORE the dispatch, so a gated tool called through this door cannot bypass its
         # ToolApprovalPolicy. As in primer.agent.tool_manager: resolve the policy for the INNER tool and, when approval
@@ -1064,7 +1067,7 @@ def _call_tool_tool(
                     return _err(
                         f"tool {tool_name!r} in toolset {toolset_id!r} requires approval but "
                         + ("there is no session or chat to park for it; invoke it through an agent session or chat."
-                           if ctx is None else "the code of a tool cannot wait for it."),
+                           if ctx is None else "the code of a tool, and an agent without a session, cannot wait for it."),
                         error_type="approval-required",
                     )
                 if verdict.required:

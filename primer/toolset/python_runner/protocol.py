@@ -63,7 +63,7 @@ def parse_response(raw: str) -> ShimResponse:
     """
     try:
         data = json.loads(raw)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         return ShimResponse(
             ok=False,
             error={

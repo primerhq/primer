@@ -1825,10 +1825,9 @@ async def _toolset_on_pre_create(entity: Toolset, request: Request) -> None:
     await _refuse_a_name_that_resolves_internal(entity, request)
     if entity.provider == ToolsetProviderType.PYTHON:
         own_python_fields(entity, None, person_from_request(request))
-    if _toolset_probe_bypassed(request):
-        return
-    if entity.provider == ToolsetProviderType.PYTHON:
         _validate_python_toolset(entity)
+        return
+    if _toolset_probe_bypassed(request):
         return
     if entity.provider != ToolsetProviderType.MCP:
         return
@@ -2455,7 +2454,9 @@ async def toolset_runtime(
     ``isolation_level`` is what the host of this API ENFORCES, whatever
     workspace a call comes from (a worker on another host may differ):
     ``rlimit-only`` bounds CPU and memory but stops neither filesystem reads
-    nor egress.
+    nor egress. ``confines_code`` says whether that is enough for anybody to
+    write the code; where it is false only an admin may. It is null for a
+    toolset that is not a python one.
     """
     # the runtime facts reveal the toolset's derived tools: read level.
     # Reserved ids are not rows, so the gate skips them as before.
@@ -2473,6 +2474,7 @@ async def toolset_runtime(
     return {
         "toolset_id": toolset_id,
         "isolation_level": getattr(provider, "isolation_level", None),
+        "confines_code": getattr(provider, "confines_code", None),
         "tools": tools,
         "registration_error": (
             {
